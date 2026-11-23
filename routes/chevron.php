@@ -36,6 +36,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/{job}/partial', [CnfJobController::class, 'storePartial'])->name('partial.store');
         Route::get('/{job}/edit', [CnfJobController::class, 'edit'])->name('edit');
         Route::get('/{job}/print', [CnfJobController::class, 'print'])->name('print');
+        Route::get('/{job}/expense-summary', [CnfJobController::class, 'expenseSummary'])->name('expense-summary');
         Route::get('/{job}', [CnfJobController::class, 'show'])->name('show');
         Route::put('/{job}', [CnfJobController::class, 'update'])->name('update');
         Route::delete('/{job}', [CnfJobController::class, 'destroy'])->name('destroy');

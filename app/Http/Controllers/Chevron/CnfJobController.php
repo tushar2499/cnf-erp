@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Job\CreateJobRequest;
 use App\Http\Requests\Chevron\Job\DestroyJobRequest;
 use App\Http\Requests\Chevron\Job\EditJobRequest;
+use App\Http\Requests\Chevron\Job\ExpenseSummaryJobRequest;
 use App\Http\Requests\Chevron\Job\IndexJobRequest;
 use App\Http\Requests\Chevron\Job\PrintJobRequest;
 use App\Http\Requests\Chevron\Job\ShowJobRequest;
@@ -92,6 +93,10 @@ class CnfJobController extends Controller
                         $html .= '<a href="'.route('chevron.cnf.jobs.print', $r->id).'" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-1" title="Print"><i class="fa fa-print"></i></a> ';
                     }
 
+                    if ($request->user()->hasPermission('cnf.report.job-expense-summary')) {
+                        $html .= '<a href="'.route('chevron.cnf.jobs.expense-summary', $r->id).'" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-1" title="Expense Summary" aria-label="Expense summary for '.e($r->job_no).'"><i class="fa fa-file-invoice-dollar"></i></a> ';
+                    }
+
                     if ($request->user()->hasPermission('cnf.job.edit')) {
                         $html .= '<a href="'.route('chevron.cnf.jobs.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a> ';
                     }
@@ -161,6 +166,50 @@ class CnfJobController extends Controller
         $job->load(['jobType', 'port', 'customer', 'item']);
 
         return view('chevron.cnf.jobs.print', compact('job'));
+    }
+
+    /**
+     * Print preview of every expense line booked against the job (matched by id, or by job number for
+     * imported rows without a job id).
+     */
+    public function expenseSummary(ExpenseSummaryJobRequest $request, ChevronJob $job)
+    {
+        abort_if((int) $job->branch_id !== (int) session('active_branch_id'), 404);
+
+        $job->load('jobType');
+
+        $rows = ChevronJobExpense::with(['employee:id,name', 'items.expenseHead:id,name'])
+            ->where('branch_id', $job->branch_id)
+            ->where(fn ($q) => $q->where('job_id', $job->id)->orWhere('job_no', $job->job_no))
+            ->orderBy('date')
+            ->orderBy('id')
+            ->get()
+            ->flatMap(fn (ChevronJobExpense $expense) => $expense->items
+                ->sortBy(fn ($item) => [$item->expense_date?->timestamp ?? 0, $item->id])
+                ->map(fn ($item) => [
+                    'expense_no'   => $expense->expense_no,
+                    'expense_date' => $item->expense_date ?? $expense->date,
+                    'expense_by'   => $expense->employee?->name,
+                    'expense_head' => $item->expenseHead?->name,
+                    'remarks'      => $item->note,
+                    'receiptable'  => $item->receiptable === 'Yes',
+                    'amount'       => (float) $item->expense_amount,
+                ]))
+            ->values();
+
+        $totalAmount = $rows->sum('amount');
+        $receiptableRows = $rows->where('receiptable', true);
+        $receiptableAmount = $receiptableRows->sum('amount');
+
+        return view('chevron.cnf.jobs.expense-summary-print', [
+            'job'                  => $job,
+            'rows'                 => $rows,
+            'totalAmount'          => $totalAmount,
+            'receiptableAmount'    => $receiptableAmount,
+            'nonReceiptableAmount' => $totalAmount - $receiptableAmount,
+            'receiptableCount'     => $receiptableRows->count(),
+            'nonReceiptableCount'  => $rows->count() - $receiptableRows->count(),
+        ]);
     }
 
     public function edit(EditJobRequest $request, ChevronJob $job)

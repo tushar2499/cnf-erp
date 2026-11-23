@@ -217,7 +217,7 @@
                         name: 'action',
                         orderable: false,
                         searchable: false,
-                        width: '70px',
+                        width: '130px',
                         className: 'text-center'
                     },
                     {
