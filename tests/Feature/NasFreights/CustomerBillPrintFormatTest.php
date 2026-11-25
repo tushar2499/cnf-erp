@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class CustomerBillPrintFormatTest extends TestCase
@@ -63,6 +64,13 @@ class CustomerBillPrintFormatTest extends TestCase
             $table->string('capacity')->nullable();
             $table->string('location_from')->nullable();
             $table->string('location_to')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_vehicles', function (Blueprint $table) {
+            $table->id();
+            $table->string('vehicle_number')->nullable();
+            $table->string('vehicle_type')->nullable();
             $table->timestamps();
         });
 
@@ -375,8 +383,8 @@ class CustomerBillPrintFormatTest extends TestCase
             ->assertOk()
             ->assertViewIs('nas-freights.customer-bills.print-renata')
             ->assertSee('TRANSPORT INVOICE')
-            ->assertSeeInOrder(['SI', 'Date', 'Challan No', 'Vehicle No', 'Capacity (Ton)', 'From', 'To (Destination)', 'Rate (BDT)', 'VAT 10%', 'Net Payable'])
-            ->assertSeeInOrder(['05/10/2026', 'CH-9', 'VAN1', '5 Ton', 'Dhaka', 'Chattogram', '105.00', '10.00', '115.00'])
+            ->assertSeeInOrder(['SI', 'Job No', 'Date', 'Challan No', 'Vehicle No', 'Capacity (Ton)', 'From', 'To (Destination)', 'Rate (BDT)', 'VAT 10%', 'Net Payable'])
+            ->assertSeeInOrder(['<td>J-1</td>', '05/10/2026', 'CH-9', 'VAN1', '5 Ton', 'Dhaka', 'Chattogram', '105.00', '10.00', '115.00'])
             ->assertSeeInOrder(['Billing Summary', 'Total Charge', '105.00', 'Total VAT', '10.00', 'TDS (2%)', '2.00', 'Grand Payable', '117.00'])
             ->assertDontSee('AIT 5%')
             ->assertDontSee('Total AIT')
@@ -486,6 +494,80 @@ class CustomerBillPrintFormatTest extends TestCase
             ->assertViewIs('nas-freights.customer-bills.print-general')
             ->assertSee('TRANSPORT BILL')
             ->assertDontSee('TRANSPORT INVOICE');
+    }
+
+    public function test_general_print_does_not_count_vat_twice(): void
+    {
+        $this->withFreightSession()->postJson(
+            route('nas-freights.customer-bills.store'),
+            $this->billPayload([
+                'print_format' => 'general',
+                'ait_percent'  => 5,
+                'vat_percent'  => 10,
+                'tds_percent'  => 2,
+                'items'        => json_encode([$this->itemRow(['demurrage_day' => 1, 'demurrage_amount' => 50])]),
+            ])
+        )->assertOk();
+
+        $bill = NasFreightsCustomerBill::firstOrFail();
+
+        // base 100 + AIT 5 = net 105; VAT 10 (inside line_amount 115); TDS 2; demurrage 50.
+        // Row total 155; summary 155 + TDS 2 + VAT 10 = gross 167 (equals stored total_amount).
+        $this->assertSame('167.00', number_format((float) $bill->total_amount, 2, '.', ''));
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.print', $bill->id))
+            ->assertOk()
+            ->assertViewIs('nas-freights.customer-bills.print-general')
+            ->assertSeeInOrder(['<td class="r">105.00</td>', '<td class="r">50.00</td>', '<td class="r">155.00</td>'], false)
+            ->assertSeeInOrder(['Total Amount', '105.00', '50.00', '155.00'])
+            ->assertSeeInOrder(['TDS Amount (2.00%)', '2.00', 'VAT Amount (10.00%)', '10.00', 'Gross Amount', '167.00'])
+            ->assertSee('BDT One Hundred Sixty Seven Taka Only')
+            ->assertDontSee('177.00');
+    }
+
+    public function test_general_print_keeps_legacy_bill_total_where_vat_was_billed_outside_rows(): void
+    {
+        // Bills saved before per-row VAT existed: line_amount excludes VAT, bill-level vat_amount holds it.
+        $bill = $this->makeBill('general');
+        $bill->forceFill(['vat_percent' => 10, 'vat_amount' => 10, 'sub_total' => 100, 'total_amount' => 110])->save();
+        DB::table('nas_freights_customer_bill_items')->insert([
+            'bill_id' => $bill->id, 'item_code' => 'VAN1', 'location' => 'Dhaka - Ctg',
+            'b_qty'   => 1, 'd_qty' => 1, 'price' => 100, 'vat_amount' => 0, 'line_amount' => 100,
+        ]);
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.print', $bill->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Total Amount', '100.00', 'VAT Amount (10.00%)', '10.00', 'Gross Amount', '110.00']);
+    }
+
+    public function test_general_excel_gross_matches_stored_total(): void
+    {
+        $this->withFreightSession()->postJson(
+            route('nas-freights.customer-bills.store'),
+            $this->billPayload(['print_format' => 'general', 'ait_percent' => 5, 'vat_percent' => 10, 'tds_percent' => 2])
+        )->assertOk();
+
+        $bill = NasFreightsCustomerBill::firstOrFail();
+
+        $response = $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.excel', $bill->id))
+            ->assertOk();
+
+        $path = tempnam(sys_get_temp_dir(), 'bill').'.xlsx';
+        file_put_contents($path, $response->streamedContent());
+        $sheet = IOFactory::load($path)->getActiveSheet();
+        unlink($path);
+
+        // Row 9 = the item row, row 10 = total, 11 = TDS, 12 = VAT, 13 = Gross
+        $this->assertEquals(105, $sheet->getCell('J9')->getValue());
+        $this->assertEquals(105, $sheet->getCell('M9')->getValue());
+        $this->assertEquals(105, $sheet->getCell('M10')->getValue());
+        $this->assertEquals(2, $sheet->getCell('M11')->getValue());
+        $this->assertEquals(10, $sheet->getCell('M12')->getValue());
+        $this->assertEquals((float) $bill->total_amount, (float) $sheet->getCell('M13')->getValue());
+        $this->assertEquals(117, $sheet->getCell('M13')->getValue());
     }
 
     public function test_print_route_falls_back_to_general_for_unknown_format(): void

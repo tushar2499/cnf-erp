@@ -558,3 +558,34 @@ permission in role builder), not for the runtime check. Runtime check unchanged.
 
 5. **is_super settable from UI?** — currently only set via DB/seeder. Confirm this
    should NEVER be toggleable from the user form (even for other super admins).
+
+---
+
+## Progress checklist
+
+Ticks reflect what was verified in the repository on 2026-11-24. An unticked box means "not verified", not "not done". Check the code before relying on it.
+
+Migration steps:
+
+- [x] Step 2: `employee_type`, `employee_id`, `role_id` added to `users` (migration `2026_08_18_000003`)
+- [x] Step 5: `employee_branch_access` table created (migration `2026_08_18_000002`)
+- [x] Step 8: `User::resolvedPermissions()` uses `users.role_id`
+- [x] Step 9: super admin delete protection in `DestroyUserRequest` (`! $target?->is_super`)
+- [x] Step 16: `user_branch_access` and `company_user` dropped (migration `2026_08_18_000003`)
+- [ ] Steps 3, 4, 6: data copy from `company_user` and `user_branch_access`
+- [ ] Step 7: `EnsureCompanyAccess` and `EnsureBranchSelected` use `employee_branch_access`
+- [ ] Step 9: `UserController::destroy()` and the index action column also block super admin delete
+- [ ] Step 10: employee link required in `StoreUserRequest` and `UpdateUserRequest`
+- [ ] Step 11: `employee_link` format
+- [ ] Step 12: simplified user form
+- [ ] Step 13: branch access panel on the admin employee form
+- [ ] Step 14: confirmation when a second user is linked to one employee
+- [ ] Step 15: block employee delete while a user is linked
+- [ ] Step 17: audit users with no employee link
+
+Open questions:
+
+- [ ] Question 2: employee without any company branch access
+- [ ] Question 3: roles with `company_id = NULL` permissions
+- [ ] Question 4: second user for the same employee
+- [ ] Question 5: `is_super` settable from the UI

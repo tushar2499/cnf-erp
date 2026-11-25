@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * C&F bills. The bill has no customer id; the customer comes from the linked job.
+ * C&F bills. The customer is the bill's own customer, or the linked job's customer when the bill has none.
  */
 class BillSource extends AccountingSource
 {
@@ -34,6 +34,7 @@ class BillSource extends AccountingSource
             'commission'         => ['label' => 'Commission'],
             'less_customs_duty'  => ['label' => 'Less customs duty & tax'],
             'income_tax_cnf_com' => ['label' => 'Income tax on C&F commission'],
+            'advance_adjust'     => ['label' => 'Advance applied against bill'],
         ];
     }
 
@@ -41,10 +42,10 @@ class BillSource extends AccountingSource
     {
         $bills = DB::table('chevron_bills as b')
             ->leftJoin('chevron_jobs as j', 'j.id', '=', 'b.job_id')
-            ->leftJoin('chevron_customers as c', 'c.id', '=', 'j.customer_id')
+            ->leftJoin('chevron_customers as c', 'c.id', '=', DB::raw('COALESCE(b.customer_id, j.customer_id)'))
             ->whereBetween('b.bill_date', self::range($from, $to))
             ->orderBy('b.bill_date')->orderBy('b.id')
-            ->get(['b.*', 'j.customer_id', 'c.name as customer_name']);
+            ->get(['b.*', DB::raw('COALESCE(b.customer_id, j.customer_id) as customer_id'), 'c.name as customer_name']);
 
         $items = DB::table('chevron_bill_items')
             ->whereIn('bill_id', $bills->pluck('id'))
@@ -63,7 +64,8 @@ class BillSource extends AccountingSource
             return $entry
                 ->addPart('commission', $bill->commission_amount)
                 ->addPart('less_customs_duty', $bill->less_customs_duty_tax)
-                ->addPart('income_tax_cnf_com', $bill->income_tax_cnf_com);
+                ->addPart('income_tax_cnf_com', $bill->income_tax_cnf_com)
+                ->addPart('advance_adjust', $bill->advance_amount);
         });
     }
 }

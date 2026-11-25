@@ -16,6 +16,17 @@
 #importIssues { max-height: 40vh; overflow: auto; font-size: .8rem; }
 .import-stat { border: 1px solid #dee2e6; border-radius: 6px; padding: .5rem .75rem; text-align: center; }
 .import-stat b { display: block; font-size: 1.15rem; }
+.coa-filters .form-label { font-size: .72rem; margin-bottom: .15rem; }
+.coa-filters select[multiple]:not(.select2-hidden-accessible) { height: calc(1.5em + .5rem + 2px); overflow: hidden; }
+.coa-filters .select2-container { font-size: .8rem; }
+#activeFilters { display: flex; flex-wrap: wrap; gap: .35rem; }
+#activeFilters:not(:empty) { margin-top: .6rem; }
+.coa-chip { display: inline-flex; align-items: center; gap: .25rem; max-width: 100%; padding: .15rem .25rem .15rem .6rem; font-size: .75rem; color: #212529; background: #fff; border: 1px solid #ced4da; border-radius: 50rem; }
+.coa-chip-label { color: #6c757d; }
+.coa-chip-text { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.coa-chip-remove { width: 1.25rem; height: 1.25rem; padding: 0; line-height: 1; color: #6c757d; background: transparent; border: 0; border-radius: 50%; }
+.coa-chip-remove:hover { color: #fff; background: #dc3545; }
+.coa-chip-remove:focus-visible { outline: 2px solid #0d6efd; outline-offset: 1px; }
 </style>
 @endpush
 
@@ -38,21 +49,7 @@
 
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span><i class="fa fa-list me-2"></i> All Accounts</span>
-            <select id="filterType" class="form-select form-select-sm" style="width:auto" aria-label="Filter by type">
-                <option value="">All types</option>
-                @foreach($types as $type)
-                    <option value="{{ $type }}">{{ ucfirst($type) }}</option>
-                @endforeach
-            </select>
-            <select id="filterLevel" class="form-select form-select-sm" style="width:auto" aria-label="Filter by level">
-                <option value="">All levels</option>
-                @foreach(\App\Models\Accounting\AccAccount::LEVEL_NAMES as $level => $label)
-                    <option value="{{ $level }}">{{ $label }}</option>
-                @endforeach
-            </select>
-        </div>
+        <span><i class="fa fa-list me-2"></i> All Accounts</span>
         <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                 <i class="fa fa-download me-1"></i> Export
@@ -65,6 +62,63 @@
                 <li><button class="dropdown-item" onclick="$('#accountsTable').DataTable().button('.buttons-print').trigger()"><i class="fa fa-print me-2"></i>Print</button></li>
             </ul>
         </div>
+    </div>
+    @php($picked = fn (string $key, string|int $value): bool => in_array((string) $value, array_map('strval', $filters[$key] ?? []), true))
+    <div class="coa-filters bg-light border-bottom px-3 py-2">
+        <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-3">
+                <label for="filterType" class="form-label text-muted">Type</label>
+                <select id="filterType" class="form-select form-select-sm" multiple>
+                    @foreach($types as $type)
+                        <option value="{{ $type }}" @selected($picked('type', $type))>{{ ucfirst($type) }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label for="filterLevel" class="form-label text-muted">Level <span class="fw-normal">· ledgers always shown</span></label>
+                <select id="filterLevel" class="form-select form-select-sm" multiple>
+                    @foreach(\App\Models\Accounting\AccAccount::LEVEL_NAMES as $level => $label)
+                        <option value="{{ $level }}" @selected($picked('level', $level))>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label for="filterNature" class="form-label text-muted">Normal balance</label>
+                <select id="filterNature" class="form-select form-select-sm" multiple>
+                    <option value="dr" @selected($picked('nature', 'dr'))>Debit (Dr)</option>
+                    <option value="cr" @selected($picked('nature', 'cr'))>Credit (Cr)</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label for="filterStatus" class="form-label text-muted">Status</label>
+                <select id="filterStatus" class="form-select form-select-sm" multiple>
+                    <option value="active" @selected($picked('status', 'active'))>Active</option>
+                    <option value="inactive" @selected($picked('status', 'inactive'))>Inactive</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label for="filterFlag" class="form-label text-muted">Flags</label>
+                <select id="filterFlag" class="form-select form-select-sm" multiple>
+                    @foreach(\App\Models\Accounting\AccAccount::FLAG_FILTERS as $flag => $label)
+                        <option value="{{ $flag }}" @selected($picked('flag', $flag))>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="filterGroup" class="form-label text-muted">Under group</label>
+                <select id="filterGroup" class="form-select form-select-sm" style="width:100%" multiple>
+                    @foreach($filterGroups as $group)
+                        <option value="{{ $group->id }}" selected>{{ $group->code }} – {{ $group->name }} ({{ \App\Models\Accounting\AccAccount::LEVEL_NAMES[$group->level] }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="btnClearFilters" disabled>
+                    <i class="fa fa-xmark me-1"></i> Clear filters
+                </button>
+            </div>
+        </div>
+        <div id="activeFilters" aria-live="polite" aria-label="Active filters"></div>
     </div>
     <div class="card-body p-0">
         <div class="accounts-table-wrapper">
@@ -85,12 +139,12 @@
                     <tr>
                         <th></th>
                         <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm col-search" data-col="2" data-label="Code" aria-label="Search code" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm col-search" data-col="3" data-label="Name" aria-label="Search account name" placeholder="Search..."></th>
                         <th></th>
                         <th></th>
                         <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm col-search" data-col="7" data-label="Parent" aria-label="Search parent" placeholder="Search..."></th>
                         <th></th>
                         <th></th>
                     </tr>
@@ -226,6 +280,19 @@ var table;
 const csrf = $('meta[name="csrf-token"]').attr('content');
 const codeLengths = @json(\App\Models\Accounting\AccAccount::CODE_LENGTHS);
 const levelNames = @json(\App\Models\Accounting\AccAccount::LEVEL_NAMES);
+const selectFilters = { type: '#filterType', level: '#filterLevel', nature: '#filterNature', status: '#filterStatus', flag: '#filterFlag', parent_id: '#filterGroup' };
+const filterLabels = { type: 'Type', level: 'Level', nature: 'Normal balance', status: 'Status', flag: 'Flags', parent_id: 'Under group' };
+const filterPlaceholders = { type: 'All types', level: 'All levels', nature: 'Dr and Cr', status: 'Active and inactive', flag: 'Any flag', parent_id: 'All groups' };
+
+/** Picked values per filter, e.g. { type: ['asset', 'liability'] }; filters with nothing picked are left out. */
+function selectedFilters() {
+    const filters = {};
+    $.each(selectFilters, function (key, selector) {
+        const values = $(selector).val();
+        if (values && values.length) { filters[key] = values; }
+    });
+    return filters;
+}
 
 $(function () {
     table = $('#accountsTable').DataTable({
@@ -239,8 +306,7 @@ $(function () {
         ajax: {
             url: '{{ route('admin.accounting.accounts.index') }}',
             data: function (d) {
-                d.type = $('#filterType').val();
-                d.level = $('#filterLevel').val();
+                $.extend(d, selectedFilters());
             },
         },
         columns: [
@@ -248,7 +314,7 @@ $(function () {
             { data: 'action',       name: 'action', orderable: false, searchable: false, width: '90px', className: 'text-center' },
             { data: 'code',         name: 'code', width: '110px' },
             { data: 'name',         name: 'name' },
-            { data: 'level_name',   name: 'level', searchable: false, width: '70px' },
+            { data: 'level_name',   name: 'level_name', searchable: false, width: '70px' },
             { data: 'type',         name: 'acc_accounts.type', searchable: false, width: '80px' },
             { data: 'nature',       name: 'acc_accounts.nature', searchable: false, width: '55px', className: 'text-center' },
             { data: 'parent',       name: 'parent', orderable: false },
@@ -278,10 +344,127 @@ $(function () {
                 }
             });
         },
-        language: { emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No accounts yet. Import the chart of accounts Excel or add accounts.</div>' },
+        language: {
+            emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No accounts yet. Import the chart of accounts Excel or add accounts.</div>',
+            zeroRecords: '<div class="text-center py-3 text-muted"><i class="fa fa-filter fa-2x mb-2 d-block"></i>No accounts match these filters. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="btnClearFromEmpty">Clear filters</button></div>',
+        },
     });
 
-    $('#filterType, #filterLevel').on('change', function () { table.ajax.reload(); });
+    // ── Filters ─────────────────────────────────────────────
+    const headerSearches = '#accountsTable thead tr:last-child input.col-search';
+
+    function escAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
+
+    let filterTimer;
+
+    function resetSelect(selector) {
+        $(selector).val(null).trigger('change.select2');
+    }
+
+    function focusFilter(selector) {
+        const $container = $(selector).next('.select2');
+        ($container.find('.select2-search__field')[0] || $container.find('.select2-selection')[0]).focus();
+    }
+
+    function filterChip(label, text, attrs) {
+        return '<span class="coa-chip"><span class="coa-chip-label">' + esc(label) + ':</span>' +
+            '<span class="coa-chip-text" title="' + escAttr(text) + '">' + esc(text) + '</span>' +
+            '<button type="button" class="coa-chip-remove" ' + attrs + ' aria-label="Remove ' + escAttr(label + ': ' + text) + ' filter">' +
+            '<i class="fa fa-xmark" aria-hidden="true"></i></button></span>';
+    }
+
+    function renderFilterState() {
+        const chips = [];
+
+        $.each(selectedFilters(), function (key, values) {
+            let text = $(selectFilters[key]).find('option:selected').map(function () { return $.trim($(this).text()); }).get().join(', ');
+            if (key === 'level' && values.indexOf('4') === -1) {
+                text += ' + ' + levelNames[4];
+            }
+            chips.push(filterChip(filterLabels[key], text, 'data-kind="select" data-key="' + key + '"'));
+        });
+        $(headerSearches).each(function () {
+            const value = $.trim(this.value);
+            if (value) {
+                chips.push(filterChip($(this).data('label'), value, 'data-kind="column" data-col="' + $(this).data('col') + '"'));
+            }
+        });
+        const search = $.trim(table.search());
+        if (search) {
+            chips.push(filterChip('Search', search, 'data-kind="global"'));
+        }
+
+        $('#activeFilters').html(chips.join(''));
+        $('#btnClearFilters').prop('disabled', chips.length === 0);
+
+        const query = $.param(selectedFilters());
+        history.replaceState(null, '', location.pathname + (query ? '?' + query : ''));
+    }
+
+    function clearAllFilters() {
+        clearTimeout(filterTimer);
+        $.each(selectFilters, function (key, selector) { resetSelect(selector); });
+        $(headerSearches).val('');
+        table.search('');
+        table.columns().search('');
+        renderFilterState();
+        table.draw();
+        focusFilter('#filterType');
+    }
+
+    $.each(selectFilters, function (key, selector) {
+        const options = {
+            theme: 'bootstrap-5',
+            selectionCssClass: 'select2--small',
+            dropdownCssClass: 'select2--small',
+            width: '100%',
+            closeOnSelect: false,
+            allowClear: true,
+            placeholder: filterPlaceholders[key],
+        };
+        if (key === 'parent_id') {
+            options.ajax = {
+                url: '{{ route('admin.accounting.accounts.parents') }}',
+                delay: 300,
+                data: function (params) { return { q: params.term, types: $('#filterType').val() || [] }; },
+                processResults: function (data) { return data; },
+            };
+        }
+        $(selector).select2(options);
+
+        $(selector).on('change', function () {
+            renderFilterState();
+            clearTimeout(filterTimer);
+            filterTimer = setTimeout(function () { table.draw(); }, 250);
+        });
+    });
+
+    $('#activeFilters').on('click', '.coa-chip-remove', function () {
+        const $button = $(this);
+        if ($button.data('kind') === 'select') {
+            resetSelect(selectFilters[$button.data('key')]);
+        } else if ($button.data('kind') === 'column') {
+            $(headerSearches).filter('[data-col="' + $button.data('col') + '"]').val('');
+            table.column($button.data('col')).search('');
+        } else {
+            table.search('');
+        }
+        clearTimeout(filterTimer);
+        renderFilterState();
+        table.draw();
+
+        const nextChip = $('#activeFilters .coa-chip-remove')[0];
+        if (nextChip) {
+            nextChip.focus();
+        } else {
+            focusFilter('#filterType');
+        }
+    });
+
+    $('#btnClearFilters').on('click', clearAllFilters);
+    $(document).on('click', '#btnClearFromEmpty', clearAllFilters);
+    table.on('draw.dt', renderFilterState);
+    renderFilterState();
 
     $('#accountParent').select2({
         dropdownParent: $('#accountModal'),

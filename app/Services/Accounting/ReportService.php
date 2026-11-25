@@ -82,7 +82,8 @@ class ReportService
             $debit = $period[$account->id]['debit'] ?? 0.0;
             $credit = $period[$account->id]['credit'] ?? 0.0;
 
-            $code = substr($account->code, 0, $codeLength);
+            // A ledger keeps its full code: party ledgers can be longer than 10 digits once their serial passes 9999.
+            $code = $level >= AccAccount::LEVEL_LEDGER ? $account->code : substr($account->code, 0, $codeLength);
             $target = $accounts[$code] ?? $account;
             $rows[$code] ??= ['code' => $target->code, 'name' => $target->name, 'type' => $target->type, 'account_id' => $target->is_group ? null : $target->id, 'opening' => 0.0, 'debit' => 0.0, 'credit' => 0.0];
             $rows[$code]['opening'] += $open;
@@ -93,7 +94,7 @@ class ReportService
         $rows = collect($rows)
             ->map(fn ($r) => $r + ['closing' => round($r['opening'] + $r['debit'] - $r['credit'], 2)])
             ->filter(fn ($r) => ! $hideZero || abs($r['opening']) > 0.004 || $r['debit'] > 0 || $r['credit'] > 0)
-            ->sortKeys()
+            ->sortBy(fn ($r) => $this->codeSortKey($r['code']), SORT_STRING)
             ->values()
             ->all();
 
@@ -307,6 +308,15 @@ class ReportService
         if ($companyId) {
             $query->where('v.company_id', $companyId);
         }
+    }
+
+    /**
+     * Sort key that keeps a group's ledgers in number order even when a serial has grown past 4 digits
+     * (10000 after 9999): group part first, then the serial padded to a fixed width.
+     */
+    private function codeSortKey(string $code): string
+    {
+        return str_pad(substr($code, 0, 6), 6, '0', STR_PAD_RIGHT).str_pad(substr($code, 6), 12, '0', STR_PAD_LEFT);
     }
 
     /**

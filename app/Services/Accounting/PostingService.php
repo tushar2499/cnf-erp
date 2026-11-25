@@ -2,7 +2,9 @@
 
 namespace App\Services\Accounting;
 
+use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccVoucher;
+use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use App\Services\Accounting\Sources\AccountingSource;
 use App\Services\Accounting\Sources\MatchOptions;
@@ -12,6 +14,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * Lists a company's operational documents for a period with the voucher lines the mappings propose,
@@ -23,6 +26,7 @@ class PostingService
         private SourceRegistry $registry,
         private MappingResolver $resolver,
         private VoucherService $vouchers,
+        private PartyLedgerService $partyLedgers,
     ) {}
 
     /**
@@ -68,9 +72,15 @@ class PostingService
         }
 
         if ($lines === null) {
+            $this->ensurePartyLedgers($company, $entry);
+            $this->ensureFundLedgers($company, $entry, $source);
             $resolved = $this->resolver->resolve($entry);
             if ($resolved['unmapped']) {
-                throw ValidationException::withMessages(['ref' => "{$entry->docNo}: set up transaction mapping first."]);
+                $reason = collect($resolved['unmapped'])->pluck('reason')->filter()->first();
+
+                throw ValidationException::withMessages(['ref' => $reason
+                    ? "{$entry->docNo}: {$reason}."
+                    : "{$entry->docNo}: set up transaction mapping first."]);
             }
             $lines = $resolved['lines'];
         }
@@ -84,6 +94,49 @@ class PostingService
 
             return $this->createFromEntry($company, $entry, $source, $narration, $lines, $userId);
         });
+    }
+
+    /**
+     * Make sure the document's party has its own ledgers before the mapping is resolved.
+     */
+    private function ensurePartyLedgers(Company $company, SourceEntry $entry): void
+    {
+        if (! $entry->partyId || ! $entry->partyType || ! PartyLedgerService::isEnabled($company->slug, $entry->partyType)) {
+            return;
+        }
+
+        try {
+            $this->partyLedgers->ensureAll($company, $entry->partyType, $entry->partyId, $entry->partyName);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['ref' => "{$entry->docNo}: {$e->getMessage()}"]);
+        }
+
+        $this->resolver->reset();
+    }
+
+    /**
+     * Make sure every fund account the document was received in has its own ledger before the mapping is resolved.
+     */
+    private function ensureFundLedgers(Company $company, SourceEntry $entry, AccountingSource $source): void
+    {
+        if (! PartyLedgerService::isEnabled($company->slug, AccPartyControlHead::TYPE_FUND)) {
+            return;
+        }
+
+        $components = $source->components();
+        $fundIds = collect($entry->parts)
+            ->filter(fn (array $part) => ($components[$part['component']]['match'] ?? null) === 'chevron_account' && $part['match_key'] !== '')
+            ->pluck('match_key')
+            ->unique();
+        if ($fundIds->isEmpty()) {
+            return;
+        }
+
+        foreach (ChevronAccount::whereIn('id', $fundIds)->get() as $fund) {
+            $this->partyLedgers->ensureFund($company, $fund);
+        }
+
+        $this->resolver->reset();
     }
 
     /**
@@ -159,7 +212,8 @@ class PostingService
 
                 return [
                     'label'  => ($components[$part['component']]['label'] ?? $part['component'])
-                        .($match && $part['match_key'] !== '' ? ' — '.MatchOptions::label($match, $part['match_key']) : ''),
+                        .($match && $part['match_key'] !== '' ? ' — '.MatchOptions::label($match, $part['match_key']) : '')
+                        .($part['reason'] ? ' — '.$part['reason'] : ''),
                     'amount' => $part['amount'],
                 ];
             }, $resolved['unmapped']),

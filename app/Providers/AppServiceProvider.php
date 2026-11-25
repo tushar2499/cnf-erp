@@ -2,6 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Chevron\ChevronAccount;
+use App\Models\Chevron\ChevronCustomer;
+use App\Observers\ChevronAccountObserver;
+use App\Observers\ChevronCustomerObserver;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        ChevronCustomer::observe(ChevronCustomerObserver::class);
+        ChevronAccount::observe(ChevronAccountObserver::class);
     }
 }

@@ -12,8 +12,11 @@ use App\Http\Requests\Admin\Accounting\Account\OptionsAccountRequest;
 use App\Http\Requests\Admin\Accounting\Account\StoreAccountRequest;
 use App\Http\Requests\Admin\Accounting\Account\UpdateAccountRequest;
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccPartyControlHead;
 use App\Services\Accounting\ChartOfAccountImporter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Collection;
 use RuntimeException;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -21,6 +24,12 @@ class AccountController extends Controller
 {
     public function index(IndexAccountRequest $request)
     {
+        $filters = $request->filters();
+        $filterGroups = $this->filterGroups($filters);
+        if ($filterGroups->isEmpty()) {
+            unset($filters['parent_id']);
+        }
+
         if ($request->ajax()) {
             $user = $request->user();
             $canEdit = $user->hasPermission('admin.accounting.coa.edit');
@@ -30,12 +39,7 @@ class AccountController extends Controller
                 ->leftJoin('acc_accounts as parents', 'parents.id', '=', 'acc_accounts.parent_id')
                 ->select('acc_accounts.*', 'parents.code as parent_code', 'parents.name as parent_name');
 
-            if ($request->filled('type')) {
-                $query->where('acc_accounts.type', $request->type);
-            }
-            if ($request->filled('level')) {
-                $query->where('acc_accounts.level', $request->level);
-            }
+            $this->applyFilters($query, $filters, $filterGroups);
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -65,6 +69,7 @@ class AccountController extends Controller
                 ->filterColumn('code', fn ($q, $k) => $q->where('acc_accounts.code', 'like', "{$k}%"))
                 ->filterColumn('name', fn ($q, $k) => $q->where('acc_accounts.name', 'like', "%{$k}%"))
                 ->orderColumn('code', 'acc_accounts.code $1')
+                ->orderColumn('level_name', 'acc_accounts.level $1')
                 ->addColumn('action', function ($row) use ($canEdit, $canDelete) {
                     $html = '';
                     if ($canEdit) {
@@ -95,8 +100,58 @@ class AccountController extends Controller
         }
 
         return view('admin.accounting.accounts.index', [
-            'types' => AccAccount::TYPES,
+            'types'        => AccAccount::TYPES,
+            'filters'      => $filters,
+            'filterGroups' => $filterGroups,
         ]);
+    }
+
+    /**
+     * The groups selected in the "Under group" filter; ids that no longer exist or are not groups are dropped.
+     *
+     * @param  array<string, list<string|int>>  $filters
+     * @return Collection<int, AccAccount>
+     */
+    private function filterGroups(array $filters): Collection
+    {
+        if (! isset($filters['parent_id'])) {
+            return collect();
+        }
+
+        return AccAccount::where('is_group', true)->whereIn('id', $filters['parent_id'])->orderBy('code')->get();
+    }
+
+    /**
+     * Narrow the joined account query. Values inside one filter are OR-ed, filters are AND-ed.
+     * Every column is qualified because `parents` shares the table.
+     *
+     * @param  Builder<AccAccount>  $query
+     * @param  array<string, list<string|int>>  $filters
+     * @param  Collection<int, AccAccount>  $groups
+     */
+    private function applyFilters(Builder $query, array $filters, Collection $groups): void
+    {
+        $query
+            ->when(isset($filters['type']), fn ($q) => $q->whereIn('acc_accounts.type', $filters['type']))
+            ->when(isset($filters['nature']), fn ($q) => $q->whereIn('acc_accounts.nature', $filters['nature']))
+            ->when(isset($filters['status']), fn ($q) => $q->whereIn('acc_accounts.is_active', array_map(fn ($status) => $status === 'active', $filters['status'])))
+            ->when(isset($filters['level']), fn ($q) => $q->where(fn ($w) => $w
+                ->whereIn('acc_accounts.level', $filters['level'])
+                ->orWhere('acc_accounts.level', AccAccount::LEVEL_LEDGER)))
+            ->when(isset($filters['flag']), fn ($q) => $q->where(function ($w) use ($filters) {
+                foreach ($filters['flag'] as $flag) {
+                    if ($flag === 'cash_bank') {
+                        $w->orWhere('acc_accounts.is_cash_bank', true);
+                    } else {
+                        $w->orWhere('acc_accounts.party_type', $flag);
+                    }
+                }
+            }))
+            ->when($groups->isNotEmpty(), fn ($q) => $q->where(function ($w) use ($groups) {
+                foreach ($groups as $group) {
+                    $w->orWhere('acc_accounts.code', 'like', $group->code.'%');
+                }
+            }));
     }
 
     /**
@@ -107,11 +162,14 @@ class AccountController extends Controller
         $term = trim((string) $request->q);
 
         $results = AccAccount::where('is_group', true)
+            ->when($request->filled('level'), fn ($q) => $q->where('level', $request->integer('level')))
+            ->when($request->filled('type'), fn ($q) => $q->where('type', $request->input('type')))
+            ->when($request->filled('types'), fn ($q) => $q->whereIn('type', $request->input('types')))
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w->where('code', 'like', "{$term}%")->orWhere('name', 'like', "%{$term}%")))
             ->orderBy('code')
             ->limit(50)
             ->get(['id', 'code', 'name', 'level'])
-            ->map(fn ($a) => ['id' => $a->id, 'text' => $a->code.' – '.$a->name.' ('.AccAccount::LEVEL_NAMES[$a->level].')']);
+            ->map(fn ($a) => ['id' => $a->id, 'code' => $a->code, 'text' => $a->code.' – '.$a->name.' ('.AccAccount::LEVEL_NAMES[$a->level].')']);
 
         return response()->json(['results' => $results]);
     }
@@ -132,7 +190,48 @@ class AccountController extends Controller
             ->get(['id', 'code', 'name', 'party_type', 'is_cash_bank'])
             ->map(fn ($a) => ['id' => $a->id, 'text' => $a->code.' – '.$a->name, 'party_type' => $a->party_type]);
 
-        return response()->json(['results' => $results]);
+        return response()->json(['results' => $this->partyHeadOptions($request, $term)->concat($results)->values()]);
+    }
+
+    /**
+     * "Per customer (auto)" heads of the company, and one "Per fund (auto)" head, pinned above the ledgers in the
+     * mapping rule pickers. The fund head is only offered for amount parts received in a fund account.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function partyHeadOptions(LedgerOptionsAccountRequest $request, string $term): Collection
+    {
+        if (! $request->boolean('with_party_heads') || $request->boolean('cash_bank') || ! $request->filled('company')) {
+            return collect();
+        }
+
+        $heads = AccPartyControlHead::with('group')
+            ->where('is_active', true)
+            ->whereHas('company', fn ($q) => $q->where('slug', $request->input('company')))
+            ->orderBy('id')
+            ->get();
+
+        $options = $heads->where('party_type', AccPartyControlHead::TYPE_CUSTOMER)
+            ->map(fn (AccPartyControlHead $head) => [
+                'id'         => $head->group_account_id,
+                'text'       => 'Per customer (auto) – '.AccPartyControlHead::ROLES[$head->role]['label'].' ('.$head->group->code.')',
+                'party_type' => $head->party_type,
+                'per_party'  => true,
+            ]);
+
+        $fundHead = $heads->firstWhere('party_type', AccPartyControlHead::TYPE_FUND);
+        if ($fundHead && $request->input('match') === 'chevron_account') {
+            $options->push([
+                'id'         => $fundHead->group_account_id,
+                'text'       => 'Per fund (auto) – Cash / Bank funds ('.$fundHead->group->code.')',
+                'party_type' => null,
+                'per_party'  => true,
+            ]);
+        }
+
+        return $options
+            ->filter(fn (array $option) => $term === '' || str_contains(strtolower($option['text']), strtolower($term)))
+            ->values();
     }
 
     /**

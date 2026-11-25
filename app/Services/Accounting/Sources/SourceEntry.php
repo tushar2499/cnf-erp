@@ -23,6 +23,7 @@ class SourceEntry
         public ?string $partyName,
         public string $narration,
         public ?string $updatedAt,
+        public string $companySlug = '',
     ) {}
 
     public function addPart(string $component, float|string|null $amount, string|int|null $matchKey = '', ?string $narration = null): self

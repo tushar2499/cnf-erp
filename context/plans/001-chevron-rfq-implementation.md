@@ -194,3 +194,14 @@ This enables buy/sell margin tracking per charge line — industry standard in C
 7. Delete RFQ → row removed from list
 8. `vendor/bin/pint --dirty --format agent` — no style errors
 9. `php artisan test --compact` — full suite green
+
+---
+
+## Progress checklist
+
+Ticks reflect what was verified in the repository on 2026-11-24.
+
+- [x] Migrations `chevron_rfqs` and `chevron_rfq_items` created (`2026_07_15_220123`, `2026_07_15_220124`)
+- [x] Chevron RFQ tables dropped and the feature rebuilt on NAS Freights (`2026_07_18_053009_*`). This plan is superseded
+- [ ] Chevron RFQ pages (`/chevron/cnf/rfqs`): not built; no longer planned
+- [ ] Charge lines (`chevron_rfq_charges`): not built; no longer planned

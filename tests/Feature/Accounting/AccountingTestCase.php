@@ -3,7 +3,10 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Chevron\ChevronAccount;
+use App\Models\Chevron\ChevronCustomer;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\Accounting\Sources\NasFreights;
@@ -86,6 +89,32 @@ abstract class AccountingTestCase extends TestCase
 
         (require database_path('migrations/2026_11_16_115343_create_acc_accounts_table.php'))->up();
         (require database_path('migrations/2026_11_16_120303_create_acc_vouchers_and_mappings_tables.php'))->up();
+        (require database_path('migrations/2026_11_24_142856_create_acc_party_ledgers_tables.php'))->up();
+        (require database_path('migrations/2026_11_24_150708_widen_next_serial_on_acc_party_control_heads.php'))->up();
+
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+
+        Schema::create('chevron_customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('customer_id')->nullable();
+            $table->string('id_prefix')->nullable();
+            $table->string('name');
+            $table->unsignedBigInteger('branch_id')->nullable();
+            foreach (['owner_name', 'address', 'phone', 'fax', 'mobile', 'email', 'sales_person', 'vat_id', 'identity_type', 'tin_bin_nid',
+                'contact_person_details', 'country', 'division', 'district', 'city', 'region', 'postal_code', 'pay_type', 'portal_password', 'taxscope'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->string('status')->default('Active');
+            foreach (['discount', 'commission', 'credit_limit', 'security_deposit', 'advance_balance'] as $column) {
+                $table->decimal($column, 15, 2)->default(0);
+            }
+            $table->integer('limit_days')->default(0);
+            $table->integer('maturity_days')->default(0);
+            $table->timestamps();
+        });
 
         $this->app->instance(SourceRegistry::class, new SourceRegistry([
             NasFreights\CustomerBillSource::class,
@@ -105,6 +134,7 @@ abstract class AccountingTestCase extends TestCase
             ['010201', 'Cash at Office', 3, 'asset', 'dr', '0102'], ['010202', 'Cash At Bank', 3, 'asset', 'dr', '0102'],
             ['010204', 'Accounts Receivable', 3, 'asset', 'dr', '0102'],
             ['02', 'Liability', 1, 'liability', 'cr', null], ['0201', 'Current Liabilities', 2, 'liability', 'cr', '02'],
+            ['020106', 'Advance Receipts Against Sales', 3, 'liability', 'cr', '0201'],
             ['020107', 'Vat Payable', 3, 'liability', 'cr', '0201'],
             ['03', 'Equity Capital', 1, 'equity', 'cr', null], ['0303', 'Owners Equity', 2, 'equity', 'cr', '03'],
             ['030302', 'Share Capital', 3, 'equity', 'cr', '0303'],
@@ -123,6 +153,7 @@ abstract class AccountingTestCase extends TestCase
             'cash'     => ['0102010001', 'Cash In Hand', '010201', 'asset', 'dr', ['is_cash_bank' => true]],
             'bank'     => ['0102020001', 'MBL Tejgaon', '010202', 'asset', 'dr', ['is_cash_bank' => true]],
             'ar'       => ['0102040000', 'Accounts Receivable', '010204', 'asset', 'dr', ['party_type' => 'customer']],
+            'advance'  => ['0201060000', 'Advance Receipts Against Sales', '020106', 'liability', 'cr', ['party_type' => 'customer']],
             'vat'      => ['0201070001', 'Vat Payable Acc', '020107', 'liability', 'cr', []],
             'capital'  => ['0303020001', 'Share Capital', '030302', 'equity', 'cr', []],
             'sales'    => ['0401010001', 'Sales A/c', '040101', 'income', 'cr', []],
@@ -158,6 +189,138 @@ abstract class AccountingTestCase extends TestCase
             'customer_name' => 'ABC Garments', 'bill_no' => 'CB-0001', 'amount_received' => 52500, 'payment_mode' => 'Bank Transfer',
             'created_at'    => '2026-10-09 10:00:00', 'updated_at' => '2026-10-09 10:00:00',
         ]);
+    }
+
+    protected function chevron(): Company
+    {
+        return Company::where('slug', 'chevron-lines')->firstOrFail();
+    }
+
+    /**
+     * Set the per-customer ledger heads for Chevron: Receivable under 010204, Advance under 020106.
+     *
+     * @return array<string, AccPartyControlHead> role => head
+     */
+    protected function partyHeads(int $receivableSerial = 1, int $advanceSerial = 1): array
+    {
+        $group = fn (string $code) => AccAccount::where('code', $code)->firstOrFail()->id;
+
+        return [
+            AccPartyControlHead::ROLE_RECEIVABLE => AccPartyControlHead::create([
+                'company_id'       => $this->chevron()->id, 'party_type' => 'customer', 'role' => AccPartyControlHead::ROLE_RECEIVABLE,
+                'group_account_id' => $group('010204'), 'next_serial' => $receivableSerial,
+            ]),
+            AccPartyControlHead::ROLE_ADVANCE => AccPartyControlHead::create([
+                'company_id'       => $this->chevron()->id, 'party_type' => 'customer', 'role' => AccPartyControlHead::ROLE_ADVANCE,
+                'group_account_id' => $group('020106'), 'next_serial' => $advanceSerial,
+            ]),
+        ];
+    }
+
+    protected function chevronCustomer(string $name = 'ABC Traders'): ChevronCustomer
+    {
+        return ChevronCustomer::create(['name' => $name]);
+    }
+
+    /**
+     * A customer saved without the observer, so it has no ledgers and no groups were set up for it.
+     */
+    protected function chevronCustomerWithoutLedger(string $name = 'ABC Traders'): ChevronCustomer
+    {
+        return ChevronCustomer::withoutEvents(fn () => $this->chevronCustomer($name));
+    }
+
+    /**
+     * The Chevron fund accounts table (Chevron → Settings → Accounts), with the columns the app reads.
+     */
+    protected function chevronAccountsTable(): void
+    {
+        Schema::create('chevron_accounts', function (Blueprint $table) {
+            $table->id();
+            $table->string('account_no')->unique();
+            $table->string('account_name');
+            $table->string('bank_name')->nullable();
+            $table->string('branch_name')->nullable();
+            $table->string('account_type')->default('Bank');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Set the fund ledger heads for Chevron: Cash funds under 010201, Bank funds under 010202.
+     *
+     * @return array<string, AccPartyControlHead> role => head
+     */
+    protected function fundHeads(int $cashSerial = 1, int $bankSerial = 1): array
+    {
+        $group = fn (string $code) => AccAccount::where('code', $code)->firstOrFail()->id;
+
+        return [
+            AccPartyControlHead::ROLE_CASH => AccPartyControlHead::create([
+                'company_id'       => $this->chevron()->id, 'party_type' => AccPartyControlHead::TYPE_FUND, 'role' => AccPartyControlHead::ROLE_CASH,
+                'group_account_id' => $group('010201'), 'next_serial' => $cashSerial,
+            ]),
+            AccPartyControlHead::ROLE_BANK => AccPartyControlHead::create([
+                'company_id'       => $this->chevron()->id, 'party_type' => AccPartyControlHead::TYPE_FUND, 'role' => AccPartyControlHead::ROLE_BANK,
+                'group_account_id' => $group('010202'), 'next_serial' => $bankSerial,
+            ]),
+        ];
+    }
+
+    /**
+     * A fund account saved without the observer, so it has no ledger and no heads were set up for it.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function chevronFundWithoutLedger(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): ChevronAccount
+    {
+        return ChevronAccount::withoutEvents(fn () => $this->chevronFund($type, $name, $overrides));
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function chevronFund(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): ChevronAccount
+    {
+        static $number = 1000;
+        $number++;
+
+        return ChevronAccount::create($overrides + [
+            'account_no'   => (string) $number, 'account_name' => $name, 'bank_name' => $type === 'Bank' ? 'Dutch Bangla Bank' : null,
+            'account_type' => $type,
+        ]);
+    }
+
+    /**
+     * An admin-area user who holds exactly the given permissions (no role tables are needed).
+     *
+     * @param  list<string>  $permissions
+     */
+    protected function userWith(array $permissions): User
+    {
+        $row = User::factory()->create();
+
+        $user = new class extends User
+        {
+            /** @var list<string> */
+            public array $granted = [];
+
+            public function hasPermission(string $permission): bool
+            {
+                return in_array($permission, $this->granted, true);
+            }
+
+            public function isAdmin(): bool
+            {
+                return true;
+            }
+        };
+        $user->setRawAttributes($row->getAttributes(), true);
+        $user->exists = true;
+        $user->granted = $permissions;
+
+        return $user;
     }
 
     protected function superUser(): User

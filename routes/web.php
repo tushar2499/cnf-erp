@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Admin\Accounting\AccountController as AccountingAccountController;
+use App\Http\Controllers\Admin\Accounting\FundLedgerController as AccountingFundLedgerController;
 use App\Http\Controllers\Admin\Accounting\MappingController as AccountingMappingController;
+use App\Http\Controllers\Admin\Accounting\PartyLedgerController as AccountingPartyLedgerController;
 use App\Http\Controllers\Admin\Accounting\PostingController as AccountingPostingController;
 use App\Http\Controllers\Admin\Accounting\ReportController as AccountingReportController;
 use App\Http\Controllers\Admin\Accounting\VoucherController as AccountingVoucherController;
@@ -141,8 +143,16 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
 
         Route::get('/mappings', [AccountingMappingController::class, 'index'])->name('mappings.index');
         Route::post('/mappings', [AccountingMappingController::class, 'store'])->name('mappings.store');
+        Route::post('/mappings/party-heads', [AccountingMappingController::class, 'savePartyHeads'])->name('mappings.party-heads.save');
+        Route::get('/mappings/fund-ledgers/options', [AccountingMappingController::class, 'fundLedgerOptions'])->name('mappings.fund-ledgers.options');
+        Route::post('/mappings/fund-ledgers/{fund}', [AccountingMappingController::class, 'saveFundLedger'])->name('mappings.fund-ledgers.save');
         Route::put('/mappings/{mapping}', [AccountingMappingController::class, 'update'])->name('mappings.update');
         Route::delete('/mappings/{mapping}', [AccountingMappingController::class, 'destroy'])->name('mappings.destroy');
+
+        Route::get('/fund-ledgers', [AccountingFundLedgerController::class, 'index'])->name('fund-ledgers.index');
+
+        Route::get('/party-ledgers', [AccountingPartyLedgerController::class, 'index'])->name('party-ledgers.index');
+        Route::get('/party-ledgers/{ledger}/customer', [AccountingPartyLedgerController::class, 'customer'])->name('party-ledgers.customer');
 
         Route::get('/posting', [AccountingPostingController::class, 'index'])->name('posting.index');
         Route::get('/posting/entries', [AccountingPostingController::class, 'entries'])->name('posting.entries');

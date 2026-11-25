@@ -3,6 +3,7 @@
 namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccPartyControlHead;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -54,6 +55,9 @@ class ChartOfAccountImporter
 
     private int $partyLedgersCollapsed = 0;
 
+    /** @var list<string>|null Codes of the groups whose customers have their own ledgers (party control heads). */
+    private ?array $ownLedgerGroupCodes = null;
+
     private int $skippedMasterRows = 0;
 
     /**
@@ -64,6 +68,7 @@ class ChartOfAccountImporter
         $this->accounts = [];
         $this->issues = [];
         $this->partyLedgersCollapsed = 0;
+        $this->ownLedgerGroupCodes = null;
         $this->skippedMasterRows = 0;
 
         [$sheet, $columns] = $this->locateSheet($path);
@@ -218,6 +223,12 @@ class ChartOfAccountImporter
 
         if (isset(self::PARTY_GROUPS[$parentCode])) {
             $this->partyLedgersCollapsed++;
+
+            // A group whose customers have their own ledgers must not get the shared control ledger back.
+            if ($this->groupHasOwnPartyLedgers($parentCode)) {
+                return;
+            }
+
             $this->registerLedger($row, [$parentCode.'0000', $levels[3][1]], $parentCode, $type, $nature, self::PARTY_GROUPS[$parentCode]);
 
             return;
@@ -288,6 +299,17 @@ class ChartOfAccountImporter
     /**
      * @param  array{0: string, 1: string}  $codeName
      */
+    private function groupHasOwnPartyLedgers(string $groupCode): bool
+    {
+        $this->ownLedgerGroupCodes ??= AccPartyControlHead::with('group')
+            ->where('is_active', true)
+            ->get()
+            ->map(fn (AccPartyControlHead $head) => $head->group->code)
+            ->all();
+
+        return in_array($groupCode, $this->ownLedgerGroupCodes, true);
+    }
+
     private function registerLedger(int $row, array $codeName, string $parentCode, string $type, string $nature, ?string $partyType): void
     {
         [$code, $name] = $codeName;

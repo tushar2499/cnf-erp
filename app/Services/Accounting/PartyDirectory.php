@@ -45,6 +45,16 @@ class PartyDirectory
     }
 
     /**
+     * Table and name column holding a company's parties of one type.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public function source(string $companySlug, string $type): ?array
+    {
+        return self::TABLES[$companySlug][$type] ?? null;
+    }
+
+    /**
      * @return list<array{id: int, text: string}>
      */
     public function search(string $companySlug, string $type, string $term = ''): array

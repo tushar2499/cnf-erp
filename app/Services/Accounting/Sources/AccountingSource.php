@@ -46,6 +46,7 @@ abstract class AccountingSource
             partyName: $partyName,
             narration: $narration,
             updatedAt: $row->updated_at ?? null,
+            companySlug: $this->companySlug(),
         );
     }
 

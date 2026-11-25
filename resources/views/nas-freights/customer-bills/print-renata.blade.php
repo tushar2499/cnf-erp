@@ -343,6 +343,7 @@
                 : ($item->booking?->delivery_date?->format('d/m/Y') ?? '—');
 
             return [
+                'job_no' => $item->booking?->job_no ?: '—',
                 'date' => $date,
                 'challan' => $bItem?->challan_no ?: '—',
                 'vehicle' => $item->item_code,
@@ -461,21 +462,23 @@
             <thead>
                 <tr>
                     <th style="width:3%">SI</th>
-                    <th style="width:9%">Date</th>
-                    <th style="width:8%">Challan No</th>
+                    <th style="width:15.5%">Job No</th>
+                    <th style="width:8%">Date</th>
+                    <th style="width:6%">Challan No</th>
                     <th style="width:11%">Vehicle No</th>
-                    <th style="width:7%">Capacity (Ton)</th>
-                    <th style="width:12%">From</th>
-                    <th style="width:14%">To (Destination)</th>
-                    <th style="width:12%">Rate (BDT)</th>
-                    <th style="width:10%">VAT {{ $vatPct }}%</th>
-                    <th style="width:14%">Net Payable</th>
+                    <th style="width:6%">Capacity (Ton)</th>
+                    <th style="width:10%">From</th>
+                    <th style="width:12%">To (Destination)</th>
+                    <th style="width:9%">Rate (BDT)</th>
+                    <th style="width:8%">VAT {{ $vatPct }}%</th>
+                    <th style="width:11.5%">Net Payable</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($rows as $i => $row)
                     <tr class="item-row">
                         <td class="c">{{ $i + 1 }}</td>
+                        <td>{{ $row['job_no'] }}</td>
                         <td class="c">{{ $row['date'] }}</td>
                         <td>{{ $row['challan'] }}</td>
                         <td>{{ $row['vehicle'] }}</td>
@@ -634,7 +637,7 @@
 
             function buildFooterRow(pageNum, totalPages) {
                 var tr = document.createElement('tr');
-                tr.innerHTML = '<td colspan="10" style="border:none;padding:0">' +
+                tr.innerHTML = '<td colspan="11" style="border:none;padding:0">' +
                     '<div class="page-footer"><table><tr>' +
                     '<td style="width:35%"></td>' +
                     '<td style="width:30%;text-align:center">Page ' + pageNum + ' of ' + totalPages + '</td>' +

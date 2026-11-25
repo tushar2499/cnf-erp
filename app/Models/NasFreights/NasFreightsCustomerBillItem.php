@@ -18,6 +18,17 @@ class NasFreightsCustomerBillItem extends Model
         'line_amount',
     ];
 
+    /**
+     * Row amount before VAT (price base + AIT)
+     *
+     * `line_amount` already includes the row's VAT, so print formats that list VAT
+     * separately in their summary must foot rows on this figure instead.
+     */
+    public function getNetAmountAttribute(): float
+    {
+        return round((float) $this->line_amount - (float) $this->vat_amount, 2);
+    }
+
     public function bill()
     {
         return $this->belongsTo(NasFreightsCustomerBill::class, 'bill_id');

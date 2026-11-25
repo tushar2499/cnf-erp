@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Admin\Accounting\Account;
 
+use App\Models\Accounting\AccAccount;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class OptionsAccountRequest extends FormRequest
 {
@@ -15,7 +17,13 @@ class OptionsAccountRequest extends FormRequest
 
     public function rules(): array
     {
-        return [];
+        return [
+            'q'       => ['nullable', 'string', 'max:100'],
+            'level'   => ['nullable', 'integer', 'between:1,3'],
+            'type'    => ['nullable', Rule::in(AccAccount::TYPES)],
+            'types'   => ['nullable', 'array'],
+            'types.*' => [Rule::in(AccAccount::TYPES)],
+        ];
     }
 
     protected function failedAuthorization(): void

@@ -322,7 +322,7 @@ class CustomerBillController extends Controller
         $totalWeight = $allProducts->sum('net_weight');
         $weightUnit = $allProducts->first()?->weight_unit ?? '';
 
-        $subTotal = $customerBill->items->sum('line_amount');
+        $subTotal = $customerBill->items->sum('net_amount');
         $totalDem = $customerBill->items->sum('demurrage_amount');
         $totalDemDays = $customerBill->items->sum('demurrage_day');
         $tdsAmt = (float) ($customerBill->tds_amount ?? 0);
@@ -377,7 +377,8 @@ class CustomerBillController extends Controller
                     : null);
             $demDays = (float) ($item->demurrage_day ?? 0);
             $demAmt = (float) ($item->demurrage_amount ?? 0);
-            $rowTot = $item->line_amount + $demAmt;
+            $netAmt = $item->net_amount;
+            $rowTot = $netAmt + $demAmt;
             $capacity = $bItem?->capacity ?? '';
             $vehicle = NasFreightsVehicle::where('vehicle_number', $item->item_code)->first();
             $vanType = $vehicle?->vehicle_type ?? '';
@@ -392,7 +393,7 @@ class CustomerBillController extends Controller
                 $capacity,
                 (float) $item->b_qty,
                 $item->location,
-                (float) $item->line_amount,
+                $netAmt,
                 $demDays,
                 $demAmt,
                 (float) $rowTot,

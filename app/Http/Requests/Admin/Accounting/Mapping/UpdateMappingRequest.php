@@ -20,8 +20,8 @@ class UpdateMappingRequest extends FormRequest
             'source_type'       => ['required', 'string', 'max:60'],
             'component'         => ['required', 'string', 'max:60'],
             'match_key'         => ['nullable', 'string', 'max:60'],
-            'debit_account_id'  => ['required', 'integer', Rule::exists('acc_accounts', 'id')->where('is_group', 0)],
-            'credit_account_id' => ['required', 'integer', 'different:debit_account_id', Rule::exists('acc_accounts', 'id')->where('is_group', 0)],
+            'debit_account_id'  => ['required', 'integer', Rule::exists('acc_accounts', 'id')],
+            'credit_account_id' => ['required', 'integer', 'different:debit_account_id', Rule::exists('acc_accounts', 'id')],
             'is_active'         => ['boolean'],
         ];
     }

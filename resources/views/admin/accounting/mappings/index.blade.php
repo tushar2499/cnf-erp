@@ -18,6 +18,11 @@
     $canCreate = auth()->user()->hasPermission('admin.accounting.mapping.create');
     $canEdit = auth()->user()->hasPermission('admin.accounting.mapping.edit');
     $canDelete = auth()->user()->hasPermission('admin.accounting.mapping.delete');
+    $groupKind = fn ($account) => $partyGroups[$account->id]['kind'] ?? 'customer';
+    $groupLabel = fn ($account) => $partyGroups[$account->id]['label'] ?? $account->name;
+    $headText = fn ($account) => $account->is_group
+        ? 'Per '.$groupKind($account).' (auto) – '.$groupLabel($account).' ('.$account->code.')'
+        : $account->code.' – '.$account->name;
 @endphp
 
 <div class="page-header">
@@ -43,6 +48,10 @@
 <div class="tab-content border border-top-0 rounded-bottom bg-white p-3">
     @foreach($companies as $i => $company)
         <div class="tab-pane fade {{ $i === 0 ? 'show active' : '' }}" id="tab-{{ $company->slug }}" role="tabpanel">
+            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'customer', 'company' => $company, 'overview' => $partyOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['customer'], 'canEdit' => $canEdit])
+            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'fund', 'company' => $company, 'overview' => $fundOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund'], 'canEdit' => $canEdit])
+            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'fund_contra', 'company' => $company, 'overview' => $contraOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund_contra'], 'canEdit' => $canEdit])
+
             @foreach($sources->where('company', $company->slug) as $source)
                 @php $rules = $mappings[$source['key']] ?? collect(); @endphp
                 <div class="card source-card mb-3">
@@ -78,16 +87,28 @@
                                                     —
                                                 @endif
                                             </td>
-                                            <td class="dr">{{ $rule->debitAccount->code }} – {{ $rule->debitAccount->name }}</td>
-                                            <td class="cr">{{ $rule->creditAccount->code }} – {{ $rule->creditAccount->name }}</td>
+                                            <td class="dr">
+                                                @if($rule->debitAccount->is_group)
+                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupKind($rule->debitAccount) === 'fund' ? 'fa-building-columns' : 'fa-users' }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->debitAccount) }}</span>{{ $groupLabel($rule->debitAccount) }}
+                                                @else
+                                                    {{ $rule->debitAccount->code }} – {{ $rule->debitAccount->name }}
+                                                @endif
+                                            </td>
+                                            <td class="cr">
+                                                @if($rule->creditAccount->is_group)
+                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupKind($rule->creditAccount) === 'fund' ? 'fa-building-columns' : 'fa-users' }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->creditAccount) }}</span>{{ $groupLabel($rule->creditAccount) }}
+                                                @else
+                                                    {{ $rule->creditAccount->code }} – {{ $rule->creditAccount->name }}
+                                                @endif
+                                            </td>
                                             <td class="text-center">{!! $rule->is_active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Off</span>' !!}</td>
                                             <td class="text-center text-nowrap">
                                                 @if($canEdit)
                                                     <button class="btn btn-sm btn-outline-secondary btn-edit" title="Edit"
                                                         data-id="{{ $rule->id }}" data-source="{{ $rule->source_type }}" data-component="{{ $rule->component }}"
                                                         data-match="{{ $rule->match_key }}" data-active="{{ (int) $rule->is_active }}"
-                                                        data-debit-id="{{ $rule->debit_account_id }}" data-debit-text="{{ $rule->debitAccount->code }} – {{ $rule->debitAccount->name }}"
-                                                        data-credit-id="{{ $rule->credit_account_id }}" data-credit-text="{{ $rule->creditAccount->code }} – {{ $rule->creditAccount->name }}">
+                                                        data-debit-id="{{ $rule->debit_account_id }}" data-debit-text="{{ $headText($rule->debitAccount) }}"
+                                                        data-credit-id="{{ $rule->credit_account_id }}" data-credit-text="{{ $headText($rule->creditAccount) }}">
                                                         <i class="fa fa-edit"></i>
                                                     </button>
                                                 @endif
@@ -120,6 +141,8 @@
     @endforeach
 </div>
 
+@includeWhen($partyOverview->isNotEmpty(), 'admin.accounting.mappings.partials.party-heads-script')
+
 {{-- Rule modal --}}
 <div class="modal fade" id="mappingModal" tabindex="-1" aria-labelledby="mappingModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -148,10 +171,12 @@
                         <div class="col-md-6">
                             <label class="form-label" for="debitAccount">Debit head <span class="text-danger">*</span></label>
                             <select id="debitAccount" class="form-select account-select" style="width:100%"></select>
+                            <div class="form-text d-none" id="debitNote"><i class="fa me-1" aria-hidden="true"></i><span class="note-text"></span></div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label" for="creditAccount">Credit head <span class="text-danger">*</span></label>
                             <select id="creditAccount" class="form-select account-select" style="width:100%"></select>
+                            <div class="form-text d-none" id="creditNote"><i class="fa me-1" aria-hidden="true"></i><span class="note-text"></span></div>
                         </div>
                         <div class="col-12">
                             <div class="form-check form-switch">
@@ -185,10 +210,34 @@ $(function () {
         ajax: {
             url: '{{ route('admin.accounting.accounts.ledgers') }}',
             delay: 300,
-            data: function (params) { return { q: params.term }; },
+            data: function (params) {
+                const source = sources[$('#sourceKey').val()];
+                const component = source ? source.components[$('#component').val()] : null;
+                return { q: params.term, company: source ? source.company : '', with_party_heads: 1, match: component && component.match ? component.match : '' };
+            },
             processResults: function (data) { return data; },
         },
     });
+
+    const partyNotes = [
+        { prefix: 'Per customer (auto)', icon: 'fa-users', text: "Posts to each customer's own ledger." },
+        { prefix: 'Per fund (auto)', icon: 'fa-building-columns', text: "Posts to the ledger of the account the money was received in." },
+    ];
+
+    function togglePartyNotes() {
+        ['debit', 'credit'].forEach(function (side) {
+            const label = $('#' + side + 'Account option:selected').text();
+            const note = partyNotes.find(function (n) { return label.indexOf(n.prefix) === 0; });
+            const $note = $('#' + side + 'Note');
+            $note.toggleClass('d-none', !note);
+            if (note) {
+                $note.find('i').attr('class', 'fa ' + note.icon + ' me-1');
+                $note.find('.note-text').text(note.text);
+            }
+        });
+    }
+
+    $('#debitAccount, #creditAccount').on('change', togglePartyNotes);
 
     function setSelect($el, id, text) {
         $el.empty();

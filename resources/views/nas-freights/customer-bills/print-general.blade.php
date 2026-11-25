@@ -267,7 +267,7 @@
         $lcNo = $firstBooking?->lc_no ?? '';
         $invoiceNo = $firstBooking?->invoice_no ?? '';
 
-        $subTotal = $customerBill->items->sum('line_amount');
+        $subTotal = $customerBill->items->sum('net_amount');
         $totalDem = $customerBill->items->sum('demurrage_amount');
         $totalDemDays = $customerBill->items->sum('demurrage_day');
         $tdsAmt = (float) ($customerBill->tds_amount ?? 0);
@@ -423,7 +423,8 @@
                                 : null);
                         $demDays = (float) ($item->demurrage_day ?? 0);
                         $demAmt = (float) ($item->demurrage_amount ?? 0);
-                        $rowTot = $item->line_amount + $demAmt;
+                        $netAmt = $item->net_amount;
+                        $rowTot = $netAmt + $demAmt;
                         $capacity = $bItem?->capacity ?? '';
                         $vehicle = \App\Models\NasFreights\NasFreightsVehicle::where(
                             'vehicle_number',
@@ -443,7 +444,7 @@
                         <td class="c">{{ $capacity }}</td>
                         <td class="r">{{ number_format($item->b_qty, 2) }}</td>
                         <td>{{ $item->location }}</td>
-                        <td class="r">{{ number_format($item->line_amount, 2) }}</td>
+                        <td class="r">{{ number_format($netAmt, 2) }}</td>
                         <td class="c">{{ $demDays }}</td>
                         <td class="r">{{ number_format($demAmt, 2) }}</td>
                         <td class="r">{{ number_format($rowTot, 2) }}</td>

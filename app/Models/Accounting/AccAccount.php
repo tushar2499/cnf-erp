@@ -19,6 +19,13 @@ class AccAccount extends Model
 
     public const TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
 
+    /** Options of the "Flags" filter on the chart of accounts list. */
+    public const FLAG_FILTERS = [
+        'cash_bank' => 'Cash / Bank',
+        'customer'  => 'Customer control',
+        'supplier'  => 'Supplier control',
+    ];
+
     protected $fillable = [
         'parent_id', 'code', 'name', 'level', 'type', 'nature',
         'is_group', 'is_cash_bank', 'party_type', 'is_active', 'created_by',

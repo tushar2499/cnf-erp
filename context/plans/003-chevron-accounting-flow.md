@@ -1,5 +1,7 @@
 # Chevron Accounting Flow — Plan (not implemented)
 
+Related: [004-accounting-customer-party-ledgers.md](004-accounting-customer-party-ledgers.md) replaces the single shared A/R (`0102040000`) and Advance (`0201060000`) ledgers used below with one ledger per customer. Section 6 items 1 and 2 are shared work.
+
 Status: PLAN ONLY. No code has been written for this. Source: whiteboard sketch of the Chevron job accounting flow, checked against the existing accounting module and live Chevron data (2026-11-23).
 
 Amounts below are illustrative (whiteboard 5 / 7 / 10 scaled to 5,000 / 7,000 / 10,000). Account codes, customer names, job numbers and expense head names are real.
@@ -123,3 +125,40 @@ Mapping rows needed (admin sets them once):
 3. Branch routing of cash: should Dhaka and Chattogram cash accounts be split now? That needs a branch-aware mapping.
 4. Bill posting status: Approved only (recommended), or Submitted too?
 5. Duty and AIT lines: which accounts should they hit?
+
+---
+
+## Progress checklist
+
+Tick a box only when the work is done and tested.
+
+Gaps (section 6):
+
+- [x] 1. Split money receipt into `received_advance` and `received_bill` (done in plan 004 phase 4; `advance_adjust` also added)
+- [x] 2. Post the bill `advance_amount` as `advance_adjust` (done in plan 004 phase 4)
+- [ ] 3. Add the `chevron.job_cost_transfer` source
+- [ ] 4. Post only Approved bills
+- [ ] 5. Status filter on money receipts
+- [ ] 6. Add `job_id` and `job_no` to voucher lines
+- [ ] 7. Add bill `submitted_date`
+- [ ] 8. Create the real bank rows and map each
+- [ ] 9. Import and export split on bill mappings
+- [ ] 10. Delete test data (2 junk mappings, voucher `JV-2026-00001`)
+- [ ] 11. Branch filter in `ReportService`
+- [ ] 12. Decide the accounts for `less_customs_duty_tax` and `income_tax_cnf_com`
+
+Rollout (section 8):
+
+- [ ] Step 1: clean test data, set up bank rows and mappings
+- [ ] Step 2: post expenses, then advances, then bills
+- [ ] Step 3: add the cost transfer
+- [ ] Step 4: add job dimension and ageing
+- [ ] Step 5: tie-out against Demo A and Demo B
+
+Open decisions (section 9):
+
+- [ ] 1. Credit side of step 1: Cash In Advance or A/P
+- [ ] 2. Step 3 trigger: bill date or job close
+- [ ] 3. Branch routing of cash
+- [ ] 4. Bill posting status
+- [ ] 5. Duty and AIT accounts
