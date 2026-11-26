@@ -6,6 +6,7 @@ use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
 use App\Services\Accounting\Sources\MatchOptions;
 use App\Services\Accounting\Sources\SourceEntry;
@@ -14,14 +15,15 @@ use Illuminate\Support\Collection;
 /**
  * Turns a source entry's amount parts into proposed voucher lines using the transaction mappings.
  * A rule for the exact match key (expense head, payment mode...) wins over the part's default rule.
- * A rule head that is a party control group ("Per customer") becomes the document customer's own ledger.
+ * A rule head that is a party control group ("Per customer") becomes the document customer's own ledger;
+ * "Per fund" and "Per branch" heads become the ledger of the document's fund account or branch.
  */
 class MappingResolver
 {
     /** @var Collection<string, AccTransactionMapping>|null */
     private ?Collection $mappings = null;
 
-    /** @var Collection<string, AccPartyControlHead>|null company id|group id => head */
+    /** @var Collection<string, AccPartyControlHead>|null company id|group id|party type => head */
     private ?Collection $heads = null;
 
     /** @var Collection<string, AccPartyLedger>|null company id|party type|party id|role => link */
@@ -29,6 +31,9 @@ class MappingResolver
 
     /** @var Collection<string, int>|null */
     private ?Collection $companyIds = null;
+
+    /** @var Collection<int, string>|null branch id => name */
+    private ?Collection $branchNames = null;
 
     /**
      * @return array{lines: list<array<string, mixed>>, unmapped: list<array{component: string, match_key: string, amount: float, reason: ?string}>}
@@ -46,11 +51,13 @@ class MappingResolver
                 continue;
             }
 
-            $debitAccount = $this->ledgerFor($mapping->debitAccount, $entry, $part);
-            $creditAccount = $this->ledgerFor($mapping->creditAccount, $entry, $part);
+            $debitAccount = $this->ledgerFor($mapping->debitAccount, $mapping->debit_head_type, $entry, $part);
+            $creditAccount = $this->ledgerFor($mapping->creditAccount, $mapping->credit_head_type, $entry, $part);
             if (! $debitAccount || ! $creditAccount) {
-                $missing = $debitAccount ? $mapping->creditAccount : $mapping->debitAccount;
-                $unmapped[] = ['component' => $part['component'], 'match_key' => $part['match_key'], 'amount' => $part['amount'], 'reason' => $this->missingLedgerReason($missing, $entry, $part)];
+                [$missing, $headType] = $debitAccount
+                    ? [$mapping->creditAccount, $mapping->credit_head_type]
+                    : [$mapping->debitAccount, $mapping->debit_head_type];
+                $unmapped[] = ['component' => $part['component'], 'match_key' => $part['match_key'], 'amount' => $part['amount'], 'reason' => $this->missingLedgerReason($missing, $headType, $entry, $part)];
 
                 continue;
             }
@@ -88,18 +95,20 @@ class MappingResolver
 
     /**
      * A ledger stays as it is. A party control group becomes the document party's ledger for that group's role.
-     * A fund control group ("Per fund") becomes the ledger of the fund account the part was received in.
+     * A fund control group ("Per fund") becomes the ledger of the fund account the part was received in, and a
+     * branch control group ("Per branch") the ledger of the document's branch.
      *
+     * @param  ?string  $headType  which head of the group the rule means
      * @param  array{component: string, match_key: string, amount: float, narration: ?string}  $part
      */
-    private function ledgerFor(AccAccount $account, SourceEntry $entry, array $part): ?AccAccount
+    private function ledgerFor(AccAccount $account, ?string $headType, SourceEntry $entry, array $part): ?AccAccount
     {
         if (! $account->is_group) {
             return $account;
         }
 
         $companyId = $this->companyId($entry->companySlug);
-        $head = $this->heads()->get("{$companyId}|{$account->id}");
+        $head = $this->head($companyId, $account->id, $headType);
         if (! $head) {
             return null;
         }
@@ -108,11 +117,37 @@ class MappingResolver
             return $this->fundLedger($companyId, $part['match_key']);
         }
 
+        if ($head->party_type === AccPartyControlHead::TYPE_BRANCH) {
+            return $this->partyLedgers()->get("{$companyId}|{$head->party_type}|{$entry->branchId}|{$head->role}")?->account;
+        }
+
         if (! $entry->partyId || $entry->partyType !== $head->party_type) {
             return null;
         }
 
         return $this->partyLedgers()->get("{$companyId}|{$head->party_type}|{$entry->partyId}|{$head->role}")?->account;
+    }
+
+    /**
+     * The head a rule's group stands for. A rule without a head type is only clear while the group has a single head.
+     */
+    private function head(?int $companyId, int $groupId, ?string $headType): ?AccPartyControlHead
+    {
+        if ($headType) {
+            return $this->heads()->get("{$companyId}|{$groupId}|{$headType}");
+        }
+
+        $heads = $this->groupHeads($companyId, $groupId);
+
+        return $heads->count() === 1 ? $heads->first() : null;
+    }
+
+    /**
+     * @return Collection<string, AccPartyControlHead>
+     */
+    private function groupHeads(?int $companyId, int $groupId): Collection
+    {
+        return $this->heads()->filter(fn (AccPartyControlHead $head) => (int) $head->company_id === $companyId && (int) $head->group_account_id === $groupId);
     }
 
     /**
@@ -137,14 +172,26 @@ class MappingResolver
     /**
      * @param  array{component: string, match_key: string, amount: float, narration: ?string}  $part
      */
-    private function missingLedgerReason(AccAccount $head, SourceEntry $entry, array $part): string
+    private function missingLedgerReason(AccAccount $account, ?string $headType, SourceEntry $entry, array $part): string
     {
-        $isFund = $head->is_group && $this->heads()->get($this->companyId($entry->companySlug).'|'.$head->id)?->party_type === AccPartyControlHead::TYPE_FUND;
+        if ($account->is_group) {
+            $companyId = $this->companyId($entry->companySlug);
+            if (! $headType && $this->groupHeads($companyId, $account->id)->count() > 1) {
+                return "More than one kind of head uses {$account->code}; edit the rule and pick its \"Per ... (auto)\" head";
+            }
+            $headType = $this->head($companyId, $account->id, $headType)?->party_type;
+        }
 
-        if ($isFund) {
+        if ($headType === AccPartyControlHead::TYPE_FUND) {
             return $part['match_key'] === ''
                 ? 'The document has no fund account'
                 : 'Account '.MatchOptions::label('chevron_account', $part['match_key']).' has no ledger yet';
+        }
+
+        if ($headType === AccPartyControlHead::TYPE_BRANCH) {
+            return $entry->branchId
+                ? 'Branch '.($this->branchNames()->get($entry->branchId) ?? "#{$entry->branchId}").' has no parking ledger yet'
+                : 'The document has no branch';
         }
 
         return $entry->partyId
@@ -193,9 +240,11 @@ class MappingResolver
      */
     private function heads(): Collection
     {
+        // Only rule head types: a contra head can share any group and is never meant by a rule.
         return $this->heads ??= AccPartyControlHead::where('is_active', true)
+            ->whereIn('party_type', AccPartyControlHead::RULE_HEAD_TYPES)
             ->get()
-            ->keyBy(fn ($h) => "{$h->company_id}|{$h->group_account_id}");
+            ->keyBy(fn ($h) => "{$h->company_id}|{$h->group_account_id}|{$h->party_type}");
     }
 
     /**
@@ -206,6 +255,14 @@ class MappingResolver
         return $this->partyLedgers ??= AccPartyLedger::with('account')
             ->get()
             ->keyBy(fn ($l) => "{$l->company_id}|{$l->party_type}|{$l->party_id}|{$l->role}");
+    }
+
+    /**
+     * @return Collection<int, string>
+     */
+    private function branchNames(): Collection
+    {
+        return $this->branchNames ??= ChevronBranch::pluck('name', 'id');
     }
 
     private function companyId(string $slug): ?int

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Company;
 use App\Services\Accounting\PartyLedgerService;
 use Illuminate\Console\Command;
@@ -21,7 +22,8 @@ class SyncPartyLedgers extends Command
         $company = Company::where('slug', $this->argument('company'))->first();
         $partyType = (string) $this->option('party-type');
 
-        if (! $company || ! PartyLedgerService::isEnabled($company->slug, $partyType)) {
+        // Job cost ledgers have no party list to sync; they are set on the Transaction Mapping page.
+        if (! $company || $partyType === AccPartyControlHead::TYPE_JOB_COST || ! PartyLedgerService::isEnabled($company->slug, $partyType)) {
             $this->error('Party ledgers are not enabled for this company and party type.');
 
             return self::FAILURE;

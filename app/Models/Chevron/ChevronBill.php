@@ -2,16 +2,24 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccVoucher;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ChevronBill extends Model
 {
+    /** Billing money that is not earned yet, so it has no revenue voucher. */
+    public const TYPE_ADVANCE = 'Advance';
+
+    /** Key of this document in accounting. The bill list and the Posting screen use the same one. */
+    public const ACCOUNTING_SOURCE = 'chevron.bill';
+
     protected $fillable = [
         'bill_no', 'branch_id', 'bill_type', 'bill_date', 'delivery_date',
         'job_id', 'customer_id', 'job_no', 'party_name', 'party_address',
@@ -46,7 +54,51 @@ class ChevronBill extends Model
 
     public static function billTypes(): array
     {
-        return ['C&F', 'Transport', 'Advance', 'Others'];
+        return ['C&F', 'Transport', self::TYPE_ADVANCE, 'Others'];
+    }
+
+    /**
+     * The posted accounting voucher of this bill, whichever screen posted it.
+     */
+    public function postedVoucher(): HasOne
+    {
+        return $this->hasOne(AccVoucher::class, 'source_id')
+            ->where('source_type', self::ACCOUNTING_SOURCE)
+            ->posted();
+    }
+
+    /**
+     * Why the bill can no longer be changed, or null when it can.
+     */
+    public function lockReason(): ?string
+    {
+        return $this->postedVoucher
+            ? "Voucher {$this->postedVoucher->voucher_no} is posted. Cancel it in Accounting to change this bill."
+            : null;
+    }
+
+    public function isEditable(): bool
+    {
+        return $this->lockReason() === null;
+    }
+
+    /**
+     * lockReason() inside a transaction that is about to change the bill. It is a locking read, so a voucher committed
+     * after the transaction took its snapshot is still seen.
+     */
+    public function currentLockReason(): ?string
+    {
+        $this->setRelation('postedVoucher', $this->postedVoucher()->sharedLock()->first());
+
+        return $this->lockReason();
+    }
+
+    /**
+     * Whether posting is offered. The voucher preview still checks the customer, the amounts and the ledgers.
+     */
+    public function canBePosted(): bool
+    {
+        return ! $this->postedVoucher && $this->bill_type !== self::TYPE_ADVANCE && (float) $this->total_payable > 0;
     }
 
     public static function commissionOnOptions(): array
@@ -142,6 +194,7 @@ class ChevronBill extends Model
      */
     public function syncReceivedAmount(): void
     {
-        $this->update(['received_amount' => round((float) $this->allocations()->sum('amount'), 2)]);
+        // A collection does not change the bill itself. Keeping updated_at stops a posted bill from showing as changed.
+        static::withoutTimestamps(fn () => $this->update(['received_amount' => round((float) $this->allocations()->sum('amount'), 2)]));
     }
 }

@@ -85,6 +85,145 @@ class VoucherAndReportTest extends AccountingTestCase
         $this->assertSame(132500.0, $ledger['closing']);
     }
 
+    public function test_ledger_summarises_the_entries_that_the_period_leaves_out(): void
+    {
+        $this->sampleBooks();
+        $cancelled = $this->voucher('payment', '2026-10-20', [$this->line('rent', 999, 0), $this->line('bank', 0, 999)]);
+        app(VoucherService::class)->cancel($cancelled, 'Wrong amount', null);
+        $chevronId = Company::where('slug', 'chevron-lines')->value('id');
+        $reports = app(ReportService::class);
+
+        $outside = $reports->outsidePeriod($this->acc['bank'], $this->freights->id, '2026-10-06', '2026-10-12');
+
+        $this->assertSame(['count' => 1, 'first' => '2026-09-30', 'last' => '2026-09-30'], $outside['before']);
+        $this->assertSame(['count' => 1, 'first' => '2026-10-15', 'last' => '2026-10-15'], $outside['after']);
+        $this->assertSame(['count' => 0, 'first' => null, 'last' => null], $reports->outsidePeriod($this->acc['bank'], $chevronId, '2026-10-06', '2026-10-12')['before']);
+        $this->assertSame(2, $reports->outsidePeriod($this->acc['ar'], null, '2026-10-12', '2026-10-31', 'customer', 7)['before']['count']);
+        $this->assertSame(0, $reports->outsidePeriod($this->acc['ar'], null, '2026-10-12', '2026-10-31', 'customer', 8)['before']['count']);
+    }
+
+    public function test_ledger_page_points_to_the_entries_outside_the_period(): void
+    {
+        $this->sampleBooks();
+        $user = $this->superUser();
+        $filters = ['company_id' => $this->freights->id, 'account_id' => $this->acc['bank']->id];
+        $url = fn (string $from, string $to) => route('admin.accounting.reports.ledger', $filters + ['from' => $from, 'to' => $to]);
+        $link = fn (string $from, string $to) => 'href="'.e($url($from, $to)).'"';
+
+        $this->actingAs($user)->get($url('2026-11-01', '2026-11-25'))->assertOk()
+            ->assertSee('0102020001 – MBL Tejgaon (Cash At Bank)')
+            ->assertSee('No entries in this period.')
+            ->assertSee('Before 01-11-2026:')
+            ->assertSee('3 entries')
+            ->assertSee($link('2026-09-30', '2026-11-25'), false);
+
+        $this->actingAs($user)->get($url('2026-09-01', '2026-10-06'))->assertOk()
+            ->assertSee('After 06-10-2026:')
+            ->assertSee('not listed and not in any balance')
+            ->assertSee($link('2026-09-01', '2026-10-15'), false);
+
+        $this->actingAs($user)->get($url('2026-09-01', '2026-10-31'))->assertOk()
+            ->assertDontSee('Show all entries')
+            ->assertDontSee('No entries in this period.');
+    }
+
+    public function test_entries_lists_voucher_by_voucher_in_date_order_with_total_debit_and_credit(): void
+    {
+        $this->sampleBooks();
+        // Entered last but dated first, so date order must beat entry order.
+        $this->voucher('journal', '2026-10-07', [$this->line('rent', 10, 0), $this->line('capital', 0, 10)]);
+        $cancelled = $this->voucher('payment', '2026-10-20', [$this->line('rent', 999, 0), $this->line('bank', 0, 999)]);
+        app(VoucherService::class)->cancel($cancelled, 'Wrong amount', null);
+        $reports = app(ReportService::class);
+        $figures = fn (array $entries) => array_map(
+            fn (array $row) => [$row['code'], $row['voucher_no'], $row['debit'], $row['credit']], $entries['rows']);
+
+        $entries = $reports->entries($this->freights->id, '2026-10-06', '2026-10-31');
+
+        $this->assertSame([
+            ['0502030042', 'JV-2026-00003', 10.0, 0.0],
+            ['0303020001', 'JV-2026-00003', 0.0, 10.0],
+            ['0102020001', 'RV-2026-00001', 52500.0, 0.0],
+            ['0102040000', 'RV-2026-00001', 0.0, 52500.0],
+            ['0502030042', 'PV-2026-00001', 20000.0, 0.0],
+            ['0102020001', 'PV-2026-00001', 0.0, 20000.0],
+        ], $figures($entries));
+        $this->assertSame(72510.0, $entries['total_debit']);
+        $this->assertSame(72510.0, $entries['total_credit']);
+        $this->assertSame(
+            ['receipt', 'MBL Tejgaon', 'Test', 'Accounts Receivable'],
+            [$entries['rows'][2]['voucher_type'], $entries['rows'][2]['account'], $entries['rows'][2]['narration'], $entries['rows'][2]['particulars']],
+        );
+
+        $customer = $reports->entries(null, '2026-10-01', '2026-10-31', 'customer', 7);
+        $this->assertSame(['0102040000', '0102040000'], array_column($customer['rows'], 'code'));
+        $this->assertSame([], $reports->entries($this->freights->id, '2026-11-01', '2026-11-25')['rows']);
+        $this->assertSame(5, $reports->outsidePeriod(null, $this->freights->id, '2026-10-06', '2026-10-31')['before']['count']);
+    }
+
+    public function test_ledger_page_without_an_account_shows_one_list_with_totals_only(): void
+    {
+        $this->travelTo('2026-11-25 12:00:00');
+        $this->sampleBooks();
+        $user = $this->superUser();
+        $url = fn (array $params) => route('admin.accounting.reports.ledger', $params);
+        $company = ['company_id' => $this->freights->id];
+        $period = $company + ['from' => '2026-10-01', 'to' => '2026-10-31'];
+        $drillDown = $company + ['account_id' => $this->acc['bank']->id, 'from' => '2026-10-01', 'to' => '2026-10-31'];
+
+        // From and To default to today.
+        $this->actingAs($user)->get($url([]))->assertOk()
+            ->assertSee('Ledger — All accounts')
+            ->assertSee('name="from" id="from" class="form-control form-control-sm" value="2026-11-25"', false)
+            ->assertSee('name="to" id="to" class="form-control form-control-sm" value="2026-11-25"', false);
+
+        $this->actingAs($user)->get($url($period))->assertOk()
+            ->assertSeeInOrder(['>SL</th>', '>Date</th>', '>Voucher Type</th>', '>Code</th>', '>Account</th>',
+                '>Narration</th>', '>Particulars</th>', '>Debit</th>', '>Credit</th>'], false)
+            ->assertSeeInOrder([
+                '0102040000', '0401010001', '0201070001', // JV of 05-10
+                '0102020001', '0102040000',               // RV of 09-10
+                '0502030042', '0102020001',               // PV of 15-10
+                'Total', '125,000.00',
+            ])
+            ->assertSee('aria-label="Receipt voucher RV-2026-00001"', false)
+            ->assertSee('href="'.e($url($drillDown)).'"', false)
+            ->assertDontSee('Opening balance')
+            ->assertDontSee('Closing balance')
+            ->assertDontSee('>Balance</th>', false)
+            ->assertDontSee('>Party</th>', false)
+            ->assertDontSee('Show all entries');
+
+        // A chosen account keeps its statement with balances.
+        $this->actingAs($user)->get($url($drillDown))->assertOk()
+            ->assertSee('Opening balance')
+            ->assertSee('132,500.00 Dr');
+
+        $this->actingAs($user)->get($url($period + ['party_type' => 'customer', 'party_id' => 7]))->assertOk()
+            ->assertSee('<option value="7" selected>ABC Garments</option>', false)
+            ->assertSee('party_id=7&amp;account_id='.$this->acc['ar']->id, false)
+            ->assertDontSee('0102020001 – MBL Tejgaon');
+
+        $this->actingAs($user)->get($url(['company_id' => $this->freights->id, 'from' => '2026-11-01', 'to' => '2026-11-25']))->assertOk()
+            ->assertSee('No entries in this period.')
+            ->assertSee('not listed')
+            ->assertDontSee('<td colspan="7">Total</td>', false)
+            ->assertSee('href="'.e($url(['company_id' => $this->freights->id, 'from' => '2026-09-30', 'to' => '2026-11-25'])).'"', false);
+    }
+
+    public function test_report_account_picker_names_the_group_and_lists_inactive_ledgers(): void
+    {
+        $user = $this->superUser();
+        $this->acc['rent']->update(['is_active' => false]);
+        $search = fn (array $params) => $this->actingAs($user)
+            ->getJson(route('admin.accounting.accounts.ledgers', $params))->assertOk();
+
+        $search(['q' => 'Office Rent'])->assertJsonCount(0, 'results');
+        $search(['q' => 'Office Rent', 'report' => 1])
+            ->assertJsonPath('results.0.text', '0502030042 – Office Rent (Administrative Expenses) [inactive]');
+        $search(['q' => 'MBL'])->assertJsonPath('results.0.text', '0102020001 – MBL Tejgaon');
+    }
+
     public function test_party_ledger_filters_by_customer(): void
     {
         $this->sampleBooks();
@@ -196,6 +335,24 @@ class VoucherAndReportTest extends AccountingTestCase
         $this->map('freights.money_receipt', 'received', 'cash', 'ar', 'Cash');
         $this->actingAs($user)->get(route('admin.accounting.mappings.index'))->assertOk()
             ->assertSee('Local Logistics — Money Receipt')->assertSee('0102010001 – Cash In Hand')->assertSee('No rule yet');
+    }
+
+    public function test_voucher_list_shows_latest_entry_first_unless_a_column_is_sorted(): void
+    {
+        $user = $this->superUser();
+        $lines = [$this->line('bank', 100, 0), $this->line('capital', 0, 100)];
+        foreach (['2026-10-20', '2026-10-01', '2026-10-10'] as $date) {
+            $this->voucher('journal', $date, $lines);
+        }
+        $dates = fn (array $params): array => $this->actingAs($user)
+            ->getJson(route('admin.accounting.vouchers.index', $params + ['draw' => 1]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->json('data.*.voucher_date');
+
+        $this->assertSame(['10-10-2026', '01-10-2026', '20-10-2026'], $dates([]));
+        $this->assertSame(['01-10-2026', '10-10-2026', '20-10-2026'], $dates([
+            'columns' => [['data' => 'voucher_date', 'name' => 'voucher_date', 'orderable' => 'true']],
+            'order'   => [['column' => 0, 'dir' => 'asc']],
+        ]));
     }
 
     public function test_mapping_rules_are_validated(): void

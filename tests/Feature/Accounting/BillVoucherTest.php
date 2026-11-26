@@ -1,0 +1,984 @@
+<?php
+
+namespace Tests\Feature\Accounting;
+
+use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccPartyLedger;
+use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Accounting\AccVoucher;
+use App\Models\Accounting\AccVoucherLine;
+use App\Models\Chevron\ChevronAccount;
+use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronBranch;
+use App\Models\Chevron\ChevronCustomer;
+use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Chevron\ChevronMoneyReceipt;
+use App\Services\Accounting\JobCostLedgerService;
+use App\Services\Accounting\PostingService;
+use App\Services\Accounting\Sources\Chevron;
+use App\Services\Accounting\Sources\SourceRegistry;
+use App\Services\Accounting\VoucherService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+
+class BillVoucherTest extends AccountingTestCase
+{
+    private const PERMISSIONS = [
+        'cnf.bill.list', 'cnf.bill.create', 'cnf.bill.edit', 'cnf.bill.delete', 'cnf.bill.print', 'cnf.bill.post-voucher',
+    ];
+
+    private ChevronBranch $office;
+
+    private ChevronBranch $port;
+
+    private ChevronCustomer $customer;
+
+    private ChevronAccount $cash;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->chevronAccountsTable();
+        $this->billTables();
+        $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\BillSource::class]));
+
+        AccAccount::create([
+            'code'     => '010210', 'name' => 'Job In Work in Process', 'level' => 3, 'type' => 'asset', 'nature' => 'dr',
+            'is_group' => true, 'parent_id' => $this->group('0102'),
+        ]);
+
+        AccPartyControlHead::create([
+            'company_id'       => $this->chevron()->id, 'party_type' => AccPartyControlHead::TYPE_BRANCH, 'role' => AccPartyControlHead::ROLE_PARKING,
+            'group_account_id' => $this->group('010210'), 'next_serial' => 1,
+        ]);
+        $this->office = ChevronBranch::create(['name' => 'Head Office']);
+        $this->port = ChevronBranch::create(['name' => 'Chittagong']);
+        $this->partyHeads();
+        $this->fundHeads();
+        $this->customer = $this->chevronCustomer('ABC Traders');
+        $this->cash = $this->chevronFund('Cash', 'Petty Cash');
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'customer_id' => $this->customer->id]);
+
+        app(JobCostLedgerService::class)->save($this->chevron(), [
+            'wip'                  => ['group_account_id' => $this->group('010210')],
+            'coss_receiptable'     => ['group_account_id' => $this->group('050203')],
+            'coss_non_receiptable' => ['group_account_id' => $this->group('050203')],
+        ], null);
+    }
+
+    public function test_preview_shows_the_sale_and_the_advance_used_without_creating_anything(): void
+    {
+        $bill = $this->bill([25000], ['advance_amount' => 12930]);
+        $ledgers = AccAccount::count();
+
+        $response = $this->previewVoucher($bill)->assertOk()
+            ->assertJson(['problems' => [], 'doc_no' => 'BIL000001'])
+            ->assertJsonPath('details.4', ['label' => 'Bill amount', 'value' => '25,000.00'])
+            ->assertJsonPath('details.5', ['label' => 'Advance used', 'value' => '12,930.00'])
+            ->assertJsonPath('details.6', ['label' => 'Due', 'value' => '12,070.00']);
+
+        $this->assertSame(
+            [$this->receivableCode(), $this->salesCode(), $this->advanceCode(), $this->receivableCode()],
+            array_column($response->json('lines'), 'account_code'),
+        );
+        $this->assertEquals([25000, 0, 12930, 0], array_column($response->json('lines'), 'debit'));
+        $this->assertEquals([0, 25000, 0, 12930], array_column($response->json('lines'), 'credit'));
+        $this->assertSame(0, AccVoucher::count());
+        $this->assertSame($ledgers, AccAccount::count());
+    }
+
+    public function test_posting_creates_a_journal_voucher_from_the_bill(): void
+    {
+        $bill = $this->bill([20000, 5000], ['advance_amount' => 12930]);
+
+        $this->postVoucher($bill)->assertOk()->assertJsonPath('message', 'Voucher JV-2026-00001 posted for BIL000001.');
+
+        $voucher = AccVoucher::with('lines.account')->firstOrFail();
+        $this->assertSame('journal', $voucher->voucher_type);
+        $this->assertSame('2026-11-19', $voucher->voucher_date->toDateString());
+        $this->assertSame($this->office->id, (int) $voucher->branch_id);
+        $this->assertSame('chevron.bill', $voucher->source_type);
+        $this->assertSame("chevron.bill:{$bill->id}", $voucher->source_ref);
+        $this->assertSame($bill->id, (int) $voucher->source_id);
+        $this->assertSame('BIL000001', $voucher->source_doc_no);
+        $this->assertSame('C&F bill BIL000001 — job JOB-10 — ABC Traders', $voucher->narration);
+        $this->assertTrue($voucher->is_auto);
+        $this->assertEquals(37930, $voucher->total_amount);
+
+        // The customer is on its own ledgers and not on Sales.
+        foreach ($voucher->lines as $line) {
+            $isSales = $line->account->code === $this->salesCode();
+            $this->assertSame($isSales ? null : $this->customer->id, $line->party_id === null ? null : (int) $line->party_id);
+        }
+
+        // What is left receivable is the bill's due amount.
+        $receivable = $voucher->lines->filter(fn ($line) => $line->account->code === $this->receivableCode());
+        $this->assertEquals(12070, $receivable->sum('debit') - $receivable->sum('credit'));
+        $this->assertFalse($bill->fresh()->isEditable());
+    }
+
+    public function test_a_bill_without_advance_has_only_the_sale_and_includes_the_commission(): void
+    {
+        $bill = $this->bill([1000], ['commission_amount' => 250]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([[$this->receivableCode(), 1250.0, 0.0], [$this->salesCode(), 0.0, 1250.0]], $this->postedLines());
+    }
+
+    public function test_posting_needs_no_posting_rule_and_ignores_one(): void
+    {
+        $this->assertSame(0, AccTransactionMapping::count());
+        $this->map('chevron.bill', 'line', 'cash', 'capital');
+
+        $this->postVoucher($this->bill([500]))->assertOk();
+
+        $this->assertSame([$this->receivableCode(), $this->salesCode()], array_column($this->postedLines(), 0));
+    }
+
+    public function test_a_bill_that_cannot_be_posted_is_refused(): void
+    {
+        $cases = [
+            'A bill of type Advance cannot be posted, because it is not earned revenue yet.'                                                      => $this->bill([100], ['bill_type' => 'Advance']),
+            'A bill with a customs duty and tax or income tax deduction cannot be posted yet. The accounts for these deductions are not decided.' => $this->bill([100], ['income_tax_cnf_com' => 5]),
+            'No customer is linked to this bill. Link a customer to the job, then save the bill again.'                                           => $this->bill([100], ['customer_id' => null, 'job_id' => null]),
+            'This bill has no amount to post.'                                                                                                    => $this->bill([0]),
+            'Row 1: the amount is negative. Correct it before posting.'                                                                           => $this->bill([-50, 100]),
+            'The advance applied (200.00) is more than the bill amount (100.00).'                                                                 => $this->bill([100], ['advance_amount' => 200]),
+            'The charge rows add up to 100.00 but the sub total is 900.00. Open the bill, check the rows and save it again.'                      => $this->bill([100], ['sub_total' => 900]),
+            'The advance on this bill is not linked to a customer. Open the bill and save it again.'                                              => $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]),
+        ];
+
+        foreach ($cases as $message => $bill) {
+            $this->postVoucher($bill)->assertUnprocessable()->assertJsonPath('message', $message);
+        }
+
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_a_missing_sales_ledger_blocks_posting_and_creates_nothing(): void
+    {
+        AccPartyLedger::where('party_type', 'job_cost')->where('role', 'sales')->delete();
+        $bill = $this->bill([100]);
+        $ledgers = AccAccount::count();
+
+        $this->postVoucher($bill)->assertUnprocessable()->assertJsonPath(
+            'message',
+            'The Sales Accounts ledger is not set up. Set it up under Transaction Mapping → Company ledger heads.',
+        );
+
+        $this->assertSame($ledgers, AccAccount::count());
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_a_customer_without_ledgers_blocks_posting_and_creates_nothing(): void
+    {
+        $other = $this->chevronCustomerWithoutLedger('No Ledger Ltd');
+        $bill = $this->bill([100], ['customer_id' => $other->id, 'job_id' => null]);
+        $ledgers = AccAccount::count();
+
+        $this->postVoucher($bill)->assertUnprocessable();
+
+        $this->assertSame(
+            ['No Ledger Ltd has no Accounts Receivable ledger. Set it up under Transaction Mapping → Customer ledger heads.'],
+            $this->previewVoucher($bill)->json('problems'),
+        );
+        $this->assertSame($ledgers, AccAccount::count());
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_an_inactive_ledger_blocks_posting(): void
+    {
+        AccAccount::where('code', $this->salesCode())->update(['is_active' => false]);
+        $bill = $this->bill([100]);
+
+        $this->postVoucher($bill)->assertUnprocessable();
+
+        $this->assertStringContainsString('is inactive', $this->previewVoucher($bill)->json('problems.0'));
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_the_preview_warns_when_the_advance_used_is_not_posted_yet(): void
+    {
+        $bill = $this->bill([1000], ['advance_amount' => 400]);
+
+        $note = $this->previewVoucher($bill)->assertOk()->assertJsonPath('problems', [])->json('notes.0');
+        $this->assertStringContainsString('Only 0.00 of advance is posted', $note);
+
+        $advanceLedger = AccAccount::where('code', $this->advanceCode())->value('id');
+        app(VoucherService::class)->create([
+            'company_id' => $this->chevron()->id, 'voucher_type' => 'receipt', 'voucher_date' => '2026-11-01',
+            'lines'      => [
+                ['account_id' => $this->acc['cash']->id, 'debit' => 400],
+                ['account_id' => $advanceLedger, 'credit' => 400],
+            ],
+        ], null);
+
+        $this->previewVoucher($bill)->assertJsonPath('notes', ['Job JOB-10 has no approved expense cost, so no job cost is posted.']);
+    }
+
+    public function test_an_unposted_advance_receipt_is_posted_with_the_bill(): void
+    {
+        $receipt = $this->receipt([['Cash', $this->cash->id, 400]]);
+        $bill = $this->bill([1000], ['advance_amount' => 400]);
+
+        $this->previewVoucher($bill)->assertOk()
+            ->assertJsonPath('problems', [])
+            ->assertJsonPath('notes', [
+                'Posting this bill will also post Advance receipt(s) MR000001.',
+                'Job JOB-10 has no approved expense cost, so no job cost is posted.',
+            ]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertNotNull(AccVoucher::where('source_type', ChevronMoneyReceipt::ACCOUNTING_SOURCE)->where('source_id', $receipt->id)->first());
+        $this->assertSame(2, AccVoucher::posted()->count());
+        $this->assertEquals(0.0, $this->balance($this->advanceCode()));
+        $this->assertEquals(600.0, $this->balance($this->receivableCode()));
+    }
+
+    public function test_an_unpostable_advance_receipt_blocks_the_bill(): void
+    {
+        $this->receipt([['Cash', null, 400]]);
+        $bill = $this->bill([1000], ['advance_amount' => 400]);
+
+        $this->postVoucher($bill)->assertUnprocessable()->assertJsonPath(
+            'message',
+            'Receipt MR000001 cannot be posted with this bill: Payment row 1: select the account the money was received in.',
+        );
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_the_voucher_also_moves_the_job_cost_from_work_in_process_into_cost_of_service(): void
+    {
+        $this->expense(42523.80);
+        $this->expense(0, 50);
+        $bill = $this->bill([1000], ['advance_amount' => 1000]);
+        $vouchers = AccVoucher::count();
+        $codes = [
+            $this->receivableCode(), $this->salesCode(), $this->cossCode(), $this->cossNonCode(), $this->wipCode(),
+            $this->advanceCode(), $this->receivableCode(),
+        ];
+
+        $response = $this->previewVoucher($bill)->assertOk()
+            ->assertJsonPath('problems', [])
+            ->assertJsonPath('details.7', ['label' => 'Receiptable cost', 'value' => '42,523.80'])
+            ->assertJsonPath('details.8', ['label' => 'Non-receiptable cost', 'value' => '50.00']);
+
+        $this->assertSame($codes, array_column($response->json('lines'), 'account_code'));
+        $this->assertEquals([1000, 0, 42523.80, 50, 0, 1000, 0], array_column($response->json('lines'), 'debit'));
+        $this->assertEquals([0, 1000, 0, 0, 42573.80, 0, 1000], array_column($response->json('lines'), 'credit'));
+        $this->assertSame($vouchers, AccVoucher::count());
+
+        $this->postVoucher($bill)->assertOk();
+
+        $voucher = AccVoucher::posted()->with('lines.account')->where('source_type', ChevronBill::ACCOUNTING_SOURCE)->firstOrFail();
+        $this->assertEquals(44573.80, $voucher->total_amount);
+        $this->assertSame($codes, $voucher->lines->sortBy('sort_order')->map(fn ($line) => $line->account->code)->values()->all());
+        $this->assertSame(0.0, $this->balance($this->wipCode()), 'Work in Process of the job is empty again.');
+        $this->assertSame(42523.80, $this->balance($this->cossCode()));
+        $this->assertSame(50.0, $this->balance($this->cossNonCode()));
+        foreach ($voucher->lines as $line) {
+            $onCustomerLedger = in_array($line->account->code, [$this->receivableCode(), $this->advanceCode()], true);
+            $this->assertSame($onCustomerLedger ? $this->customer->id : null, $line->party_id === null ? null : (int) $line->party_id);
+        }
+    }
+
+    public function test_a_kind_of_cost_the_job_does_not_have_gets_no_line(): void
+    {
+        $this->expense(0, 300);
+
+        $this->postVoucher($this->bill([1000]))->assertOk();
+
+        $this->assertSame([
+            [$this->receivableCode(), 1000.0, 0.0], [$this->salesCode(), 0.0, 1000.0],
+            [$this->cossNonCode(), 300.0, 0.0], [$this->wipCode(), 0.0, 300.0],
+        ], $this->postedLines());
+    }
+
+    public function test_an_approved_expense_that_is_not_posted_is_posted_with_the_bill(): void
+    {
+        $this->expense(100);
+        $waiting = $this->expense(40, posted: false);
+        $this->expense(0, posted: false);
+        $bill = $this->bill([1000]);
+
+        $this->previewVoucher($bill)->assertOk()
+            ->assertJsonPath('problems', [])
+            ->assertJsonPath('notes', ['Posting this bill will also post approved expenses of job JOB-10: EXP000002.']);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertNotNull(AccVoucher::where('source_type', ChevronJobExpense::WIP_SOURCE)->where('source_id', $waiting)->first());
+        $this->assertSame(3, AccVoucher::posted()->count());
+        $this->assertSame(140.0, $this->balance($this->cossCode()));
+        $this->assertSame(0.0, $this->balance($this->wipCode()));
+    }
+
+    public function test_a_long_list_of_unposted_expenses_is_cut_short(): void
+    {
+        foreach (range(1, 12) as $ignored) {
+            $this->expense(10, posted: false);
+        }
+
+        $response = $this->previewVoucher($this->bill([1000]))->assertOk()->assertJsonPath('problems', []);
+        $note = $response->json('notes.0');
+
+        $this->assertStringContainsString('EXP000010 and 2 more.', $note);
+        $this->assertStringNotContainsString('EXP000011', $note);
+    }
+
+    public function test_expenses_that_are_not_approved_or_belong_to_another_branch_are_left_out_with_a_note(): void
+    {
+        $this->expense(100);
+        $this->expense(999, overrides: ['status' => 'Draft'], posted: false);
+        $this->expense(500, overrides: ['branch_id' => $this->port->id]);
+        $this->expense(600, overrides: ['branch_id' => $this->port->id], posted: false);
+        $this->expense(700, overrides: ['job_id' => 11]);
+
+        $response = $this->previewVoucher($this->bill([1000]))->assertOk()
+            ->assertJsonPath('problems', [])
+            ->assertJsonPath('notes', [
+                'Not counted, because not approved: 1 expense of this job.',
+                'Not counted, because of another branch: 2 approved expenses of this job.',
+            ]);
+
+        $this->assertEquals([1000, 0, 100, 0], array_column($response->json('lines'), 'debit'));
+    }
+
+    public function test_a_bill_with_no_job_or_no_cost_posts_the_sale_only(): void
+    {
+        $withoutJob = $this->bill([100], ['job_id' => null, 'job_no' => null]);
+        $this->previewVoucher($withoutJob)->assertJsonPath('notes', ['This bill has no job, so no job cost is posted.']);
+
+        // The cost ledgers are not needed when there is no cost.
+        AccPartyLedger::where('party_type', 'job_cost')->whereIn('role', ['wip', 'coss_receiptable', 'coss_non_receiptable'])->delete();
+        $withoutCost = $this->bill([100]);
+
+        $this->previewVoucher($withoutCost)->assertJsonPath('notes', ['Job JOB-10 has no approved expense cost, so no job cost is posted.']);
+        $this->postVoucher($withoutJob)->assertOk();
+        $this->postVoucher($withoutCost)->assertOk();
+        $this->assertEquals([100, 100], AccVoucher::pluck('total_amount')->all());
+    }
+
+    public function test_a_missing_cost_ledger_blocks_a_bill_that_has_cost(): void
+    {
+        $this->expense(100, 20);
+        $bill = $this->bill([1000]);
+        AccPartyLedger::where('party_type', 'job_cost')->whereIn('role', ['wip', 'coss_non_receiptable'])->delete();
+
+        $this->previewVoucher($bill)->assertJsonPath('problems', [
+            'The Cost of Service Non_Receiptable (COSS) ledger is not set up. Set it up under Transaction Mapping → Company ledger heads.',
+            'The Job In Work in Process ledger is not set up. Set it up under Transaction Mapping → Company ledger heads.',
+        ]);
+        $this->postVoucher($bill)->assertUnprocessable();
+        $this->assertSame(0, AccVoucher::where('source_type', ChevronBill::ACCOUNTING_SOURCE)->count());
+    }
+
+    public function test_a_second_bill_of_the_job_takes_only_the_cost_not_moved_yet(): void
+    {
+        $this->expense(100, 10);
+        $first = $this->bill([1000]);
+        $this->postVoucher($first)->assertOk();
+        $firstVoucher = $first->postedVoucher()->firstOrFail();
+        $second = $this->bill([500]);
+
+        $this->previewVoucher($second)->assertJsonPath('problems', [])
+            ->assertJsonPath('notes', ["The cost of job JOB-10 is already in Cost of Service ({$firstVoucher->voucher_no}), so it is not posted again."])
+            ->assertJsonCount(2, 'lines');
+
+        $this->expense(40);
+        $this->postVoucher($second)->assertOk();
+
+        $this->assertSame(140.0, $this->balance($this->cossCode()));
+        $this->assertSame(10.0, $this->balance($this->cossNonCode()));
+        $this->assertSame(0.0, $this->balance($this->wipCode()));
+
+        // Cancelling the first voucher releases the cost it moved, and only that.
+        app(VoucherService::class)->cancel($firstVoucher, 'Wrong date', null);
+
+        $this->previewVoucher($first->fresh())->assertJsonPath('details.7.value', '100.00')->assertJsonPath('details.8.value', '10.00');
+    }
+
+    public function test_cost_moved_by_a_job_cost_transfer_is_not_posted_again(): void
+    {
+        $this->expense(100);
+        $this->transferVoucher($this->ledgerCode('job_cost', 'coss_receiptable'), 30);
+        // A transfer rule may debit a ledger that is not on the card.
+        $this->map('chevron.job_cost_transfer', 'receiptable', 'rent', 'capital');
+        $this->transferVoucher($this->acc['rent']->code, 25);
+
+        $this->previewVoucher($this->bill([1000]))->assertJsonPath('details.7.value', '45.00');
+    }
+
+    public function test_the_bill_is_refused_when_more_cost_was_moved_than_work_in_process_holds(): void
+    {
+        $expense = $this->expense(100);
+        $first = $this->bill([1000]);
+        $this->postVoucher($first)->assertOk();
+        $firstVoucher = $first->postedVoucher()->firstOrFail();
+
+        app(VoucherService::class)->cancel(AccVoucher::posted()->where('source_type', ChevronJobExpense::WIP_SOURCE)->firstOrFail(), 'Wrong', null);
+        DB::table('chevron_job_expenses')->where('id', $expense)->update(['status' => 'Draft']);
+
+        $this->postVoucher($this->bill([500]))->assertUnprocessable()->assertJsonPath(
+            'message',
+            "More cost of job JOB-10 was moved to Cost of Service ({$firstVoucher->voucher_no}) than is now in Work in Process. Cancel that voucher, then post again.",
+        );
+    }
+
+    public function test_the_job_cost_transfer_offers_only_what_the_bill_voucher_left(): void
+    {
+        $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\JobCostTransferSource::class]));
+        $this->expense(100, 10);
+        $this->expense(500, overrides: ['branch_id' => $this->port->id]);
+        $this->postVoucher($this->bill([1000]))->assertOk();
+        $entries = fn () => collect(app(PostingService::class)
+            ->entries($this->chevron(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30')))
+            ->pluck('amount', 'ref')->all();
+
+        $this->assertSame(["chevron.job_cost_transfer:10-{$this->port->id}" => 500.0], $entries());
+
+        $this->expense(40);
+
+        $this->assertSame(40.0, $entries()["chevron.job_cost_transfer:10-{$this->office->id}"]);
+    }
+
+    public function test_a_bill_cannot_be_posted_twice(): void
+    {
+        $bill = $this->bill([100]);
+        $this->postVoucher($bill)->assertOk();
+
+        $this->postVoucher($bill)->assertUnprocessable()->assertJsonPath('message', 'This bill is already posted as JV-2026-00001.');
+
+        $this->assertSame(1, AccVoucher::count());
+    }
+
+    public function test_cancelling_the_voucher_unlocks_the_bill_and_it_can_be_posted_again(): void
+    {
+        $bill = $this->bill([100]);
+        $this->postVoucher($bill)->assertOk();
+
+        app(VoucherService::class)->cancel(AccVoucher::firstOrFail(), 'Wrong amount', null);
+
+        $this->assertTrue($bill->fresh()->isEditable());
+        $this->postVoucher($bill)->assertOk();
+        $this->assertSame(1, AccVoucher::posted()->count());
+        $this->assertSame(2, AccVoucher::count());
+    }
+
+    public function test_the_posting_screen_sees_a_list_posted_bill_as_posted_even_after_money_is_collected(): void
+    {
+        $bill = $this->bill([100]);
+        $this->postVoucher($bill)->assertOk();
+        $status = fn () => app(PostingService::class)
+            ->entries($this->chevron(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'))[0]['status'];
+        $this->assertSame('posted', $status());
+
+        $this->travelTo(Carbon::parse('2026-11-29 10:00:00'));
+        DB::table('chevron_money_receipt_allocations')->insert(['receipt_id' => 1, 'bill_id' => $bill->id, 'amount' => 40]);
+        $bill->fresh()->syncReceivedAmount();
+
+        $this->assertEquals(40, $bill->fresh()->received_amount);
+        $this->assertSame('posted', $status());
+    }
+
+    public function test_a_posted_bill_cannot_be_edited_updated_or_deleted(): void
+    {
+        $bill = $this->bill([100]);
+        $this->postVoucher($bill)->assertOk();
+        $reason = 'Voucher JV-2026-00001 is posted. Cancel it in Accounting to change this bill.';
+
+        $this->asChevron()->get(route('chevron.cnf.bills.edit', $bill->id))->assertForbidden();
+        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $this->payload(999))
+            ->assertRedirect(route('chevron.cnf.bills.show', $bill->id))
+            ->assertSessionHas('error', $reason);
+        $this->asChevron()->deleteJson(route('chevron.cnf.bills.destroy', $bill->id))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', $reason);
+
+        $this->assertEquals(100, $bill->fresh()->sub_total);
+        $this->assertSame(1, $bill->items()->count());
+    }
+
+    public function test_an_unposted_bill_can_still_be_edited_and_deleted(): void
+    {
+        $bill = $this->bill([100]);
+
+        $this->asChevron()->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk();
+        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $this->payload(300))->assertSessionHasNoErrors();
+        $this->assertEquals(300, $bill->fresh()->sub_total);
+
+        $this->asChevron()->deleteJson(route('chevron.cnf.bills.destroy', $bill->id))->assertOk();
+        $this->assertNull($bill->fresh());
+    }
+
+    public function test_another_branchs_bill_is_not_found(): void
+    {
+        $bill = $this->bill([100], ['branch_id' => $this->port->id]);
+
+        $this->asChevron()->get(route('chevron.cnf.bills.show', $bill->id))->assertNotFound();
+        $this->asChevron()->get(route('chevron.cnf.bills.edit', $bill->id))->assertNotFound();
+        $this->asChevron()->get(route('chevron.cnf.bills.print', $bill->id))->assertNotFound();
+        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $this->payload(999))->assertNotFound();
+        $this->asChevron()->deleteJson(route('chevron.cnf.bills.destroy', $bill->id))->assertNotFound();
+        $this->previewVoucher($bill)->assertNotFound();
+        $this->postVoucher($bill)->assertNotFound();
+
+        $this->assertSame($this->port->id, (int) $bill->fresh()->branch_id);
+        $this->assertEquals(100, $bill->fresh()->sub_total);
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_posting_needs_its_own_permission(): void
+    {
+        $bill = $this->bill([100]);
+        $others = array_values(array_diff(self::PERMISSIONS, ['cnf.bill.post-voucher']));
+
+        $this->previewVoucher($bill, $others)->assertForbidden();
+        $this->postVoucher($bill, $others)->assertForbidden();
+
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_the_list_offers_posting_and_locks_a_posted_bill(): void
+    {
+        $posted = $this->bill([100]);
+        $open = $this->bill([100]);
+        $advance = $this->bill([100], ['bill_type' => 'Advance']);
+        $this->postVoucher($posted)->assertOk();
+
+        $rows = collect($this->listRows())->keyBy('bill_no');
+
+        $this->assertStringContainsString('btn-post-voucher', $rows[$open->bill_no]['action']);
+        $this->assertStringContainsString('Not posted', $rows[$open->bill_no]['voucher']);
+        $this->assertStringContainsString('/edit', $rows[$open->bill_no]['action']);
+
+        $this->assertStringNotContainsString('btn-post-voucher', $rows[$posted->bill_no]['action']);
+        $this->assertStringContainsString('JV-2026-00001', $rows[$posted->bill_no]['voucher']);
+        $this->assertStringContainsString('fa-lock', $rows[$posted->bill_no]['action']);
+        $this->assertStringContainsString('fa-eye', $rows[$posted->bill_no]['action']);
+        $this->assertStringNotContainsString('/edit', $rows[$posted->bill_no]['action']);
+        $this->assertStringNotContainsString('btn-delete', $rows[$posted->bill_no]['action']);
+
+        $this->assertStringNotContainsString('btn-post-voucher', $rows[$advance->bill_no]['action']);
+        $this->assertStringNotContainsString('Not posted', $rows[$advance->bill_no]['voucher']);
+
+        $without = collect($this->listRows(['cnf.bill.list']))->keyBy('bill_no');
+        $this->assertStringNotContainsString('btn-post-voucher', $without[$open->bill_no]['action']);
+    }
+
+    public function test_the_list_can_be_filtered_by_voucher_state_and_still_searched(): void
+    {
+        $posted = $this->bill([100]);
+        $this->bill([100]);
+        $this->bill([100], ['bill_type' => 'Advance']);
+        $this->postVoucher($posted)->assertOk();
+
+        $numbers = fn (string $voucher, string $global = '') => collect($this->listRows(query: [
+            'search'  => ['value' => $global],
+            'columns' => [
+                ['data' => 'bill_no', 'name' => 'bill_no', 'searchable' => 'true', 'search' => ['value' => '']],
+                ['data' => 'voucher', 'name' => 'voucher', 'searchable' => 'true', 'search' => ['value' => $voucher]],
+            ],
+        ]))->pluck('bill_no')->sort()->values()->all();
+
+        $this->assertSame(['BIL000001'], $numbers('posted'));
+        $this->assertSame(['BIL000002'], $numbers('unposted'));
+        $this->assertSame(['BIL000001', 'BIL000002', 'BIL000003'], $numbers(''));
+        $this->assertSame(['BIL000002'], $numbers('', 'BIL000002'));
+
+        $this->asChevron()->get(route('chevron.cnf.bills.index'))->assertOk()
+            ->assertSee('Filter by voucher')
+            ->assertSee('.btn-post-voucher', false);
+    }
+
+    public function test_the_view_page_offers_posting_and_then_shows_the_voucher_and_the_lock(): void
+    {
+        $bill = $this->bill([100]);
+        $url = route('chevron.cnf.bills.show', $bill->id);
+
+        $this->asChevron()->get($url)->assertOk()
+            ->assertSee('btn-post-voucher', false)
+            ->assertDontSee('Accounting Voucher');
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->asChevron()->get($url)->assertOk()
+            ->assertSee('Accounting Voucher')
+            ->assertSee('JV-2026-00001')
+            ->assertSee($this->salesCode())
+            ->assertSee('Cancel it in Accounting to change this bill.')
+            ->assertDontSee('btn-post-voucher', false)
+            ->assertDontSee(route('chevron.cnf.bills.edit', $bill->id), false);
+    }
+
+    public function test_saving_works_out_the_totals_from_the_rows(): void
+    {
+        $this->asChevron()->post(route('chevron.cnf.bills.store'), ['sub_total' => 999999] + $this->payload(750))
+            ->assertSessionHasNoErrors();
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(750, $bill->sub_total);
+        $this->assertEquals(750, $bill->total_payable);
+        $this->assertEquals(750, $bill->due_amount);
+
+        $this->postVoucher($bill)->assertOk();
+        $this->assertEquals(750, AccVoucher::firstOrFail()->total_amount);
+    }
+
+    public function test_negative_amounts_are_rejected_when_saving(): void
+    {
+        $payload = ['commission_amount' => -1, 'less_customs_duty_tax' => -2, 'income_tax_cnf_com' => -3] + $this->payload(-5);
+
+        $this->asChevron()->post(route('chevron.cnf.bills.store'), $payload)
+            ->assertSessionHasErrors(['rows.0.amount', 'commission_amount', 'less_customs_duty_tax', 'income_tax_cnf_com']);
+
+        $bill = $this->bill([100]);
+        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $payload)->assertSessionHasErrors(['rows.0.amount']);
+
+        $this->assertSame(1, ChevronBill::count());
+        $this->assertEquals(100, $bill->fresh()->sub_total);
+    }
+
+    private function group(string $code): int
+    {
+        return AccAccount::where('code', $code)->firstOrFail()->id;
+    }
+
+    /**
+     * A Head Office expense of the bill's job, posted into Work in Process unless told otherwise.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    private function expense(float $receiptable, float $nonReceiptable = 0, array $overrides = [], bool $posted = true): int
+    {
+        $number = DB::table('chevron_job_expenses')->count() + 1;
+        $id = DB::table('chevron_job_expenses')->insertGetId($overrides + [
+            'expense_no' => 'EXP'.str_pad((string) $number, 6, '0', STR_PAD_LEFT), 'branch_id' => $this->office->id,
+            'job_id'     => 10, 'status' => 'Approved', 'created_at' => '2026-11-18 10:00:00', 'updated_at' => '2026-11-18 10:00:00',
+        ]);
+        foreach (['Yes' => $receiptable, 'No' => $nonReceiptable] as $flag => $amount) {
+            DB::table('chevron_job_expense_items')->insert(['job_expense_id' => $id, 'receiptable' => $flag, 'approved_amount' => $amount]);
+        }
+        if ($posted) {
+            $this->postExpenseVoucher($id);
+        }
+
+        return $id;
+    }
+
+    private function receipt(array $items, array $overrides = []): ChevronMoneyReceipt
+    {
+        $number = DB::table('chevron_money_receipts')->count() + 1;
+        $id = DB::table('chevron_money_receipts')->insertGetId($overrides + [
+            'branch_id'    => $this->office->id,
+            'receipt_no'   => 'MR'.str_pad((string) $number, 6, '0', STR_PAD_LEFT),
+            'receipt_date' => '2026-11-19',
+            'receipt_type' => 'Advance',
+            'party_id'     => $this->customer->id,
+            'party_name'   => 'ABC Traders',
+            'pay_type'     => 'Cash',
+            'total_amount' => array_sum(array_column($items, 2)),
+            'created_at'   => '2026-11-19 10:00:00',
+            'updated_at'   => '2026-11-19 10:00:00',
+        ]);
+        foreach ($items as $item) {
+            DB::table('chevron_money_receipt_items')->insert([
+                'receipt_id'   => $id,
+                'payment_type' => $item[0],
+                'account_id'   => $item[1],
+                'amount'       => $item[2],
+                'cheque_date'  => $item[3] ?? null,
+                'created_at'   => '2026-11-19 10:00:00',
+                'updated_at'   => '2026-11-19 10:00:00',
+            ]);
+        }
+
+        return ChevronMoneyReceipt::findOrFail($id);
+    }
+
+    /**
+     * The voucher the expense list posts: Work in Process debited with the expense's approved amount.
+     */
+    private function postExpenseVoucher(int $expenseId): void
+    {
+        $amount = (float) DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->sum('approved_amount');
+        app(VoucherService::class)->create([
+            'company_id'  => $this->chevron()->id, 'voucher_type' => 'journal', 'voucher_date' => '2026-11-18',
+            'branch_id'   => DB::table('chevron_job_expenses')->where('id', $expenseId)->value('branch_id'),
+            'source_type' => ChevronJobExpense::WIP_SOURCE, 'source_id' => $expenseId, 'is_auto' => true,
+            'lines'       => [
+                ['account_id' => $this->accountId($this->wipCode()), 'debit' => $amount],
+                ['account_id' => $this->acc['capital']->id, 'credit' => $amount],
+            ],
+        ], null);
+    }
+
+    /**
+     * A posted Job Cost Transfer of job 10 in the Head Office.
+     */
+    private function transferVoucher(string $debitCode, float $amount): void
+    {
+        app(VoucherService::class)->create([
+            'company_id'  => $this->chevron()->id, 'voucher_type' => 'journal', 'voucher_date' => '2026-11-19',
+            'branch_id'   => $this->office->id, 'source_type' => 'chevron.job_cost_transfer', 'source_id' => 10, 'is_auto' => true,
+            'lines'       => [
+                ['account_id' => $this->accountId($debitCode), 'debit' => $amount],
+                ['account_id' => $this->accountId($this->wipCode()), 'credit' => $amount],
+            ],
+        ], null);
+    }
+
+    private function accountId(string $code): int
+    {
+        return (int) AccAccount::where('code', $code)->value('id');
+    }
+
+    /**
+     * Debit minus credit of a ledger over the posted vouchers.
+     */
+    private function balance(string $code): float
+    {
+        return round((float) AccVoucherLine::where('account_id', $this->accountId($code))
+            ->whereHas('voucher', fn ($voucher) => $voucher->posted())
+            ->sum(DB::raw('debit - credit')), 2);
+    }
+
+    private function wipCode(): string
+    {
+        return $this->ledgerCode('job_cost', 'wip');
+    }
+
+    private function cossCode(): string
+    {
+        return $this->ledgerCode('job_cost', 'coss_receiptable');
+    }
+
+    private function cossNonCode(): string
+    {
+        return $this->ledgerCode('job_cost', 'coss_non_receiptable');
+    }
+
+    /**
+     * A saved Head Office bill of the customer's job.
+     *
+     * @param  list<float|int>  $rows  charge row amounts
+     * @param  array<string, mixed>  $overrides
+     */
+    private function bill(array $rows, array $overrides = []): ChevronBill
+    {
+        $subTotal = array_sum($rows);
+        $total = $subTotal + ($overrides['commission_amount'] ?? 0);
+
+        $bill = ChevronBill::create($overrides + [
+            'bill_no'               => 'BIL'.str_pad((string) (ChevronBill::count() + 1), 6, '0', STR_PAD_LEFT),
+            'branch_id'             => $this->office->id, 'bill_type' => 'C&F', 'bill_date' => '2026-11-19',
+            'job_id'                => 10, 'job_no' => 'JOB-10', 'customer_id' => $this->customer->id, 'party_name' => 'ABC Traders',
+            'sub_total'             => $subTotal, 'commission_amount' => 0, 'total_payable' => $total, 'net_payable' => $total,
+            'less_customs_duty_tax' => 0, 'income_tax_cnf_com' => 0, 'advance_amount' => 0,
+            'due_amount'            => $total - ($overrides['advance_amount'] ?? 0), 'received_amount' => 0, 'status' => 'Active',
+        ]);
+        foreach ($rows as $amount) {
+            $bill->items()->create(['amount' => $amount]);
+        }
+
+        return $bill->fresh();
+    }
+
+    /**
+     * The bill form with one charge row.
+     *
+     * @return array<string, mixed>
+     */
+    private function payload(int $amount): array
+    {
+        return [
+            'bill_date'     => '2026-11-19', 'job_id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'bill_type' => 'C&F',
+            'commission_on' => 'MINIMUM', 'commission_amount' => 0, 'advance_amount' => 0,
+            'rows'          => [['expense_category_id' => 1, 'expense_head_id' => '', 'rate' => '', 'qty' => '', 'amount' => $amount, 'note' => '']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function asChevron(array $permissions = self::PERMISSIONS): static
+    {
+        return $this->actingAs($this->userWith($permissions))->withSession([
+            'active_company_id'   => $this->chevron()->id,
+            'active_company_slug' => 'chevron-lines',
+            'active_company_name' => 'Chevron Lines',
+            'active_company_type' => 'cnf',
+            'active_branch_id'    => $this->office->id,
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function previewVoucher(ChevronBill $bill, array $permissions = self::PERMISSIONS): TestResponse
+    {
+        return $this->asChevron($permissions)->getJson(route('chevron.cnf.bills.voucher.preview', $bill->id));
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function postVoucher(ChevronBill $bill, array $permissions = self::PERMISSIONS): TestResponse
+    {
+        return $this->asChevron($permissions)->postJson(route('chevron.cnf.bills.voucher.store', $bill->id));
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     * @param  array<string, mixed>  $query
+     * @return list<array<string, mixed>>
+     */
+    private function listRows(array $permissions = self::PERMISSIONS, array $query = []): array
+    {
+        return $this->asChevron($permissions)
+            ->get(route('chevron.cnf.bills.index', $query + ['draw' => 1, 'start' => 0, 'length' => 50]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json('data');
+    }
+
+    /**
+     * @return list<array{string, float, float}> code, debit, credit of the posted voucher
+     */
+    private function postedLines(): array
+    {
+        return AccVoucher::posted()->where('source_type', ChevronBill::ACCOUNTING_SOURCE)->firstOrFail()
+            ->lines()->with('account')->get()
+            ->map(fn ($line) => [$line->account->code, (float) $line->debit, (float) $line->credit])
+            ->all();
+    }
+
+    private function receivableCode(): string
+    {
+        return $this->ledgerCode('customer', 'receivable');
+    }
+
+    private function advanceCode(): string
+    {
+        return $this->ledgerCode('customer', 'advance');
+    }
+
+    private function salesCode(): string
+    {
+        return $this->ledgerCode('job_cost', 'sales') ?? $this->acc['sales']->code;
+    }
+
+    private function ledgerCode(string $partyType, string $role): ?string
+    {
+        return AccPartyLedger::with('account')->where('party_type', $partyType)->where('role', $role)->orderBy('id')->first()?->account->code;
+    }
+
+    private function billTables(): void
+    {
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no')->nullable();
+            $table->string('party_name')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('chevron_job_expenses', function (Blueprint $table) {
+            $table->id();
+            $table->string('expense_no')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->string('status');
+            $table->timestamps();
+        });
+        Schema::create('chevron_job_expense_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_expense_id');
+            $table->string('receiptable', 5)->nullable();
+            $table->decimal('approved_amount', 15, 2)->default(0);
+        });
+        Schema::create('chevron_expense_categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->boolean('is_active')->default(true);
+            $table->boolean('is_bill')->default(true);
+        });
+        Schema::create('chevron_expense_heads', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->unsignedBigInteger('expense_category_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->boolean('is_bill')->default(true);
+            $table->boolean('is_active')->default(true);
+        });
+        Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->id();
+            foreach ([
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address', 'goods_description',
+                'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit', 'lc_no',
+                'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date',
+                'currency_type', 'remarks', 'commission_on', 'status',
+            ] as $column) {
+                $table->string($column)->nullable();
+            }
+            foreach ([
+                'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate', 'sub_total', 'commission_rate',
+                'commission_amount', 'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable',
+                'advance_amount', 'due_amount', 'received_amount',
+            ] as $column) {
+                $table->decimal($column, 15, 2)->nullable()->default(0);
+            }
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('chevron_bill_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('bill_id');
+            $table->unsignedBigInteger('expense_category_id')->nullable();
+            $table->unsignedBigInteger('expense_head_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->string('note')->nullable();
+            $table->decimal('rate', 15, 2)->nullable();
+            $table->decimal('qty', 15, 3)->nullable();
+            $table->timestamps();
+        });
+        Schema::create('chevron_money_receipts', function (Blueprint $table) {
+            $table->id();
+            $table->string('receipt_no')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->date('receipt_date')->nullable();
+            $table->string('receipt_type', 10)->nullable();
+            $table->unsignedBigInteger('party_id')->nullable();
+            $table->string('party_name')->nullable();
+            $table->string('pay_type')->nullable();
+            $table->decimal('total_amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+        Schema::create('chevron_money_receipt_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('receipt_id');
+            $table->string('payment_type', 50);
+            $table->unsignedBigInteger('account_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->date('cheque_date')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('chevron_money_receipt_allocations', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('receipt_id');
+            $table->unsignedBigInteger('bill_id')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+
+        DB::table('chevron_expense_categories')->insert(['id' => 1, 'name' => 'Charges']);
+    }
+}

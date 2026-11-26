@@ -261,7 +261,7 @@ class FundLedgerMappingTest extends AccountingTestCase
 
         $fundOption = $withFund->firstWhere('text', 'Per fund (auto) – Cash / Bank funds (010201)');
         $this->assertNotNull($fundOption);
-        $this->assertSame($this->group('010201'), $fundOption['id']);
+        $this->assertSame($this->group('010201').':fund', $fundOption['id']);
         $this->assertTrue($fundOption['per_party']);
         $this->assertSame(['Per customer (auto) – Accounts Receivable (010204)', 'Per customer (auto) – Advance Receipts Against Sales (020106)'],
             $withFund->where('per_party', true)->pluck('text')->take(2)->values()->all());

@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting\Sources\Chevron;
 
+use App\Models\Chevron\ChevronBill;
 use App\Services\Accounting\Sources\AccountingSource;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -14,7 +15,7 @@ class BillSource extends AccountingSource
 {
     public function key(): string
     {
-        return 'chevron.bill';
+        return ChevronBill::ACCOUNTING_SOURCE;
     }
 
     public function label(): string

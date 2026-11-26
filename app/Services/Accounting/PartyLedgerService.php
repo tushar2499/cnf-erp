@@ -8,7 +8,9 @@ use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucherLine;
 use App\Models\Chevron\ChevronAccount;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -18,22 +20,27 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * Gives each party (customer) and each fund (Cash or Bank account) its own ledger under the control group
- * set for a company and role. Ledger code = group code + serial, e.g. 020106 + 0001 = 0201060001.
+ * Gives each party (customer), each fund (Cash or Bank account) and each branch its own ledger under the control
+ * group set for a company and role. Ledger code = group code + serial, e.g. 020106 + 0001 = 0201060001.
  * A customer has one ledger per role; a fund has one ledger, under the role of its account type, and a second
- * one under Contra Assets (party type "fund_contra").
+ * one under Contra Assets (party type "fund_contra"); a branch has one parking ledger.
  * Every method is safe to repeat.
  */
 class PartyLedgerService
 {
     /** Companies whose parties get their own ledgers: company slug => party types. */
     public const ENABLED = [
-        'chevron-lines' => ['customer', 'fund', 'fund_contra'],
+        'chevron-lines' => ['customer', 'fund', 'fund_contra', 'branch', 'job_cost'],
     ];
 
     /** Funds are not parties, so they are read here and not from PartyDirectory (its list feeds the voucher party picker). */
     private const FUND_SOURCES = [
         'chevron-lines' => ['chevron_accounts', 'account_name'],
+    ];
+
+    /** Branches are not parties either, for the same reason. */
+    private const BRANCH_SOURCES = [
+        'chevron-lines' => ['chevron_branches', 'name'],
     ];
 
     public function __construct(private PartyDirectory $parties) {}
@@ -61,13 +68,14 @@ class PartyLedgerService
 
     /**
      * Save the control groups of a company's party ledgers. The serial is not an input: it always starts at 1
-     * for a new head or a changed group, and counts up from there. A customer role whose ledgers already exist keeps its
-     * group; a fund or contra role keeps its group as soon as it is saved.
+     * for a new head or a changed group, and counts up from there. A role's group can change until one of its ledgers
+     * has voucher entries; its existing ledgers then move to the new group.
      *
      * @param  array<string, array{group_account_id?: int|string|null}>  $input  keyed by role
+     * @param  ?int  $moved  set to the number of ledgers that moved
      * @return Collection<string, AccPartyControlHead>
      */
-    public function saveHeads(Company $company, string $partyType, array $input, ?int $userId): Collection
+    public function saveHeads(Company $company, string $partyType, array $input, ?int $userId, ?int &$moved = null): Collection
     {
         $errors = [];
         $plans = [];
@@ -89,25 +97,11 @@ class PartyLedgerService
             }
 
             $existing = AccPartyControlHead::where(['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role])->first();
-            $isFund = AccPartyControlHead::isFundType($partyType);
-            $locked = $existing && ($isFund || AccPartyLedger::where($this->scope($company, $partyType))->where('role', $role)->exists());
-
             $sameGroup = $existing && (int) $existing->group_account_id === $group->id;
 
-            if ($locked && ! $sameGroup) {
-                $errors["{$field}.group_account_id"] = $isFund
-                    ? 'The group is already saved and cannot be changed.'
-                    : 'Ledgers already exist under the current group, so it cannot be changed.';
-
-                continue;
-            }
-
-            $usedByOtherType = AccPartyControlHead::where('company_id', $company->id)
-                ->where('group_account_id', $group->id)
-                ->where('party_type', '!=', $partyType)
-                ->exists();
-            if ($usedByOtherType) {
-                $errors["{$field}.group_account_id"] = 'This group already holds ledgers for another kind of account. Pick a different group.';
+            $blocker = $this->groupBlocker($company, $partyType, $role, $group, $existing);
+            if ($blocker) {
+                $errors["{$field}.group_account_id"] = $blocker;
 
                 continue;
             }
@@ -123,13 +117,17 @@ class PartyLedgerService
             throw ValidationException::withMessages($errors);
         }
 
-        DB::transaction(function () use ($company, $partyType, $plans, $userId) {
+        $moved = DB::transaction(function () use ($company, $partyType, $plans, $userId) {
+            $before = $this->heads($company, $partyType);
+
             foreach ($plans as $role => $values) {
                 AccPartyControlHead::updateOrCreate(
                     ['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role],
                     $values + ['is_active' => true, 'created_by' => $userId],
                 );
             }
+
+            return $this->moveLedgers($company, $partyType, $before);
         });
 
         return $this->heads($company, $partyType);
@@ -138,7 +136,9 @@ class PartyLedgerService
     /**
      * Everything the setup card shows: per role the head, how many ledgers exist and are missing, and the next code.
      *
-     * @return array{total: int, roles: array<string, array{head: ?AccPartyControlHead, linked: int, missing: int, locked: bool, next_code: ?string}>}
+     * "ledger_group" is the group the role's existing ledgers are under now.
+     *
+     * @return array{total: int, roles: array<string, array{head: ?AccPartyControlHead, linked: int, missing: int, locked: bool, next_code: ?string, ledger_group: ?AccAccount}>}
      */
     public function overview(Company $company, string $partyType): array
     {
@@ -156,8 +156,10 @@ class PartyLedgerService
                 'head'      => $head,
                 'linked'    => $linked,
                 'missing'   => $head ? $this->missingQuery($company, $partyType, $role)->count() : max(0, $this->roleQuery($company, $partyType, $role)->count() - $linked),
-                'locked'    => AccPartyControlHead::isFundType($partyType) ? $head !== null : $linked > 0,
-                'next_code' => $nextCode,
+                // Never locked without a saved head, or ledgers left without one could not be set up again.
+                'locked'       => $head !== null && $this->ledgersUsed($company, $partyType, $role),
+                'ledger_group' => $this->ledgerGroup($company, $partyType, $role),
+                'next_code'    => $nextCode,
             ];
         }
 
@@ -202,6 +204,8 @@ class PartyLedgerService
         }
 
         return DB::transaction(function () use ($head, $partyId, $partyName) {
+            // Heads that share a group share its numbering, so all of them are locked before a code is taken.
+            AccPartyControlHead::where('group_account_id', $head->group_account_id)->orderBy('id')->lockForUpdate()->get(['id']);
             $locked = AccPartyControlHead::with('group')->whereKey($head->id)->lockForUpdate()->firstOrFail();
 
             $existing = $this->link($locked, $partyId);
@@ -211,18 +215,20 @@ class PartyLedgerService
 
             [$code, $nextSerial] = $this->nextCode($locked, $locked->next_serial);
             $group = $locked->group;
+            $isBranch = $locked->party_type === AccPartyControlHead::TYPE_BRANCH;
             // A fund's own ledger is a cash/bank ledger (listed in the cash and bank books). Its contra ledger is not, or the
-            // books would show every account twice. Neither is a party, so they carry no party type.
+            // books would show every account twice. Funds, branches and job cost are not parties, so they carry no party type.
+            $isJobCost = $locked->party_type === AccPartyControlHead::TYPE_JOB_COST;
             $account = AccAccount::create([
                 'parent_id'    => $group->id,
                 'code'         => $code,
-                'name'         => $this->ledgerName($partyName, $partyId),
+                'name'         => $this->ledgerName($partyName, $partyId, $isBranch ? AccPartyControlHead::BRANCH_ROLES[$locked->role]['label'] : null),
                 'level'        => AccAccount::LEVEL_LEDGER,
                 'type'         => $group->type,
                 'nature'       => $group->nature,
                 'is_group'     => false,
                 'is_cash_bank' => $locked->party_type === AccPartyControlHead::TYPE_FUND,
-                'party_type'   => AccPartyControlHead::isFundType($locked->party_type) ? null : $locked->party_type,
+                'party_type'   => AccPartyControlHead::isFundType($locked->party_type) || $isBranch || $isJobCost ? null : $locked->party_type,
                 'is_active'    => true,
             ]);
 
@@ -242,10 +248,9 @@ class PartyLedgerService
 
     public function rename(Company $company, string $partyType, int $partyId, ?string $partyName): void
     {
-        $name = $this->ledgerName($partyName, $partyId);
-
         foreach ($this->links($company, $partyType, $partyId) as $link) {
-            $link->account->update(['name' => $name]);
+            $prefix = $partyType === AccPartyControlHead::TYPE_BRANCH ? AccPartyControlHead::BRANCH_ROLES[$link->role]['label'] : null;
+            $link->account->update(['name' => $this->ledgerName($partyName, $partyId, $prefix)]);
         }
     }
 
@@ -331,6 +336,235 @@ class PartyLedgerService
     }
 
     /**
+     * The branch's parking ledger; created when missing. Does nothing when the group is not saved or the branch
+     * does not exist.
+     */
+    public function ensureBranch(Company $company, int $branchId): ?AccAccount
+    {
+        $head = $this->heads($company, AccPartyControlHead::TYPE_BRANCH)->get(AccPartyControlHead::ROLE_PARKING);
+        $branch = $head ? ChevronBranch::find($branchId) : null;
+
+        return $branch ? $this->ensure($head, $branch->id, $branch->name) : null;
+    }
+
+    /**
+     * Create the missing parking ledgers of every branch, e.g. right after the group was saved. An inactive branch
+     * gets one too, because its older documents still need posting.
+     *
+     * @return int how many ledgers were created
+     */
+    public function createMissingBranchLedgers(Company $company): int
+    {
+        $before = $this->linkCount($company, AccPartyControlHead::TYPE_BRANCH);
+
+        foreach (ChevronBranch::orderBy('id')->pluck('id') as $branchId) {
+            try {
+                $this->ensureBranch($company, $branchId);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $this->linkCount($company, AccPartyControlHead::TYPE_BRANCH) - $before;
+    }
+
+    /**
+     * Save the parking group and bring the branch ledgers in step: existing ones move under it, missing ones are
+     * created. "create_group" first creates the group named for parking ledgers, unless the chart already has it.
+     *
+     * @param  array{group_account_id?: int|string|null, create_group?: bool|int|string|null}  $input
+     * @return array{moved: int, created: int}
+     *
+     * @throws ValidationException
+     */
+    public function saveBranchHead(Company $company, array $input, ?int $userId): array
+    {
+        return DB::transaction(function () use ($company, $input, $userId) {
+            if (! empty($input['create_group'])) {
+                $input['group_account_id'] = ($this->parkingGroup() ?? $this->createParkingGroup($userId))->id;
+            }
+
+            $moved = 0;
+            $this->saveHeads($company, AccPartyControlHead::TYPE_BRANCH, [AccPartyControlHead::ROLE_PARKING => $input], $userId, $moved);
+
+            return ['moved' => $moved, 'created' => $this->createMissingBranchLedgers($company)];
+        });
+    }
+
+    /**
+     * The group named for parking ledgers, when the chart has one.
+     */
+    public function parkingGroup(): ?AccAccount
+    {
+        $meta = AccPartyControlHead::BRANCH_ROLES[AccPartyControlHead::ROLE_PARKING];
+
+        return AccAccount::where('is_group', true)
+            ->where('level', AccAccount::LEVEL_LEDGER - 1)
+            ->where('type', $meta['type'])
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($meta['label'])])
+            ->orderBy('code')
+            ->first();
+    }
+
+    /**
+     * Where the parking group would be created and the code it would get; null when Current Assets is missing.
+     *
+     * @return ?array{parent: AccAccount, code: string}
+     */
+    public function newParkingGroup(): ?array
+    {
+        $meta = AccPartyControlHead::BRANCH_ROLES[AccPartyControlHead::ROLE_PARKING];
+        $parent = AccAccount::where('code', $meta['parent_code'])
+            ->where('is_group', true)
+            ->where('level', AccAccount::LEVEL_LEDGER - 2)
+            ->where('type', $meta['type'])
+            ->first();
+
+        return $parent ? ['parent' => $parent, 'code' => $parent->nextChildCode()] : null;
+    }
+
+    private function createParkingGroup(?int $userId): AccAccount
+    {
+        $new = $this->newParkingGroup()
+            ?? throw ValidationException::withMessages(['heads.parking.group_account_id' => 'Current Assets is missing from the chart. Pick a group instead.']);
+
+        return AccAccount::create([
+            'parent_id'  => $new['parent']->id,
+            'code'       => $new['code'],
+            'name'       => AccPartyControlHead::BRANCH_ROLES[AccPartyControlHead::ROLE_PARKING]['label'],
+            'level'      => AccAccount::LEVEL_LEDGER - 1,
+            'type'       => $new['parent']->type,
+            'nature'     => $new['parent']->nature,
+            'is_group'   => true,
+            'is_active'  => true,
+            'created_by' => $userId,
+        ]);
+    }
+
+    /**
+     * Move the ledgers that are not under their role's group there, with new codes. Each keeps its id, so a rule that
+     * names the ledger still works. A role with voucher entries is left as it is. "Per ..." rules on a group that no
+     * longer holds that kind of head are pointed at the new group.
+     *
+     * @param  Collection<string, AccPartyControlHead>  $before  the heads as they were before this save
+     * @return int how many ledgers moved
+     */
+    private function moveLedgers(Company $company, string $partyType, Collection $before): int
+    {
+        $heads = $this->heads($company, $partyType);
+        $replaced = [];
+        $moved = 0;
+
+        foreach ($heads as $role => $head) {
+            $groupId = (int) $head->group_account_id;
+            $moving = $this->ledgersUsed($company, $partyType, $role)
+                ? collect()
+                : AccAccount::whereIn('id', $this->roleLinks($company, $partyType, $role)->select('account_id'))
+                    ->where('parent_id', '!=', $groupId)
+                    ->orderBy('code')
+                    ->get();
+
+            foreach ($moving->pluck('parent_id')->push($before->get($role)?->group_account_id)->filter() as $oldGroupId) {
+                if ((int) $oldGroupId !== $groupId) {
+                    $replaced[(int) $oldGroupId] = $groupId;
+                }
+            }
+
+            AccPartyControlHead::where('group_account_id', $groupId)->orderBy('id')->lockForUpdate()->get(['id']);
+
+            foreach ($moving as $account) {
+                [$code, $nextSerial] = $this->nextCode($head, $head->next_serial);
+                $account->update(['parent_id' => $groupId, 'code' => $code, 'type' => $head->group->type, 'nature' => $head->group->nature]);
+                $head->update(['next_serial' => $nextSerial]);
+            }
+
+            $moved += $moving->count();
+        }
+
+        $this->repointRules($partyType, $replaced, $heads->pluck('group_account_id'));
+
+        return $moved;
+    }
+
+    /**
+     * @param  array<int, int>  $replaced  old group id => new group id
+     * @param  Collection<int, int>  $held  the groups that still have a head of this kind
+     */
+    private function repointRules(string $partyType, array $replaced, Collection $held): void
+    {
+        if (! in_array($partyType, AccPartyControlHead::RULE_HEAD_TYPES, true)) {
+            return;
+        }
+
+        $held = $held->map(fn ($id) => (int) $id);
+
+        foreach ($replaced as $oldGroupId => $newGroupId) {
+            if ($held->contains($oldGroupId)) {
+                continue;
+            }
+
+            foreach (['debit', 'credit'] as $side) {
+                AccTransactionMapping::where("{$side}_account_id", $oldGroupId)
+                    ->where("{$side}_head_type", $partyType)
+                    ->update(["{$side}_account_id" => $newGroupId]);
+            }
+        }
+    }
+
+    /**
+     * Voucher entries on any ledger of a role keep its group where it is.
+     */
+    private function ledgersUsed(Company $company, string $partyType, string $role): bool
+    {
+        return AccVoucherLine::whereIn('account_id', $this->roleLinks($company, $partyType, $role)->select('account_id'))->exists();
+    }
+
+    private function groupBlocker(Company $company, string $partyType, string $role, AccAccount $group, ?AccPartyControlHead $existing): ?string
+    {
+        if (! $this->ledgersUsed($company, $partyType, $role)) {
+            return null;
+        }
+
+        $currentId = (int) ($existing?->group_account_id ?? $this->ledgerGroup($company, $partyType, $role)?->id);
+        if ($currentId === 0 || $currentId === $group->id) {
+            return null;
+        }
+
+        $current = AccAccount::findOrFail($currentId);
+
+        return "These ledgers have voucher entries, so they stay under {$current->code} – {$current->name}.";
+    }
+
+    /**
+     * The group the role's ledgers are under now, read from the oldest one.
+     */
+    private function ledgerGroup(Company $company, string $partyType, string $role): ?AccAccount
+    {
+        return $this->roleLinks($company, $partyType, $role)->with('account.parent')->orderBy('id')->first()?->account->parent;
+    }
+
+    private function roleLinks(Company $company, string $partyType, string $role): EloquentBuilder
+    {
+        return AccPartyLedger::where($this->scope($company, $partyType))->where('role', $role);
+    }
+
+    /**
+     * Every branch with its parking ledger (if it has one), for the setup card.
+     *
+     * @return Collection<int, array{branch: ChevronBranch, ledger: ?AccAccount}>
+     */
+    public function branchRows(Company $company): Collection
+    {
+        $links = AccPartyLedger::with('account')
+            ->where($this->scope($company, AccPartyControlHead::TYPE_BRANCH))
+            ->get()
+            ->keyBy('party_id');
+
+        return ChevronBranch::orderBy('id')->get()
+            ->map(fn (ChevronBranch $branch) => ['branch' => $branch, 'ledger' => $links->get($branch->id)?->account]);
+    }
+
+    /**
      * Set up every role that has no group yet.
      *
      * @param  Collection<string, AccPartyControlHead>  $heads  the active heads the company already has
@@ -351,8 +585,8 @@ class PartyLedgerService
 
     /**
      * Set the group of a role to the suggested one when the role has no head at all. A head that exists
-     * (even a deactivated one) is never changed. A suggested group that is missing, is not a level 3 group of
-     * the right type, or is already used by another head is not used.
+     * (even a deactivated one) is never changed. A suggested group that is missing or is not a level 3 group of
+     * the right type is not used; a group that other heads already use is shared.
      */
     private function setUpHead(Company $company, string $partyType, string $role): ?AccPartyControlHead
     {
@@ -364,9 +598,6 @@ class PartyLedgerService
         $meta = AccPartyControlHead::rolesFor($partyType)[$role];
         $group = AccAccount::where('code', $meta['suggested_code'])->where('is_group', true)->first();
         if (! $group || $group->level !== AccAccount::LEVEL_LEDGER - 1 || $group->type !== $meta['type']) {
-            return null;
-        }
-        if (AccPartyControlHead::where('company_id', $company->id)->where('group_account_id', $group->id)->exists()) {
             return null;
         }
 
@@ -728,11 +959,15 @@ class PartyLedgerService
             ->max(DB::raw('CAST(SUBSTR(code, '.(strlen($prefix) + 1).') AS UNSIGNED)'));
     }
 
-    private function ledgerName(?string $partyName, int $partyId): string
+    /**
+     * A branch ledger is prefixed with what it is for, e.g. "Job In Work in Process Parking_Head Office".
+     */
+    private function ledgerName(?string $partyName, int $partyId, ?string $prefix = null): string
     {
         $name = trim((string) $partyName);
+        $name = $name === '' ? "Party #{$partyId}" : $name;
 
-        return $name === '' ? "Party #{$partyId}" : Str::limit($name, 250, '');
+        return Str::limit($prefix ? "{$prefix}_{$name}" : $name, 250, '');
     }
 
     private function link(AccPartyControlHead $head, int $partyId): ?AccPartyLedger
@@ -825,9 +1060,11 @@ class PartyLedgerService
      */
     private function source(Company $company, string $partyType): array
     {
-        $source = AccPartyControlHead::isFundType($partyType)
-            ? (self::FUND_SOURCES[$company->slug] ?? null)
-            : $this->parties->source($company->slug, $partyType);
+        $source = match (true) {
+            AccPartyControlHead::isFundType($partyType)     => self::FUND_SOURCES[$company->slug] ?? null,
+            $partyType === AccPartyControlHead::TYPE_BRANCH => self::BRANCH_SOURCES[$company->slug] ?? null,
+            default                                         => $this->parties->source($company->slug, $partyType),
+        };
 
         return $source ?? throw new InvalidArgumentException("{$company->name} has no {$partyType} list.");
     }

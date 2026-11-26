@@ -30,7 +30,7 @@ class VoucherController extends Controller
             $canView = $user->hasPermission('admin.accounting.voucher.view');
             $canEdit = $user->hasPermission('admin.accounting.voucher.edit');
             $canCancel = $user->hasPermission('admin.accounting.voucher.cancel');
-            $labels = collect($registry->all())->map->label();
+            $labels = collect($registry->all())->map->label()->merge(AccVoucher::LIST_SOURCE_LABELS);
 
             $query = AccVoucher::query()
                 ->join('companies', 'companies.id', '=', 'acc_vouchers.company_id')
@@ -40,7 +40,9 @@ class VoucherController extends Controller
                 ->when($request->status, fn ($q, $s) => $q->where('acc_vouchers.status', $s))
                 ->when($request->origin, fn ($q, $o) => $q->where('acc_vouchers.is_auto', $o === 'auto'))
                 ->when($request->from, fn ($q, $d) => $q->where('acc_vouchers.voucher_date', '>=', $d))
-                ->when($request->to, fn ($q, $d) => $q->where('acc_vouchers.voucher_date', '<=', $d));
+                ->when($request->to, fn ($q, $d) => $q->where('acc_vouchers.voucher_date', '<=', $d))
+                // Latest entry first, until a column header is clicked: an unconditional order would override that sort.
+                ->when(! $request->has('order'), fn ($q) => $q->orderByDesc('acc_vouchers.id'));
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -105,7 +107,7 @@ class VoucherController extends Controller
         $voucher->load(['lines.account', 'company', 'creator', 'canceller']);
         $sourceLabel = $voucher->source_type && $registry->has($voucher->source_type)
             ? $registry->get($voucher->source_type)->label()
-            : null;
+            : (AccVoucher::LIST_SOURCE_LABELS[$voucher->source_type ?? ''] ?? null);
 
         return view('admin.accounting.vouchers.show', compact('voucher', 'sourceLabel'));
     }

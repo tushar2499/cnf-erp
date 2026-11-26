@@ -117,6 +117,7 @@
                             <th>Payment Method</th>
                             <th>Payable Amt</th>
                             <th>Total Amt</th>
+                            <th>Voucher</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -128,6 +129,7 @@
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Bill / Job no..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th></th>
                             <th></th>
                             <th></th>
@@ -168,7 +170,7 @@
                         name: 'action',
                         orderable: false,
                         searchable: false,
-                        width: '130px',
+                        width: '170px',
                         className: 'text-center'
                     },
                     {
@@ -210,6 +212,13 @@
                         name: 'total_amount',
                         searchable: false,
                         className: 'text-end'
+                    },
+                    {
+                        data: 'voucher',
+                        name: 'voucher',
+                        orderable: false,
+                        searchable: false,
+                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -256,6 +265,8 @@
                 },
             });
 
+            $(document).on('voucher:posted', () => table.ajax.reload(null, false));
+
             $(document).on('click', '.btn-delete', function() {
                 const url = $(this).data('url'),
                     name = $(this).data('name');
@@ -293,4 +304,5 @@
             });
         });
     </script>
+    @include('shared.accounting.post-voucher-script')
 @endpush

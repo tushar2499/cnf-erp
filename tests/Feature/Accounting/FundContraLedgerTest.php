@@ -228,23 +228,29 @@ class FundContraLedgerTest extends AccountingTestCase
         $this->assertSame(2, AccPartyLedger::where('party_type', 'fund_contra')->count());
         $this->assertSame(0, AccPartyLedger::where('party_type', 'fund')->count());
 
+        $this->voucherEntryOn($this->ledgerIdOf('fund_contra', 'contra'));
+
         $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->contraHeadPayload('010204'))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['heads.contra.group_account_id']);
     }
 
-    public function test_a_contra_head_must_be_a_level_three_asset_group_that_no_other_head_uses(): void
+    public function test_a_contra_head_must_be_a_level_three_asset_group_but_may_share_it(): void
     {
         $this->fundHeads();
         $this->actingAs($this->superUser());
 
-        foreach (['020106', '0601', '010202'] as $code) {
+        foreach (['020106', '0601'] as $code) {
             $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->contraHeadPayload($code))
                 ->assertStatus(422)
                 ->assertJsonValidationErrors(['heads.contra.group_account_id']);
         }
 
         $this->assertSame(0, AccPartyControlHead::where('party_type', 'fund_contra')->count());
+
+        $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->contraHeadPayload('010202'))->assertOk();
+
+        $this->assertSame(1, AccPartyControlHead::where('party_type', 'fund_contra')->count());
     }
 
     public function test_the_sync_command_creates_contra_ledgers_for_cash_and_bank_only(): void
@@ -272,11 +278,24 @@ class FundContraLedgerTest extends AccountingTestCase
         $this->chevronFund('Bank', 'Main');
         $this->chevronFundWithoutLedger('Cash', 'Petty');
 
+        $this->voucherEntryOn($this->ledgerIdOf('fund_contra', 'contra'));
+
         $html = $this->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/<select id="party-group-fund_contra-chevron-lines-contra"[^>]*\sdisabled/', $html);
         $this->assertStringContainsString('/admin/accounting/fund-ledgers?company=chevron-lines&amp;role=contra', $html);
         $this->assertStringContainsString('2 cash and bank accounts', $html);
+    }
+
+    public function test_fund_and_contra_heads_share_one_section(): void
+    {
+        $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
+
+        $this->assertSame(1, substr_count($html, 'map-section map-section--fund'));
+        $section = explode('map-section map-section--', explode('map-section map-section--fund', $html)[1])[0];
+        $this->assertSame(2, substr_count($section, 'data-party-type="fund"'));
+        $this->assertSame(1, substr_count($section, 'data-party-type="fund_contra"'));
+        $this->assertSame(1, substr_count($section, 'btn-party-save'));
     }
 
     public function test_the_ledger_page_has_a_contra_tab_listing_the_contra_ledgers(): void

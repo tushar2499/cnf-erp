@@ -2,6 +2,7 @@
 
 namespace App\Models\Accounting;
 
+use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +24,15 @@ class AccVoucher extends Model
         'payment' => 'PV',
         'receipt' => 'RV',
         'contra'  => 'CV',
+    ];
+
+    /**
+     * Source keys of vouchers posted from a document's own list, which are not Posting screen sources.
+     *
+     * @var array<string, string>
+     */
+    public const LIST_SOURCE_LABELS = [
+        ChevronJobExpense::WIP_SOURCE => 'C&F Operation — Job Expense (Work in Process)',
     ];
 
     protected $fillable = [

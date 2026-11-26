@@ -4,7 +4,9 @@ namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccVoucher;
+use Closure;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -19,20 +21,11 @@ class ReportService
      */
     public function ledger(AccAccount $account, ?int $companyId, string $from, string $to, ?string $partyType = null, ?int $partyId = null): array
     {
-        $scope = function (Builder $q) use ($account, $companyId, $partyType, $partyId) {
-            $q->where('l.account_id', $account->id);
-            $this->scopeCompany($q, $companyId);
-            if ($partyType && $partyId) {
-                $q->where('l.party_type', $partyType)->where('l.party_id', $partyId);
-            }
-        };
+        $scope = $this->ledgerScope($account, $companyId, $partyType, $partyId);
 
         $opening = (float) $this->lines()->tap($scope)->where('v.voucher_date', '<', $from)->sum(DB::raw('l.debit - l.credit'));
 
-        $lines = $this->lines()->tap($scope)
-            ->whereBetween('v.voucher_date', [$from, $to])
-            ->orderBy('v.voucher_date')->orderBy('v.id')->orderBy('l.sort_order')
-            ->get(['l.*', 'v.voucher_no', 'v.voucher_date', 'v.voucher_type', 'v.narration as voucher_narration', 'v.company_id']);
+        $lines = $this->periodLines($scope, $from, $to);
 
         $counterNames = $this->counterAccounts($lines->pluck('voucher_id')->unique()->all());
 
@@ -62,6 +55,64 @@ class ReportService
             'total_credit' => round(array_sum(array_column($rows, 'credit')), 2),
             'closing'      => round($balance, 2),
         ];
+    }
+
+    /**
+     * The period's posted entries of all accounts as one list, voucher by voucher: by date, with each voucher's lines
+     * together in the order the voucher shows them.
+     *
+     * @return array{rows: list<array<string, mixed>>, total_debit: float, total_credit: float}
+     */
+    public function entries(?int $companyId, string $from, string $to, ?string $partyType = null, ?int $partyId = null): array
+    {
+        $lines = $this->periodLines($this->ledgerScope(null, $companyId, $partyType, $partyId), $from, $to);
+        $accounts = AccAccount::whereIn('id', $lines->pluck('account_id')->unique()->all())->get(['id', 'code', 'name'])->keyBy('id');
+        $counterNames = $this->counterAccounts($lines->pluck('voucher_id')->unique()->all());
+
+        $rows = $lines
+            ->map(fn ($line) => [
+                'date'         => $line->voucher_date,
+                'voucher_id'   => $line->voucher_id,
+                'voucher_no'   => $line->voucher_no,
+                'voucher_type' => $line->voucher_type,
+                'account_id'   => $line->account_id,
+                'code'         => $accounts[$line->account_id]->code,
+                'account'      => $accounts[$line->account_id]->name,
+                'narration'    => $line->narration ?: $line->voucher_narration,
+                'particulars'  => $this->otherAccounts($counterNames[$line->voucher_id] ?? [], $line->account_id),
+                'debit'        => (float) $line->debit,
+                'credit'       => (float) $line->credit,
+            ])
+            ->all();
+
+        return [
+            'rows'         => $rows,
+            'total_debit'  => round(array_sum(array_column($rows, 'debit')), 2),
+            'total_credit' => round(array_sum(array_column($rows, 'credit')), 2),
+        ];
+    }
+
+    /**
+     * Posted entries that the period leaves out, of one ledger or (no account) of all of them. Entries before $from can
+     * only be inside an opening balance; entries after $to are in no balance at all.
+     *
+     * @return array{before: array{count: int, first: ?string, last: ?string}, after: array{count: int, first: ?string, last: ?string}}
+     */
+    public function outsidePeriod(?AccAccount $account, ?int $companyId, string $from, string $to, ?string $partyType = null, ?int $partyId = null): array
+    {
+        $scope = $this->ledgerScope($account, $companyId, $partyType, $partyId);
+        $date = fn (?string $value) => $value ? Carbon::parse($value)->toDateString() : null;
+
+        $summary = function (string $operator, string $boundary) use ($scope, $date): array {
+            $row = $this->lines()->tap($scope)
+                ->where('v.voucher_date', $operator, $boundary)
+                ->selectRaw('COUNT(*) as entries, MIN(v.voucher_date) as first_date, MAX(v.voucher_date) as last_date')
+                ->first();
+
+            return ['count' => (int) $row->entries, 'first' => $date($row->first_date), 'last' => $date($row->last_date)];
+        };
+
+        return ['before' => $summary('<', $from), 'after' => $summary('>', $to)];
     }
 
     /**
@@ -275,13 +326,16 @@ class ReportService
         }
 
         $result = [];
-        DB::table('acc_voucher_lines as l')
-            ->join('acc_accounts as a', 'a.id', '=', 'l.account_id')
-            ->whereIn('l.voucher_id', $voucherIds)
-            ->get(['l.voucher_id', 'l.account_id', 'a.name'])
-            ->each(function ($r) use (&$result) {
-                $result[$r->voucher_id][$r->account_id] = $r->name;
-            });
+        // Chunked: a long period over all accounts can pass the database's limit of query parameters.
+        foreach (array_chunk($voucherIds, 5000) as $chunk) {
+            DB::table('acc_voucher_lines as l')
+                ->join('acc_accounts as a', 'a.id', '=', 'l.account_id')
+                ->whereIn('l.voucher_id', $chunk)
+                ->get(['l.voucher_id', 'l.account_id', 'a.name'])
+                ->each(function ($r) use (&$result) {
+                    $result[$r->voucher_id][$r->account_id] = $r->name;
+                });
+        }
 
         return $result;
     }
@@ -294,6 +348,30 @@ class ReportService
         unset($names[$accountId]);
 
         return implode(', ', $names);
+    }
+
+    /**
+     * The account, company and party filters of a ledger. No account means all accounts.
+     */
+    private function ledgerScope(?AccAccount $account, ?int $companyId, ?string $partyType, ?int $partyId): Closure
+    {
+        return function (Builder $q) use ($account, $companyId, $partyType, $partyId) {
+            if ($account) {
+                $q->where('l.account_id', $account->id);
+            }
+            $this->scopeCompany($q, $companyId);
+            if ($partyType && $partyId) {
+                $q->where('l.party_type', $partyType)->where('l.party_id', $partyId);
+            }
+        };
+    }
+
+    private function periodLines(Closure $scope, string $from, string $to): Collection
+    {
+        return $this->lines()->tap($scope)
+            ->whereBetween('v.voucher_date', [$from, $to])
+            ->orderBy('v.voucher_date')->orderBy('v.id')->orderBy('l.sort_order')
+            ->get(['l.*', 'v.voucher_no', 'v.voucher_date', 'v.voucher_type', 'v.narration as voucher_narration', 'v.company_id']);
     }
 
     private function lines(): Builder

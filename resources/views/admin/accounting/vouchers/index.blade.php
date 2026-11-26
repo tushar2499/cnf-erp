@@ -96,7 +96,7 @@ $(function () {
         processing: true,
         serverSide: true,
         autoWidth: false,
-        order: [[2, 'desc']],
+        order: [],
         orderCellsTop: true,
         pageLength: 25,
         ajax: {

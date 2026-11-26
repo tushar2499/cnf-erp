@@ -14,6 +14,7 @@ use App\Http\Requests\Admin\Accounting\Account\UpdateAccountRequest;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Services\Accounting\ChartOfAccountImporter;
+use App\Services\Accounting\JobCostLedgerService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -175,27 +176,57 @@ class AccountController extends Controller
     }
 
     /**
-     * Active postable ledgers for account pickers (Select2) in mappings, vouchers and reports.
+     * Postable ledgers for account pickers (Select2). Mappings and vouchers get active ledgers only. The ledger report
+     * sends "report", which also lists inactive ledgers (they keep their history) and names the parent group.
      */
-    public function ledgers(LedgerOptionsAccountRequest $request): JsonResponse
+    public function ledgers(LedgerOptionsAccountRequest $request, JobCostLedgerService $jobCostLedgers): JsonResponse
     {
         $term = trim((string) $request->q);
 
+        $pinned = $this->partyHeadOptions($request, $term)->concat($this->jobCostOptions($request, $jobCostLedgers, $term));
+
+        $forReport = $request->boolean('report');
+
         $results = AccAccount::where('is_group', false)
-            ->where('is_active', true)
+            ->when($forReport, fn ($q) => $q->with('parent:id,name'), fn ($q) => $q->where('is_active', true))
             ->when($request->boolean('cash_bank'), fn ($q) => $q->where('is_cash_bank', true))
+            ->when($request->filled('type'), fn ($q) => $q->where('type', $request->input('type')))
+            // A pinned ledger is not listed a second time. Head options have text ids, so they never match here.
+            ->whereNotIn('id', $pinned->pluck('id')->filter(fn ($id) => is_int($id))->values()->all())
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w->where('code', 'like', "{$term}%")->orWhere('name', 'like', "%{$term}%")))
             ->orderBy('code')
             ->limit(50)
-            ->get(['id', 'code', 'name', 'party_type', 'is_cash_bank'])
-            ->map(fn ($a) => ['id' => $a->id, 'text' => $a->code.' – '.$a->name, 'party_type' => $a->party_type]);
+            ->get(['id', 'parent_id', 'code', 'name', 'party_type', 'is_cash_bank', 'is_active'])
+            ->map(fn ($a) => ['id' => $a->id, 'text' => $forReport ? $a->labelWithGroup() : $a->code.' – '.$a->name, 'party_type' => $a->party_type]);
 
-        return response()->json(['results' => $this->partyHeadOptions($request, $term)->concat($results)->values()]);
+        return response()->json(['results' => $pinned->concat($results)->values()]);
     }
 
     /**
-     * "Per customer (auto)" heads of the company, and one "Per fund (auto)" head, pinned above the ledgers in the
-     * mapping rule pickers. The fund head is only offered for amount parts received in a fund account.
+     * The company's saved company ledgers (job cost and Sales), pinned in the mapping rule pickers so that they are not
+     * confused with the similarly named "_Import" and "_Export" ledgers.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function jobCostOptions(LedgerOptionsAccountRequest $request, JobCostLedgerService $jobCostLedgers, string $term): Collection
+    {
+        if (! $request->boolean('with_party_heads') || $request->boolean('cash_bank') || ! $request->filled('company')) {
+            return collect();
+        }
+
+        return $jobCostLedgers->savedLedgers((string) $request->input('company'))
+            ->map(fn (AccAccount $ledger) => [
+                'id'         => $ledger->id,
+                'text'       => 'Company – '.$ledger->code.' – '.$ledger->name,
+                'party_type' => $ledger->party_type,
+            ])
+            ->filter(fn (array $option) => $term === '' || str_contains(strtolower($option['text']), strtolower($term)))
+            ->values();
+    }
+
+    /**
+     * "Per customer (auto)" heads of the company, one "Per fund (auto)" head and the "Per branch (auto)" head, pinned
+     * above the ledgers in the mapping rule pickers. The fund head is only offered for amount parts received in a fund account.
      *
      * @return Collection<int, array<string, mixed>>
      */
@@ -211,9 +242,12 @@ class AccountController extends Controller
             ->orderBy('id')
             ->get();
 
+        // The id carries the kind of head, because several kinds can share one group.
+        $optionId = fn (AccPartyControlHead $head) => "{$head->group_account_id}:{$head->party_type}";
+
         $options = $heads->where('party_type', AccPartyControlHead::TYPE_CUSTOMER)
             ->map(fn (AccPartyControlHead $head) => [
-                'id'         => $head->group_account_id,
+                'id'         => $optionId($head),
                 'text'       => 'Per customer (auto) – '.AccPartyControlHead::ROLES[$head->role]['label'].' ('.$head->group->code.')',
                 'party_type' => $head->party_type,
                 'per_party'  => true,
@@ -222,8 +256,18 @@ class AccountController extends Controller
         $fundHead = $heads->firstWhere('party_type', AccPartyControlHead::TYPE_FUND);
         if ($fundHead && $request->input('match') === 'chevron_account') {
             $options->push([
-                'id'         => $fundHead->group_account_id,
+                'id'         => $optionId($fundHead),
                 'text'       => 'Per fund (auto) – Cash / Bank funds ('.$fundHead->group->code.')',
+                'party_type' => null,
+                'per_party'  => true,
+            ]);
+        }
+
+        $branchHead = $heads->firstWhere('party_type', AccPartyControlHead::TYPE_BRANCH);
+        if ($branchHead) {
+            $options->push([
+                'id'         => $optionId($branchHead),
+                'text'       => 'Per branch (auto) – '.AccPartyControlHead::BRANCH_ROLES[$branchHead->role]['label'].' ('.$branchHead->group->code.')',
                 'party_type' => null,
                 'per_party'  => true,
             ]);

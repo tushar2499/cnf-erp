@@ -7,13 +7,18 @@ use App\Http\Requests\Chevron\JobExpense\CreateJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\DestroyJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\EditJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
+use App\Http\Requests\Chevron\JobExpense\ShowJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\StoreJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseRequest;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Employee;
+use App\Models\User;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class JobExpenseController extends Controller
@@ -21,9 +26,11 @@ class JobExpenseController extends Controller
     public function index(IndexJobExpenseRequest $request)
     {
         if ($request->ajax()) {
-            $query = ChevronJobExpense::with('employee')
+            $query = ChevronJobExpense::with(['employee', 'postedVouchers:id,source_id,source_type,voucher_no'])
                 ->where('branch_id', session('active_branch_id'))
                 ->latest();
+
+            $canViewVoucher = (bool) $request->user()->hasPermission('admin.accounting.voucher.view');
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -38,18 +45,10 @@ class JobExpenseController extends Controller
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
                     default     => '<span class="badge bg-secondary">Draft</span>',
                 })
-                ->addColumn('action', function ($r) use ($request) {
-                    $html = '';
-                    if ($request->user()->hasPermission('cnf.job-expense.edit')) {
-                        $html .= '<a href="'.route('chevron.cnf.job-expenses.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a> ';
-                    }
-                    if ($request->user()->hasPermission('cnf.job-expense.delete')) {
-                        $html .= '<button class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.job-expenses.destroy', $r->id).'" data-name="'.e($r->expense_no).'" title="Delete"><i class="fa fa-trash"></i></button>';
-                    }
-
-                    return $html;
-                })
-                ->rawColumns(['status_badge', 'action'])
+                ->addColumn('voucher', fn ($r) => $this->voucherCell($r, $canViewVoucher))
+                ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
+                ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user()))
+                ->rawColumns(['status_badge', 'voucher', 'action'])
                 ->make(true);
         }
 
@@ -92,40 +91,53 @@ class JobExpenseController extends Controller
 
         DB::transaction(function () use ($request) {
             $expense = ChevronJobExpense::create([
-                'expense_no'            => ChevronJobExpense::generateExpenseNo(),
-                'branch_id'             => session('active_branch_id'),
-                'job_id'                => $request->job_id,
-                'job_no'                => $request->job_no,
-                'employee_id'           => $request->employee_id,
-                'be_no'                 => $request->be_no,
-                'invoice_no'            => $request->invoice_no,
-                'invoice_value_usd'     => $request->invoice_value_usd ?: null,
-                'bl_no'                 => $request->bl_no,
-                'date'                  => $request->date,
-                'total_expense_amount'  => $request->total_expense_amount ?? 0,
-                'total_approved_amount' => $request->total_approved_amount ?? 0,
-                'remarks'               => $request->remarks,
-                'status'                => ($request->total_approved_amount > 0) ? 'Approved' : 'Draft',
-            ]);
+                'expense_no'        => ChevronJobExpense::generateExpenseNo(),
+                'branch_id'         => session('active_branch_id'),
+                'job_id'            => $request->job_id,
+                'job_no'            => $request->job_no,
+                'employee_id'       => $request->employee_id,
+                'be_no'             => $request->be_no,
+                'invoice_no'        => $request->invoice_no,
+                'invoice_value_usd' => $request->invoice_value_usd ?: null,
+                'bl_no'             => $request->bl_no,
+                'date'              => $request->date,
+                'remarks'           => $request->remarks,
+            ] + $this->totals($request->rows));
 
-            foreach ($request->rows as $row) {
-                $expense->items()->create([
-                    'expense_head_id' => $row['expense_head_id'],
-                    'receiptable'     => $row['receiptable'] ?? 'No',
-                    'expense_amount'  => $row['expense_amount'] ?? 0,
-                    'approved_amount' => $row['approved_amount'] ?? 0,
-                    'expense_date'    => $row['expense_date'],
-                    'note'            => $row['note'] ?? null,
-                ]);
-            }
+            $this->saveRows($expense, $request->rows);
         });
 
         return redirect()->route('chevron.cnf.job-expenses.index')
             ->with('success', 'Job expense created successfully.');
     }
 
+    /**
+     * Read-only view. A posted expense cannot be opened through Edit.
+     */
+    public function show(ShowJobExpenseRequest $request, ChevronJobExpense $jobExpense): View
+    {
+        $this->guardBranch($jobExpense);
+
+        $jobExpense->load([
+            'employee', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
+            'postedVouchers.lines.account', 'postedVouchers.creator',
+        ]);
+        $user = $request->user();
+
+        return view('chevron.cnf.job-expenses.show', [
+            'expense'        => $jobExpense,
+            'canEdit'        => $jobExpense->isEditable() && (bool) $user->hasPermission('cnf.job-expense.edit'),
+            'canPostVoucher' => $jobExpense->canBePosted() && (bool) $user->hasPermission('cnf.job-expense.post-voucher'),
+            'canViewVoucher' => (bool) $user->hasPermission('admin.accounting.voucher.view'),
+        ]);
+    }
+
     public function edit(EditJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
+        $this->guardBranch($jobExpense);
+        $lockReason = $jobExpense->lockReason();
+        abort_if($lockReason !== null, 403, (string) $lockReason);
+
         $jobExpense->load('items');
 
         $heads = ChevronExpenseHead::where('is_active', true)
@@ -149,47 +161,61 @@ class JobExpenseController extends Controller
 
     public function update(UpdateJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
+        $this->guardBranch($jobExpense);
 
         $employee = Employee::find($request->employee_id);
         if (! $employee || ! $employee->branchAccess()->where('branch_id', session('active_branch_id'))->exists()) {
             return back()->withInput()->withErrors(['employee_id' => 'Selected employee does not belong to the active branch.']);
         }
 
-        DB::transaction(function () use ($request, $jobExpense) {
-            $jobExpense->update([
-                'job_id'                => $request->job_id,
-                'job_no'                => $request->job_no,
-                'employee_id'           => $request->employee_id,
-                'be_no'                 => $request->be_no,
-                'invoice_no'            => $request->invoice_no,
-                'invoice_value_usd'     => $request->invoice_value_usd ?: null,
-                'bl_no'                 => $request->bl_no,
-                'date'                  => $request->date,
-                'total_expense_amount'  => $request->total_expense_amount ?? 0,
-                'total_approved_amount' => $request->total_approved_amount ?? 0,
-                'remarks'               => $request->remarks,
-                'status'                => ($request->total_approved_amount > 0) ? 'Approved' : 'Draft',
-            ]);
-
-            $jobExpense->items()->delete();
-            foreach ($request->rows as $row) {
-                $jobExpense->items()->create([
-                    'expense_head_id' => $row['expense_head_id'],
-                    'receiptable'     => $row['receiptable'] ?? 'No',
-                    'expense_amount'  => $row['expense_amount'] ?? 0,
-                    'approved_amount' => $row['approved_amount'] ?? 0,
-                    'expense_date'    => $row['expense_date'],
-                    'note'            => $row['note'] ?? null,
-                ]);
+        $lockReason = DB::transaction(function () use ($request, $jobExpense) {
+            // Voucher posting takes the same row lock.
+            $expense = ChevronJobExpense::lockForUpdate()->findOrFail($jobExpense->id);
+            if ($reason = $expense->lockReason()) {
+                return $reason;
             }
+
+            $expense->update([
+                'job_id'            => $request->job_id,
+                'job_no'            => $request->job_no,
+                'employee_id'       => $request->employee_id,
+                'be_no'             => $request->be_no,
+                'invoice_no'        => $request->invoice_no,
+                'invoice_value_usd' => $request->invoice_value_usd ?: null,
+                'bl_no'             => $request->bl_no,
+                'date'              => $request->date,
+                'remarks'           => $request->remarks,
+            ] + $this->totals($request->rows));
+
+            $expense->items()->delete();
+            $this->saveRows($expense, $request->rows);
+
+            // Rows alone can change (the receiptable flag), and accounting must still see the expense as changed.
+            $expense->touch();
+
+            return null;
         });
+
+        if ($lockReason !== null) {
+            return redirect()->route('chevron.cnf.job-expenses.show', $jobExpense->id)->with('error', $lockReason);
+        }
 
         return back()->with('success', 'Job expense updated successfully.');
     }
 
     public function destroy(DestroyJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
-        $jobExpense->delete();
+        $this->guardBranch($jobExpense);
+
+        DB::transaction(function () use ($jobExpense) {
+            // Voucher posting takes the same row lock.
+            $expense = ChevronJobExpense::lockForUpdate()->findOrFail($jobExpense->id);
+            if ($lockReason = $expense->lockReason()) {
+                throw ValidationException::withMessages(['expense' => $lockReason]);
+            }
+
+            $expense->delete();
+        });
 
         return response()->json(['message' => 'Expense '.$jobExpense->expense_no.' deleted.']);
     }
@@ -232,5 +258,102 @@ class JobExpenseController extends Controller
             ]);
 
         return response()->json($results);
+    }
+
+    private function guardBranch(ChevronJobExpense $expense): void
+    {
+        abort_unless((int) $expense->branch_id === (int) session('active_branch_id'), 404);
+    }
+
+    /**
+     * The header totals and status, worked out from the rows. The browser's totals are not trusted.
+     *
+     * @param  array<int|string, array<string, mixed>>  $rows
+     * @return array{total_expense_amount: float, total_approved_amount: float, status: string}
+     */
+    private function totals(array $rows): array
+    {
+        $approved = round((float) collect($rows)->sum('approved_amount'), 2);
+
+        return [
+            'total_expense_amount'  => round((float) collect($rows)->sum('expense_amount'), 2),
+            'total_approved_amount' => $approved,
+            'status'                => $approved > 0 ? ChevronJobExpense::STATUS_APPROVED : ChevronJobExpense::STATUS_DRAFT,
+        ];
+    }
+
+    /**
+     * @param  array<int|string, array<string, mixed>>  $rows
+     */
+    private function saveRows(ChevronJobExpense $expense, array $rows): void
+    {
+        foreach ($rows as $row) {
+            $expense->items()->create([
+                'expense_head_id' => $row['expense_head_id'],
+                'receiptable'     => $row['receiptable'] ?? 'No',
+                'expense_amount'  => $row['expense_amount'] ?? 0,
+                'approved_amount' => $row['approved_amount'] ?? 0,
+                'expense_date'    => $row['expense_date'],
+                'note'            => $row['note'] ?? null,
+            ]);
+        }
+    }
+
+    /**
+     * The list's Voucher column: the posted voucher number, "Not posted" when it can be posted, a dash otherwise.
+     */
+    private function voucherCell(ChevronJobExpense $expense, bool $canViewVoucher): string
+    {
+        $voucher = $expense->wipVoucher();
+
+        if (! $voucher) {
+            return $expense->canBePosted()
+                ? '<span class="badge bg-light text-dark border">Not posted</span>'
+                : '<span class="text-muted">—</span>';
+        }
+
+        $badge = '<span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.e($voucher->voucher_no).'</span>';
+
+        return $canViewVoucher
+            ? '<a href="'.route('admin.accounting.vouchers.show', $voucher->id).'" target="_blank" rel="noopener" title="Open voucher">'.$badge.'</a>'
+            : $badge;
+    }
+
+    /**
+     * The list's Voucher filter. Any other keyword (the table's global search) matches nothing here.
+     */
+    private function filterByVoucher(Builder $query, string $keyword): void
+    {
+        $fromList = fn (Builder $voucher) => $voucher->where('source_type', ChevronJobExpense::WIP_SOURCE);
+
+        match ($keyword) {
+            'posted'   => $query->whereHas('postedVouchers', $fromList),
+            'unposted' => $query->where('status', ChevronJobExpense::STATUS_APPROVED)->whereDoesntHave('postedVouchers', $fromList),
+            default    => $query->whereRaw('1 = 0'),
+        };
+    }
+
+    private function actionButtons(ChevronJobExpense $expense, User $user): string
+    {
+        $number = e($expense->expense_no);
+        $html = '<a href="'.route('chevron.cnf.job-expenses.show', $expense->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View expense '.$number.'"><i class="fa fa-eye" aria-hidden="true"></i></a> ';
+
+        if ($expense->canBePosted() && $user->hasPermission('cnf.job-expense.post-voucher')) {
+            $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.job-expenses.voucher.preview', $expense->id).'" title="Post voucher" aria-label="Post voucher for expense '.$number.'"><i class="fa fa-book" aria-hidden="true"></i></button> ';
+        }
+
+        $lockReason = $expense->lockReason();
+        if ($lockReason !== null) {
+            return $html.'<span class="text-muted ms-1" title="'.e($lockReason).'"><i class="fa fa-lock" aria-hidden="true"></i><span class="visually-hidden">Locked: '.e($lockReason).'</span></span>';
+        }
+
+        if ($user->hasPermission('cnf.job-expense.edit')) {
+            $html .= '<a href="'.route('chevron.cnf.job-expenses.edit', $expense->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit" aria-label="Edit expense '.$number.'"><i class="fa fa-edit" aria-hidden="true"></i></a> ';
+        }
+        if ($user->hasPermission('cnf.job-expense.delete')) {
+            $html .= '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.job-expenses.destroy', $expense->id).'" data-name="'.$number.'" title="Delete" aria-label="Delete expense '.$number.'"><i class="fa fa-trash" aria-hidden="true"></i></button>';
+        }
+
+        return $html;
     }
 }

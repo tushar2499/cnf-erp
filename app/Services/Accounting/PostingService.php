@@ -74,6 +74,7 @@ class PostingService
         if ($lines === null) {
             $this->ensurePartyLedgers($company, $entry);
             $this->ensureFundLedgers($company, $entry, $source);
+            $this->ensureBranchLedger($company, $entry);
             $resolved = $this->resolver->resolve($entry);
             if ($resolved['unmapped']) {
                 $reason = collect($resolved['unmapped'])->pluck('reason')->filter()->first();
@@ -112,6 +113,20 @@ class PostingService
         }
 
         $this->resolver->reset();
+    }
+
+    /**
+     * Make sure the document's branch has its parking ledger before the mapping is resolved.
+     */
+    private function ensureBranchLedger(Company $company, SourceEntry $entry): void
+    {
+        if (! $entry->branchId || ! PartyLedgerService::isEnabled($company->slug, AccPartyControlHead::TYPE_BRANCH)) {
+            return;
+        }
+
+        if ($this->partyLedgers->ensureBranch($company, $entry->branchId)) {
+            $this->resolver->reset();
+        }
     }
 
     /**

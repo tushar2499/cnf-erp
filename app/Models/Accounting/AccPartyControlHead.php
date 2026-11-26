@@ -56,6 +56,64 @@ class AccPartyControlHead extends Model
         self::ROLE_BANK => ['label' => 'Cash At Bank', 'for' => 'Bank funds', 'side' => 'Debit', 'type' => 'asset', 'fund_type' => 'Bank', 'suggested_code' => '010202'],
     ];
 
+    public const TYPE_BRANCH = 'branch';
+
+    public const ROLE_PARKING = 'parking';
+
+    /**
+     * Every Chevron branch has one parking ledger. A rule head of this type ("Per branch") posts to the ledger of the
+     * document's own branch. The suggested group is the one named like "label"; when the chart has none, the card offers
+     * to create it under "parent_code" (Current Assets). There is no suggested code.
+     *
+     * @var array<string, array{label: string, for: string, side: string, type: string, suggested_code: null, parent_code: string}>
+     */
+    public const BRANCH_ROLES = [
+        self::ROLE_PARKING => ['label' => 'Job In Work in Process Parking', 'for' => 'Branches', 'side' => 'Debit', 'type' => 'asset', 'suggested_code' => null, 'parent_code' => '0102'],
+    ];
+
+    public const TYPE_JOB_COST = 'job_cost';
+
+    public const ROLE_WIP = 'wip';
+
+    public const ROLE_COSS_RECEIPTABLE = 'coss_receiptable';
+
+    public const ROLE_COSS_NON_RECEIPTABLE = 'coss_non_receiptable';
+
+    public const ROLE_SALES = 'sales';
+
+    /**
+     * Company ledgers (job cost and billing): one of each for the whole company, not per branch. "label" is the title,
+     * "ledger_name" the exact ledger name looked for in the chart and the name a missing ledger is created with,
+     * "suggested_code" the group it is created under, and "section" the part of the card it is shown in.
+     * Mapping rules keep the ledger itself, so this type is not in RULE_HEAD_TYPES.
+     *
+     * @var array<string, array{label: string, ledger_name: string, section: string, help: string, side: ?string, type: string, suggested_code: string}>
+     */
+    public const JOB_COST_ROLES = [
+        self::ROLE_WIP => [
+            'label' => 'Job In Work in Process', 'ledger_name' => 'Job In Work in Process', 'section' => 'cost',
+            'help'  => 'Holds the job cost between Parking and Cost of Service.', 'side' => null, 'type' => 'asset', 'suggested_code' => '010210',
+        ],
+        self::ROLE_COSS_RECEIPTABLE => [
+            'label' => 'Cost of Service Receiptable (COSS)', 'ledger_name' => 'Cost of Service Receiptable (COSS)', 'section' => 'cost',
+            'help'  => 'Debited with the receiptable cost of a billed job.', 'side' => 'Debit', 'type' => 'expense', 'suggested_code' => '050101',
+        ],
+        self::ROLE_COSS_NON_RECEIPTABLE => [
+            'label' => 'Cost of Service Non_Receiptable (COSS)', 'ledger_name' => 'Cost of Service Non_Receiptable (COSS)', 'section' => 'cost',
+            'help'  => 'Debited with the non-receiptable cost of a billed job.', 'side' => 'Debit', 'type' => 'expense', 'suggested_code' => '050101',
+        ],
+        self::ROLE_SALES => [
+            'label' => 'Sales Accounts', 'ledger_name' => 'Sales A/c', 'section' => 'billing',
+            'help'  => 'Credited with the amount of a posted bill.', 'side' => 'Credit', 'type' => 'income', 'suggested_code' => '040101',
+        ],
+    ];
+
+    /**
+     * Party types whose head can be the debit or credit head of a mapping rule. A group can hold several of them, so
+     * a rule records which one it means.
+     */
+    public const RULE_HEAD_TYPES = [self::TYPE_CUSTOMER, self::TYPE_FUND, self::TYPE_BRANCH];
+
     protected $fillable = [
         'company_id', 'party_type', 'role', 'group_account_id', 'next_serial', 'is_active', 'created_by',
     ];
@@ -70,6 +128,8 @@ class AccPartyControlHead extends Model
         return match ($partyType) {
             self::TYPE_FUND        => self::FUND_ROLES,
             self::TYPE_FUND_CONTRA => self::CONTRA_ROLES,
+            self::TYPE_BRANCH      => self::BRANCH_ROLES,
+            self::TYPE_JOB_COST    => self::JOB_COST_ROLES,
             default                => self::ROLES,
         };
     }

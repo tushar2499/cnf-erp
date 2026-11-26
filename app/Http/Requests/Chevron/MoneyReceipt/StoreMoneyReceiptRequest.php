@@ -2,9 +2,13 @@
 
 namespace App\Http\Requests\Chevron\MoneyReceipt;
 
+use App\Models\Chevron\ChevronAccount;
+use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreMoneyReceiptRequest extends FormRequest
 {
@@ -53,6 +57,51 @@ class StoreMoneyReceiptRequest extends FormRequest
         return [
             'allocations.required_if' => 'Select at least one bill to collect against.',
         ];
+    }
+
+    /**
+     * @return array<int, Closure(Validator): void>
+     */
+    public function after(): array
+    {
+        return [fn (Validator $validator) => $this->validateAdvance($validator)];
+    }
+
+    /**
+     * An advance is posted to the customer's own advance ledger and the ledger of the account that received it,
+     * so it needs a listed customer and a fitting, active account on every payment row. Bill receipts are not checked.
+     */
+    private function validateAdvance(Validator $validator): void
+    {
+        if ($this->input('receipt_type') !== ChevronMoneyReceipt::TYPE_ADVANCE) {
+            return;
+        }
+
+        if (! ChevronCustomer::whereKey($this->integer('party_id'))->exists()) {
+            $validator->errors()->add('party_name', 'Select the party from the list. An advance needs a customer.');
+        }
+
+        $items = collect(is_array($this->input('items')) ? $this->input('items') : [])->filter(fn ($item) => is_array($item));
+        $accounts = ChevronAccount::where('is_active', true)
+            ->whereIn('id', $items->pluck('account_id')->filter())
+            ->get()
+            ->keyBy('id');
+
+        $row = 0;
+        foreach ($items as $key => $item) {
+            $row++;
+            $paymentType = (string) ($item['payment_type'] ?? '');
+
+            // Adjustment rows move no money; an advance receipt rejects them when it is saved.
+            if ($paymentType === ChevronMoneyReceipt::ADVANCE_ADJUSTMENT) {
+                continue;
+            }
+
+            $problem = ChevronMoneyReceipt::accountProblem($paymentType, $accounts->get((int) ($item['account_id'] ?? 0)));
+            if ($problem !== null) {
+                $validator->errors()->add("items.{$key}.account_id", "Payment row {$row}: {$problem}");
+            }
+        }
     }
 
     protected function failedAuthorization(): void

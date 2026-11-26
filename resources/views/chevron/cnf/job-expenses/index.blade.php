@@ -29,6 +29,11 @@
             box-sizing: border-box;
         }
 
+        #expTable thead tr:last-child th select.form-select {
+            min-width: 110px;
+            font-size: .73rem;
+        }
+
         .exp-table-wrapper {
             max-height: 65vh;
             overflow: auto;
@@ -116,6 +121,7 @@
                             <th>Total Expense</th>
                             <th>Total Approved</th>
                             <th>Remarks</th>
+                            <th>Voucher</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -132,6 +138,13 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th>
+                                <select class="form-select form-select-sm" aria-label="Filter by voucher">
+                                    <option value="">All</option>
+                                    <option value="unposted">Not posted</option>
+                                    <option value="posted">Posted</option>
+                                </select>
+                            </th>
                             <th></th>
                         </tr>
                     </thead>
@@ -180,7 +193,7 @@
                         name: 'action',
                         orderable: false,
                         searchable: false,
-                        width: '70px',
+                        width: '150px',
                         className: 'text-center'
                     },
                     {
@@ -231,6 +244,13 @@
                         name: 'remarks'
                     },
                     {
+                        data: 'voucher',
+                        name: 'voucher',
+                        orderable: false,
+                        searchable: true,
+                        className: 'text-center'
+                    },
+                    {
                         data: 'status_badge',
                         name: 'status',
                         orderable: false,
@@ -273,9 +293,18 @@
                                 }, 400);
                             });
                         }
+                        $('thead tr:eq(1) th:eq(' + i + ') select', self.table().container())
+                            .on('click mousedown keydown', function(e) {
+                                e.stopPropagation();
+                            })
+                            .on('change', function() {
+                                col.search(this.value).draw();
+                            });
                     });
                 },
             });
+
+            $(document).on('voucher:posted', () => table.ajax.reload(null, false));
 
             table.on('draw', function() {
                 var info = table.page.info();
@@ -323,13 +352,14 @@
                                     });
                                     table.ajax.reload();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail(xhr => Swal.fire({
                                     icon: 'error',
-                                    title: 'Delete failed.'
+                                    titleText: (xhr.responseJSON && xhr.responseJSON.message) || 'Delete failed.'
                                 }));
                         }
                     });
             });
         });
     </script>
+    @include('shared.accounting.post-voucher-script')
 @endpush

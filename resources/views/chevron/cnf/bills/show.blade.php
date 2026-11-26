@@ -72,8 +72,20 @@
                 <i class="fa fa-edit me-1"></i> Edit
             </a>
         @endif
+        @if ($canPostVoucher)
+            <button type="button" class="btn btn-sm btn-success btn-post-voucher" data-url="{{ route('chevron.cnf.bills.voucher.preview', $bill->id) }}">
+                <i class="fa fa-book me-1" aria-hidden="true"></i> Post voucher
+            </button>
+        @endif
     </div>
 </div>
+
+@if ($bill->lockReason())
+    <div class="alert alert-secondary d-flex align-items-start gap-2 py-2" role="note">
+        <i class="fa fa-lock mt-1" aria-hidden="true"></i>
+        <div>{{ $bill->lockReason() }}</div>
+    </div>
+@endif
 
 {{-- Amount tiles --}}
 <div class="row g-3 mb-3">
@@ -414,6 +426,66 @@
     </div>
 </div>
 
+{{-- Accounting voucher --}}
+@if ($voucher = $bill->postedVoucher)
+    <div class="card mb-3">
+        <div class="card-header fw-bold">
+            <i class="fa fa-book me-2" aria-hidden="true"></i>Accounting Voucher
+            <span class="badge bv-badge bg-success ms-1"><i class="fa fa-check me-1" aria-hidden="true"></i>Posted</span>
+        </div>
+        <div class="card-body">
+            <dl class="row g-3 mb-0">
+                <div class="col-sm-4">
+                    <dt class="bv-label">Voucher No</dt>
+                    <dd class="bv-value">
+                        @if ($canViewVoucher)
+                            <a href="{{ route('admin.accounting.vouchers.show', $voucher->id) }}" target="_blank" rel="noopener">{{ $voucher->voucher_no }}</a>
+                        @else
+                            {{ $voucher->voucher_no }}
+                        @endif
+                    </dd>
+                </div>
+                <div class="col-sm-4">
+                    <dt class="bv-label">Voucher Date</dt>
+                    <dd class="bv-value">{{ $voucher->voucher_date?->format('d-M-Y') }}</dd>
+                </div>
+                <div class="col-sm-4">
+                    <dt class="bv-label">Posted By</dt>
+                    <dd class="bv-value">{{ $voucher->creator?->name ?? '—' }}</dd>
+                </div>
+            </dl>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0 bv-table">
+                <caption class="visually-hidden">Lines of voucher {{ $voucher->voucher_no }}</caption>
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Account</th>
+                        <th scope="col" class="num">Debit</th>
+                        <th scope="col" class="num">Credit</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($voucher->lines as $line)
+                        <tr>
+                            <td><span class="fw-semibold">{{ $line->account?->code }}</span> {{ $line->account?->name }}</td>
+                            <td class="num">{{ $line->debit > 0 ? number_format($line->debit, 2) : '—' }}</td>
+                            <td class="num">{{ $line->credit > 0 ? number_format($line->credit, 2) : '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th scope="row" class="text-end">Total</th>
+                        <th class="num">{{ number_format($voucher->lines->sum('debit'), 2) }}</th>
+                        <th class="num">{{ number_format($voucher->lines->sum('credit'), 2) }}</th>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+@endif
+
 <p class="text-muted small mb-0">
     Created {{ $bill->created_at?->format('d-M-Y h:i A') ?? '—' }}
     @if ($bill->updated_at && $bill->updated_at->ne($bill->created_at))
@@ -421,3 +493,13 @@
     @endif
 </p>
 @endsection
+
+@if ($canPostVoucher)
+    @push('scripts')
+        @include('shared.accounting.post-voucher-script')
+        <script>
+            // Show the success message before reloading the page with the voucher card.
+            $(document).on('voucher:posted', () => setTimeout(() => window.location.reload(), 1500));
+        </script>
+    @endpush
+@endif

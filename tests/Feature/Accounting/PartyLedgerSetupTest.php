@@ -4,6 +4,7 @@ namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
 use App\Models\Chevron\ChevronCustomer;
@@ -131,11 +132,13 @@ class PartyLedgerSetupTest extends AccountingTestCase
             ->assertJsonValidationErrors(['heads.receivable.group_account_id']);
     }
 
-    public function test_group_and_serial_are_locked_once_ledgers_exist(): void
+    public function test_group_and_serial_are_locked_once_a_ledger_has_entries(): void
     {
         $this->actingAs($this->superUser());
         $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload())->assertOk();
         $this->chevronCustomer('First');
+
+        $this->voucherEntryOn($this->ledgerIdOf('customer', 'receivable'));
 
         $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload([
             'heads' => ['receivable' => ['group_account_id' => $this->groupId('010201')]],
@@ -144,6 +147,31 @@ class PartyLedgerSetupTest extends AccountingTestCase
         $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload())->assertOk();
 
         $this->assertSame(2, AccPartyControlHead::where('role', 'receivable')->value('next_serial'));
+    }
+
+    public function test_a_changed_group_moves_unused_ledgers_and_repoints_per_customer_rules(): void
+    {
+        $this->actingAs($this->superUser());
+        $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload())->assertOk();
+        $this->chevronCustomer('First');
+        $this->chevronCustomer('Second');
+        $ledger = $this->ledgerIdOf('customer', 'receivable');
+        $advance = $this->ledgerIdOf('customer', 'advance');
+        $rule = AccTransactionMapping::create([
+            'source_type'      => 'chevron.bill', 'component' => 'line', 'match_key' => '',
+            'debit_account_id' => $this->groupId('010204'), 'debit_head_type' => 'customer', 'credit_account_id' => $this->acc['sales']->id,
+        ]);
+
+        $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload([
+            'heads' => ['receivable' => ['group_account_id' => $this->groupId('010201')]],
+        ]))->assertOk()->assertJsonPath('message', 'Customer ledger heads saved. 2 ledgers moved to the new group.');
+
+        $moved = AccAccount::findOrFail($ledger);
+        $this->assertSame($this->groupId('010201'), (int) $moved->parent_id);
+        $this->assertStringStartsWith('010201', $moved->code);
+        $this->assertSame('First', $moved->name);
+        $this->assertSame($this->groupId('020106'), (int) AccAccount::findOrFail($advance)->parent_id);
+        $this->assertSame($this->groupId('010201'), (int) $rule->fresh()->debit_account_id);
     }
 
     public function test_company_without_party_ledgers_is_rejected(): void

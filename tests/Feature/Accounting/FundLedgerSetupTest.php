@@ -132,7 +132,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertJsonValidationErrors(['heads.bank.group_account_id']);
     }
 
-    public function test_a_customer_group_cannot_be_used_for_funds(): void
+    public function test_a_customer_group_can_also_be_used_for_funds(): void
     {
         $this->partyHeads();
 
@@ -140,8 +140,9 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload([
                 'heads' => ['cash' => ['group_account_id' => $this->groupId('010204')]],
             ]))
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['heads.cash.group_account_id']);
+            ->assertOk();
+
+        $this->assertSame(2, AccPartyControlHead::where('group_account_id', $this->groupId('010204'))->count());
     }
 
     public function test_the_serial_cannot_be_set_from_the_request(): void
@@ -155,10 +156,12 @@ class FundLedgerSetupTest extends AccountingTestCase
         $this->assertSame([1, 1], AccPartyControlHead::orderBy('id')->pluck('next_serial')->all());
     }
 
-    public function test_the_groups_are_locked_once_a_fund_ledger_exists(): void
+    public function test_a_group_is_locked_once_a_fund_ledger_has_entries(): void
     {
         $this->fundHeads();
         $this->chevronFund('Bank', 'Main');
+
+        $this->voucherEntryOn($this->ledgerIdOf('fund', 'bank'));
 
         $this->actingAs($this->superUser())
             ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload([
@@ -172,41 +175,47 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertOk();
     }
 
-    public function test_a_saved_group_cannot_be_changed_even_before_any_ledger_exists(): void
+    public function test_a_saved_group_can_be_changed_before_any_entry_exists(): void
     {
         $this->fundHeads();
-        $this->assertSame(0, AccPartyLedger::count());
+        $this->chevronFund('Cash', 'Petty Cash');
+        $ledger = $this->ledgerIdOf('fund', 'cash');
 
-        $response = $this->actingAs($this->superUser())
+        $this->actingAs($this->superUser())
             ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload([
                 'heads' => ['cash' => ['group_account_id' => $this->groupId('010204')]],
             ]))
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['heads.cash.group_account_id']);
+            ->assertOk()
+            ->assertJsonPath('message', 'Fund ledger heads saved. 1 ledger moved to the new group.');
 
-        $this->assertSame('The group is already saved and cannot be changed.', $response->json('errors')['heads.cash.group_account_id'][0]);
-        $this->assertSame($this->groupId('010201'), AccPartyControlHead::where('role', 'cash')->value('group_account_id'));
-
-        $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload())->assertOk();
+        $this->assertSame($this->groupId('010204'), AccPartyControlHead::where('role', 'cash')->value('group_account_id'));
+        $this->assertSame($this->groupId('010204'), (int) AccAccount::findOrFail($ledger)->parent_id);
     }
 
-    public function test_the_page_locks_the_saved_groups_and_hides_the_save_button(): void
+    public function test_the_page_locks_used_groups_and_hides_the_save_button(): void
     {
         $this->partyHeads();
         $this->fundHeads();
+
+        $this->chevronFund('Cash', 'Petty Cash');
+        $this->chevronFund('Bank', 'Main');
+        $this->voucherEntryOn($this->ledgerIdOf('fund', 'cash'));
+        $this->voucherEntryOn($this->ledgerIdOf('fund', 'bank'));
 
         $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/<select id="party-group-fund-chevron-lines-cash"[^>]*\sdisabled/', $html);
         $this->assertMatchesRegularExpression('/<select id="party-group-fund-chevron-lines-bank"[^>]*\sdisabled/', $html);
         $this->assertSame(2, substr_count($html, 'data-party-lock'));
-        $this->assertSame(2, substr_count($html, 'Save heads'), 'the customer card (locks once ledgers exist) and the unsaved contra card keep their button');
+        $this->assertSame(4, substr_count($html, 'Save heads'), 'the customer card (locks once ledgers exist), the unsaved contra and branch cards and the job cost card keep their button');
     }
 
     public function test_a_group_that_is_not_saved_yet_stays_editable_and_keeps_the_button(): void
     {
         $this->actingAs($this->superUser());
         $this->chevronFund('Cash', 'Petty Cash');
+
+        $this->voucherEntryOn($this->ledgerIdOf('fund', 'cash'));
 
         $html = $this->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
@@ -265,6 +274,8 @@ class FundLedgerSetupTest extends AccountingTestCase
         $this->fundHeads();
         $this->chevronFund('Cash', 'Petty Cash');
         $this->chevronFund('Mobile Banking', 'bKash Wallet');
+        // The company card suggests the chart's Sales ledger until it is saved; this test is about the fund card.
+        $this->acc['sales']->delete();
 
         $this->actingAs($this->superUser())
             ->get(route('admin.accounting.mappings.index'))

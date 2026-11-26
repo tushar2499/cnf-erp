@@ -23,6 +23,8 @@ class StoreJobExpenseRequest extends FormRequest
             'rows'                   => ['required', 'array', 'min:1'],
             'rows.*.expense_head_id' => ['required', Rule::exists('chevron_expense_heads', 'id')->where('is_job', true)],
             'rows.*.expense_date'    => ['required', 'date'],
+            'rows.*.expense_amount'  => ['nullable', 'numeric', 'min:0'],
+            'rows.*.approved_amount' => ['nullable', 'numeric', 'min:0'],
         ];
     }
 

@@ -2,28 +2,16 @@
 
 namespace App\Http\Requests\Chevron\Bill;
 
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
-
-class UpdateBillRequest extends FormRequest
+/**
+ * Same rules as creating a bill, with the edit permission.
+ */
+class UpdateBillRequest extends StoreBillRequest
 {
     public function authorize(): bool
     {
         $user = $this->user();
 
         return $user && $user->hasPermission('cnf.bill.edit');
-    }
-
-    public function rules(): array
-    {
-        return [
-            'bill_date'                  => ['required', 'date'],
-            'job_no'                     => ['required', 'string'],
-            'advance_amount'             => ['nullable', 'numeric', 'min:0'],
-            'rows'                       => ['required', 'array', 'min:1'],
-            'rows.*.expense_category_id' => ['required'],
-            'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')->where('is_bill', true)],
-        ];
     }
 
     protected function failedAuthorization(): void

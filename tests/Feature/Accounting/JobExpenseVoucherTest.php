@@ -1,0 +1,607 @@
+<?php
+
+namespace Tests\Feature\Accounting;
+
+use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccPartyLedger;
+use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Accounting\AccVoucher;
+use App\Models\Chevron\ChevronBranch;
+use App\Models\Chevron\ChevronJobExpense;
+use App\Services\Accounting\JobCostLedgerService;
+use App\Services\Accounting\PostingService;
+use App\Services\Accounting\Sources\Chevron;
+use App\Services\Accounting\Sources\SourceRegistry;
+use App\Services\Accounting\VoucherService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+
+class JobExpenseVoucherTest extends AccountingTestCase
+{
+    private const PERMISSIONS = [
+        'cnf.job-expense.list', 'cnf.job-expense.create', 'cnf.job-expense.edit',
+        'cnf.job-expense.delete', 'cnf.job-expense.post-voucher',
+    ];
+
+    private ChevronBranch $office;
+
+    private ChevronBranch $port;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->chevronAccountsTable();
+        $this->expenseTables();
+        $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\JobExpenseSource::class]));
+
+        $parent = AccAccount::where('code', '0102')->firstOrFail();
+        AccAccount::create([
+            'code'     => '010210', 'name' => 'Job In Work in Process', 'level' => 3, 'type' => 'asset', 'nature' => 'dr',
+            'is_group' => true, 'parent_id' => $parent->id,
+        ]);
+
+        // The parking head is saved first, so each new branch gets its own parking ledger.
+        AccPartyControlHead::create([
+            'company_id'       => $this->chevron()->id, 'party_type' => 'branch', 'role' => AccPartyControlHead::ROLE_PARKING,
+            'group_account_id' => $this->group('010210'), 'next_serial' => 1,
+        ]);
+        $this->office = ChevronBranch::create(['name' => 'Head Office']);
+        $this->port = ChevronBranch::create(['name' => 'Chittagong']);
+
+        app(JobCostLedgerService::class)->save($this->chevron(), [
+            'wip'                  => ['group_account_id' => $this->group('010210')],
+            'coss_receiptable'     => ['group_account_id' => $this->group('050203')],
+            'coss_non_receiptable' => ['group_account_id' => $this->group('050203')],
+        ], null);
+    }
+
+    public function test_preview_shows_the_work_in_process_debit_and_the_branch_parking_credit_without_creating_anything(): void
+    {
+        $expense = $this->expense([[3000, 3000, 'Yes'], [2500, 2000, 'No'], [100, 0, 'No']]);
+        $ledgers = AccAccount::count();
+
+        $response = $this->previewVoucher($expense)->assertOk()
+            ->assertJson(['problems' => [], 'doc_no' => 'EXP000001', 'notes' => ['1 row with an approved amount of 0 cannot be approved after posting.']])
+            ->assertJsonPath('details.4', ['label' => 'Claimed', 'value' => '5,600.00'])
+            ->assertJsonPath('details.5', ['label' => 'Approved', 'value' => '5,000.00']);
+
+        $this->assertSame([$this->wipCode(), $this->parkingCode($this->office)], array_column($response->json('lines'), 'account_code'));
+        $this->assertEquals([5000, 0], array_column($response->json('lines'), 'debit'));
+        $this->assertEquals([0, 5000], array_column($response->json('lines'), 'credit'));
+        $this->assertSame(0, AccVoucher::count());
+        $this->assertSame($ledgers, AccAccount::count());
+    }
+
+    public function test_posting_creates_a_journal_voucher_from_the_expense(): void
+    {
+        $expense = $this->expense();
+
+        $this->postVoucher($expense)->assertOk()->assertJsonPath('message', 'Voucher JV-2026-00001 posted for EXP000001.');
+
+        $voucher = AccVoucher::with('lines')->firstOrFail();
+        $this->assertSame('journal', $voucher->voucher_type);
+        $this->assertSame('2026-11-19', $voucher->voucher_date->toDateString());
+        $this->assertSame($this->office->id, (int) $voucher->branch_id);
+        $this->assertSame('chevron.job_expense_wip', $voucher->source_type);
+        $this->assertSame("chevron.job_expense_wip:{$expense->id}", $voucher->source_ref);
+        $this->assertSame($expense->id, (int) $voucher->source_id);
+        $this->assertSame('EXP000001', $voucher->source_doc_no);
+        $this->assertSame('Job expense EXP000001 — job JOB-10 — Lutfur Rahman', $voucher->narration);
+        $this->assertEquals(5000, $voucher->total_amount);
+        $this->assertTrue($voucher->lines->every(fn ($line) => $line->party_type === null && $line->party_id === null));
+        $this->assertSame([$this->wipCode() => [5000.0, 0.0], $this->parkingCode($this->office) => [0.0, 5000.0]], $this->postedAmounts());
+        $this->assertFalse($expense->fresh()->isEditable());
+    }
+
+    public function test_each_branch_credits_its_own_parking_ledger(): void
+    {
+        $expense = $this->expense([[700, 700, 'Yes']], ['branch_id' => $this->port->id]);
+
+        $this->postVoucher($expense, branch: $this->port)->assertOk();
+
+        $this->assertNotSame($this->parkingCode($this->office), $this->parkingCode($this->port));
+        $this->assertSame([$this->wipCode() => [700.0, 0.0], $this->parkingCode($this->port) => [0.0, 700.0]], $this->postedAmounts());
+    }
+
+    public function test_posting_needs_no_posting_rule_and_ignores_one(): void
+    {
+        $this->assertSame(0, AccTransactionMapping::count());
+        $this->postingRule();
+        $expense = $this->expense();
+
+        $this->postVoucher($expense)->assertOk();
+
+        $this->assertSame([$this->wipCode(), $this->parkingCode($this->office)], array_keys($this->postedAmounts()));
+    }
+
+    public function test_the_amount_comes_from_the_rows_not_the_header(): void
+    {
+        $expense = $this->expense([[400, 400, 'Yes']], ['total_approved_amount' => 999999]);
+
+        $this->postVoucher($expense)->assertOk();
+
+        $this->assertEquals(400, AccVoucher::firstOrFail()->total_amount);
+    }
+
+    public function test_an_expense_that_cannot_be_posted_is_refused(): void
+    {
+        $cases = [
+            'Only Approved expenses can be posted.'                              => $this->expense([[100, 100, 'Yes']], ['status' => 'Draft', 'expense_no' => 'EXP000001']),
+            'This expense has no approved amount to post.'                       => $this->expense([[100, 0, 'Yes']], ['status' => 'Approved', 'expense_no' => 'EXP000002']),
+            'Row 1: the approved amount is negative. Correct it before posting.' => $this->expense([[0, -50, 'No'], [100, 100, 'Yes']], ['expense_no' => 'EXP000003']),
+        ];
+
+        foreach ($cases as $message => $expense) {
+            $this->postVoucher($expense)->assertUnprocessable()->assertJsonPath('message', $message);
+        }
+
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_a_missing_work_in_process_ledger_blocks_posting_and_creates_nothing(): void
+    {
+        AccPartyLedger::where('party_type', 'job_cost')->where('role', 'wip')->delete();
+        $expense = $this->expense();
+        $ledgers = AccAccount::count();
+
+        $this->postVoucher($expense)->assertUnprocessable()->assertJsonPath(
+            'message',
+            'The Job In Work in Process ledger is not set up. Set it up under Transaction Mapping → Company ledger heads.',
+        );
+
+        $this->assertSame($ledgers, AccAccount::count());
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_a_branch_without_a_parking_ledger_blocks_posting_and_creates_nothing(): void
+    {
+        AccPartyLedger::where('party_type', 'branch')->where('party_id', $this->office->id)->delete();
+        $expense = $this->expense();
+        $ledgers = AccAccount::count();
+
+        $this->postVoucher($expense)->assertUnprocessable()->assertJsonPath(
+            'message',
+            'Branch Head Office has no Job In Work in Process Parking ledger. Set it up under Transaction Mapping → Branch parking ledger head.',
+        );
+
+        $this->assertSame($ledgers, AccAccount::count());
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_an_inactive_ledger_blocks_posting(): void
+    {
+        AccAccount::where('code', $this->wipCode())->update(['is_active' => false]);
+        $expense = $this->expense();
+
+        $this->postVoucher($expense)->assertUnprocessable();
+
+        $this->assertStringContainsString('is inactive', $this->previewVoucher($expense)->json('problems.0'));
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_an_expense_cannot_be_posted_twice(): void
+    {
+        $expense = $this->expense();
+        $this->postVoucher($expense)->assertOk();
+
+        $this->postVoucher($expense)->assertUnprocessable()->assertJsonPath('message', 'This expense is already posted as JV-2026-00001.');
+
+        $this->assertSame(1, AccVoucher::count());
+    }
+
+    public function test_cancelling_the_voucher_unlocks_the_expense_and_it_can_be_posted_again(): void
+    {
+        $expense = $this->expense();
+        $this->postVoucher($expense)->assertOk();
+
+        app(VoucherService::class)->cancel(AccVoucher::firstOrFail(), 'Wrong amount', null);
+
+        $this->assertTrue($expense->fresh()->isEditable());
+        $this->postVoucher($expense)->assertOk();
+        $this->assertSame(1, AccVoucher::posted()->count());
+        $this->assertSame(2, AccVoucher::count());
+    }
+
+    public function test_a_posted_expense_cannot_be_edited_updated_or_deleted(): void
+    {
+        $expense = $this->expense();
+        $this->postVoucher($expense)->assertOk();
+        $reason = 'Voucher JV-2026-00001 is posted. Cancel it in Accounting to change this expense.';
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertForbidden();
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(999))
+            ->assertRedirect(route('chevron.cnf.job-expenses.show', $expense->id))
+            ->assertSessionHas('error', $reason);
+        $this->asChevron()->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', $reason);
+
+        $this->assertEquals(5000, $expense->fresh()->total_approved_amount);
+        $this->assertSame(2, $expense->items()->count());
+    }
+
+    public function test_an_unposted_expense_can_still_be_deleted(): void
+    {
+        $expense = $this->expense();
+
+        $this->asChevron()->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))->assertOk();
+
+        $this->assertNull($expense->fresh());
+    }
+
+    public function test_a_posting_screen_voucher_locks_the_expense_and_the_list_voucher_can_still_be_posted(): void
+    {
+        $this->postingRule();
+        $expense = $this->expense([[500, 500, 'Yes']]);
+
+        app(PostingService::class)->post($this->chevron(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'),
+            'chevron.job_expense', "chevron.job_expense:{$expense->id}", null, null, null);
+
+        $this->assertFalse($expense->fresh()->isEditable());
+        $this->assertTrue($expense->fresh()->canBePosted());
+        $this->postVoucher($expense)->assertOk();
+        $this->assertSame(2, AccVoucher::posted()->count());
+    }
+
+    public function test_another_branchs_expense_is_not_found(): void
+    {
+        $expense = $this->expense([[100, 100, 'Yes']], ['branch_id' => $this->port->id]);
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertNotFound();
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertNotFound();
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(999))->assertNotFound();
+        $this->asChevron()->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))->assertNotFound();
+        $this->previewVoucher($expense)->assertNotFound();
+        $this->postVoucher($expense)->assertNotFound();
+
+        $this->assertEquals(100, $expense->fresh()->total_approved_amount);
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_posting_needs_its_own_permission(): void
+    {
+        $expense = $this->expense();
+        $others = array_values(array_diff(self::PERMISSIONS, ['cnf.job-expense.post-voucher']));
+
+        $this->previewVoucher($expense, $others)->assertForbidden();
+        $this->postVoucher($expense, $others)->assertForbidden();
+
+        $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_the_list_offers_posting_and_locks_a_posted_expense(): void
+    {
+        $posted = $this->expense(overrides: ['expense_no' => 'EXP000001']);
+        $open = $this->expense(overrides: ['expense_no' => 'EXP000002']);
+        $draft = $this->expense([[100, 0, 'Yes']], ['expense_no' => 'EXP000003', 'status' => 'Draft']);
+        $this->postVoucher($posted)->assertOk();
+
+        $rows = collect($this->listRows())->keyBy('expense_no');
+
+        $this->assertStringContainsString('btn-post-voucher', $rows[$open->expense_no]['action']);
+        $this->assertStringContainsString('Not posted', $rows[$open->expense_no]['voucher']);
+        $this->assertStringContainsString('/edit', $rows[$open->expense_no]['action']);
+
+        $this->assertStringNotContainsString('btn-post-voucher', $rows[$posted->expense_no]['action']);
+        $this->assertStringContainsString('JV-2026-00001', $rows[$posted->expense_no]['voucher']);
+        $this->assertStringContainsString('fa-lock', $rows[$posted->expense_no]['action']);
+        $this->assertStringContainsString('fa-eye', $rows[$posted->expense_no]['action']);
+        $this->assertStringNotContainsString('/edit', $rows[$posted->expense_no]['action']);
+        $this->assertStringNotContainsString('btn-delete', $rows[$posted->expense_no]['action']);
+
+        $this->assertStringNotContainsString('btn-post-voucher', $rows[$draft->expense_no]['action']);
+        $this->assertStringNotContainsString('Not posted', $rows[$draft->expense_no]['voucher']);
+
+        $without = collect($this->listRows(['cnf.job-expense.list']))->keyBy('expense_no');
+        $this->assertStringNotContainsString('btn-post-voucher', $without[$open->expense_no]['action']);
+    }
+
+    public function test_the_list_and_edit_pages_render(): void
+    {
+        $expense = $this->expense();
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.index'))->assertOk()
+            ->assertSee('Filter by voucher')
+            ->assertSee('.btn-post-voucher', false);
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()->assertSee('EXP000001');
+    }
+
+    public function test_the_list_can_be_filtered_by_voucher_state_and_still_searched(): void
+    {
+        $posted = $this->expense(overrides: ['expense_no' => 'EXP000001']);
+        $this->expense(overrides: ['expense_no' => 'EXP000002']);
+        $this->expense([[100, 0, 'Yes']], ['expense_no' => 'EXP000003', 'status' => 'Draft']);
+        $this->postVoucher($posted)->assertOk();
+
+        $numbers = fn (string $voucher, string $global = '') => collect($this->listRows(query: [
+            'search'  => ['value' => $global],
+            'columns' => [
+                ['data' => 'expense_no', 'name' => 'expense_no', 'searchable' => 'true', 'search' => ['value' => '']],
+                ['data' => 'voucher', 'name' => 'voucher', 'searchable' => 'true', 'search' => ['value' => $voucher]],
+            ],
+        ]))->pluck('expense_no')->sort()->values()->all();
+
+        $this->assertSame(['EXP000001'], $numbers('posted'));
+        $this->assertSame(['EXP000002'], $numbers('unposted'));
+        $this->assertSame(['EXP000001', 'EXP000002', 'EXP000003'], $numbers(''));
+        $this->assertSame(['EXP000002'], $numbers('', 'EXP000002'));
+    }
+
+    public function test_the_view_page_offers_posting_and_then_shows_the_voucher_and_the_lock(): void
+    {
+        $expense = $this->expense();
+        $url = route('chevron.cnf.job-expenses.show', $expense->id);
+
+        $this->asChevron()->get($url)->assertOk()
+            ->assertSee('Expense Lines')
+            ->assertSee('Customs duty')
+            ->assertSee('btn-post-voucher', false)
+            ->assertDontSee('Accounting Voucher');
+
+        $this->postVoucher($expense)->assertOk();
+
+        $this->asChevron()->get($url)->assertOk()
+            ->assertSee('Accounting Voucher')
+            ->assertSee('JV-2026-00001')
+            ->assertSee($this->parkingCode($this->office))
+            ->assertSee('Cancel it in Accounting to change this expense.')
+            ->assertDontSee('btn-post-voucher', false)
+            ->assertDontSee(route('chevron.cnf.job-expenses.edit', $expense->id), false);
+
+        $this->asChevron(['cnf.job-expense.create'])->get($url)->assertForbidden();
+    }
+
+    public function test_the_voucher_screen_names_where_the_voucher_came_from(): void
+    {
+        $this->postVoucher($this->expense())->assertOk();
+
+        $this->actingAs($this->superUser())->get(route('admin.accounting.vouchers.show', AccVoucher::firstOrFail()->id))
+            ->assertOk()
+            ->assertSee('C&F Operation — Job Expense (Work in Process)');
+    }
+
+    public function test_the_work_in_process_ledger_is_locked_once_an_expense_is_posted_to_it(): void
+    {
+        $rows = fn () => app(JobCostLedgerService::class)->rows($this->chevron());
+        $this->assertFalse($rows()['wip']['locked']);
+
+        $this->postVoucher($this->expense())->assertOk();
+
+        $this->assertSame('Documents are posted to the saved ledger. Cancel those vouchers first.', $rows()['wip']['lock_reason']);
+        $this->assertFalse($rows()['coss_receiptable']['locked']);
+
+        app(VoucherService::class)->cancel(AccVoucher::firstOrFail(), 'Wrong ledger', null);
+
+        $this->assertFalse($rows()['wip']['locked']);
+    }
+
+    public function test_saving_works_out_the_totals_and_status_from_the_rows(): void
+    {
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), [
+            'total_expense_amount' => 1, 'total_approved_amount' => 999999,
+        ] + $this->payload(750))->assertSessionHasNoErrors();
+
+        $expense = ChevronJobExpense::firstOrFail();
+        $this->assertEquals(750, $expense->total_expense_amount);
+        $this->assertEquals(750, $expense->total_approved_amount);
+        $this->assertSame('Approved', $expense->status);
+
+        $this->travelTo(Carbon::parse('2026-11-25 12:00:00'));
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), [
+            'total_approved_amount' => 999999,
+        ] + $this->payload(0))->assertSessionHas('success');
+
+        $this->assertEquals(0, $expense->fresh()->total_approved_amount);
+        $this->assertSame('Draft', $expense->fresh()->status);
+        $this->assertSame('2026-11-25 12:00:00', $expense->fresh()->updated_at->toDateTimeString());
+    }
+
+    public function test_negative_amounts_are_rejected_when_saving(): void
+    {
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), $this->payload(-5))
+            ->assertSessionHasErrors(['rows.0.expense_amount', 'rows.0.approved_amount']);
+
+        $expense = $this->expense();
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(-5))
+            ->assertSessionHasErrors(['rows.0.expense_amount', 'rows.0.approved_amount']);
+
+        $this->assertSame(1, ChevronJobExpense::count());
+        $this->assertEquals(5000, $expense->fresh()->total_approved_amount);
+    }
+
+    private function group(string $code): int
+    {
+        return AccAccount::where('code', $code)->firstOrFail()->id;
+    }
+
+    /** A "Job Expense" posting rule, used only by the Posting screen: Debit "Per branch (auto)", Credit cash. */
+    private function postingRule(): void
+    {
+        foreach (['receiptable', 'non_receiptable'] as $component) {
+            AccTransactionMapping::create([
+                'source_type'      => 'chevron.job_expense', 'component' => $component, 'match_key' => '',
+                'debit_account_id' => $this->group('010210'), 'debit_head_type' => 'branch', 'credit_account_id' => $this->acc['cash']->id,
+            ]);
+        }
+    }
+
+    /**
+     * A saved job expense of Head Office.
+     *
+     * @param  list<array{0: float|int, 1: float|int, 2: string}>  $items  claimed, approved, receiptable
+     * @param  array<string, mixed>  $overrides
+     */
+    private function expense(array $items = [[3000, 3000, 'Yes'], [2000, 2000, 'No']], array $overrides = []): ChevronJobExpense
+    {
+        $approved = array_sum(array_column($items, 1));
+
+        $id = DB::table('chevron_job_expenses')->insertGetId($overrides + [
+            'expense_no'           => 'EXP000001', 'branch_id' => $this->office->id, 'job_id' => 10, 'job_no' => 'JOB-10', 'employee_id' => 5,
+            'date'                 => '2026-11-19', 'status' => $approved > 0 ? 'Approved' : 'Draft',
+            'total_expense_amount' => array_sum(array_column($items, 0)), 'total_approved_amount' => $approved,
+            'created_at'           => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
+        ]);
+
+        foreach ($items as [$claimed, $approvedAmount, $receiptable]) {
+            DB::table('chevron_job_expense_items')->insert([
+                'job_expense_id'  => $id, 'expense_head_id' => 1, 'receiptable' => $receiptable,
+                'expense_amount'  => $claimed, 'approved_amount' => $approvedAmount, 'expense_date' => '2026-11-19',
+            ]);
+        }
+
+        return ChevronJobExpense::findOrFail($id);
+    }
+
+    /**
+     * The expense form with one row of the amount, claimed and approved.
+     *
+     * @return array<string, mixed>
+     */
+    private function payload(int $amount): array
+    {
+        return [
+            'job_id' => 10, 'job_no' => 'JOB-10', 'employee_id' => 5, 'date' => '2026-11-19',
+            'rows'   => [[
+                'expense_head_id' => 1, 'receiptable' => 'Yes', 'expense_amount' => $amount,
+                'approved_amount' => $amount, 'expense_date' => '2026-11-19',
+            ]],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function asChevron(array $permissions = self::PERMISSIONS, ?ChevronBranch $branch = null): static
+    {
+        return $this->actingAs($this->userWith($permissions))->withSession([
+            'active_company_id'   => $this->chevron()->id,
+            'active_company_slug' => 'chevron-lines',
+            'active_company_name' => 'Chevron Lines',
+            'active_company_type' => 'cnf',
+            'active_branch_id'    => ($branch ?? $this->office)->id,
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function previewVoucher(ChevronJobExpense $expense, array $permissions = self::PERMISSIONS): TestResponse
+    {
+        return $this->asChevron($permissions)->getJson(route('chevron.cnf.job-expenses.voucher.preview', $expense->id));
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function postVoucher(ChevronJobExpense $expense, array $permissions = self::PERMISSIONS, ?ChevronBranch $branch = null): TestResponse
+    {
+        return $this->asChevron($permissions, $branch)->postJson(route('chevron.cnf.job-expenses.voucher.store', $expense->id));
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     * @param  array<string, mixed>  $query
+     * @return list<array<string, mixed>>
+     */
+    private function listRows(array $permissions = self::PERMISSIONS, array $query = []): array
+    {
+        return $this->asChevron($permissions)
+            ->get(route('chevron.cnf.job-expenses.index', $query + ['draw' => 1, 'start' => 0, 'length' => 50]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json('data');
+    }
+
+    /**
+     * @return array<string, array{0: float, 1: float}> account code => debit, credit of the list voucher
+     */
+    private function postedAmounts(): array
+    {
+        return AccVoucher::posted()->where('source_type', ChevronJobExpense::WIP_SOURCE)->firstOrFail()
+            ->lines()->with('account')->get()
+            ->mapWithKeys(fn ($line) => [$line->account->code => [(float) $line->debit, (float) $line->credit]])
+            ->all();
+    }
+
+    private function wipCode(): string
+    {
+        return AccPartyLedger::with('account')->where('party_type', 'job_cost')->where('role', 'wip')->firstOrFail()->account->code;
+    }
+
+    private function parkingCode(ChevronBranch $branch): string
+    {
+        return AccPartyLedger::with('account')->where('party_type', 'branch')->where('party_id', $branch->id)->firstOrFail()->account->code;
+    }
+
+    private function expenseTables(): void
+    {
+        Schema::create('chevron_expense_heads', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->boolean('is_job')->default(true);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+        Schema::create('employees', function (Blueprint $table) {
+            $table->id();
+            $table->string('code')->nullable();
+            $table->string('name');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+        Schema::create('employee_branch_access', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('employee_id');
+            $table->unsignedBigInteger('company_id');
+            $table->unsignedBigInteger('branch_id');
+            $table->timestamps();
+        });
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no')->nullable();
+            $table->string('status')->default('Active');
+            $table->timestamps();
+        });
+        Schema::create('chevron_job_expenses', function (Blueprint $table) {
+            $table->id();
+            $table->string('expense_no')->unique();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->string('job_no')->nullable();
+            $table->unsignedBigInteger('employee_id')->nullable();
+            $table->string('be_no')->nullable();
+            $table->string('invoice_no')->nullable();
+            $table->decimal('invoice_value_usd', 15, 2)->nullable();
+            $table->string('bl_no')->nullable();
+            $table->date('date');
+            $table->decimal('total_expense_amount', 15, 2)->default(0);
+            $table->decimal('total_approved_amount', 15, 2)->default(0);
+            $table->text('remarks')->nullable();
+            $table->string('status')->default('Draft');
+            $table->timestamps();
+        });
+        Schema::create('chevron_job_expense_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_expense_id');
+            $table->unsignedBigInteger('expense_head_id')->nullable();
+            $table->string('receiptable', 5)->default('No');
+            $table->decimal('expense_amount', 15, 2)->default(0);
+            $table->decimal('approved_amount', 15, 2)->default(0);
+            $table->date('expense_date');
+            $table->string('note')->nullable();
+            $table->timestamps();
+        });
+
+        DB::table('chevron_expense_heads')->insert(['id' => 1, 'name' => 'Customs duty']);
+        DB::table('employees')->insert(['id' => 5, 'code' => 'E5', 'name' => 'Lutfur Rahman']);
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10']);
+        // Head Office is the first branch created, so it gets id 1.
+        DB::table('employee_branch_access')->insert(['employee_id' => 5, 'company_id' => 2, 'branch_id' => 1]);
+    }
+}

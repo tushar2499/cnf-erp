@@ -149,16 +149,23 @@ class ChevronAccountObserverTest extends AccountingTestCase
         $this->assertSame(1, AccPartyControlHead::count());
     }
 
-    public function test_no_group_is_set_up_when_the_suggested_group_is_missing_or_taken(): void
+    public function test_a_suggested_group_that_another_head_uses_is_shared(): void
     {
         AccPartyControlHead::create(['company_id' => $this->chevron()->id, 'party_type' => 'customer', 'role' => 'receivable', 'group_account_id' => $this->groupId('010202')]);
-        $taken = $this->chevronFund('Bank', 'Main');
 
+        $fund = $this->chevronFund('Bank', 'Main');
+
+        $this->assertNotNull($this->ledgerOf($fund));
+        $this->assertSame(1, AccPartyControlHead::where('party_type', 'fund')->where('group_account_id', $this->groupId('010202'))->count());
+    }
+
+    public function test_no_group_is_set_up_when_the_suggested_group_is_missing(): void
+    {
         AccAccount::where('code', '010201')->update(['code' => '019999']);
-        $missing = $this->chevronFund('Cash', 'Petty Cash');
 
-        $this->assertNull($this->ledgerOf($taken));
-        $this->assertNull($this->ledgerOf($missing));
+        $fund = $this->chevronFund('Cash', 'Petty Cash');
+
+        $this->assertNull($this->ledgerOf($fund));
         $this->assertSame(0, AccPartyControlHead::where('party_type', 'fund')->count());
     }
 

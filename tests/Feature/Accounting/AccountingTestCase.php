@@ -91,10 +91,14 @@ abstract class AccountingTestCase extends TestCase
         (require database_path('migrations/2026_11_16_120303_create_acc_vouchers_and_mappings_tables.php'))->up();
         (require database_path('migrations/2026_11_24_142856_create_acc_party_ledgers_tables.php'))->up();
         (require database_path('migrations/2026_11_24_150708_widen_next_serial_on_acc_party_control_heads.php'))->up();
+        (require database_path('migrations/2026_11_25_125251_add_head_types_to_acc_transaction_mappings_table.php'))->up();
 
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('code', 20)->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
         });
 
         Schema::create('chevron_customers', function (Blueprint $table) {
@@ -321,6 +325,22 @@ abstract class AccountingTestCase extends TestCase
         $user->granted = $permissions;
 
         return $user;
+    }
+
+    /**
+     * A voucher entry on a ledger, which keeps its group from being changed.
+     */
+    protected function voucherEntryOn(int $accountId): void
+    {
+        $voucherId = DB::table('acc_vouchers')->insertGetId([
+            'company_id' => $this->chevron()->id, 'voucher_no' => 'T-'.$accountId, 'voucher_type' => 'journal', 'voucher_date' => '2026-11-01',
+        ]);
+        DB::table('acc_voucher_lines')->insert(['voucher_id' => $voucherId, 'account_id' => $accountId, 'debit' => 1]);
+    }
+
+    protected function ledgerIdOf(string $partyType, string $role): int
+    {
+        return (int) DB::table('acc_party_ledgers')->where('party_type', $partyType)->where('role', $role)->orderBy('id')->value('account_id');
     }
 
     protected function superUser(): User

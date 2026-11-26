@@ -9,7 +9,7 @@ class AccTransactionMapping extends Model
 {
     protected $fillable = [
         'source_type', 'component', 'match_key',
-        'debit_account_id', 'credit_account_id', 'is_active', 'created_by',
+        'debit_account_id', 'debit_head_type', 'credit_account_id', 'credit_head_type', 'is_active', 'created_by',
     ];
 
     protected function casts(): array

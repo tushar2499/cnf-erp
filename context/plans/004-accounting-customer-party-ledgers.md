@@ -2,6 +2,8 @@
 
 Status: In progress. Code, tests, heads and the backfill are done; a new customer now always gets their ledgers (phase 10, 2026-11-24). Only a browser click-through of the card, the ledger page and the customer panel is open (see the checklist in section 9). Date: 2026-11-24. Module: Accounting (Chevron Lines first).
 
+Group locks: since 2026-11-25 a head group is locked only after voucher entries; see [007-accounting-branch-wip-parking-ledgers.md](007-accounting-branch-wip-parking-ledgers.md) section 10, which replaces the lock rules below.
+
 Related: [003-chevron-accounting-flow.md](003-chevron-accounting-flow.md). This plan replaces plan 003's use of the single shared ledgers `0102040000` (A/R) and `0201060000` (Advance) with one ledger per customer. The source fixes in plan 003 section 6 items 1 and 2 (money receipt split, advance adjust part) are the same work as section 7 below. Do them once.
 
 ## 1. Goal
@@ -35,7 +37,7 @@ The admin configures the two groups once on the Transaction Mapping page (Chevro
 7. A customer without a ledger must not block customer creation. The observer logs the failure; saving the customer again and the posting step repair it. (Changed 2026-11-24: see decision 10 for the case where the groups are not saved yet.)
 9. No bulk "create ledgers" option on the page (decided 2026-11-24). A missing ledger is made automatically: when the customer is added, and when one of the customer's documents is posted. Saving a customer also creates any ledger it is missing (`ChevronCustomerObserver::updated`, safe to repeat). The artisan command `accounting:sync-party-ledgers` stays as the repair tool for a developer. The page instead gets a read-only ledger preview (section 8).
 8. The old shared ledgers `0102040000` and `0201060000` are removed (decided and done 2026-11-24). Numbering starts at `0001`, so a `…0000` ledger under a party group is wrong. They were deleted only after checking that nothing referenced them (no voucher lines, rules, party links or children). The chart importer used to recreate them on every import (it merges all rows under a party group into one `…0000` ledger); it now skips that merge for any group whose customers have their own ledgers (phase 8).
-10. A new customer always gets their ledgers (change request 2026-11-24, same rule as fund ledgers in [006-chevron-fund-ledgers.md](006-chevron-fund-ledgers.md)). When a role has no group saved yet, `ChevronCustomerObserver::created` first sets it to the suggested group (`010204` Accounts Receivable, `020106` Advance Receipts Against Sales), then creates the ledgers. The suggested group is used only when the role has no head at all (a saved or deactivated head is never changed), the group exists, is a level 3 group of the right type, and no other head already uses it. Only customer creation does this; saving an existing customer and posting still never set up a group. The group lock is unchanged: a customer group locks once its first ledger exists (funds lock as soon as the group is saved).
+10. A new customer always gets their ledgers (change request 2026-11-24, same rule as fund ledgers in [006-chevron-fund-ledgers.md](006-chevron-fund-ledgers.md)). When a role has no group saved yet, `ChevronCustomerObserver::created` first sets it to the suggested group (`010204` Accounts Receivable, `020106` Advance Receipts Against Sales), then creates the ledgers. The suggested group is used only when the role has no head at all (a saved or deactivated head is never changed), the group exists and is a level 3 group of the right type. A group that another head already uses is shared since 2026-11-25 ([007](007-accounting-branch-wip-parking-ledgers.md) section 9). Only customer creation does this; saving an existing customer and posting still never set up a group. The group lock is unchanged: a customer group locks once its first ledger exists (funds lock as soon as the group is saved).
 
 ## 4. Data model
 
@@ -61,7 +63,7 @@ New table `acc_party_ledgers` (link):
 
 Unique on `(company_id, party_type, party_id, role)` and on `account_id`.
 
-No change to `acc_transaction_mappings`. A rule stores the control group's id in `debit_account_id` or `credit_account_id`. The existing restrict-on-delete foreign key then stops anyone deleting a group that rules use.
+Since 2026-11-25 `acc_transaction_mappings` also stores which kind of head each side means, because heads can share a group ([007](007-accounting-branch-wip-parking-ledgers.md) section 9). A rule stores the control group's id in `debit_account_id` or `credit_account_id`. The existing restrict-on-delete foreign key then stops anyone deleting a group that rules use.
 
 ## 5. Services and triggers
 
@@ -95,7 +97,7 @@ Triggers:
 ## 6. Resolver and mapping validation
 
 - `MappingResolver`: when a mapped account `is_group`, replace it with the customer's ledger from `acc_party_ledgers`. Resolve both sides first, then apply the negative-amount side swap. Preload the link table once per resolver instance, not per entry. If the customer has no ledger, the part is reported as unmapped with the message "Customer X has no ledger".
-- `StoreMappingRequest` and `UpdateMappingRequest`: replace `exists ... is_group = 0` with a rule that accepts a ledger, or a group registered as an active control head for the rule's company. Keep `different:debit_account_id`.
+- `StoreMappingRequest` and `UpdateMappingRequest`: replace `exists ... is_group = 0` with a rule that accepts a ledger, or a group registered as an active control head for the rule's company. The two sides must differ in account or in kind of head (replaces `different:debit_account_id`, [007](007-accounting-branch-wip-parking-ledgers.md) section 9).
 - `AccountController::ledgers` (picker endpoint): accept a `company` parameter and return the company's control heads first, flagged per party, labelled "Per customer (auto) - Accounts Receivable".
 
 ## 7. Chevron source changes
@@ -297,7 +299,7 @@ The chart importer merges every row under a party group (`010204`, `020106`, `02
 
 - Phase 10 review: with no group saved, `ensureAll` returned nothing, so a customer created before the groups were saved had no ledger until the next save or posting. Fixed by setting up the suggested groups on create.
 - Phase 10 review: with only one role saved, the other role's ledger was silently missing. Each missing role is set up on its own.
-- Phase 10 review: the suggested group could already belong to another head (for example a fund group). It is skipped, and that role stays unset.
+- Phase 10 review: the suggested group could already belong to another head (for example a fund group). It is skipped, and that role stays unset. Superseded 2026-11-25: the group is now shared ([007](007-accounting-branch-wip-parking-ledgers.md) section 9).
 - Phase 10 review: ledger creation still only logs a failure (decision 7). The card's "ledgers missing" status line is how an admin sees it.
 - Phase 10 review: two customers created at the same moment, with no group saved, can both try to create the same head. The unique key `(company_id, party_type, role)` lets one win; the other is logged and its customer has no ledger until the next save or a posting. Rare (only until the first group exists), accepted.
 - Phase 10 review: imports create many customers in one request. The setup check only runs while a role has no head, so it costs one query per customer until the groups exist.

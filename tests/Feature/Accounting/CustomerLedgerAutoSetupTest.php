@@ -84,14 +84,14 @@ class CustomerLedgerAutoSetupTest extends AccountingTestCase
         $this->assertSame(1, AccPartyControlHead::where('role', 'advance')->count());
     }
 
-    public function test_a_suggested_group_that_another_head_uses_is_skipped(): void
+    public function test_a_suggested_group_that_another_head_uses_is_shared(): void
     {
         AccPartyControlHead::create(['company_id' => $this->chevron()->id, 'party_type' => 'fund', 'role' => 'bank', 'group_account_id' => $this->groupId('010204')]);
 
         $customer = $this->chevronCustomer('ABC Traders');
 
-        $this->assertNull($this->savedHead('receivable'));
-        $this->assertNull($this->ledgerCode($customer, 'receivable'));
+        $this->assertSame($this->groupId('010204'), $this->savedHead('receivable')->group_account_id);
+        $this->assertSame('0102040001', $this->ledgerCode($customer, 'receivable'));
         $this->assertSame('0201060001', $this->ledgerCode($customer, 'advance'));
     }
 
@@ -152,6 +152,8 @@ class CustomerLedgerAutoSetupTest extends AccountingTestCase
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
         $this->partyHeads();
         $this->fundHeads();
+        // The company card suggests the chart's Sales ledger until it is saved; this test is about the group cards.
+        $this->acc['sales']->delete();
 
         $this->actingAs($this->superUser())
             ->get(route('admin.accounting.mappings.index'))

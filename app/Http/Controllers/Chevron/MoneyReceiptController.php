@@ -29,9 +29,11 @@ class MoneyReceiptController extends Controller
     public function index(IndexMoneyReceiptRequest $request)
     {
         if ($request->ajax()) {
-            $query = ChevronMoneyReceipt::with(['allocations.bill:id,bill_no', 'allocations.job:id,job_no'])
+            $query = ChevronMoneyReceipt::with(['allocations.bill:id,bill_no', 'allocations.job:id,job_no', 'postedVoucher:id,source_id,voucher_no'])
                 ->where('branch_id', session('active_branch_id'))
                 ->orderByDesc('id');
+
+            $canViewVoucher = (bool) $request->user()->hasPermission('admin.accounting.voucher.view');
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -59,24 +61,30 @@ class MoneyReceiptController extends Controller
                         default     => '<span class="badge bg-primary">Active</span>',
                     };
                 })
+                ->addColumn('voucher', fn ($r) => $this->voucherCell($r, $canViewVoucher))
                 ->addColumn('action', function ($r) use ($request) {
                     $html = '<a href="'.route('chevron.cnf.money-receipts.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View receipt '.e($r->receipt_no).'"><i class="fa fa-eye"></i></a> '
                         .'<a href="'.route('chevron.cnf.money-receipts.print', $r->id).'" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-1" title="Print" aria-label="Print receipt '.e($r->receipt_no).'"><i class="fa fa-print"></i></a> ';
 
-                    if (! $r->isEditable()) {
-                        return $html.'<span class="text-muted ms-1" title="'.e($r->status).' receipts are locked"><i class="fa fa-lock"></i><span class="visually-hidden">Locked</span></span>';
+                    if ($this->canBePosted($r) && $request->user()->hasPermission('cnf.money-receipt.post-voucher')) {
+                        $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.money-receipts.voucher.preview', $r->id).'" title="Post voucher" aria-label="Post voucher for receipt '.e($r->receipt_no).'"><i class="fa fa-book"></i></button> ';
+                    }
+
+                    $lockReason = $r->lockReason();
+                    if ($lockReason !== null) {
+                        return $html.'<span class="text-muted ms-1" title="'.e($lockReason).'"><i class="fa fa-lock" aria-hidden="true"></i><span class="visually-hidden">Locked: '.e($lockReason).'</span></span>';
                     }
 
                     if ($request->user()->hasPermission('cnf.money-receipt.edit')) {
-                        $html .= '<a href="'.route('chevron.cnf.money-receipts.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a> ';
+                        $html .= '<a href="'.route('chevron.cnf.money-receipts.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit" aria-label="Edit receipt '.e($r->receipt_no).'"><i class="fa fa-edit"></i></a> ';
                     }
                     if ($request->user()->hasPermission('cnf.money-receipt.delete')) {
-                        $html .= '<button class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.money-receipts.destroy', $r->id).'" data-name="'.e($r->receipt_no).'" title="Delete"><i class="fa fa-trash"></i></button>';
+                        $html .= '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.money-receipts.destroy', $r->id).'" data-name="'.e($r->receipt_no).'" title="Delete" aria-label="Delete receipt '.e($r->receipt_no).'"><i class="fa fa-trash"></i></button>';
                     }
 
                     return $html;
                 })
-                ->rawColumns(['type_badge', 'status_badge', 'action'])
+                ->rawColumns(['type_badge', 'status_badge', 'voucher', 'action'])
                 ->make(true);
         }
 
@@ -150,14 +158,19 @@ class MoneyReceiptController extends Controller
     {
         $this->guardBranch($moneyReceipt);
 
-        if (! $moneyReceipt->isEditable()) {
-            return response()->json(['message' => $moneyReceipt->status.' receipts cannot be deleted.'], 422);
-        }
-
         try {
             DB::transaction(function () use ($moneyReceipt) {
+                // Locking reads come first, so the plain reads below see all that was committed before the locks
+                // were granted. Voucher posting takes the same receipt row lock.
+                $moneyReceipt = ChevronMoneyReceipt::lockForUpdate()->findOrFail($moneyReceipt->id);
+
                 if ($moneyReceipt->party_id) {
                     ChevronCustomer::whereKey($moneyReceipt->party_id)->lockForUpdate()->first();
+                }
+
+                $lockReason = $moneyReceipt->lockReason();
+                if ($lockReason !== null) {
+                    throw ValidationException::withMessages(['receipt' => $lockReason]);
                 }
 
                 $billIds = $moneyReceipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->unique()->sort()->values();
@@ -188,11 +201,16 @@ class MoneyReceiptController extends Controller
     public function show(ShowMoneyReceiptRequest $request, ChevronMoneyReceipt $moneyReceipt)
     {
         $moneyReceipt = $this->loadForDisplay($moneyReceipt);
+        $user = $request->user();
+        $voucher = $moneyReceipt->postedVoucher;
 
         return view('chevron.cnf.money-receipts.show', [
-            'moneyReceipt'  => $moneyReceipt,
-            'amountInWords' => NumberHelper::amountInWords((float) $moneyReceipt->total_amount),
-            'canEdit'       => $moneyReceipt->isEditable() && (bool) $request->user()?->hasPermission('cnf.money-receipt.edit'),
+            'moneyReceipt'   => $moneyReceipt,
+            'amountInWords'  => NumberHelper::amountInWords((float) $moneyReceipt->total_amount),
+            'canEdit'        => $moneyReceipt->isEditable() && (bool) $user?->hasPermission('cnf.money-receipt.edit'),
+            'voucher'        => $voucher?->load(['lines.account', 'creator']),
+            'canPostVoucher' => $this->canBePosted($moneyReceipt) && (bool) $user?->hasPermission('cnf.money-receipt.post-voucher'),
+            'canViewVoucher' => (bool) $user?->hasPermission('admin.accounting.voucher.view'),
         ]);
     }
 
@@ -320,16 +338,20 @@ class MoneyReceiptController extends Controller
                 ->filter(fn ($item) => ($item['payment_type'] ?? '') === ChevronMoneyReceipt::ADVANCE_ADJUSTMENT)
                 ->sum('amount'), 2);
 
-            $previousBillIds = [];
             if ($receipt) {
                 $receipt = ChevronMoneyReceipt::lockForUpdate()->findOrFail($receipt->id);
-                $this->guardEditable($receipt);
-                $previousBillIds = $receipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->all();
             }
 
             // Customer rows are the lock that serialises every change to a customer's advance balance.
             $partyIds = collect([$receipt?->party_id, $partyId])->filter()->map(fn ($id) => (int) $id)->unique()->sort()->values();
             ChevronCustomer::whereIn('id', $partyIds)->orderBy('id')->lockForUpdate()->get();
+
+            // Plain reads start only after both locks, so they see all that was committed before them.
+            $previousBillIds = [];
+            if ($receipt) {
+                $this->guardEditable($receipt);
+                $previousBillIds = $receipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->all();
+            }
 
             if ($adjustmentTotal > 0) {
                 if ($type !== ChevronMoneyReceipt::TYPE_BILL) {
@@ -584,7 +606,36 @@ class MoneyReceiptController extends Controller
     {
         $this->guardBranch($receipt);
 
-        abort_unless($receipt->isEditable(), 403, $receipt->status.' receipts cannot be changed.');
+        $lockReason = $receipt->lockReason();
+        abort_if($lockReason !== null, 403, (string) $lockReason);
+    }
+
+    /**
+     * Only an Advance receipt without a posted voucher gets the "Post voucher" button.
+     */
+    private function canBePosted(ChevronMoneyReceipt $receipt): bool
+    {
+        return $receipt->receipt_type === ChevronMoneyReceipt::TYPE_ADVANCE && ! $receipt->postedVoucher;
+    }
+
+    /**
+     * The list's Voucher column: the posted voucher number, "Not posted" for an advance, a dash otherwise.
+     */
+    private function voucherCell(ChevronMoneyReceipt $receipt, bool $canViewVoucher): string
+    {
+        $voucher = $receipt->postedVoucher;
+
+        if (! $voucher) {
+            return $this->canBePosted($receipt)
+                ? '<span class="badge bg-light text-dark border">Not posted</span>'
+                : '<span class="text-muted">—</span>';
+        }
+
+        $badge = '<span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.e($voucher->voucher_no).'</span>';
+
+        return $canViewVoucher
+            ? '<a href="'.route('admin.accounting.vouchers.show', $voucher->id).'" target="_blank" rel="noopener" title="Open voucher">'.$badge.'</a>'
+            : $badge;
     }
 
     /**

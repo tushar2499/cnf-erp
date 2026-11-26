@@ -51,6 +51,16 @@ class AccAccount extends Model
         return $this->hasMany(self::class, 'parent_id');
     }
 
+    /**
+     * "code – name (parent group)", which tells apart ledgers that share a name. Eager load "parent" for lists.
+     */
+    public function labelWithGroup(): string
+    {
+        return $this->code.' – '.$this->name
+            .($this->parent ? " ({$this->parent->name})" : '')
+            .($this->is_active ? '' : ' [inactive]');
+    }
+
     public static function defaultNature(string $type): string
     {
         return in_array($type, ['asset', 'expense'], true) ? 'dr' : 'cr';

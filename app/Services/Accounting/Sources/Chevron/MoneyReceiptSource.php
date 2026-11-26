@@ -12,7 +12,7 @@ class MoneyReceiptSource extends AccountingSource
 {
     public function key(): string
     {
-        return 'chevron.money_receipt';
+        return ChevronMoneyReceipt::ACCOUNTING_SOURCE;
     }
 
     public function label(): string

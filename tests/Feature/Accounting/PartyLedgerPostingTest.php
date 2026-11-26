@@ -187,7 +187,7 @@ class PartyLedgerPostingTest extends AccountingTestCase
             ->json('results');
 
         $this->assertSame('Per customer (auto) – Accounts Receivable (010204)', $results[0]['text']);
-        $this->assertSame($this->groupId('010204'), $results[0]['id']);
+        $this->assertSame($this->groupId('010204').':customer', $results[0]['id']);
         $this->assertTrue($results[0]['per_party']);
         $this->assertSame('Per customer (auto) – Advance Receipts Against Sales (020106)', $results[1]['text']);
         $this->assertArrayNotHasKey('per_party', $results[2]);

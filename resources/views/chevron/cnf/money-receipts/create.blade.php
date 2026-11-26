@@ -236,6 +236,7 @@ var serverErrors   = @json($errors->getMessages());
 var receiptId      = @json($receipt->id ?? null);
 
 var adjustmentLabel = @json(\App\Models\Chevron\ChevronMoneyReceipt::ADVANCE_ADJUSTMENT);
+var accountTypesByPayment = @json(\App\Models\Chevron\ChevronMoneyReceipt::PAYMENT_ACCOUNT_TYPES);
 
 var billsRequest     = 0;
 var jobRowSeq        = 0;
@@ -260,13 +261,28 @@ function currentAdvanceMode() {
     return $('input[name="advance_mode"]:checked').val() || 'general';
 }
 
-function accountOptions(selected) {
+// An advance is posted to the ledger of its account, so only accounts that fit the payment type are offered.
+function accountFits(account, paymentType) {
+    var allowed = accountTypesByPayment[paymentType];
+    return currentType() !== 'Advance' || !allowed || allowed.indexOf(account.account_type) !== -1;
+}
+
+function accountOptions(selected, paymentType) {
     var html = '<option value="">--Select Acc No--</option>';
-    accounts.forEach(function (a) {
+    accounts.filter(function (a) { return accountFits(a, paymentType); }).forEach(function (a) {
         var sel = (selected && selected == a.id) ? 'selected' : '';
         html += '<option value="' + a.id + '" data-no="' + esc(a.account_no) + '" ' + sel + '>' + esc(a.account_no) + (a.account_name ? ' — ' + esc(a.account_name) : '') + '</option>';
     });
     return html;
+}
+
+function refreshRowAccounts($tr) {
+    var $account = $tr.find('.row-account');
+    var selected = $account.val();
+    $account.html(accountOptions(selected, $tr.find('.row-type').val()));
+
+    // A selection that no longer fits is dropped together with its account number.
+    if (selected && !$account.val()) { $tr.find('.row-account-no').val(''); }
 }
 
 function rowTypeChoices(selected) {
@@ -303,6 +319,7 @@ function refreshRowTypes() {
         var allowed = rowTypeChoices(current === adjustmentLabel && currentType() === 'Bill' ? current : '');
         var keep = allowed.indexOf(current) !== -1 ? current : '';
         $(this).html(typeOptions(keep)).val(keep);
+        refreshRowAccounts($(this).closest('tr'));
         applyRowState($(this).closest('tr'));
     });
     syncPayMethod();
@@ -363,7 +380,7 @@ function addRow(data) {
     var row = '<tr>' +
         '<td><select name="items[' + idx + '][payment_type]" class="form-select form-select-sm row-type" aria-label="Payment type" required>' + typeOptions(data.payment_type) + '</select></td>' +
         '<td>' +
-            '<select name="items[' + idx + '][account_id]" class="form-select form-select-sm row-account" aria-label="Account number">' + accountOptions(data.account_id) + '</select>' +
+            '<select name="items[' + idx + '][account_id]" class="form-select form-select-sm row-account" aria-label="Account number">' + accountOptions(data.account_id, data.payment_type) + '</select>' +
             '<input type="hidden" name="items[' + idx + '][account_no]" class="row-account-no" value="' + esc(data.account_no) + '">' +
         '</td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_holder]" class="form-control form-control-sm row-holder" aria-label="Cheque or card holder" value="' + esc(data.cheque_card_holder) + '" placeholder="Holder name..."></td>' +
@@ -841,6 +858,7 @@ $(function () {
     });
 
     $(document).on('change', '.row-type', function () {
+        refreshRowAccounts($(this).closest('tr'));
         applyRowState($(this).closest('tr'));
         syncPayMethod();
         recalcAll();
@@ -887,6 +905,18 @@ $(function () {
                 var $amount = $(this).find('.row-amount');
                 if (!$type.val()) { errors.push({ id: $type.attr('id') || 'itemsTable', msg: 'Payment row ' + (i + 1) + ': select a type.' }); }
                 if (!(parseFloat($amount.val()) > 0)) { errors.push({ id: $amount.attr('id') || 'itemsTable', msg: 'Payment row ' + (i + 1) + ': enter an amount greater than 0.' }); }
+            });
+        }
+
+        if (type === 'Advance') {
+            if ($('#partyName').val() && !$('#partySelect').val()) {
+                errors.push({ id: 'partySelect', msg: 'Select the party from the list. An advance needs a customer.' });
+            }
+            $('#itemsBody tr').each(function (i) {
+                var $account = $(this).find('.row-account');
+                if (!$account.val()) {
+                    errors.push({ id: $account.attr('id') || 'itemsTable', msg: 'Payment row ' + (i + 1) + ': select the account the money was received in.' });
+                }
             });
         }
 

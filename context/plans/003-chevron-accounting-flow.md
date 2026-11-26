@@ -2,6 +2,10 @@
 
 Related: [004-accounting-customer-party-ledgers.md](004-accounting-customer-party-ledgers.md) replaces the single shared A/R (`0102040000`) and Advance (`0201060000`) ledgers used below with one ledger per customer. Section 6 items 1 and 2 are shared work.
 
+Related: [007-accounting-branch-wip-parking-ledgers.md](007-accounting-branch-wip-parking-ledgers.md) replaces the debit side of step 1: a job expense debits the branch's "Job In Work in Process Parking" ledger, not `0102100010`.
+
+Related: [008-accounting-job-cost-ledger-heads.md](008-accounting-job-cost-ledger-heads.md) replaces the `job_cost_transfer` design (step 3, section 6 gap 3).
+
 Status: PLAN ONLY. No code has been written for this. Source: whiteboard sketch of the Chevron job accounting flow, checked against the existing accounting module and live Chevron data (2026-11-23).
 
 Amounts below are illustrative (whiteboard 5 / 7 / 10 scaled to 5,000 / 7,000 / 10,000). Account codes, customer names, job numbers and expense head names are real.

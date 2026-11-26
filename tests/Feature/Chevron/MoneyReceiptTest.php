@@ -45,7 +45,7 @@ class MoneyReceiptTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['chevron_money_receipt_allocations', 'chevron_money_receipt_items', 'chevron_money_receipts', 'chevron_bill_items', 'chevron_bills', 'chevron_jobs', 'chevron_accounts', 'chevron_branches', 'chevron_customers', 'companies'] as $table) {
+        foreach (['chevron_money_receipt_allocations', 'chevron_money_receipt_items', 'chevron_money_receipts', 'chevron_bill_items', 'chevron_bills', 'chevron_jobs', 'chevron_accounts', 'chevron_branches', 'chevron_customers', 'companies', 'acc_vouchers'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -1176,6 +1176,15 @@ class MoneyReceiptTest extends TestCase
 
     private function createSchema(): void
     {
+        // Read by the receipt lock: a posted voucher blocks edit and delete.
+        Schema::create('acc_vouchers', function (Blueprint $table) {
+            $table->id();
+            $table->string('voucher_no')->nullable();
+            $table->string('source_type')->nullable();
+            $table->unsignedBigInteger('source_id')->nullable();
+            $table->string('status')->default('posted');
+        });
+
         Schema::create('companies', function (Blueprint $table) {
             $table->id();
             $table->string('name');

@@ -52,6 +52,11 @@
                 <i class="fa fa-edit me-1"></i> Edit
             </a>
         @endif
+        @if ($canPostVoucher)
+            <button type="button" class="btn btn-sm btn-success btn-post-voucher" data-url="{{ route('chevron.cnf.money-receipts.voucher.preview', $moneyReceipt->id) }}">
+                <i class="fa fa-book me-1" aria-hidden="true"></i> Post voucher
+            </button>
+        @endif
     </div>
 </div>
 
@@ -269,6 +274,68 @@
     </div>
 </div>
 
+{{-- Accounting voucher --}}
+@if ($voucher)
+    <div class="card mb-3">
+        <div class="card-header fw-bold">
+            <i class="fa fa-book me-2" aria-hidden="true"></i>Accounting Voucher
+            <span class="badge mr-badge bg-success ms-1"><i class="fa fa-check me-1" aria-hidden="true"></i>Posted</span>
+        </div>
+        <div class="card-body">
+            <dl class="row g-3 mb-0">
+                <div class="col-sm-4">
+                    <dt class="mr-label">Voucher No</dt>
+                    <dd class="mr-value">
+                        @if ($canViewVoucher)
+                            <a href="{{ route('admin.accounting.vouchers.show', $voucher->id) }}" target="_blank" rel="noopener">{{ $voucher->voucher_no }}</a>
+                        @else
+                            {{ $voucher->voucher_no }}
+                        @endif
+                    </dd>
+                </div>
+                <div class="col-sm-4">
+                    <dt class="mr-label">Voucher Date</dt>
+                    <dd class="mr-value">{{ $voucher->voucher_date?->format('d-M-Y') }}</dd>
+                </div>
+                <div class="col-sm-4">
+                    <dt class="mr-label">Posted By</dt>
+                    <dd class="mr-value">{{ $voucher->creator?->name ?? '—' }}</dd>
+                </div>
+            </dl>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0 mr-table">
+                <thead class="table-light">
+                    <tr>
+                        <th>Account</th>
+                        <th class="num">Debit</th>
+                        <th class="num">Credit</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($voucher->lines as $line)
+                        <tr>
+                            <td><span class="fw-semibold">{{ $line->account?->code }}</span> {{ $line->account?->name }}</td>
+                            <td class="num">{{ $line->debit > 0 ? number_format($line->debit, 2) : '—' }}</td>
+                            <td class="num">{{ $line->credit > 0 ? number_format($line->credit, 2) : '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th class="text-end">Total</th>
+                        <th class="num">{{ number_format($voucher->lines->sum('debit'), 2) }}</th>
+                        <th class="num">{{ number_format($voucher->lines->sum('credit'), 2) }}</th>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="card-footer small text-muted">
+            <i class="fa fa-lock me-1" aria-hidden="true"></i>{{ $moneyReceipt->lockReason() }}
+        </div>
+    </div>
+@endif
+
 <p class="text-muted small mb-0">
     Created {{ $moneyReceipt->created_at?->format('d-M-Y h:i A') ?? '—' }}
     @if ($moneyReceipt->updated_at && $moneyReceipt->updated_at->ne($moneyReceipt->created_at))
@@ -276,3 +343,13 @@
     @endif
 </p>
 @endsection
+
+@if ($canPostVoucher)
+    @push('scripts')
+        @include('shared.accounting.post-voucher-script')
+        <script>
+            // Show the success message before reloading the page with the voucher card.
+            $(document).on('voucher:posted', () => setTimeout(() => window.location.reload(), 1500));
+        </script>
+    @endpush
+@endif

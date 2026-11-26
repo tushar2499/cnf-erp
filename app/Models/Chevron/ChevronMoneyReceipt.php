@@ -2,9 +2,11 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccVoucher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +18,21 @@ class ChevronMoneyReceipt extends Model
     public const TYPE_BILL = 'Bill';
 
     public const ADVANCE_ADJUSTMENT = 'Advance Adjustment';
+
+    /** Key of this document in the accounting posting sources and on its vouchers. */
+    public const ACCOUNTING_SOURCE = 'chevron.money_receipt';
+
+    /**
+     * Fund account types each payment row type can be received in. A type not listed here is not restricted.
+     *
+     * @var array<string, list<string>>
+     */
+    public const PAYMENT_ACCOUNT_TYPES = [
+        'Cash'          => ['Cash'],
+        'Cheque'        => ['Bank'],
+        'Bank Transfer' => ['Bank'],
+        'Card'          => ['Bank'],
+    ];
 
     protected $fillable = [
         'receipt_no', 'branch_id', 'receipt_date', 'receipt_type', 'party_id', 'party_name',
@@ -50,9 +67,47 @@ class ChevronMoneyReceipt extends Model
         return [self::TYPE_ADVANCE, self::TYPE_BILL];
     }
 
+    /**
+     * The posted accounting voucher of this receipt, whichever screen posted it.
+     */
+    public function postedVoucher(): HasOne
+    {
+        return $this->hasOne(AccVoucher::class, 'source_id')
+            ->where('source_type', self::ACCOUNTING_SOURCE)
+            ->posted();
+    }
+
+    /**
+     * Why the receipt can no longer be changed, or null when it can.
+     */
+    public function lockReason(): ?string
+    {
+        if ($this->postedVoucher) {
+            return "Voucher {$this->postedVoucher->voucher_no} is posted. Cancel it in Accounting to change this receipt.";
+        }
+
+        return $this->status === 'Active' ? null : "{$this->status} receipts are locked.";
+    }
+
     public function isEditable(): bool
     {
-        return $this->status === 'Active';
+        return $this->lockReason() === null;
+    }
+
+    /**
+     * Why money of this payment type cannot be received in the account, or null when it can.
+     */
+    public static function accountProblem(string $paymentType, ?ChevronAccount $account): ?string
+    {
+        if (! $account) {
+            return 'select the account the money was received in.';
+        }
+
+        $allowed = self::PAYMENT_ACCOUNT_TYPES[$paymentType] ?? null;
+
+        return $allowed === null || in_array($account->account_type, $allowed, true)
+            ? null
+            : "a {$paymentType} payment cannot be received in {$account->account_type} account {$account->account_no}.";
     }
 
     public static function generateReceiptNo(): string

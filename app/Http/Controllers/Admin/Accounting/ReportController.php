@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\Accounting\Report\LedgerReportRequest;
 use App\Http\Requests\Admin\Accounting\Report\ProfitLossReportRequest;
 use App\Http\Requests\Admin\Accounting\Report\TrialBalanceReportRequest;
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccVoucherLine;
 use App\Models\Company;
 use App\Services\Accounting\PartyDirectory;
 use App\Services\Accounting\ReportService;
@@ -21,18 +22,36 @@ class ReportController extends Controller
 
     public function ledger(LedgerReportRequest $request)
     {
-        [$from, $to] = $this->period($request);
-        $account = $request->account_id ? AccAccount::find($request->account_id) : null;
+        [$from, $to] = $this->period($request, false);
+        $account = $request->account_id ? AccAccount::with('parent:id,name')->find($request->account_id) : null;
+        $partyType = $request->party_type ?: null;
+        $partyId = $request->integer('party_id') ?: null;
         $ledger = null;
+        $entries = null;
+        $outside = null;
 
-        if ($account && ! $account->is_group) {
-            $ledger = $this->reports->ledger($account, $this->companyId($request), $from, $to,
-                $request->party_type ?: null, $request->integer('party_id') ?: null);
+        // The account is optional: without one, all entries of the period are listed.
+        if (! $account?->is_group) {
+            $filters = [$this->companyId($request), $from, $to, $partyType, $partyId];
+
+            if ($account) {
+                $ledger = $this->reports->ledger($account, ...$filters);
+                $outside = $this->reports->outsidePeriod($account, ...$filters);
+            } else {
+                $entries = $this->reports->entries(...$filters);
+                // The list stays clean: it points to other dates only when it has nothing to show.
+                $outside = $entries['rows'] ? null : $this->reports->outsidePeriod(null, ...$filters);
+            }
         }
 
         return view('admin.accounting.reports.ledger', $this->common($request) + [
-            'from'       => $from, 'to' => $to, 'account' => $account, 'ledger' => $ledger,
-            'partyTypes' => PartyDirectory::TYPES,
+            'from'          => $from, 'to' => $to, 'account' => $account, 'ledger' => $ledger, 'entries' => $entries,
+            'partyTypes'    => PartyDirectory::TYPES,
+            'partyName'     => $partyType && $partyId
+                ? AccVoucherLine::where('party_type', $partyType)->where('party_id', $partyId)->whereNotNull('party_name')->value('party_name')
+                : null,
+            'outside'       => $outside,
+            'allEntriesUrl' => $outside ? $this->allEntriesUrl($request, $from, $to, $outside) : null,
         ]);
     }
 
@@ -90,7 +109,31 @@ class ReportController extends Controller
     }
 
     /**
-     * Default period: current month (day book: today).
+     * The same ledger with the period widened to cover every entry, or null when the period leaves nothing out.
+     *
+     * @param  array<string, array{count: int, first: ?string, last: ?string}>  $outside
+     */
+    private function allEntriesUrl(Request $request, string $from, string $to, array $outside): ?string
+    {
+        if (! $outside['before']['count'] && ! $outside['after']['count']) {
+            return null;
+        }
+
+        $filters = array_filter([
+            'company_id' => $this->companyId($request),
+            'account_id' => $request->integer('account_id'),
+            'party_type' => $request->party_type,
+            'party_id'   => $request->integer('party_id'),
+        ]);
+
+        return route('admin.accounting.reports.ledger', $filters + [
+            'from' => $outside['before']['first'] ?? $from,
+            'to'   => $outside['after']['last'] ?? $to,
+        ]);
+    }
+
+    /**
+     * Default period: current month (ledger and day book: today).
      *
      * @return array{0: string, 1: string}
      */

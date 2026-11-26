@@ -9,6 +9,7 @@ use App\Http\Requests\Chevron\Bill\PrintBillRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
+use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -24,10 +25,20 @@ class BillControllerTest extends TestCase
         $this->createBillSchema();
         $this->createBillItemSchema();
         $this->createExpenseReferenceSchemas();
+
+        // Read by the bill lock: a posted voucher blocks edit and delete.
+        Schema::create('acc_vouchers', function (Blueprint $table) {
+            $table->id();
+            $table->string('voucher_no')->nullable();
+            $table->string('source_type')->nullable();
+            $table->unsignedBigInteger('source_id')->nullable();
+            $table->string('status')->default('posted');
+        });
     }
 
     protected function tearDown(): void
     {
+        Schema::dropIfExists('acc_vouchers');
         Schema::dropIfExists('chevron_bill_items');
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_jobs');
@@ -58,7 +69,8 @@ class BillControllerTest extends TestCase
         $dataTable = \Mockery::mock();
         $dataTable->shouldReceive('addIndexColumn')->once()->andReturnSelf();
         $dataTable->shouldReceive('editColumn')->twice()->andReturnSelf();
-        $dataTable->shouldReceive('addColumn')->times(7)->andReturnSelf();
+        $dataTable->shouldReceive('addColumn')->times(8)->andReturnSelf();
+        $dataTable->shouldReceive('filterColumn')->once()->andReturnSelf();
         $dataTable->shouldReceive('rawColumns')->once()->andReturnSelf();
         $dataTable->shouldReceive('make')->once()->with(true)->andReturn(response()->json([]));
         DataTables::shouldReceive('of')
@@ -72,6 +84,7 @@ class BillControllerTest extends TestCase
 
         $request = IndexBillRequest::create('/', 'GET');
         $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+        $request->setUserResolver(fn () => new User);
         session(['active_branch_id' => 5]);
 
         $this->assertSame(200, (new BillController)->index($request)->getStatusCode());
@@ -97,6 +110,7 @@ class BillControllerTest extends TestCase
 
     public function test_updating_a_bill_redirects_to_the_bill_list(): void
     {
+        session(['active_branch_id' => 5]);
         $bill = ChevronBill::create(['bill_no' => 'BIL000001', 'branch_id' => 5]);
         $request = UpdateBillRequest::create('/', 'PUT', [
             'bill_date' => '2026-01-01',

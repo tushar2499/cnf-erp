@@ -14,6 +14,7 @@ class SourceRegistry
     private const SOURCES = [
         Chevron\BillSource::class,
         Chevron\JobExpenseSource::class,
+        Chevron\JobCostTransferSource::class,
         Chevron\MoneyReceiptSource::class,
         NasFreights\CustomerBillSource::class,
         NasFreights\SupplierBillSource::class,

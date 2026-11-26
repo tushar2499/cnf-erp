@@ -1,5 +1,6 @@
 {{--
     Shared report filter bar. Pass $fields: list of 'period', 'as_on' and the report's extra fields go in $slot.
+    Pass $requiredPeriod to mark From and To as required.
 --}}
 <div class="card mb-3 no-print">
     <div class="card-body">
@@ -15,12 +16,12 @@
             </div>
             @if(in_array('period', $fields))
                 <div class="col-md-2">
-                    <label class="form-label" for="from">From</label>
-                    <input type="date" name="from" id="from" class="form-control form-control-sm" value="{{ $from }}">
+                    <label class="form-label" for="from">From @if($requiredPeriod ?? false)<span class="text-danger">*</span>@endif</label>
+                    <input type="date" name="from" id="from" class="form-control form-control-sm" value="{{ $from }}" @required($requiredPeriod ?? false)>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label" for="to">To</label>
-                    <input type="date" name="to" id="to" class="form-control form-control-sm" value="{{ $to }}">
+                    <label class="form-label" for="to">To @if($requiredPeriod ?? false)<span class="text-danger">*</span>@endif</label>
+                    <input type="date" name="to" id="to" class="form-control form-control-sm" value="{{ $to }}" @required($requiredPeriod ?? false)>
                 </div>
             @endif
             @if(in_array('as_on', $fields))

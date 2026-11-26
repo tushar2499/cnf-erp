@@ -160,7 +160,7 @@ class FundLedgerServiceTest extends AccountingTestCase
 
         $this->assertSame([0, 0], [$after['roles']['cash']['missing'], $after['roles']['bank']['missing']]);
         $this->assertSame([1, 1], [$after['roles']['cash']['linked'], $after['roles']['bank']['linked']]);
-        $this->assertTrue($after['roles']['bank']['locked']);
+        $this->assertFalse($after['roles']['bank']['locked'], 'Ledgers without entries do not lock a group.');
     }
 
     public function test_missing_count_without_heads_still_ignores_other_types(): void
@@ -220,22 +220,24 @@ class FundLedgerServiceTest extends AccountingTestCase
         }
     }
 
-    public function test_a_group_that_customers_use_cannot_become_a_fund_group(): void
+    public function test_a_group_that_customers_use_can_also_become_a_fund_group(): void
     {
         $this->partyHeads();
 
-        $this->expectException(ValidationException::class);
-
-        $this->ledgers->saveHeads($this->chevron(), 'fund', [
+        $heads = $this->ledgers->saveHeads($this->chevron(), 'fund', [
             'cash' => ['group_account_id' => $this->groupId('010204')],
             'bank' => ['group_account_id' => $this->groupId('010202')],
         ], null);
+
+        $this->assertSame($this->groupId('010204'), $heads['cash']->group_account_id);
     }
 
-    public function test_the_group_is_locked_once_a_fund_ledger_exists(): void
+    public function test_the_group_is_locked_once_a_fund_ledger_has_entries(): void
     {
         $this->fundHeads();
         $this->ledgers->ensureFund($this->chevron(), $this->chevronFund('Bank', 'Main'));
+
+        $this->voucherEntryOn($this->ledgerIdOf('fund', 'bank'));
 
         $this->expectException(ValidationException::class);
 
@@ -245,12 +247,12 @@ class FundLedgerServiceTest extends AccountingTestCase
         ], null);
     }
 
-    public function test_a_saved_fund_group_is_locked_without_any_ledger_but_can_be_saved_again_unchanged(): void
+    public function test_a_saved_fund_group_without_entries_stays_changeable(): void
     {
         $this->fundHeads();
 
         $overview = $this->ledgers->overview($this->chevron(), 'fund');
-        $this->assertSame([true, true], [$overview['roles']['cash']['locked'], $overview['roles']['bank']['locked']]);
+        $this->assertSame([false, false], [$overview['roles']['cash']['locked'], $overview['roles']['bank']['locked']]);
         $this->assertSame(0, AccPartyLedger::count());
 
         $same = $this->ledgers->saveHeads($this->chevron(), 'fund', [
@@ -259,15 +261,11 @@ class FundLedgerServiceTest extends AccountingTestCase
         ], null);
         $this->assertSame([1, 1], $same->pluck('next_serial')->values()->all());
 
-        try {
-            $this->ledgers->saveHeads($this->chevron(), 'fund', [
-                'cash' => ['group_account_id' => $this->groupId('010201')],
-                'bank' => ['group_account_id' => $this->groupId('010204')],
-            ], null);
-            $this->fail('A saved fund group must not change.');
-        } catch (ValidationException $e) {
-            $this->assertSame('The group is already saved and cannot be changed.', $e->errors()['heads.bank.group_account_id'][0]);
-        }
+        $changed = $this->ledgers->saveHeads($this->chevron(), 'fund', [
+            'cash' => ['group_account_id' => $this->groupId('010201')],
+            'bank' => ['group_account_id' => $this->groupId('010204')],
+        ], null);
+        $this->assertSame($this->groupId('010204'), (int) $changed['bank']->group_account_id);
     }
 
     public function test_a_role_without_a_saved_group_is_not_locked(): void

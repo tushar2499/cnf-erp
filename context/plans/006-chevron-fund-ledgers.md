@@ -2,6 +2,8 @@
 
 Status: In progress. Code and tests are done; only the admin rollout and a browser click-through of the fund card are open. Date: 2026-11-24. Module: Accounting (Chevron Lines first).
 
+Group locks: since 2026-11-25 a head group is locked only after voucher entries; see [007-accounting-branch-wip-parking-ledgers.md](007-accounting-branch-wip-parking-ledgers.md) section 10, which replaces the lock rules below.
+
 Related: [004-accounting-customer-party-ledgers.md](004-accounting-customer-party-ledgers.md). Contra Assets ledgers were added later, see section 11. This plan gives every Chevron fund account its own ledger, using the same control-head mechanism as customer ledgers. It reuses the existing table `acc_party_control_heads`. No new table is created.
 
 ## 1. Goal
@@ -40,7 +42,7 @@ The admin sets the two groups once on the Transaction Mapping page (Chevron tab)
 9. A fund keeps its ledger when it is inactive (same as customers).
 10. Type change: blocked when the ledger has voucher lines; otherwise the ledger is replaced under the right group. Changing to Mobile Banking or Others retires the ledger the same way.
 11. Existing hand-made ledgers can be linked to a fund instead of creating a new one (phase 5). Names are never matched automatically.
-12. A new Cash or Bank account always gets its ledger (change request 2026-11-24). When the group of its role is not saved yet, `ChevronAccountObserver::created` first sets it to the suggested group (`010201` Cash at Office, `010202` Cash At Bank), if that group exists, is a level 3 asset group, is not used by another head, and the role has no head at all (a saved or deactivated head is never changed). Saving the groups on the mapping page also creates the ledgers of the accounts that already exist. Customers follow the same rule since 2026-11-24 ([004](004-accounting-customer-party-ledgers.md) decision 10); the shared code is `PartyLedgerService::setUpHead`.
+12. A new Cash or Bank account always gets its ledger (change request 2026-11-24). When the group of its role is not saved yet, `ChevronAccountObserver::created` first sets it to the suggested group (`010201` Cash at Office, `010202` Cash At Bank), if that group exists, is a level 3 asset group (a group another head uses is shared since 2026-11-25, [007](007-accounting-branch-wip-parking-ledgers.md) section 9), and the role has no head at all (a saved or deactivated head is never changed). Saving the groups on the mapping page also creates the ledgers of the accounts that already exist. Customers follow the same rule since 2026-11-24 ([004](004-accounting-customer-party-ledgers.md) decision 10); the shared code is `PartyLedgerService::setUpHead`.
 13. The card has a "View ledgers" link to a read-only page (`GET admin/accounting/fund-ledgers?company=&role=`), same pattern as the customer ledger page: role links with counts, summary strip, server-side table (Code, Ledger name, Account, Status). Permission `admin.accounting.mapping.list`.
 14. A saved fund group is locked at once (change request 2026-11-24): its picker is disabled with the note "The group is saved and cannot be changed.", the server refuses another group for a saved role, and the Save heads button is hidden when every role is saved. This replaces "locked once ledgers exist" for funds only; customer groups still lock when their first ledger exists. Saving the same group again stays allowed.
 15. Scope: Chevron only, same as plan 004. Freights and Trading funds are out of scope.
@@ -100,7 +102,7 @@ Tick a box only when the work is done and its tests pass.
 
 - [x] `AccPartyControlHead::FUND_ROLES`, `rolesFor()`, `fundRoleFor()`
 - [x] `PartyLedgerService`: fund enabled, fund source, `ensureFund`, fund ledger attributes (`is_cash_bank`, null `party_type`), role-aware `saveHeads`, `overview`, `status`, `preview`, `sync`, missing counts
-- [x] A group used by one party type cannot become the group of another (added during build)
+- [x] A group used by one party type cannot become the group of another (added during build; removed 2026-11-25, [007](007-accounting-branch-wip-parking-ledgers.md) section 9)
 - [x] Tests (`FundLedgerServiceTest`): Cash fund under `010201`, Bank under `010202`, Mobile Banking and Others get none, cash/bank flags, numbering continues after hand-made ledgers and never reuses a number, idempotent, both groups must differ, wrong group level or type rejected, missing count ignores Mobile Banking and Others
 
 ### Phase 2 - observer, fund form rules, command

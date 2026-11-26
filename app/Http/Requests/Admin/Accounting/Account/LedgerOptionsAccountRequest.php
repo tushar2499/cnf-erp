@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Admin\Accounting\Account;
 
+use App\Models\Accounting\AccAccount;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class LedgerOptionsAccountRequest extends FormRequest
 {
@@ -21,6 +23,8 @@ class LedgerOptionsAccountRequest extends FormRequest
             'company'          => ['nullable', 'string', 'max:60'],
             'with_party_heads' => ['nullable', 'boolean'],
             'match'            => ['nullable', 'string', 'max:60'],
+            'type'             => ['nullable', 'string', Rule::in(AccAccount::TYPES)],
+            'report'           => ['nullable', 'boolean'],
         ];
     }
 

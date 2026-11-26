@@ -3,6 +3,7 @@
 use App\Http\Controllers\Chevron\AccountController;
 use App\Http\Controllers\Chevron\AdvanceBalanceController;
 use App\Http\Controllers\Chevron\BillController;
+use App\Http\Controllers\Chevron\BillVoucherController;
 use App\Http\Controllers\Chevron\BranchController;
 use App\Http\Controllers\Chevron\BranchSelectController;
 use App\Http\Controllers\Chevron\CnfJobController;
@@ -12,8 +13,10 @@ use App\Http\Controllers\Chevron\ExpenseCategoryController;
 use App\Http\Controllers\Chevron\ExpenseHeadController;
 use App\Http\Controllers\Chevron\ItemController;
 use App\Http\Controllers\Chevron\JobExpenseController;
+use App\Http\Controllers\Chevron\JobExpenseVoucherController;
 use App\Http\Controllers\Chevron\JobTypeController;
 use App\Http\Controllers\Chevron\MoneyReceiptController;
+use App\Http\Controllers\Chevron\MoneyReceiptVoucherController;
 use App\Http\Controllers\Chevron\PortController;
 use App\Http\Controllers\Chevron\ReportController;
 use App\Http\Controllers\Chevron\ServiceController;
@@ -49,6 +52,9 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/', [JobExpenseController::class, 'index'])->name('index');
         Route::post('/', [JobExpenseController::class, 'store'])->name('store');
         Route::get('/{jobExpense}/edit', [JobExpenseController::class, 'edit'])->name('edit');
+        Route::get('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'preview'])->name('voucher.preview');
+        Route::post('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'store'])->name('voucher.store');
+        Route::get('/{jobExpense}', [JobExpenseController::class, 'show'])->name('show');
         Route::put('/{jobExpense}', [JobExpenseController::class, 'update'])->name('update');
         Route::delete('/{jobExpense}', [JobExpenseController::class, 'destroy'])->name('destroy');
     });
@@ -63,6 +69,8 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/', [MoneyReceiptController::class, 'store'])->name('store');
         Route::get('/{moneyReceipt}/edit', [MoneyReceiptController::class, 'edit'])->name('edit');
         Route::get('/{moneyReceipt}/print', [MoneyReceiptController::class, 'printView'])->name('print');
+        Route::get('/{moneyReceipt}/voucher', [MoneyReceiptVoucherController::class, 'preview'])->name('voucher.preview');
+        Route::post('/{moneyReceipt}/voucher', [MoneyReceiptVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{moneyReceipt}', [MoneyReceiptController::class, 'show'])->name('show');
         Route::put('/{moneyReceipt}', [MoneyReceiptController::class, 'update'])->name('update');
         Route::delete('/{moneyReceipt}', [MoneyReceiptController::class, 'destroy'])->name('destroy');
@@ -81,6 +89,8 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/', [BillController::class, 'store'])->name('store');
         Route::get('/{bill}/print', [BillController::class, 'print'])->name('print');
         Route::get('/{bill}/edit', [BillController::class, 'edit'])->name('edit');
+        Route::get('/{bill}/voucher', [BillVoucherController::class, 'preview'])->name('voucher.preview');
+        Route::post('/{bill}/voucher', [BillVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{bill}', [BillController::class, 'show'])->name('show');
         Route::put('/{bill}', [BillController::class, 'update'])->name('update');
         Route::delete('/{bill}', [BillController::class, 'destroy'])->name('destroy');

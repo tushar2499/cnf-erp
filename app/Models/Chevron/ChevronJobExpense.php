@@ -2,12 +2,25 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccVoucher;
 use App\Models\Employee;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 class ChevronJobExpense extends Model
 {
+    public const STATUS_DRAFT = 'Draft';
+
+    public const STATUS_APPROVED = 'Approved';
+
+    /** Key on the vouchers posted from the expense list (Work in Process against branch Parking). */
+    public const WIP_SOURCE = 'chevron.job_expense_wip';
+
+    /** Key of this document in the accounting Posting screen. */
+    public const POSTING_SOURCE = 'chevron.job_expense';
+
     protected $fillable = [
         'expense_no', 'branch_id', 'job_id', 'job_no', 'employee_id',
         'be_no', 'invoice_no', 'invoice_value_usd', 'bl_no',
@@ -30,9 +43,55 @@ class ChevronJobExpense extends Model
         return $this->belongsTo(Employee::class, 'employee_id');
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(ChevronBranch::class, 'branch_id');
+    }
+
     public function items()
     {
         return $this->hasMany(ChevronJobExpenseItem::class, 'job_expense_id');
+    }
+
+    /**
+     * Every posted accounting voucher of this expense, whichever screen posted it.
+     */
+    public function postedVouchers(): HasMany
+    {
+        return $this->hasMany(AccVoucher::class, 'source_id')
+            ->whereIn('source_type', [self::WIP_SOURCE, self::POSTING_SOURCE])
+            ->posted();
+    }
+
+    /**
+     * The posted voucher made from the expense list, if any.
+     */
+    public function wipVoucher(): ?AccVoucher
+    {
+        return $this->postedVouchers->firstWhere('source_type', self::WIP_SOURCE);
+    }
+
+    /**
+     * Why the expense can no longer be changed, or null when it can.
+     */
+    public function lockReason(): ?string
+    {
+        $voucher = $this->wipVoucher() ?? $this->postedVouchers->first();
+
+        return $voucher ? "Voucher {$voucher->voucher_no} is posted. Cancel it in Accounting to change this expense." : null;
+    }
+
+    public function isEditable(): bool
+    {
+        return $this->lockReason() === null;
+    }
+
+    /**
+     * Only an approved expense without a list voucher can be posted.
+     */
+    public function canBePosted(): bool
+    {
+        return $this->status === self::STATUS_APPROVED && ! $this->wipVoucher();
     }
 
     public static function generateExpenseNo(): string

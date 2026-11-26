@@ -8,7 +8,21 @@
 .mapping-table thead th { background: #e9ecef; font-weight: 600; }
 .mapping-table .dr { color: #0b5cad; }
 .mapping-table .cr { color: #a33b8f; }
-.source-card .card-header { background: #f8f9fa; font-weight: 600; font-size: .9rem; }
+
+/* Two groups on each tab (ledger heads, posting rules), then one clearly bounded card per section.
+   A section is told apart by its icon and title first; the colour only helps. */
+.map-group { margin: 0 0 1rem; padding-bottom: .5rem; border-bottom: 2px solid #343a40; }
+.map-group h5 { font-size: 1rem; font-weight: 700; margin: 0; color: #212529; }
+.map-group p { font-size: .8rem; margin: 0; color: #495057; }
+.map-section { --accent: #343a40; --tint: #eceef1; margin-bottom: 1.75rem; border: 1px solid #ced4da; border-left: 6px solid var(--accent); box-shadow: 0 2px 6px rgba(0, 0, 0, .07); }
+.map-section > .card-header { background: var(--tint); border-bottom: 1px solid #ced4da; color: #343a40; }
+.map-section .map-icon { width: 2.25rem; height: 2.25rem; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: .5rem; background: var(--accent); color: #fff; }
+.map-section .map-title { font-size: .95rem; font-weight: 700; margin: 0; color: #212529; }
+.map-section .map-subtitle { font-size: .75rem; font-weight: 400; color: #495057; }
+.map-section--customer { --accent: #0b5cad; --tint: #e8f1fb; }
+.map-section--fund { --accent: #146c43; --tint: #e7f4ed; }
+.map-section--branch { --accent: #a34a00; --tint: #fdf0e4; }
+.map-section--job_cost { --accent: #087990; --tint: #e3f4f8; }
 </style>
 @endpush
 
@@ -18,11 +32,14 @@
     $canCreate = auth()->user()->hasPermission('admin.accounting.mapping.create');
     $canEdit = auth()->user()->hasPermission('admin.accounting.mapping.edit');
     $canDelete = auth()->user()->hasPermission('admin.accounting.mapping.delete');
-    $groupKind = fn ($account) => $partyGroups[$account->id]['kind'] ?? 'customer';
-    $groupLabel = fn ($account) => $partyGroups[$account->id]['label'] ?? $account->name;
-    $headText = fn ($account) => $account->is_group
-        ? 'Per '.$groupKind($account).' (auto) – '.$groupLabel($account).' ('.$account->code.')'
+    // A rule stores the kind of head it means; an older rule without one takes the group's only head.
+    $groupKind = fn ($account, $type) => $type ?: ($partyGroups->get($account->id)?->keys()->first() ?? 'customer');
+    $groupLabel = fn ($account, $type) => $partyGroups->get($account->id)?->get($groupKind($account, $type)) ?? $account->name;
+    $groupIcon = fn ($account, $type) => ['fund' => 'fa-building-columns', 'branch' => 'fa-code-branch'][$groupKind($account, $type)] ?? 'fa-users';
+    $headText = fn ($account, $type) => $account->is_group
+        ? 'Per '.$groupKind($account, $type).' (auto) – '.$groupLabel($account, $type).' ('.$account->code.')'
         : $account->code.' – '.$account->name;
+    $headValue = fn ($account, $type) => $account->is_group ? $account->id.':'.$groupKind($account, $type) : $account->id;
 @endphp
 
 <div class="page-header">
@@ -48,15 +65,34 @@
 <div class="tab-content border border-top-0 rounded-bottom bg-white p-3">
     @foreach($companies as $i => $company)
         <div class="tab-pane fade {{ $i === 0 ? 'show active' : '' }}" id="tab-{{ $company->slug }}" role="tabpanel">
-            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'customer', 'company' => $company, 'overview' => $partyOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['customer'], 'canEdit' => $canEdit])
-            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'fund', 'company' => $company, 'overview' => $fundOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund'], 'canEdit' => $canEdit])
-            @include('admin.accounting.mappings.partials.party-heads', ['partyType' => 'fund_contra', 'company' => $company, 'overview' => $contraOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund_contra'], 'canEdit' => $canEdit])
+            @if(isset($partyOverview[$company->slug]))
+                <div class="map-group">
+                    <h5><i class="fa fa-sitemap me-1" aria-hidden="true"></i> Step 1: Ledger heads</h5>
+                    <p>Where each kind of ledger lives in the chart of accounts. Set these first.</p>
+                </div>
+            @endif
+            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
+                'customer' => ['overview' => $partyOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['customer']],
+            ]])
+            {{-- Own and contra ledgers both belong to the Cash and Bank accounts, so they share one section. --}}
+            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
+                'fund' => ['overview' => $fundOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund']],
+                'fund_contra' => ['overview' => $contraOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund_contra']],
+            ]])
+            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
+                'branch' => ['overview' => $branchOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['branch']],
+            ], 'branchRows' => $branchRows[$company->slug] ?? collect()])
+            @include('admin.accounting.mappings.partials.job-cost-heads', ['company' => $company, 'rows' => $jobCostRows[$company->slug] ?? null, 'canEdit' => $canEdit])
 
+            <div class="map-group {{ isset($partyOverview[$company->slug]) ? 'mt-4' : '' }}">
+                <h5><i class="fa fa-shuffle me-1" aria-hidden="true"></i> {{ isset($partyOverview[$company->slug]) ? 'Step 2: Posting rules' : 'Posting rules' }}</h5>
+                <p>The Debit and Credit head of every amount, one section for each document.</p>
+            </div>
             @foreach($sources->where('company', $company->slug) as $source)
                 @php $rules = $mappings[$source['key']] ?? collect(); @endphp
-                <div class="card source-card mb-3">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span>{{ $source['label'] }}</span>
+                <div class="card map-section map-section--rules">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        @include('admin.accounting.mappings.partials.section-title', ['icon' => 'fa-file-invoice', 'title' => $source['label'], 'subtitle' => 'Posting rules for this document'])
                         @if($canCreate)
                             <button class="btn btn-sm btn-success btn-add" data-source="{{ $source['key'] }}"><i class="fa fa-plus me-1"></i> Add rule</button>
                         @endif
@@ -89,14 +125,14 @@
                                             </td>
                                             <td class="dr">
                                                 @if($rule->debitAccount->is_group)
-                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupKind($rule->debitAccount) === 'fund' ? 'fa-building-columns' : 'fa-users' }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->debitAccount) }}</span>{{ $groupLabel($rule->debitAccount) }}
+                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupIcon($rule->debitAccount, $rule->debit_head_type) }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->debitAccount, $rule->debit_head_type) }}</span>{{ $groupLabel($rule->debitAccount, $rule->debit_head_type) }}
                                                 @else
                                                     {{ $rule->debitAccount->code }} – {{ $rule->debitAccount->name }}
                                                 @endif
                                             </td>
                                             <td class="cr">
                                                 @if($rule->creditAccount->is_group)
-                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupKind($rule->creditAccount) === 'fund' ? 'fa-building-columns' : 'fa-users' }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->creditAccount) }}</span>{{ $groupLabel($rule->creditAccount) }}
+                                                    <span class="badge bg-info-subtle text-info-emphasis border me-1"><i class="fa {{ $groupIcon($rule->creditAccount, $rule->credit_head_type) }} me-1" aria-hidden="true"></i>Per {{ $groupKind($rule->creditAccount, $rule->credit_head_type) }}</span>{{ $groupLabel($rule->creditAccount, $rule->credit_head_type) }}
                                                 @else
                                                     {{ $rule->creditAccount->code }} – {{ $rule->creditAccount->name }}
                                                 @endif
@@ -107,8 +143,8 @@
                                                     <button class="btn btn-sm btn-outline-secondary btn-edit" title="Edit"
                                                         data-id="{{ $rule->id }}" data-source="{{ $rule->source_type }}" data-component="{{ $rule->component }}"
                                                         data-match="{{ $rule->match_key }}" data-active="{{ (int) $rule->is_active }}"
-                                                        data-debit-id="{{ $rule->debit_account_id }}" data-debit-text="{{ $headText($rule->debitAccount) }}"
-                                                        data-credit-id="{{ $rule->credit_account_id }}" data-credit-text="{{ $headText($rule->creditAccount) }}">
+                                                        data-debit-id="{{ $headValue($rule->debitAccount, $rule->debit_head_type) }}" data-debit-text="{{ $headText($rule->debitAccount, $rule->debit_head_type) }}"
+                                                        data-credit-id="{{ $headValue($rule->creditAccount, $rule->credit_head_type) }}" data-credit-text="{{ $headText($rule->creditAccount, $rule->credit_head_type) }}">
                                                         <i class="fa fa-edit"></i>
                                                     </button>
                                                 @endif
@@ -222,6 +258,7 @@ $(function () {
     const partyNotes = [
         { prefix: 'Per customer (auto)', icon: 'fa-users', text: "Posts to each customer's own ledger." },
         { prefix: 'Per fund (auto)', icon: 'fa-building-columns', text: "Posts to the ledger of the account the money was received in." },
+        { prefix: 'Per branch (auto)', icon: 'fa-code-branch', text: "Posts to the parking ledger of the document's branch." },
     ];
 
     function togglePartyNotes() {
@@ -318,6 +355,10 @@ $(function () {
         const id = $('#mappingId').val();
         $('#btnSave').prop('disabled', true);
 
+        // A "Per ... (auto)" option value is "<group id>:<kind of head>"; a ledger value is just its id.
+        const [debitId, debitType] = String($('#debitAccount').val() || '').split(':');
+        const [creditId, creditType] = String($('#creditAccount').val() || '').split(':');
+
         $.ajax({
             url: id ? '{{ url('admin/accounting/mappings') }}/' + id : '{{ route('admin.accounting.mappings.store') }}',
             method: id ? 'PUT' : 'POST',
@@ -326,8 +367,10 @@ $(function () {
                 source_type: $('#sourceKey').val(),
                 component: $('#component').val(),
                 match_key: $('#matchKey').val(),
-                debit_account_id: $('#debitAccount').val(),
-                credit_account_id: $('#creditAccount').val(),
+                debit_account_id: debitId,
+                debit_head_type: debitType || '',
+                credit_account_id: creditId,
+                credit_head_type: creditType || '',
                 is_active: $('#mappingActive').is(':checked') ? 1 : 0,
             },
         })

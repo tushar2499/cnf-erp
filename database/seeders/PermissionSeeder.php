@@ -84,6 +84,7 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.create', 'sorting_order' => 21],
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.edit', 'sorting_order' => 22],
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.delete', 'sorting_order' => 23],
+            ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.post-voucher', 'sorting_order' => 24],
 
             // Bills
             ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.list', 'sorting_order' => 30],
@@ -91,12 +92,14 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.edit', 'sorting_order' => 32],
             ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.delete', 'sorting_order' => 33],
             ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.print', 'sorting_order' => 34],
+            ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.post-voucher', 'sorting_order' => 35],
 
             // Money Receipts
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.list', 'sorting_order' => 40],
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.create', 'sorting_order' => 41],
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.edit', 'sorting_order' => 42],
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.delete', 'sorting_order' => 43],
+            ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.post-voucher', 'sorting_order' => 44],
 
             // Customers
             ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.list', 'sorting_order' => 50],
