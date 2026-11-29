@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Employee;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +37,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  */
 class CtgJobExpenseStatementImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const SHEET_NAME = 'Job_Exp_Statement';
 
     private const BRANCH_ID = 6;
@@ -72,7 +76,7 @@ class CtgJobExpenseStatementImportController extends Controller
     {
         $this->validateFile($request);
 
-        if (!extension_loaded('zip')) {
+        if (! extension_loaded('zip')) {
             return $this->zipError();
         }
 
@@ -82,14 +86,14 @@ class CtgJobExpenseStatementImportController extends Controller
         try {
             [$groups, $skipped] = $this->parseWorkbook($request->file('file')->getPathname());
         } catch (\Exception $e) {
-            return response()->json(['message' => 'Could not read the file: ' . $e->getMessage()], 422);
+            return response()->json(['message' => 'Could not read the file: '.$e->getMessage()], 422);
         }
 
         $lookups = $this->buildLookups();
 
         $summary = [
             'total_groups'       => count($groups),
-            'total_items'        => array_sum(array_map(fn($g) => count($g['items']), $groups)),
+            'total_items'        => array_sum(array_map(fn ($g) => count($g['items']), $groups)),
             'existing_expenses'  => 0,
             'expenses_to_insert' => 0,
             'new_jobs'           => 0,
@@ -98,35 +102,35 @@ class CtgJobExpenseStatementImportController extends Controller
             'new_employees'      => 0,
         ];
 
-        $seenJobs      = [];
+        $seenJobs = [];
         $seenCustomers = [];
         $seenEmployees = [];
-        $seenHeads     = [];
+        $seenHeads = [];
         $previewGroups = [];
 
         foreach ($groups as $group) {
             $exists = isset($lookups['existingExpenses'][$this->jobDateKey($group)]);
             $summary[$exists ? 'existing_expenses' : 'expenses_to_insert']++;
 
-            $jobKey      = strtolower($group['job_no']);
+            $jobKey = strtolower($group['job_no']);
             $importerKey = strtolower($group['importer_name']);
-            $newJob      = !isset($lookups['jobs'][$jobKey]);
-            $newCustomer = $group['importer_name'] !== '' && !isset($lookups['customers'][$importerKey]);
-            $newEmployee = $group['employee_key'] !== '' && !isset($lookups['employeesByName'][$group['employee_key']]);
+            $newJob = ! isset($lookups['jobs'][$jobKey]);
+            $newCustomer = $group['importer_name'] !== '' && ! isset($lookups['customers'][$importerKey]);
+            $newEmployee = $group['employee_key'] !== '' && ! isset($lookups['employeesByName'][$group['employee_key']]);
 
-            if (!$exists) {
+            if (! $exists) {
 
-                if ($newJob && !isset($seenJobs[$jobKey])) {
+                if ($newJob && ! isset($seenJobs[$jobKey])) {
                     $seenJobs[$jobKey] = true;
                     $summary['new_jobs']++;
                 }
 
-                if ($newCustomer && !isset($seenCustomers[$importerKey])) {
+                if ($newCustomer && ! isset($seenCustomers[$importerKey])) {
                     $seenCustomers[$importerKey] = true;
                     $summary['new_customers']++;
                 }
 
-                if ($newEmployee && !isset($seenEmployees[$group['employee_key']])) {
+                if ($newEmployee && ! isset($seenEmployees[$group['employee_key']])) {
                     $seenEmployees[$group['employee_key']] = true;
                     $summary['new_employees']++;
                 }
@@ -134,7 +138,7 @@ class CtgJobExpenseStatementImportController extends Controller
                 foreach ($group['items'] as $item) {
                     $headKey = strtolower($item['expense_head']);
 
-                    if (!isset($lookups['heads'][$headKey]) && !isset($seenHeads[$headKey])) {
+                    if (! isset($lookups['heads'][$headKey]) && ! isset($seenHeads[$headKey])) {
                         $seenHeads[$headKey] = true;
                         $summary['new_heads']++;
                     }
@@ -166,7 +170,7 @@ class CtgJobExpenseStatementImportController extends Controller
     {
         $this->validateFile($request);
 
-        if (!extension_loaded('zip')) {
+        if (! extension_loaded('zip')) {
             return $this->zipError();
         }
 
@@ -176,22 +180,22 @@ class CtgJobExpenseStatementImportController extends Controller
         try {
             [$groups, $skipped] = $this->parseWorkbook($request->file('file')->getPathname());
         } catch (\Exception $e) {
-            return response()->json(['message' => 'Could not read the file: ' . $e->getMessage()], 422);
+            return response()->json(['message' => 'Could not read the file: '.$e->getMessage()], 422);
         }
 
         $lookups = $this->buildLookups();
 
         $pending = array_values(array_filter(
             $groups,
-            fn($group) => !isset($lookups['existingExpenses'][$this->jobDateKey($group)])
+            fn ($group) => ! isset($lookups['existingExpenses'][$this->jobDateKey($group)])
         ));
         $skippedExisting = count($groups) - count($pending);
 
-        $entityStats  = $this->resolveEntities($lookups, $pending);
+        $entityStats = $this->resolveEntities($lookups, $pending);
         $persistStats = $this->persistExpenses($lookups, $pending);
 
-        return response()->json([
-            'message' => "{$persistStats['inserted']} expense(s) imported successfully.",
+        $response = [
+            'message'           => "{$persistStats['inserted']} expense(s) imported successfully.",
             'inserted_expenses' => $persistStats['inserted'],
             'inserted_items'    => $persistStats['inserted_items'],
             'skipped_existing'  => $skippedExisting,
@@ -201,10 +205,14 @@ class CtgJobExpenseStatementImportController extends Controller
             'new_categories'    => $entityStats['new_categories'],
             'new_heads'         => $entityStats['new_heads'],
             'new_employees'     => $entityStats['new_employees'],
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB_EXPENSE, 'job expense statement (Chittagong)', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
-// ─── Spreadsheet loading ─────────────────────────────────────────────────
+    // ─── Spreadsheet loading ─────────────────────────────────────────────────
 
     /**
      * @return array{0: array<int, array<string, mixed>>, 1: array<string, array{count: int, rows: array<int, int>}>}
@@ -226,8 +234,8 @@ class CtgJobExpenseStatementImportController extends Controller
     {
         $reader = IOFactory::createReaderForFile($path);
 
-        if (!in_array(self::SHEET_NAME, $reader->listWorksheetNames($path), true)) {
-            throw new \RuntimeException('Sheet "' . self::SHEET_NAME . '" was not found in the workbook.');
+        if (! in_array(self::SHEET_NAME, $reader->listWorksheetNames($path), true)) {
+            throw new \RuntimeException('Sheet "'.self::SHEET_NAME.'" was not found in the workbook.');
         }
 
         $reader->setReadDataOnly(true);
@@ -246,12 +254,11 @@ class CtgJobExpenseStatementImportController extends Controller
             {
                 return in_array($columnAddress, $this->columns, true);
             }
-
         });
 
         $spreadsheet = $reader->load($path);
-        $sheet       = $spreadsheet->getSheet(0);
-        $rows        = $sheet->rangeToArray('A1:N' . $sheet->getHighestDataRow(), null, false, false, false);
+        $sheet = $spreadsheet->getSheet(0);
+        $rows = $sheet->rangeToArray('A1:N'.$sheet->getHighestDataRow(), null, false, false, false);
 
         foreach ($rows as $rowIndex => $row) {
             foreach ($row as $columnIndex => $value) {
@@ -268,7 +275,7 @@ class CtgJobExpenseStatementImportController extends Controller
         return $rows;
     }
 
-// ─── Parsing ─────────────────────────────────────────────────────────────
+    // ─── Parsing ─────────────────────────────────────────────────────────────
 
     /**
      * @param  array<int, array<int, mixed>>  $rows
@@ -278,18 +285,18 @@ class CtgJobExpenseStatementImportController extends Controller
     {
         [$headerIndex, $columns] = $this->locateColumns($rows);
 
-        $groups       = [];
+        $groups = [];
         $jobImporters = [];
-        $skipped      = [];
+        $skipped = [];
 
         foreach ($rows as $index => $row) {
             if ($index <= $headerIndex) {
                 continue;
             }
 
-            $sheetRow  = $index + 1;
-            $jobNo     = $this->cellText($row, $columns['job_no']);
-            $head      = $this->cellText($row, $columns['head']);
+            $sheetRow = $index + 1;
+            $jobNo = $this->cellText($row, $columns['job_no']);
+            $head = $this->cellText($row, $columns['head']);
             $rawAmount = $this->cellText($row, $columns['amount']);
 
             if ($jobNo === '' && $head === '' && $rawAmount === '') {
@@ -322,17 +329,17 @@ class CtgJobExpenseStatementImportController extends Controller
                 continue;
             }
 
-            $jobKey   = strtolower($jobNo);
+            $jobKey = strtolower($jobNo);
             $importer = $this->cellText($row, $columns['importer']);
-            if ($importer !== '' && !str_starts_with($importer, '#') && !isset($jobImporters[$jobKey])) {
+            if ($importer !== '' && ! str_starts_with($importer, '#') && ! isset($jobImporters[$jobKey])) {
                 $jobImporters[$jobKey] = $importer;
             }
 
             $employeeName = $this->cleanEmployeeName($this->cellText($row, $columns['employee']));
-            $employeeKey  = $employeeName === '' ? '' : $this->normalizeName($employeeName);
-            $groupKey     = $jobKey . '|' . $date . '|' . $employeeKey;
+            $employeeKey = $employeeName === '' ? '' : $this->normalizeName($employeeName);
+            $groupKey = $jobKey.'|'.$date.'|'.$employeeKey;
 
-            if (!isset($groups[$groupKey])) {
+            if (! isset($groups[$groupKey])) {
                 $groups[$groupKey] = [
                     'job_no'        => $jobNo,
                     'importer_name' => '',
@@ -369,29 +376,29 @@ class CtgJobExpenseStatementImportController extends Controller
     {
         foreach (array_slice($rows, 0, 10, true) as $index => $row) {
             $normalized = array_map(
-                fn($value) => preg_replace('/[^a-z0-9]/', '', strtolower((string) $value)),
+                fn ($value) => preg_replace('/[^a-z0-9]/', '', strtolower((string) $value)),
                 $row
             );
 
-            if (!in_array(self::HEADERS['job_no'], $normalized, true) || !in_array(self::HEADERS['amount'], $normalized, true)) {
+            if (! in_array(self::HEADERS['job_no'], $normalized, true) || ! in_array(self::HEADERS['amount'], $normalized, true)) {
                 continue;
             }
 
             $columns = [];
             foreach (self::HEADERS as $field => $header) {
-                $position        = array_search($header, $normalized, true);
+                $position = array_search($header, $normalized, true);
                 $columns[$field] = $position === false ? null : $position;
             }
 
-            $missing = array_filter(self::REQUIRED_COLUMNS, fn($field) => $columns[$field] === null);
+            $missing = array_filter(self::REQUIRED_COLUMNS, fn ($field) => $columns[$field] === null);
             if ($missing !== []) {
-                throw new \RuntimeException('Missing column(s) in the header row: ' . implode(', ', array_map(fn($field) => self::HEADERS[$field], $missing)) . '.');
+                throw new \RuntimeException('Missing column(s) in the header row: '.implode(', ', array_map(fn ($field) => self::HEADERS[$field], $missing)).'.');
             }
 
             return [$index, $columns];
         }
 
-        throw new \RuntimeException('Header row not found. Expected columns "Job NO:" and "AMOUNT" in the first 10 rows of sheet "' . self::SHEET_NAME . '".');
+        throw new \RuntimeException('Header row not found. Expected columns "Job NO:" and "AMOUNT" in the first 10 rows of sheet "'.self::SHEET_NAME.'".');
     }
 
     /**
@@ -416,7 +423,7 @@ class CtgJobExpenseStatementImportController extends Controller
         return $column === null ? '' : trim((string) ($row[$column] ?? ''));
     }
 
-// ─── Lookups ──────────────────────────────────────────────────────────────
+    // ─── Lookups ──────────────────────────────────────────────────────────────
 
     /**
      * @return array<string, mixed>
@@ -424,15 +431,15 @@ class CtgJobExpenseStatementImportController extends Controller
     private function buildLookups(): array
     {
         $jobs = ChevronJob::pluck('id', 'job_no')
-            ->mapWithKeys(fn($id, $no) => [strtolower(trim($no)) => $id])
+            ->mapWithKeys(fn ($id, $no) => [strtolower(trim($no)) => $id])
             ->all();
 
         $customers = ChevronCustomer::pluck('id', 'name')
-            ->mapWithKeys(fn($id, $name) => [strtolower(trim($name)) => $id])
+            ->mapWithKeys(fn ($id, $name) => [strtolower(trim($name)) => $id])
             ->all();
 
         $heads = ChevronExpenseHead::pluck('id', 'name')
-            ->mapWithKeys(fn($id, $name) => [strtolower(trim($name)) => $id])
+            ->mapWithKeys(fn ($id, $name) => [strtolower(trim($name)) => $id])
             ->all();
 
         $employeesByName = [];
@@ -446,12 +453,12 @@ class CtgJobExpenseStatementImportController extends Controller
 
         $existingExpenses = [];
         foreach (DB::table('chevron_job_expenses')->where('branch_id', self::BRANCH_ID)->select('job_no', 'date')->cursor() as $expense) {
-            $existingExpenses[strtolower(trim((string) $expense->job_no)) . '|' . $expense->date] = true;
+            $existingExpenses[strtolower(trim((string) $expense->job_no)).'|'.$expense->date] = true;
         }
 
         $headEmpPairs = DB::table('chevron_expense_head_employees')
             ->get(['expense_head_id', 'employee_id'])
-            ->mapWithKeys(fn($row) => ["{$row->expense_head_id}:{$row->employee_id}" => true])
+            ->mapWithKeys(fn ($row) => ["{$row->expense_head_id}:{$row->employee_id}" => true])
             ->all();
 
         return compact('jobs', 'customers', 'heads', 'employeesByName', 'existingExpenses', 'headEmpPairs');
@@ -462,10 +469,10 @@ class CtgJobExpenseStatementImportController extends Controller
      */
     private function jobDateKey(array $group): string
     {
-        return strtolower($group['job_no']) . '|' . $group['date'];
+        return strtolower($group['job_no']).'|'.$group['date'];
     }
 
-// ─── Entity resolution ────────────────────────────────────────────────────
+    // ─── Entity resolution ────────────────────────────────────────────────────
 
     /**
      * Create the customers, jobs, employees, heads and categories that the pending groups need.
@@ -479,29 +486,29 @@ class CtgJobExpenseStatementImportController extends Controller
         $stats = ['new_jobs' => 0, 'new_customers' => 0, 'new_categories' => 0, 'new_heads' => 0, 'new_employees' => 0];
 
         $uniqueImporters = [];
-        $uniqueJobs      = [];
-        $uniqueHeads     = [];
+        $uniqueJobs = [];
+        $uniqueHeads = [];
         $uniqueEmployees = [];
 
         foreach ($groups as $group) {
-            $jobKey      = strtolower($group['job_no']);
+            $jobKey = strtolower($group['job_no']);
             $importerKey = strtolower($group['importer_name']);
 
-            if (!isset($lookups['jobs'][$jobKey])) {
+            if (! isset($lookups['jobs'][$jobKey])) {
                 $uniqueJobs[$jobKey] = ['job_no' => $group['job_no'], 'importer' => $group['importer_name']];
             }
 
-            if ($group['importer_name'] !== '' && !isset($lookups['customers'][$importerKey])) {
+            if ($group['importer_name'] !== '' && ! isset($lookups['customers'][$importerKey])) {
                 $uniqueImporters[$importerKey] = $group['importer_name'];
             }
 
-            if ($group['employee_key'] !== '' && !isset($uniqueEmployees[$group['employee_key']])) {
+            if ($group['employee_key'] !== '' && ! isset($uniqueEmployees[$group['employee_key']])) {
                 $uniqueEmployees[$group['employee_key']] = $group['employee_name'];
             }
 
             foreach ($group['items'] as $item) {
                 $headKey = strtolower($item['expense_head']);
-                if (!isset($lookups['heads'][$headKey]) && !isset($uniqueHeads[$headKey])) {
+                if (! isset($lookups['heads'][$headKey]) && ! isset($uniqueHeads[$headKey])) {
                     $uniqueHeads[$headKey] = ['name' => $item['expense_head'], 'category' => $item['category_name']];
                 }
 
@@ -511,10 +518,10 @@ class CtgJobExpenseStatementImportController extends Controller
 
         DB::transaction(function () use (&$lookups, &$stats, $uniqueImporters, $uniqueJobs, $uniqueHeads, $uniqueEmployees, $groups) {
 
-// 1. Customers
+            // 1. Customers
             foreach ($uniqueImporters as $key => $name) {
                 $customer = ChevronCustomer::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
-                if (!$customer) {
+                if (! $customer) {
                     $customer = ChevronCustomer::create([
                         'id_prefix'   => 'CUS-',
                         'customer_id' => ChevronCustomer::generateCustomerId('CUS-'),
@@ -527,10 +534,10 @@ class CtgJobExpenseStatementImportController extends Controller
                 $lookups['customers'][$key] = $customer->id;
             }
 
-// 2. Jobs missing from chevron_jobs — created with basic data only
+            // 2. Jobs missing from chevron_jobs — created with basic data only
             foreach ($uniqueJobs as $key => $data) {
                 $job = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [$key])->first();
-                if (!$job) {
+                if (! $job) {
                     $job = ChevronJob::create([
                         'job_no'      => $data['job_no'],
                         'branch_id'   => self::BRANCH_ID,
@@ -545,7 +552,7 @@ class CtgJobExpenseStatementImportController extends Controller
                 $lookups['jobs'][$key] = $job->id;
             }
 
-// 3. Employees (central "employees" table) — reuse by name, otherwise create
+            // 3. Employees (central "employees" table) — reuse by name, otherwise create
             foreach ($uniqueEmployees as $nameKey => $displayName) {
                 if (isset($lookups['employeesByName'][$nameKey])) {
                     continue;
@@ -567,11 +574,11 @@ class CtgJobExpenseStatementImportController extends Controller
             foreach ($uniqueHeads as $key => $data) {
                 $head = ChevronExpenseHead::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
 
-                if (!$head) {
+                if (! $head) {
                     $categoryName = $data['category'] !== '' ? $data['category'] : self::FALLBACK_CATEGORY;
-                    $categoryKey  = strtolower($categoryName);
+                    $categoryKey = strtolower($categoryName);
 
-                    if (!isset($categoryIds[$categoryKey])) {
+                    if (! isset($categoryIds[$categoryKey])) {
                         $category = ChevronExpenseCategory::whereRaw('LOWER(TRIM(name)) = ?', [$categoryKey])->first() ?? ChevronExpenseCategory::create([
                             'name'      => $categoryName,
                             'is_bill'   => false,
@@ -609,11 +616,11 @@ class CtgJobExpenseStatementImportController extends Controller
                 }
 
                 foreach ($group['items'] as $item) {
-                    $headId  = $lookups['heads'][strtolower($item['expense_head'])] ?? null;
+                    $headId = $lookups['heads'][strtolower($item['expense_head'])] ?? null;
                     $pairKey = "{$headId}:{$employeeId}";
 
-                    if ($headId !== null && !isset($lookups['headEmpPairs'][$pairKey])) {
-                        $pivotRows[$pairKey]               = ['expense_head_id' => $headId, 'employee_id' => $employeeId];
+                    if ($headId !== null && ! isset($lookups['headEmpPairs'][$pairKey])) {
+                        $pivotRows[$pairKey] = ['expense_head_id' => $headId, 'employee_id' => $employeeId];
                         $lookups['headEmpPairs'][$pairKey] = true;
                     }
 
@@ -639,7 +646,7 @@ class CtgJobExpenseStatementImportController extends Controller
         };
     }
 
-// ─── Persistence ──────────────────────────────────────────────────────────
+    // ─── Persistence ──────────────────────────────────────────────────────────
 
     /**
      * @param  array<string, mixed>  $lookups
@@ -654,9 +661,9 @@ class CtgJobExpenseStatementImportController extends Controller
             return $stats;
         }
 
-        $expenseCounter = DB::transaction(fn() => (DB::table('chevron_job_expenses')
-                ->lockForUpdate()
-                ->max(DB::raw('CAST(SUBSTRING(expense_no, 4) AS UNSIGNED)')) ?? 0) + 1
+        $expenseCounter = DB::transaction(fn () => (DB::table('chevron_job_expenses')
+            ->lockForUpdate()
+            ->max(DB::raw('CAST(SUBSTRING(expense_no, 4) AS UNSIGNED)')) ?? 0) + 1
         );
 
         $now = now();
@@ -678,7 +685,7 @@ class CtgJobExpenseStatementImportController extends Controller
                     $totalAmount = round(array_sum(array_column($group['items'], 'amount')), 2);
 
                     $expenseId = DB::table('chevron_job_expenses')->insertGetId([
-                        'expense_no'            => 'EXP' . str_pad((string) $expenseCounter++, 6, '0', STR_PAD_LEFT),
+                        'expense_no'            => 'EXP'.str_pad((string) $expenseCounter++, 6, '0', STR_PAD_LEFT),
                         'branch_id'             => self::BRANCH_ID,
                         'job_id'                => $lookups['jobs'][strtolower($group['job_no'])] ?? null,
                         'job_no'                => $group['job_no'],
@@ -719,7 +726,7 @@ class CtgJobExpenseStatementImportController extends Controller
         return $stats;
     }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────
+    // ─── Helpers ──────────────────────────────────────────────────────────────
 
     /**
      * Lower-case, dot-free, whitespace-collapsed name without honorific or "_dk" suffix, used to match employees.
@@ -803,5 +810,4 @@ class CtgJobExpenseStatementImportController extends Controller
             'message' => 'The server is missing the PHP "zip" extension required to read .xlsx files.',
         ], 500);
     }
-
 }

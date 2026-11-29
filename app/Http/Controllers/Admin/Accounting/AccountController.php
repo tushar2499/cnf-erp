@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin\Accounting;
 
+use App\Enums\Activity\AccountActivityEnum;
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Accounting\Account\DestroyAccountRequest;
 use App\Http\Requests\Admin\Accounting\Account\ImportAccountRequest;
@@ -15,14 +17,18 @@ use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Services\Accounting\ChartOfAccountImporter;
 use App\Services\Accounting\JobCostLedgerService;
+use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Yajra\DataTables\Facades\DataTables;
 
 class AccountController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexAccountRequest $request)
     {
         $filters = $request->filters();
@@ -301,7 +307,7 @@ class AccountController extends Controller
         $level = $parent ? $parent->level + 1 : AccAccount::LEVEL_MASTER;
         $isLedger = $level === AccAccount::LEVEL_LEDGER;
 
-        AccAccount::create([
+        $account = AccAccount::create([
             'parent_id'    => $parent?->id,
             'code'         => $validated['code'],
             'name'         => $validated['name'],
@@ -315,12 +321,22 @@ class AccountController extends Controller
             'created_by'   => $request->user()->id,
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ACCOUNT,
+            description: AccountActivityEnum::CREATE->value.': '.$account->code.' '.$account->name,
+            subject: $account,
+            additionalProperties: ['attributes' => $this->activityLogService->values($account)],
+            event: AccountActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Account created successfully.']);
     }
 
     public function update(UpdateAccountRequest $request, AccAccount $account): JsonResponse
     {
         $validated = $request->validated();
+
+        $original = $account->getRawOriginal();
 
         $account->update([
             'name'         => $validated['name'],
@@ -329,6 +345,14 @@ class AccountController extends Controller
             'party_type'   => $account->is_group ? null : ($validated['party_type'] ?? null),
             'is_active'    => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ACCOUNT,
+            description: AccountActivityEnum::UPDATE->value.': '.$account->code.' '.$account->name,
+            subject: $account,
+            additionalProperties: $this->activityLogService->changes($account, $original),
+            event: AccountActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Account updated successfully.']);
     }
@@ -339,7 +363,17 @@ class AccountController extends Controller
             return response()->json(['message' => 'Remove or move its child accounts first.'], 422);
         }
 
-        $account->delete();
+        DB::transaction(function () use ($account) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::ACCOUNT,
+                description: AccountActivityEnum::DELETE->value.': '.$account->code.' '.$account->name,
+                subject: $account,
+                additionalProperties: ['old' => $this->activityLogService->values($account)],
+                event: AccountActivityEnum::DELETE->name,
+            );
+
+            $account->delete();
+        });
 
         return response()->json(['message' => 'Account deleted.']);
     }
@@ -361,8 +395,12 @@ class AccountController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json([
+        $response = [
             'message' => "Chart of accounts imported: {$result['created']} created, {$result['updated']} updated.",
-        ] + $result);
+        ] + $result;
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::ACCOUNT, 'chart of accounts', $response);
+
+        return response()->json($response);
     }
 }

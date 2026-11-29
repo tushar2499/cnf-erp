@@ -11,6 +11,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class CtgJobImportTest extends TestCase
@@ -29,6 +30,10 @@ class CtgJobImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
 
         $this->createSchema();
         ChevronPort::create(['name' => 'CTG', 'code' => 'CTG', 'branch_id' => 6, 'is_active' => true]);
@@ -131,6 +136,17 @@ class CtgJobImportTest extends TestCase
         (new Xlsx($spreadsheet))->save($path);
 
         return new UploadedFile($path, 'CTG JOB INFO.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+    }
+
+    public function test_import_is_written_once_to_the_activity_log(): void
+    {
+        $this->postJson(self::IMPORT_URL, ['file' => $this->makeXlsx([$this->makeRow()])])->assertOk();
+
+        $this->assertSame(1, Activity::count(), 'One entry per run, never one per row.');
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['chevron_job', 'IMPORT', 'Imported: jobs (Chittagong)'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame(1, $activity->properties['attributes']['inserted']);
+        $this->assertNotEmpty($activity->properties['attributes']['file']);
     }
 
     public function test_import_reads_header_below_blank_rows_and_after_leading_columns(): void

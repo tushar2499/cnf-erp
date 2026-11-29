@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ViewErrorBag;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class BillEntryFormTest extends TestCase
@@ -33,6 +34,8 @@ class BillEntryFormTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         $this->createSchema();
         session(['active_branch_id' => self::BRANCH]);
     }
@@ -46,7 +49,7 @@ class BillEntryFormTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_job_expenses_are_listed_entry_by_entry_oldest_first(): void
+    public function test_job_expenses_are_grouped_by_head_oldest_expense_first(): void
     {
         $this->expense('EXP000002', '2026-11-15', 'Approved', [[2, 4000, 4000]]);
         $this->expense('EXP000001', '2026-11-12', 'Approved', [
@@ -58,17 +61,42 @@ class BillEntryFormTest extends TestCase
 
         $data = $this->jobExpenses(['job_id' => 10]);
 
-        $this->assertSame(['EXP000001', 'EXP000002'], array_column($data['expenses'], 'expense_no'));
-        $first = $data['expenses'][0];
-        $this->assertSame('12 Nov 2026', $first['date']);
-        $this->assertSame('Karim', $first['employee']);
-        $this->assertEquals(8000, $first['total']);
-        $this->assertSame(['Wharf rent', 'Labour'], array_column($first['items'], 'head'));
-        $this->assertEquals([5000, 3000], array_column($first['items'], 'amount'));
-        $this->assertSame([true, false], array_column($first['items'], 'receiptable'));
-        $this->assertSame('Gate 2', $first['items'][0]['note']);
+        $this->assertCount(1, $data['expenses']);
+        $category = $data['expenses'][0];
+        $this->assertSame('Charges', $category['category']);
+        $this->assertEquals(1, $category['category_id']);
+        $this->assertCount(2, $category['rows']);
+
+        $first = $category['rows'][0];
+        $this->assertSame('Wharf rent', $first['head']);
+        $this->assertEquals(1, $first['expense_head_id']);
+        $this->assertEquals(1, $first['expense_category_id']);
+        $this->assertEquals(5000, $first['amount']);
+        $this->assertSame(['EXP000001'], array_column($first['expenses'], 'expense_no'));
+        $this->assertTrue($first['receiptable']);
+        $this->assertSame(['Gate 2'], $first['notes']);
+
+        $second = $category['rows'][1];
+        $this->assertSame('Labour', $second['head']);
+        $this->assertEquals(7000, $second['amount']);
+        $this->assertSame(['EXP000001', 'EXP000002'], array_column($second['expenses'], 'expense_no'));
         $this->assertEquals(12000, $data['total_approved']);
         $this->assertEquals(0, $data['total_unapproved']);
+    }
+
+    public function test_job_expenses_are_grouped_by_category_with_category_name_first(): void
+    {
+        $this->expense('EXP000001', '2026-11-12', 'Approved', [[3, 900, 900], [1, 5000, 5000]]);
+        $this->expense('EXP000002', '2026-11-13', 'Approved', [[2, 4000, 4000]]);
+
+        $data = $this->jobExpenses(['job_id' => 10]);
+
+        $this->assertSame(['Job Charges', 'Charges'], array_column($data['expenses'], 'category'));
+        $this->assertSame(['Job Only'], array_column($data['expenses'][0]['rows'], 'head'));
+        $this->assertSame(['Wharf rent', 'Labour'], array_column($data['expenses'][1]['rows'], 'head'));
+        $this->assertEquals(2, $data['expenses'][0]['category_id']);
+        $this->assertEquals(1, $data['expenses'][1]['category_id']);
+        $this->assertEquals(9900, $data['total_approved']);
     }
 
     public function test_an_unapproved_expense_shows_the_claimed_amount_and_stays_out_of_the_total(): void
@@ -78,10 +106,12 @@ class BillEntryFormTest extends TestCase
         $this->expense('EXP000003', '2026-11-14', 'Submitted', [[2, 250, 0]]);
 
         $data = $this->jobExpenses(['job_id' => 10]);
+        $rows = $this->expenseRows($data);
 
-        $this->assertSame([true, false, false], array_column($data['expenses'], 'is_approved'));
-        $this->assertSame(['Approved', 'Draft', 'Submitted'], array_column($data['expenses'], 'status'));
-        $this->assertEquals([5000, 1500, 250], array_column($data['expenses'], 'total'));
+        $this->assertSame([true, false], array_column($rows, 'is_approved'));
+        $this->assertSame(['Approved', 'Draft / Submitted'], array_column($rows, 'status'));
+        $this->assertEquals([5000, 1750], array_column($rows, 'amount'));
+        $this->assertSame(['EXP000002', 'EXP000003'], array_column($rows[1]['expenses'], 'expense_no'));
         $this->assertEquals(5000, $data['total_approved']);
         $this->assertEquals(1750, $data['total_unapproved']);
     }
@@ -92,12 +122,14 @@ class BillEntryFormTest extends TestCase
 
         $allowed = $this->jobExpenses(['job_id' => 10]);
         $denied = $this->jobExpenses(['job_id' => 10], ['cnf.bill.list']);
+        $allowedUrl = $allowed['expenses'][0]['rows'][0]['expenses'][0]['url'];
+        $deniedUrl = $denied['expenses'][0]['rows'][0]['expenses'][0]['url'];
 
         $this->assertSame(
             route('chevron.cnf.job-expenses.show', ChevronJobExpense::value('id')),
-            $allowed['expenses'][0]['url']
+            $allowedUrl
         );
-        $this->assertNull($denied['expenses'][0]['url']);
+        $this->assertNull($deniedUrl);
         $this->assertEquals(100, $denied['total_approved']);
     }
 
@@ -131,6 +163,13 @@ class BillEntryFormTest extends TestCase
         $this->assertStringContainsString('Job Information', $html);
         $this->assertStringContainsString('Job Expenses', $html);
         $this->assertStringContainsString('id="expenseList"', $html);
+        $this->assertStringContainsString('Job expenses by category', $html);
+        $this->assertStringContainsString('function expenseCategoryHeading', $html);
+        $this->assertStringContainsString('expense-add-btn', $html);
+        $this->assertStringContainsString('id="expenseAddMessage"', $html);
+        $this->assertStringContainsString('function findBillRowByHead', $html);
+        $this->assertStringContainsString('data-add-label', $html);
+        $this->assertStringNotContainsString('canAddExpense', $html);
         $this->assertStringContainsString('name="bl_date" id="blDate"', $html);
         $this->assertStringContainsString('name="rows[0][amount]"', $html);
         $this->assertStringNotContainsString('rows[0][rate]', $html);
@@ -138,6 +177,48 @@ class BillEntryFormTest extends TestCase
         // Job and expenses come before the summary, and the summary before the items.
         $this->assertLessThan(strpos($html, 'id="subTotal"'), strpos($html, 'id="expenseList"'));
         $this->assertLessThan(strpos($html, 'id="rowsTable"'), strpos($html, 'id="subTotal"'));
+    }
+
+    public function test_the_bill_form_shows_job_number_and_critical_job_information(): void
+    {
+        $html = $this->renderCreate();
+
+        $this->assertStringContainsString('<dt>Job No</dt>', $html);
+        $this->assertStringContainsString('data-info="jobNumber"', $html);
+        $this->assertStringContainsString('data-always="1"', $html);
+        $this->assertStringContainsString("jobNumber: fieldValue('jobNo')", $html);
+        $this->assertStringContainsString("parent().removeClass('d-none')", $html);
+
+        foreach (['Party Name', 'Address', 'Goods Description'] as $label) {
+            $this->assertStringContainsString('<dt>'.$label.'</dt>', $html);
+        }
+    }
+
+    public function test_the_bill_form_hides_shipment_details_but_still_submits_them(): void
+    {
+        $html = $this->renderCreate();
+        $hiddenLabels = [
+            'Mate Code', 'P.O. No', 'Quantity', 'Gross Weight', 'L.C. No / LCA', 'B/E No / Date', 'Invoice No / HBL',
+            'Invoice Date', 'Invoice Value', 'Currency Rate', 'Invoice Value (BDT)', 'Assessable Value', 'B/L No / MBL',
+            'B/L Date', 'Delivery Date',
+        ];
+
+        foreach ($hiddenLabels as $label) {
+            $this->assertStringNotContainsString('<dt>'.$label.'</dt>', $html);
+        }
+
+        foreach (['mate_code', 'quantity', 'lc_no', 'assessable_value', 'invoice_value_bdt', 'delivery_date'] as $name) {
+            $this->assertStringContainsString('type="hidden" name="'.$name.'"', $html);
+        }
+    }
+
+    public function test_the_bill_form_has_all_heads_and_categories_for_job_expense_additions(): void
+    {
+        $data = app(BillController::class)->create(CreateBillRequest::create('/', 'GET'))->getData();
+
+        $this->assertContains('Job Charges', array_column($data['allExpenseCategoriesJson'], 'name'));
+        $this->assertContains('Job Only', array_column($data['allExpenseHeadsJson'], 'name'));
+        $this->assertNotContains('Job Only', array_column($data['expenseHeadsJson'], 'name'));
     }
 
     public function test_typed_rows_come_back_after_a_failed_save(): void
@@ -165,7 +246,7 @@ class BillEntryFormTest extends TestCase
         ]);
         $bill->items()->create(['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 100, 'rate' => 10, 'qty' => 10]);
 
-        $view = (new BillController)->edit(EditBillRequest::create('/', 'GET'), $bill);
+        $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
 
         $this->assertSame(
             ['expense_category_id', 'expense_head_id', 'amount', 'note'],
@@ -180,7 +261,7 @@ class BillEntryFormTest extends TestCase
 
     public function test_saving_adds_up_the_amounts_and_ignores_rate_and_quantity(): void
     {
-        (new BillController)->store(StoreBillRequest::create('/', 'POST', $this->payload([
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([
             ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 250, 'rate' => 999, 'qty' => 999],
             ['expense_category_id' => 1, 'amount' => 50.25, 'note' => 'no head chosen'],
         ])));
@@ -193,6 +274,46 @@ class BillEntryFormTest extends TestCase
         $this->assertNull($bill->items()->orderByDesc('id')->firstOrFail()->expense_head_id);
     }
 
+    public function test_bill_rows_reject_a_duplicate_expense_head(): void
+    {
+        $payload = $this->payload([
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 100],
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 200],
+        ]);
+
+        $request = StoreBillRequest::create('/', 'POST', $payload);
+        $request->setContainer(app());
+        $request->setRedirector(app('redirect'));
+        $request->setUserResolver(fn () => $this->userWith(['cnf.bill.create']));
+
+        try {
+            $request->validateResolved();
+            $this->fail('Duplicate expense head was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('rows.1.expense_head_id', $exception->errors());
+        }
+    }
+
+    public function test_bill_update_rejects_a_duplicate_expense_head(): void
+    {
+        $payload = $this->payload([
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 100],
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 200],
+        ]);
+
+        $request = UpdateBillRequest::create('/', 'PUT', $payload);
+        $request->setContainer(app());
+        $request->setRedirector(app('redirect'));
+        $request->setUserResolver(fn () => $this->userWith(['cnf.bill.edit']));
+
+        try {
+            $request->validateResolved();
+            $this->fail('Duplicate expense head was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('rows.1.expense_head_id', $exception->errors());
+        }
+    }
+
     public function test_the_bill_rules_reject_unknown_jobs_and_categories_and_long_notes(): void
     {
         $row = ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 10];
@@ -203,12 +324,45 @@ class BillEntryFormTest extends TestCase
 
             $this->assertSame([], $errors($this->payload([$row])));
             $this->assertSame([], $errors(['job_id' => null] + $this->payload([$row])));
+            $this->assertSame([], $errors($this->payload([['expense_category_id' => null, 'expense_head_id' => null] + $row])));
+            $this->assertSame([], $errors($this->payload([['expense_category_id' => 2, 'expense_head_id' => 3] + $row])));
             $this->assertSame(['job_id'], $errors(['job_id' => 999] + $this->payload([$row])));
             $this->assertSame(['rows.0.expense_category_id'], $errors($this->payload([['expense_category_id' => 999] + $row])));
             $this->assertSame(['rows.0.note'], $errors($this->payload([$row + ['note' => str_repeat('a', 256)]])));
             $this->assertArrayNotHasKey('rows.*.rate', $rules);
             $this->assertArrayNotHasKey('rows.*.qty', $rules);
         }
+    }
+
+    public function test_non_bill_heads_and_categories_can_be_saved_to_a_bill(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([
+            ['expense_category_id' => 2, 'expense_head_id' => 3, 'amount' => 725.50, 'note' => 'job only'],
+        ])));
+
+        $item = ChevronBill::firstOrFail()->items()->firstOrFail();
+
+        $this->assertEquals(2, $item->expense_category_id);
+        $this->assertEquals(3, $item->expense_head_id);
+        $this->assertEquals(725.50, $item->amount);
+        $this->assertSame('job only', $item->note);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return list<array<string, mixed>>
+     */
+    private function expenseRows(array $data): array
+    {
+        $rows = [];
+
+        foreach ($data['expenses'] as $category) {
+            foreach ($category['rows'] as $row) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -221,12 +375,12 @@ class BillEntryFormTest extends TestCase
         $request = IndexBillRequest::create('/', 'GET', $query);
         $request->setUserResolver(fn () => $this->userWith($permissions));
 
-        return (new BillController)->jobExpenses($request)->getData(true);
+        return app(BillController::class)->jobExpenses($request)->getData(true);
     }
 
     private function renderCreate(): string
     {
-        return $this->render((new BillController)->create(CreateBillRequest::create('/', 'GET')));
+        return $this->render(app(BillController::class)->create(CreateBillRequest::create('/', 'GET')));
     }
 
     private function render(View $view): string
@@ -399,10 +553,12 @@ class BillEntryFormTest extends TestCase
 
         DB::table('employees')->insert(['id' => 1, 'name' => 'Karim']);
         DB::table('chevron_expense_categories')->insert(['id' => 1, 'name' => 'Charges']);
+        DB::table('chevron_expense_categories')->insert(['id' => 2, 'name' => 'Job Charges', 'is_active' => false, 'is_bill' => false]);
         DB::table('chevron_expense_heads')->insert([
             ['id' => 1, 'name' => 'Wharf rent', 'expense_category_id' => 1],
             ['id' => 2, 'name' => 'Labour', 'expense_category_id' => 1],
         ]);
+        DB::table('chevron_expense_heads')->insert(['id' => 3, 'name' => 'Job Only', 'expense_category_id' => 2, 'is_active' => false, 'is_bill' => false]);
         ChevronJob::forceCreate(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders']);
     }
 }

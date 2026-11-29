@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\AccountActivityEnum;
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Account\DestroyAccountRequest;
 use App\Http\Requests\Chevron\Account\IndexAccountRequest;
 use App\Http\Requests\Chevron\Account\StoreAccountRequest;
 use App\Http\Requests\Chevron\Account\UpdateAccountRequest;
 use App\Models\Chevron\ChevronAccount;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class AccountController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexAccountRequest $request)
     {
         if ($request->ajax()) {
@@ -57,7 +63,7 @@ class AccountController extends Controller
 
     public function store(StoreAccountRequest $request)
     {
-        ChevronAccount::create([
+        $account = ChevronAccount::create([
             'account_no'   => $request->account_no,
             'account_name' => $request->account_name,
             'bank_name'    => $request->bank_name,
@@ -66,11 +72,21 @@ class AccountController extends Controller
             'is_active'    => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_ACCOUNT,
+            description: AccountActivityEnum::CREATE->value.': '.$account->account_name,
+            subject: $account,
+            additionalProperties: ['attributes' => $this->activityLogService->values($account)],
+            event: AccountActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Account created successfully.']);
     }
 
     public function update(UpdateAccountRequest $request, ChevronAccount $account)
     {
+        $original = $account->getRawOriginal();
+
         $account->update([
             'account_no'   => $request->account_no,
             'account_name' => $request->account_name,
@@ -80,12 +96,30 @@ class AccountController extends Controller
             'is_active'    => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_ACCOUNT,
+            description: AccountActivityEnum::UPDATE->value.': '.$account->account_name,
+            subject: $account,
+            additionalProperties: $this->activityLogService->changes($account, $original),
+            event: AccountActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Account updated successfully.']);
     }
 
     public function destroy(DestroyAccountRequest $request, ChevronAccount $account)
     {
-        $account->delete();
+        DB::transaction(function () use ($account) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_ACCOUNT,
+                description: AccountActivityEnum::DELETE->value.': '.$account->account_name,
+                subject: $account,
+                additionalProperties: ['old' => $this->activityLogService->values($account)],
+                event: AccountActivityEnum::DELETE->name,
+            );
+
+            $account->delete();
+        });
 
         return response()->json(['message' => 'Account deleted.']);
     }

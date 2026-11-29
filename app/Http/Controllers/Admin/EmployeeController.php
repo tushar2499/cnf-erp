@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\EmployeeActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Employee\DestroyEmployeeRequest;
 use App\Http\Requests\Admin\Employee\IndexEmployeeRequest;
@@ -19,6 +21,7 @@ use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasTrading\NasTradingBranch;
 use App\Models\NasTrading\NasTradingEmployee;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +33,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class EmployeeController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     // ── Unified Employees (access management) ────────────────────────────────
 
     public function indexUnified(IndexEmployeeRequest $request)
@@ -101,6 +106,8 @@ class EmployeeController extends Controller
     {
 
         DB::transaction(function () use ($request, $employee) {
+            $before = $this->branchLabels(EmployeeBranchAccess::where('employee_id', $employee->id)->get()->toArray());
+
             EmployeeBranchAccess::where('employee_id', $employee->id)->delete();
 
             $rows = [];
@@ -123,6 +130,14 @@ class EmployeeController extends Controller
                 EmployeeBranchAccess::insert($rows);
             }
 
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::EMPLOYEE,
+                description: EmployeeActivityEnum::BRANCH_ACCESS->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: $this->activityLogService->listChanges('branches', $before, $this->branchLabels($rows)),
+                event: EmployeeActivityEnum::BRANCH_ACCESS->name,
+            );
+
         });
 
         return response()->json(['message' => 'Branch access saved.']);
@@ -135,9 +150,40 @@ class EmployeeController extends Controller
             return response()->json(['message' => 'Cannot delete: employee has linked users.'], 422);
         }
 
-        $employee->delete();
+        DB::transaction(function () use ($employee) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::EMPLOYEE,
+                description: EmployeeActivityEnum::DELETE->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: ['old' => $this->activityLogService->values($employee)],
+                event: EmployeeActivityEnum::DELETE->name,
+            );
+
+            $employee->delete();
+        });
 
         return response()->json(['message' => 'Employee deleted.']);
+    }
+
+    /**
+     * @param  list<array{company_id: int|string, branch_id: int|string}>  $access
+     * @return list<string> "Company: Branch"
+     */
+    private function branchLabels(array $access): array
+    {
+        $companies = Company::get(['id', 'name', 'type'])->keyBy('id');
+        $branches = [
+            'cnf'     => ChevronBranch::pluck('name', 'id'),
+            'freight' => NasFreightsBranch::pluck('name', 'id'),
+            'trading' => NasTradingBranch::pluck('name', 'id'),
+        ];
+
+        return collect($access)->map(function (array $row) use ($companies, $branches) {
+            $company = $companies->get($row['company_id']);
+            $branch = $branches[$company?->type][$row['branch_id']] ?? "Branch {$row['branch_id']}";
+
+            return ($company->name ?? "Company {$row['company_id']}").': '.$branch;
+        })->sort()->values()->all();
     }
 
     // ── All Employees (unified) ──────────────────────────────────────────────
@@ -265,6 +311,8 @@ class EmployeeController extends Controller
             'is_active'      => ['boolean'],
         ]);
 
+        $original = $employee->getRawOriginal();
+
         $employee->update([
             'name'           => $request->name,
             'code'           => $request->code ?: null,
@@ -281,6 +329,14 @@ class EmployeeController extends Controller
             'team_leader_id' => $type === 'prepare' ? $request->team_leader_id : null,
             'is_active'      => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::EMPLOYEE,
+            description: EmployeeActivityEnum::UPDATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: $this->activityLogService->changes($employee, $original),
+            event: EmployeeActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Employee updated successfully.']);
     }
@@ -308,7 +364,7 @@ class EmployeeController extends Controller
             'is_active'      => ['boolean'],
         ]);
 
-        Employee::create([
+        $employee = Employee::create([
             'name'           => $request->name,
             'code'           => $request->code ?: null,
             'type'           => $type,
@@ -324,6 +380,14 @@ class EmployeeController extends Controller
             'team_leader_id' => $type === 'prepare' ? $request->team_leader_id : null,
             'is_active'      => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::EMPLOYEE,
+            description: EmployeeActivityEnum::CREATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: ['attributes' => $this->activityLogService->values($employee)],
+            event: EmployeeActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Employee created successfully.']);
     }
@@ -421,6 +485,11 @@ class EmployeeController extends Controller
     public function update(UpdateEmployeeRequest $request, ChevronEmployee $employee)
     {
         DB::transaction(function () use ($request, $employee) {
+            $original = $employee->getRawOriginal();
+            // With the customer code, so two customers of the same name stay apart.
+            $customerLabels = fn () => $employee->customers()->get()->map(fn ($c) => $c->customer_id ? "{$c->name} ({$c->customer_id})" : $c->name)->all();
+            $customers = $customerLabels();
+
             $employee->update([
                 'name'           => $request->name,
                 'designation_id' => $request->designation_id,
@@ -441,6 +510,17 @@ class EmployeeController extends Controller
                 $employee->customers()->detach();
             }
 
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_EMPLOYEE,
+                description: EmployeeActivityEnum::UPDATE->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: array_merge_recursive(
+                    $this->activityLogService->changes($employee, $original),
+                    $this->activityLogService->listChanges('customers', $customers, $customerLabels()),
+                ),
+                event: EmployeeActivityEnum::UPDATE->name,
+            );
+
         });
 
         return response()->json(['message' => 'Employee updated successfully.']);
@@ -448,7 +528,17 @@ class EmployeeController extends Controller
 
     public function destroy(DestroyEmployeeRequest $request, ChevronEmployee $employee)
     {
-        $employee->delete();
+        DB::transaction(function () use ($employee) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_EMPLOYEE,
+                description: EmployeeActivityEnum::DELETE->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: ['old' => $this->activityLogService->values($employee)],
+                event: EmployeeActivityEnum::DELETE->name,
+            );
+
+            $employee->delete();
+        });
 
         return response()->json(['message' => 'Employee deleted.']);
     }
@@ -633,10 +723,14 @@ class EmployeeController extends Controller
 
         });
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} employee(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_EMPLOYEE, 'employees', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     // ── NAS Freights ─────────────────────────────────────────────────────────
@@ -683,7 +777,7 @@ class EmployeeController extends Controller
 
         $request->validate(['name' => 'required|string|max:255']);
 
-        NasFreightsEmployee::create([
+        $employee = NasFreightsEmployee::create([
             'code'        => NasFreightsEmployee::generateCode(),
             'name'        => $request->name,
             'designation' => $request->designation,
@@ -691,6 +785,14 @@ class EmployeeController extends Controller
             'email'       => $request->email,
             'status'      => $request->status ?? 'Active',
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EMPLOYEE,
+            description: EmployeeActivityEnum::CREATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: ['attributes' => $this->activityLogService->values($employee)],
+            event: EmployeeActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Employee created successfully.']);
     }
@@ -701,6 +803,8 @@ class EmployeeController extends Controller
 
         $request->validate(['name' => 'required|string|max:255']);
 
+        $original = $employee->getRawOriginal();
+
         $employee->update([
             'name'        => $request->name,
             'designation' => $request->designation,
@@ -709,6 +813,14 @@ class EmployeeController extends Controller
             'status'      => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EMPLOYEE,
+            description: EmployeeActivityEnum::UPDATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: $this->activityLogService->changes($employee, $original),
+            event: EmployeeActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Employee updated successfully.']);
     }
 
@@ -716,7 +828,17 @@ class EmployeeController extends Controller
     {
         abort_unless(auth()->user()->hasPermission('admin.employees.delete'), 403);
 
-        $employee->delete();
+        DB::transaction(function () use ($employee) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_EMPLOYEE,
+                description: EmployeeActivityEnum::DELETE->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: ['old' => $this->activityLogService->values($employee)],
+                event: EmployeeActivityEnum::DELETE->name,
+            );
+
+            $employee->delete();
+        });
 
         return response()->json(['message' => 'Employee deleted.']);
     }
@@ -765,7 +887,7 @@ class EmployeeController extends Controller
 
         $request->validate(['name' => 'required|string|max:255']);
 
-        NasTradingEmployee::create([
+        $employee = NasTradingEmployee::create([
             'code'         => NasTradingEmployee::generateCode(),
             'name'         => $request->name,
             'designation'  => $request->designation,
@@ -776,6 +898,14 @@ class EmployeeController extends Controller
             'status'       => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_EMPLOYEE,
+            description: EmployeeActivityEnum::CREATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: ['attributes' => $this->activityLogService->values($employee)],
+            event: EmployeeActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Employee created successfully.']);
     }
 
@@ -784,6 +914,8 @@ class EmployeeController extends Controller
         abort_unless(auth()->user()->hasPermission('admin.employees.edit'), 403);
 
         $request->validate(['name' => 'required|string|max:255']);
+
+        $original = $employee->getRawOriginal();
 
         $employee->update([
             'name'         => $request->name,
@@ -795,6 +927,14 @@ class EmployeeController extends Controller
             'status'       => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_EMPLOYEE,
+            description: EmployeeActivityEnum::UPDATE->value.': '.$employee->name,
+            subject: $employee,
+            additionalProperties: $this->activityLogService->changes($employee, $original),
+            event: EmployeeActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Employee updated successfully.']);
     }
 
@@ -802,7 +942,17 @@ class EmployeeController extends Controller
     {
         abort_unless(auth()->user()->hasPermission('admin.employees.delete'), 403);
 
-        $employee->delete();
+        DB::transaction(function () use ($employee) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_EMPLOYEE,
+                description: EmployeeActivityEnum::DELETE->value.': '.$employee->name,
+                subject: $employee,
+                additionalProperties: ['old' => $this->activityLogService->values($employee)],
+                event: EmployeeActivityEnum::DELETE->name,
+            );
+
+            $employee->delete();
+        });
 
         return response()->json(['message' => 'Employee deleted.']);
     }

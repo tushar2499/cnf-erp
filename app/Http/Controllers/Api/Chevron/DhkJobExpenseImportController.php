@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Employee;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,6 +24,8 @@ use Illuminate\Support\Facades\DB;
  */
 class DhkJobExpenseImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const CHUNK_SIZE = 200;
 
     private const HEAD_OFFICE_BRANCH_ID = 5;
@@ -136,7 +140,7 @@ class DhkJobExpenseImportController extends Controller
         $entityStats = $this->resolveEntities($lookups, $groups);
         $persistStats = $this->persistExpenses($lookups, $groups);
 
-        return response()->json([
+        $response = [
             'message'           => "{$persistStats['inserted']} expense(s) imported successfully.",
             'inserted_expenses' => $persistStats['inserted'],
             'inserted_items'    => $persistStats['inserted_items'],
@@ -146,7 +150,11 @@ class DhkJobExpenseImportController extends Controller
             'new_categories'    => $entityStats['new_categories'],
             'new_heads'         => $entityStats['new_heads'],
             'new_employees'     => $entityStats['new_employees'],
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB_EXPENSE, 'job expenses (Dhaka)', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     // ─── Spreadsheet loading ─────────────────────────────────────────────────

@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BankActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Bank\DestroyBankRequest;
 use App\Http\Requests\NasFreights\Bank\IndexBankRequest;
 use App\Http\Requests\NasFreights\Bank\StoreBankRequest;
 use App\Http\Requests\NasFreights\Bank\UpdateBankRequest;
 use App\Models\NasFreights\NasFreightsBank;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BankController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexBankRequest $request)
     {
         if ($request->ajax()) {
@@ -56,21 +62,49 @@ class BankController extends Controller
 
     public function store(StoreBankRequest $request)
     {
-        NasFreightsBank::create($this->payload($request));
+        $bank = NasFreightsBank::create($this->payload($request));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BANK,
+            description: BankActivityEnum::CREATE->value.': '.$bank->bank_name.' '.$bank->account_number,
+            subject: $bank,
+            additionalProperties: ['attributes' => $this->activityLogService->values($bank)],
+            event: BankActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Bank created.']);
     }
 
     public function update(UpdateBankRequest $request, NasFreightsBank $bank)
     {
+        $original = $bank->getRawOriginal();
+
         $bank->update($this->payload($request));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BANK,
+            description: BankActivityEnum::UPDATE->value.': '.$bank->bank_name.' '.$bank->account_number,
+            subject: $bank,
+            additionalProperties: $this->activityLogService->changes($bank, $original),
+            event: BankActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Bank updated.']);
     }
 
     public function destroy(DestroyBankRequest $request, NasFreightsBank $bank)
     {
-        $bank->delete();
+        DB::transaction(function () use ($bank) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_BANK,
+                description: BankActivityEnum::DELETE->value.': '.$bank->bank_name.' '.$bank->account_number,
+                subject: $bank,
+                additionalProperties: ['old' => $this->activityLogService->values($bank)],
+                event: BankActivityEnum::DELETE->name,
+            );
+
+            $bank->delete();
+        });
 
         return response()->json(['message' => 'Bank deleted.']);
     }

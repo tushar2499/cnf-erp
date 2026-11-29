@@ -31,6 +31,9 @@ abstract class AccountingTestCase extends TestCase
     {
         parent::setUp();
 
+        // Accounting writes are logged, so every accounting test needs the activity log table.
+        $this->createActivityLogTable();
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

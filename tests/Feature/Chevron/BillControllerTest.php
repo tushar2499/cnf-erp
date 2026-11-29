@@ -21,6 +21,8 @@ class BillControllerTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         $this->createJobSchema();
         $this->createBillSchema();
         $this->createBillItemSchema();
@@ -59,7 +61,7 @@ class BillControllerTest extends TestCase
         ]);
 
         $request = IndexBillRequest::create('/', 'GET', ['q' => 'JOB-001']);
-        $response = (new BillController)->searchJobs($request);
+        $response = app(BillController::class)->searchJobs($request);
 
         $this->assertEquals(123.45, $response->getData(true)[0]['assessable_value']);
     }
@@ -87,13 +89,13 @@ class BillControllerTest extends TestCase
         $request->setUserResolver(fn () => new User);
         session(['active_branch_id' => 5]);
 
-        $this->assertSame(200, (new BillController)->index($request)->getStatusCode());
+        $this->assertSame(200, app(BillController::class)->index($request)->getStatusCode());
     }
 
     public function test_bill_list_places_voucher_after_action(): void
     {
         auth()->setUser(new User);
-        $html = (new BillController)->index(IndexBillRequest::create('/', 'GET'))->render();
+        $html = app(BillController::class)->index(IndexBillRequest::create('/', 'GET'))->render();
 
         $actionHeader = strpos($html, '<th>Action</th>');
         $voucherHeader = strpos($html, '<th>Voucher</th>');
@@ -127,7 +129,7 @@ class BillControllerTest extends TestCase
             'assessable_value' => 13579.50,
         ]);
 
-        $view = (new BillController)->edit(EditBillRequest::create('/', 'GET'), $bill);
+        $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
 
         $this->assertEquals(123.45, $view->getData()['assessableValue']);
     }
@@ -142,7 +144,7 @@ class BillControllerTest extends TestCase
             'rows'      => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => 0]],
         ]);
 
-        $response = (new BillController)->update($request, $bill);
+        $response = app(BillController::class)->update($request, $bill);
 
         $this->assertSame(route('chevron.cnf.bills.index'), $response->getTargetUrl());
     }
@@ -160,7 +162,7 @@ class BillControllerTest extends TestCase
             'due_amount'            => 500,
         ]);
 
-        $html = (new BillController)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
+        $html = app(BillController::class)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
 
         $this->assertStringContainsString('MISCELLANEOUS', $html);
         $this->assertStringContainsString('Commission on Assessable Value', $html);
@@ -188,7 +190,7 @@ class BillControllerTest extends TestCase
             'due_amount'            => 750,
         ]);
 
-        $html = (new BillController)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
+        $html = app(BillController::class)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
 
         $this->assertStringContainsString('USD Rate', $html);
         $this->assertStringContainsString('110.00', $html);
@@ -209,7 +211,7 @@ class BillControllerTest extends TestCase
             'due_amount'        => 100,
         ]);
 
-        $html = (new BillController)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
+        $html = app(BillController::class)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
 
         $this->assertStringNotContainsString('USD Rate', $html);
         $this->assertStringNotContainsString('Rate', $html);

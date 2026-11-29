@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\Accounting\PartyLedgerController as AccountingPar
 use App\Http\Controllers\Admin\Accounting\PostingController as AccountingPostingController;
 use App\Http\Controllers\Admin\Accounting\ReportController as AccountingReportController;
 use App\Http\Controllers\Admin\Accounting\VoucherController as AccountingVoucherController;
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DesignationController as AdminDesignationController;
 use App\Http\Controllers\Admin\EmployeeController as AdminEmployeeController;
@@ -38,7 +39,7 @@ Route::get('/clear-cache', function () {
     Artisan::call('clear-compiled');
 
     return 'All cache cleared';
-});
+})->middleware(['auth', 'admin']);
 
 // Company picker
 Route::middleware('auth')->group(function () {
@@ -51,12 +52,20 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
+    Route::get('/profile/activity', [ProfileController::class, 'activity'])->name('profile.activity');
+    Route::get('/profile/activity/export/{format}', [ProfileController::class, 'activityExport'])
+        ->whereIn('format', ['pdf', 'xlsx', 'csv'])->name('profile.activity.export');
 });
 
 // Admin
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(function () {
     // Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // User activity report
+    Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
+    Route::get('/activity-logs/export/{format}', [ActivityLogController::class, 'export'])
+        ->whereIn('format', ['pdf', 'xlsx', 'csv'])->name('activity-logs.export');
 
     // Companies
     Route::get('/companies', [App\Http\Controllers\Admin\CompanyController::class, 'index'])->name('companies.index');

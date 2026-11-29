@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +17,8 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class JobImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const STATUS_MAP = [
         'submitted' => 'Pending',
         'active'    => 'Active',
@@ -115,10 +119,14 @@ class JobImportController extends Controller
 
         $inserted = $this->persistRows($parsed);
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} job(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB, 'jobs', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     private function importFromRows(Request $request): JsonResponse
@@ -142,10 +150,14 @@ class JobImportController extends Controller
 
         $inserted = $this->persistRows($rows);
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} job(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB, 'jobs', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     private function buildLookups(): array

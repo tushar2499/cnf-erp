@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\LcExpenseActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingExpenseHead;
 use App\Models\NasTrading\NasTradingLcExpense;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LcExpenseController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function store(Request $request)
     {
         $request->validate([
@@ -35,6 +41,14 @@ class LcExpenseController extends Controller
             'entry_by'          => auth()->id(),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_LC_EXPENSE,
+            description: LcExpenseActivityEnum::CREATE->value.': '.$expense->expense_head_name,
+            subject: $expense,
+            additionalProperties: ['attributes' => $this->activityLogService->values($expense) + ['lc' => $expense->lc?->lc_no_system]],
+            event: LcExpenseActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Expense added successfully.', 'expense' => $expense->load('expenseHead')]);
     }
 
@@ -47,6 +61,8 @@ class LcExpenseController extends Controller
             $expenseHead = NasTradingExpenseHead::find($request->expense_head_id);
         }
 
+        $original = $lcExpense->getRawOriginal();
+
         $lcExpense->update([
             'expense_head_id'   => $request->expense_head_id,
             'expense_head_name' => $expenseHead?->name ?? $request->expense_head_name,
@@ -58,12 +74,30 @@ class LcExpenseController extends Controller
             'note'              => $request->note,
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_LC_EXPENSE,
+            description: LcExpenseActivityEnum::UPDATE->value.': '.$lcExpense->expense_head_name,
+            subject: $lcExpense,
+            additionalProperties: $this->activityLogService->changes($lcExpense, $original),
+            event: LcExpenseActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Expense updated successfully.']);
     }
 
     public function destroy(NasTradingLcExpense $lcExpense)
     {
-        $lcExpense->delete();
+        DB::transaction(function () use ($lcExpense) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_LC_EXPENSE,
+                description: LcExpenseActivityEnum::DELETE->value.': '.$lcExpense->expense_head_name,
+                subject: $lcExpense,
+                additionalProperties: ['old' => $this->activityLogService->values($lcExpense) + ['lc' => $lcExpense->lc?->lc_no_system]],
+                event: LcExpenseActivityEnum::DELETE->name,
+            );
+
+            $lcExpense->delete();
+        });
 
         return response()->json(['message' => 'Expense deleted.']);
     }

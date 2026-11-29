@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\CustomerActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCustomer;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomerController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -36,7 +41,7 @@ class CustomerController extends Controller
     {
         $request->validate(['company_name' => 'required|string|max:255']);
         DB::transaction(function () use ($request) {
-            NasTradingCustomer::create([
+            $customer = NasTradingCustomer::create([
                 'code'             => NasTradingCustomer::generateCode(),
                 'company_name'     => $request->company_name,
                 'contact_person'   => $request->contact_person,
@@ -47,6 +52,14 @@ class CustomerController extends Controller
                 'credit_limit'     => $request->credit_limit ?? 0,
                 'status'           => $request->status ?? 'Active',
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_CUSTOMER,
+                description: CustomerActivityEnum::CREATE->value.': '.$customer->company_name,
+                subject: $customer,
+                additionalProperties: ['attributes' => $this->activityLogService->values($customer)],
+                event: CustomerActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Customer created successfully.']);
@@ -55,6 +68,8 @@ class CustomerController extends Controller
     public function update(Request $request, NasTradingCustomer $customer)
     {
         $request->validate(['company_name' => 'required|string|max:255']);
+        $original = $customer->getRawOriginal();
+
         $customer->update([
             'company_name'     => $request->company_name,
             'contact_person'   => $request->contact_person,
@@ -66,12 +81,30 @@ class CustomerController extends Controller
             'status'           => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_CUSTOMER,
+            description: CustomerActivityEnum::UPDATE->value.': '.$customer->company_name,
+            subject: $customer,
+            additionalProperties: $this->activityLogService->changes($customer, $original),
+            event: CustomerActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Customer updated successfully.']);
     }
 
     public function destroy(NasTradingCustomer $customer)
     {
-        $customer->delete();
+        DB::transaction(function () use ($customer) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_CUSTOMER,
+                description: CustomerActivityEnum::DELETE->value.': '.$customer->company_name,
+                subject: $customer,
+                additionalProperties: ['old' => $this->activityLogService->values($customer)],
+                event: CustomerActivityEnum::DELETE->name,
+            );
+
+            $customer->delete();
+        });
 
         return response()->json(['message' => 'Customer deleted.']);
     }

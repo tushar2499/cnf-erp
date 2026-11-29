@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ItemActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingItem;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ItemController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -36,7 +41,7 @@ class ItemController extends Controller
     {
         $request->validate(['name' => 'required|string|max:255']);
         DB::transaction(function () use ($request) {
-            NasTradingItem::create([
+            $item = NasTradingItem::create([
                 'code'     => NasTradingItem::generateCode(),
                 'name'     => $request->name,
                 'hs_code'  => $request->hs_code,
@@ -44,6 +49,14 @@ class ItemController extends Controller
                 'category' => $request->category,
                 'status'   => $request->status ?? 'Active',
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_ITEM,
+                description: ItemActivityEnum::CREATE->value.': '.$item->name,
+                subject: $item,
+                additionalProperties: ['attributes' => $this->activityLogService->values($item)],
+                event: ItemActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Item created successfully.']);
@@ -52,6 +65,8 @@ class ItemController extends Controller
     public function update(Request $request, NasTradingItem $item)
     {
         $request->validate(['name' => 'required|string|max:255']);
+        $original = $item->getRawOriginal();
+
         $item->update([
             'name'     => $request->name,
             'hs_code'  => $request->hs_code,
@@ -60,12 +75,30 @@ class ItemController extends Controller
             'status'   => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_ITEM,
+            description: ItemActivityEnum::UPDATE->value.': '.$item->name,
+            subject: $item,
+            additionalProperties: $this->activityLogService->changes($item, $original),
+            event: ItemActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Item updated successfully.']);
     }
 
     public function destroy(NasTradingItem $item)
     {
-        $item->delete();
+        DB::transaction(function () use ($item) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_ITEM,
+                description: ItemActivityEnum::DELETE->value.': '.$item->name,
+                subject: $item,
+                additionalProperties: ['old' => $this->activityLogService->values($item)],
+                event: ItemActivityEnum::DELETE->name,
+            );
+
+            $item->delete();
+        });
 
         return response()->json(['message' => 'Item deleted.']);
     }

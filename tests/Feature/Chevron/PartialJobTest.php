@@ -6,6 +6,7 @@ use App\Http\Controllers\Chevron\CnfJobController;
 use App\Http\Requests\Chevron\Job\DestroyJobRequest;
 use App\Http\Requests\Chevron\Job\EditJobRequest;
 use App\Http\Requests\Chevron\Job\ShowJobRequest;
+use App\Http\Requests\Chevron\Job\StoreJobRequest;
 use App\Http\Requests\Chevron\Job\StorePartialJobRequest;
 use App\Http\Requests\Chevron\Job\UpdateJobRequest;
 use App\Models\Chevron\ChevronJob;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ViewErrorBag;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\TestCase;
 
@@ -26,6 +28,8 @@ class PartialJobTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->createActivityLogTable();
 
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
@@ -259,7 +263,7 @@ class PartialJobTest extends TestCase
     {
         $parent = $this->createJob('JOB-A');
 
-        $response = (new CnfJobController)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
+        $response = app(CnfJobController::class)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
 
         $partial = ChevronJob::where('parent_job_id', $parent->id)->firstOrFail();
 
@@ -268,7 +272,7 @@ class PartialJobTest extends TestCase
         $this->assertStringContainsString('JOB-A_PJ', session('success'));
         $this->assertStringContainsString('JOB-A now has 1 partial job.', session('success'));
 
-        (new CnfJobController)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
+        app(CnfJobController::class)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
 
         $this->assertStringContainsString('JOB-A now has 2 partial jobs.', session('success'));
     }
@@ -279,7 +283,7 @@ class PartialJobTest extends TestCase
         $parent = $this->createJob('JOB-A');
         $partial = $parent->createPartialJob();
 
-        $response = (new CnfJobController)->storePartial(StorePartialJobRequest::create('/', 'POST'), $partial);
+        $response = app(CnfJobController::class)->storePartial(StorePartialJobRequest::create('/', 'POST'), $partial);
 
         $this->assertSame(route('chevron.cnf.jobs.show', $partial->id), $response->getTargetUrl());
         $this->assertNotNull(session('error'));
@@ -293,7 +297,7 @@ class PartialJobTest extends TestCase
 
         $this->expectException(NotFoundHttpException::class);
 
-        (new CnfJobController)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
+        app(CnfJobController::class)->storePartial(StorePartialJobRequest::create('/', 'POST'), $parent);
     }
 
     #[Test]
@@ -327,7 +331,7 @@ class PartialJobTest extends TestCase
         $partial = $parent->createPartialJob();
         $other = $this->createJob('JOB-B');
 
-        (new CnfJobController)->update(UpdateJobRequest::create('/', 'PUT', [
+        app(CnfJobController::class)->update(UpdateJobRequest::create('/', 'PUT', [
             'party_name'    => 'RENAMED PARTY',
             'job_no'        => 'HACKED',
             'parent_job_id' => $other->id,
@@ -348,7 +352,7 @@ class PartialJobTest extends TestCase
         $parent = $this->createJob('JOB-A');
         $partial = $parent->createPartialJob();
 
-        $blocked = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent);
+        $blocked = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent);
 
         $this->assertSame(422, $blocked->getStatusCode());
         $this->assertStringContainsString('JOB-A', $blocked->getData(true)['message']);
@@ -360,13 +364,13 @@ class PartialJobTest extends TestCase
         $this->assertSame(1, $blockers[0]['total']);
         $this->assertSame('JOB-A_PJ', $blockers[0]['items'][0]['label']);
 
-        $allowed = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $partial);
+        $allowed = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $partial);
 
         $this->assertSame(200, $allowed->getStatusCode());
         $this->assertDatabaseMissing('chevron_jobs', ['id' => $partial->id]);
 
         $parent->unsetRelation('partials');
-        $this->assertSame(200, (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent)->getStatusCode());
+        $this->assertSame(200, app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent)->getStatusCode());
     }
 
     #[Test]
@@ -379,7 +383,7 @@ class PartialJobTest extends TestCase
             ['expense_no' => 'EXP000003', 'job_id' => 999, 'job_no' => 'JOB-OTHER', 'date' => '2026-10-07', 'status' => 'Draft', 'total_expense_amount' => 1],
         ]);
 
-        $response = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
+        $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id]);
@@ -402,7 +406,7 @@ class PartialJobTest extends TestCase
             ['bill_no' => 'BIL000003', 'job_id' => 999, 'job_no' => 'JOB-OTHER', 'bill_date' => '2026-10-09', 'status' => 'Draft', 'net_payable' => 1],
         ]);
 
-        $response = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
+        $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id]);
@@ -428,7 +432,7 @@ class PartialJobTest extends TestCase
 
         DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => $parent->id, 'job_no' => 'JOB-A']);
 
-        $blockers = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent)->getData(true)['blockers'];
+        $blockers = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent)->getData(true)['blockers'];
 
         $this->assertSame(['partial_jobs', 'job_expenses', 'bills'], array_column($blockers, 'type'));
         $this->assertSame(12, $blockers[1]['total']);
@@ -443,7 +447,7 @@ class PartialJobTest extends TestCase
         DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP000001', 'job_id' => 999, 'job_no' => 'JOB-B']);
         DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => 999, 'job_no' => 'JOB-B']);
 
-        $response = (new CnfJobController)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
+        $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertDatabaseMissing('chevron_jobs', ['id' => $job->id]);
@@ -537,7 +541,7 @@ class PartialJobTest extends TestCase
 
         $parent = $this->createJob('JOB-A');
         $partial = $parent->createPartialJob();
-        $controller = new CnfJobController;
+        $controller = app(CnfJobController::class);
 
         $parentShow = $controller->show(ShowJobRequest::create('/', 'GET'), $parent)->render();
         $this->assertStringContainsString('Create Partial Job', $parentShow);
@@ -564,6 +568,50 @@ class PartialJobTest extends TestCase
         $html = view('chevron.cnf.jobs._partial-job-button', ['job' => $this->createJob('JOB-A')])->render();
 
         $this->assertStringNotContainsString('Create Partial Job', $html);
+    }
+
+    #[Test]
+    public function job_changes_are_written_to_the_activity_log(): void
+    {
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('code')->nullable();
+            $table->timestamps();
+        });
+        // The job number query uses a MySQL function.
+        DB::connection()->getPdo()->sqliteCreateFunction('SUBSTRING_INDEX', fn (?string $value, string $delimiter, int $count) => $value === null ? null : collect(explode($delimiter, $value))->last(), 3);
+
+        app(CnfJobController::class)->store(StoreJobRequest::create('/', 'POST', ['job_type_id' => 1, 'party_name' => 'New Party']));
+        $created = ChevronJob::where('party_name', 'New Party')->firstOrFail();
+        $this->assertLastActivity('chevron_job', 'CREATE', "Created job: {$created->job_no}");
+
+        $job = $this->createJob('JOB-A', ['party_name' => 'Acme', 'assessable_value' => 100]);
+        app(CnfJobController::class)->storePartial(StorePartialJobRequest::create('/', 'POST'), $job);
+        $partial = ChevronJob::where('parent_job_id', $job->id)->firstOrFail();
+        $activity = $this->assertLastActivity('chevron_job', 'CREATE', 'Created job: JOB-A_PJ');
+        $this->assertSame('JOB-A', $activity->properties['attributes']['parent_job']);
+
+        app(CnfJobController::class)->update(UpdateJobRequest::create('/', 'PUT', ['party_name' => 'Acme Ltd', 'assessable_value' => '100']), $job->fresh());
+        $activity = $this->assertLastActivity('chevron_job', 'UPDATE', 'Updated job: JOB-A');
+        $this->assertSame('Acme', $activity->properties['old']['party_name']);
+        $this->assertSame('Acme Ltd', $activity->properties['attributes']['party_name']);
+        $this->assertArrayNotHasKey('assessable_value', $activity->properties['attributes']);
+
+        // Refused: it still has a partial job. Nothing is logged.
+        app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job->fresh());
+        $this->assertLastActivity('chevron_job', 'UPDATE', 'Updated job: JOB-A');
+
+        app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $partial->fresh());
+        $this->assertSame('JOB-A_PJ', $this->assertLastActivity('chevron_job', 'DELETE', 'Deleted job: JOB-A_PJ')->properties['old']['job_no']);
+    }
+
+    private function assertLastActivity(string $module, string $event, string $description): Activity
+    {
+        $activity = Activity::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame([$module, $event, $description], [$activity->log_name, $activity->event, $activity->description]);
+
+        return $activity;
     }
 
     /**

@@ -17,6 +17,8 @@ class ItemCodeGenerationTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         Schema::create('chevron_items', function (Blueprint $table) {
             $table->id();
             $table->string('item_code')->unique();
@@ -85,7 +87,7 @@ class ItemCodeGenerationTest extends TestCase
         $this->createItem('ITEM-001');
         $this->createItem('ITEM-0002');
 
-        $response = (new ItemController)->nextCode(NextCodeItemRequest::create('/', 'GET'));
+        $response = app(ItemController::class)->nextCode(NextCodeItemRequest::create('/', 'GET'));
 
         $this->assertSame('ITEM-0003', $response->getData(true)['next_code']);
     }
@@ -95,10 +97,10 @@ class ItemCodeGenerationTest extends TestCase
         $this->createItem('ITEM-001');
         $this->createItem('ITEM-0002');
 
-        $first = (new ItemController)->quickStore(QuickStoreItemRequest::create('/', 'POST', [
+        $first = app(ItemController::class)->quickStore(QuickStoreItemRequest::create('/', 'POST', [
             'item_name' => 'my good',
         ]))->getData(true);
-        $second = (new ItemController)->quickStore(QuickStoreItemRequest::create('/', 'POST', [
+        $second = app(ItemController::class)->quickStore(QuickStoreItemRequest::create('/', 'POST', [
             'item_name'     => 'another good',
             'purchase_unit' => 'KG',
             'item_price'    => 12.5,
@@ -116,7 +118,7 @@ class ItemCodeGenerationTest extends TestCase
         $this->createItem('ITEM-001');
         $this->createItem('ITEM-0002');
 
-        (new ItemController)->store(StoreItemRequest::create('/', 'POST', [
+        app(ItemController::class)->store(StoreItemRequest::create('/', 'POST', [
             'item_name'     => 'Widget',
             'purchase_unit' => 'PCS',
         ]));

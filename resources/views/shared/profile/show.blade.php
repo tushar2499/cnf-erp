@@ -195,6 +195,9 @@
         <div class="ph-title">My Profile</div>
         <div class="ph-sub">View and manage your account information</div>
     </div>
+    <a href="{{ route('profile.activity') }}" class="btn btn-sm btn-outline-primary ms-auto">
+        <i class="fa fa-clock-rotate-left me-1"></i> Activity Log
+    </a>
 </div>
 
 {{-- Tab nav --}}

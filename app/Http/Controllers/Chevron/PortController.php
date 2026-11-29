@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\PortActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Port\DestroyPortRequest;
 use App\Http\Requests\Chevron\Port\IndexPortRequest;
 use App\Http\Requests\Chevron\Port\StorePortRequest;
 use App\Http\Requests\Chevron\Port\UpdatePortRequest;
 use App\Models\Chevron\ChevronPort;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class PortController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexPortRequest $request)
     {
 
@@ -56,7 +62,7 @@ class PortController extends Controller
 
     public function store(StorePortRequest $request)
     {
-        ChevronPort::create([
+        $port = ChevronPort::create([
             'branch_id' => session('active_branch_id'),
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
@@ -64,11 +70,21 @@ class PortController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_PORT,
+            description: PortActivityEnum::CREATE->value.': '.$port->name,
+            subject: $port,
+            additionalProperties: ['attributes' => $this->activityLogService->values($port)],
+            event: PortActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Port created successfully.']);
     }
 
     public function update(UpdatePortRequest $request, ChevronPort $port)
     {
+        $original = $port->getRawOriginal();
+
         $port->update([
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
@@ -76,12 +92,30 @@ class PortController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_PORT,
+            description: PortActivityEnum::UPDATE->value.': '.$port->name,
+            subject: $port,
+            additionalProperties: $this->activityLogService->changes($port, $original),
+            event: PortActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Port updated successfully.']);
     }
 
     public function destroy(DestroyPortRequest $request, ChevronPort $port)
     {
-        $port->delete();
+        DB::transaction(function () use ($port) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_PORT,
+                description: PortActivityEnum::DELETE->value.': '.$port->name,
+                subject: $port,
+                additionalProperties: ['old' => $this->activityLogService->values($port)],
+                event: PortActivityEnum::DELETE->name,
+            );
+
+            $port->delete();
+        });
 
         return response()->json(['message' => 'Port deleted.']);
     }

@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Spatie\Activitylog\Models\Activity;
 
 class MoneyReceiptVoucherTest extends AccountingTestCase
 {
@@ -63,6 +64,21 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
         $this->assertEquals([0, 13000], array_column($response->json('lines'), 'credit'));
         $this->assertSame(0, AccVoucher::count());
         $this->assertSame($ledgers, AccAccount::count());
+    }
+
+    public function test_posting_from_the_screen_is_written_to_the_activity_log(): void
+    {
+        $receipt = $this->receipt([['Cash', $this->cash->id, 500]]);
+
+        $this->postVoucher($receipt)->assertOk();
+
+        $activity = Activity::query()->where('log_name', 'voucher')->orderByDesc('id')->firstOrFail();
+        $voucher = AccVoucher::findOrFail($activity->subject_id);
+        $this->assertSame('POST', $activity->event);
+        $this->assertSame("Posted voucher: {$voucher->voucher_no}", $activity->description);
+        $this->assertSame('MR000001', $activity->properties['attributes']['source_document']);
+        $this->assertSame((int) $voucher->company_id, (int) $activity->company_id);
+        $this->assertSame(auth()->id(), (int) $activity->causer_id);
     }
 
     public function test_posting_creates_a_receipt_voucher_from_the_receipt(): void

@@ -2,15 +2,20 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BillActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCustomerBill;
 use App\Models\NasTrading\NasTradingExpenseHead;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomerBillController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -84,6 +89,8 @@ class CustomerBillController extends Controller
                     ]);
                 }
             }
+
+            $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
         });
 
         return response()->json(['message' => 'Bill created successfully.', 'redirect' => route('nas-trading.customer-bills.index')]);
@@ -113,6 +120,8 @@ class CustomerBillController extends Controller
         $request->validate(['customer_id' => 'required', 'bill_date' => 'required|date', 'items' => 'required|array|min:1']);
 
         DB::transaction(function () use ($request, $customerBill) {
+            $before = $this->activitySnapshot($customerBill);
+
             $customerBill->update([
                 'customer_id'      => $request->customer_id,
                 'customer_name'    => $request->customer_name,
@@ -141,6 +150,8 @@ class CustomerBillController extends Controller
                     ]);
                 }
             }
+
+            $this->logActivity($customerBill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($customerBill)));
         });
 
         return response()->json(['message' => 'Bill updated successfully.', 'redirect' => route('nas-trading.customer-bills.show', $customerBill->id)]);
@@ -148,7 +159,11 @@ class CustomerBillController extends Controller
 
     public function confirm(NasTradingCustomerBill $customerBill)
     {
+        $original = $customerBill->getRawOriginal();
+
         $customerBill->update(['status' => 'Confirmed']);
+
+        $this->logActivity($customerBill, BillActivityEnum::CONFIRM, $this->activityLogService->changes($customerBill, $original));
 
         return response()->json(['message' => 'Bill confirmed successfully.']);
     }
@@ -158,9 +173,41 @@ class CustomerBillController extends Controller
         if ($customerBill->status === 'Paid') {
             return response()->json(['message' => 'Cannot delete a Paid bill.'], 422);
         }
-        $customerBill->items()->delete();
-        $customerBill->delete();
+        DB::transaction(function () use ($customerBill) {
+            $this->logActivity($customerBill, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($customerBill)]);
+
+            $customerBill->items()->delete();
+            $customerBill->delete();
+        });
 
         return response()->json(['message' => 'Bill deleted.']);
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasTradingCustomerBill $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['description' => '', 'qty' => 'qty', 'unit_price' => 'price', 'amount' => 'amount']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasTradingCustomerBill $document, BillActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_CUSTOMER_BILL,
+            description: $event->value.': '.$document->bill_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

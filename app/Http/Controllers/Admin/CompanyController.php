@@ -2,15 +2,20 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\CompanyActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Company\EditCompanyRequest;
 use App\Http\Requests\Admin\Company\IndexCompanyRequest;
 use App\Http\Requests\Admin\Company\UpdateCompanyRequest;
 use App\Models\Company;
+use App\Services\ActivityLogService;
 use Yajra\DataTables\Facades\DataTables;
 
 class CompanyController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexCompanyRequest $request)
     {
         if ($request->ajax()) {
@@ -88,7 +93,24 @@ class CompanyController extends Controller
         }
 
         $data['is_active'] = $request->boolean('is_active');
+        $original = $company->getRawOriginal();
         $company->update($data);
+
+        $properties = $this->activityLogService->changes($company, $original);
+
+        // A new logo keeps the same file name, so the column does not change.
+        if ($request->hasFile('logo')) {
+            $properties['attributes']['logo_file'] = 'New logo uploaded';
+        }
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::COMPANY,
+            description: CompanyActivityEnum::UPDATE->value.': '.$company->name,
+            subject: $company,
+            additionalProperties: $properties,
+            event: CompanyActivityEnum::UPDATE->name,
+            companyId: $company->id,
+        );
 
         return response()->json(['message' => 'Company updated successfully.']);
     }

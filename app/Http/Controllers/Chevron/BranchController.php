@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BranchActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Branch\DestroyBranchRequest;
 use App\Http\Requests\Chevron\Branch\IndexBranchRequest;
 use App\Http\Requests\Chevron\Branch\StoreBranchRequest;
 use App\Http\Requests\Chevron\Branch\UpdateBranchRequest;
 use App\Models\Chevron\ChevronBranch;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BranchController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexBranchRequest $request)
     {
 
@@ -55,7 +61,7 @@ class BranchController extends Controller
 
     public function store(StoreBranchRequest $request)
     {
-        ChevronBranch::create([
+        $branch = ChevronBranch::create([
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
             'address'   => $request->address,
@@ -63,11 +69,21 @@ class BranchController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_BRANCH,
+            description: BranchActivityEnum::CREATE->value.': '.$branch->name,
+            subject: $branch,
+            additionalProperties: ['attributes' => $this->activityLogService->values($branch)],
+            event: BranchActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Branch created successfully.']);
     }
 
     public function update(UpdateBranchRequest $request, ChevronBranch $branch)
     {
+        $original = $branch->getRawOriginal();
+
         $branch->update([
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
@@ -76,12 +92,30 @@ class BranchController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_BRANCH,
+            description: BranchActivityEnum::UPDATE->value.': '.$branch->name,
+            subject: $branch,
+            additionalProperties: $this->activityLogService->changes($branch, $original),
+            event: BranchActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Branch updated successfully.']);
     }
 
     public function destroy(DestroyBranchRequest $request, ChevronBranch $branch)
     {
-        $branch->delete();
+        DB::transaction(function () use ($branch) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_BRANCH,
+                description: BranchActivityEnum::DELETE->value.': '.$branch->name,
+                subject: $branch,
+                additionalProperties: ['old' => $this->activityLogService->values($branch)],
+                event: BranchActivityEnum::DELETE->name,
+            );
+
+            $branch->delete();
+        });
 
         return response()->json(['message' => 'Branch deleted.']);
     }

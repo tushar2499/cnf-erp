@@ -28,6 +28,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -38,6 +39,8 @@ class MoneyReceiptTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->createActivityLogTable();
 
         $this->createSchema();
         session(['active_branch_id' => self::BRANCH]);
@@ -173,7 +176,7 @@ class MoneyReceiptTest extends TestCase
         $this->storeReceipt($this->billPayload([[$bill->id, 400]], 400));
         $receipt = ChevronMoneyReceipt::firstOrFail();
 
-        $response = (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame(0, ChevronMoneyReceipt::count());
@@ -378,7 +381,7 @@ class MoneyReceiptTest extends TestCase
         $this->makeJob('JOB-ZZZ', ['party_name' => 'Someone Else']);
         $this->makeJob('JOB-YYY', ['branch_id' => 99]);
 
-        $controller = new MoneyReceiptController;
+        $controller = app(MoneyReceiptController::class);
         $search = fn (array $query) => $controller->partyJobs(IndexMoneyReceiptRequest::create('/', 'GET', array_merge(['party_name' => 'Acme'], $query)))->getData(true);
 
         $firstPage = $search([]);
@@ -440,7 +443,7 @@ class MoneyReceiptTest extends TestCase
     public function test_receipt_list_places_voucher_after_action(): void
     {
         auth()->setUser($this->userWithAllPermissions());
-        $html = (new MoneyReceiptController)->index(IndexMoneyReceiptRequest::create('/', 'GET'))->render();
+        $html = app(MoneyReceiptController::class)->index(IndexMoneyReceiptRequest::create('/', 'GET'))->render();
 
         $actionHeader = strpos($html, '<th>Action</th>');
         $voucherHeader = strpos($html, '<th>Voucher</th>');
@@ -521,7 +524,7 @@ class MoneyReceiptTest extends TestCase
     {
         $this->storeReceipt($this->advancePayload(100));
         $receipt = ChevronMoneyReceipt::firstOrFail();
-        $controller = new MoneyReceiptController;
+        $controller = app(MoneyReceiptController::class);
         $request = $this->requestAs(ShowMoneyReceiptRequest::class);
 
         $this->assertTrue($controller->show($request, $receipt)->getData()['canEdit']);
@@ -540,7 +543,7 @@ class MoneyReceiptTest extends TestCase
         $bill = $this->makeBill(1000, 'BIL000042', ['job_id' => $job->id]);
         $this->storeReceipt($this->billPayload([[$bill->id, 400]], 400, ['items' => [['payment_type' => 'Cheque', 'amount' => 400, 'cheque_card_no' => 'CHQ-7788', 'cheque_card_holder' => 'A. Rahman']]]));
 
-        $html = (new MoneyReceiptController)
+        $html = app(MoneyReceiptController::class)
             ->printView($this->requestAs(PrintMoneyReceiptRequest::class), ChevronMoneyReceipt::firstOrFail())
             ->render();
 
@@ -558,7 +561,7 @@ class MoneyReceiptTest extends TestCase
     {
         $this->storeReceipt($this->advancePayload(750));
 
-        $html = (new MoneyReceiptController)
+        $html = app(MoneyReceiptController::class)
             ->printView($this->requestAs(PrintMoneyReceiptRequest::class), ChevronMoneyReceipt::firstOrFail())
             ->render();
 
@@ -572,7 +575,7 @@ class MoneyReceiptTest extends TestCase
         $this->storeReceipt($this->advancePayload(100));
         $receipt = ChevronMoneyReceipt::firstOrFail();
         $receipt->update(['branch_id' => 99]);
-        $controller = new MoneyReceiptController;
+        $controller = app(MoneyReceiptController::class);
 
         try {
             $controller->show($this->requestAs(ShowMoneyReceiptRequest::class), $receipt);
@@ -696,7 +699,7 @@ class MoneyReceiptTest extends TestCase
         $this->assertEquals(400, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
 
         $receipt = ChevronMoneyReceipt::where('receipt_type', 'Bill')->firstOrFail();
-        $response = (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertEquals(1000, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
@@ -713,7 +716,7 @@ class MoneyReceiptTest extends TestCase
             'items'    => [['payment_type' => ChevronMoneyReceipt::ADVANCE_ADJUSTMENT, 'amount' => 700]],
         ]));
 
-        $deleted = (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $advance);
+        $deleted = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $advance);
         $this->assertSame(422, $deleted->getStatusCode());
         $this->assertTrue(ChevronMoneyReceipt::whereKey($advance->id)->exists());
         $this->assertEquals(300, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
@@ -752,7 +755,7 @@ class MoneyReceiptTest extends TestCase
             'items'    => [['payment_type' => ChevronMoneyReceipt::ADVANCE_ADJUSTMENT, 'amount' => 600]],
         ]));
         $billReceipt = ChevronMoneyReceipt::where('receipt_type', 'Bill')->firstOrFail();
-        $controller = new MoneyReceiptController;
+        $controller = app(MoneyReceiptController::class);
 
         $plain = $controller->partyAdvance(IndexMoneyReceiptRequest::create('/', 'GET', ['party_id' => 7]))->getData(true);
         $editing = $controller->partyAdvance(IndexMoneyReceiptRequest::create('/', 'GET', ['party_id' => 7, 'receipt_id' => $billReceipt->id]))->getData(true);
@@ -852,7 +855,7 @@ class MoneyReceiptTest extends TestCase
         $this->assertEquals(500, $total($acme));
         $this->assertEquals(1000, $total($beta));
 
-        (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::findOrFail($unused->id));
+        app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::findOrFail($unused->id));
         $this->assertEquals(0, $total($beta));
         $this->assertEquals(500, $total($acme));
     }
@@ -880,7 +883,7 @@ class MoneyReceiptTest extends TestCase
         $user = $this->userWithAllPermissions();
         $request->setUserResolver(fn () => $user);
 
-        $rows = collect(json_decode((new CustomerController)->index($request)->getContent(), true)['data'])->keyBy('name');
+        $rows = collect(json_decode(app(CustomerController::class)->index($request)->getContent(), true)['data'])->keyBy('name');
 
         $this->assertSame('1,234.50', $rows['Acme']['advance_balance']);
         $this->assertSame('0.00', $rows['Beta']['advance_balance']);
@@ -891,7 +894,7 @@ class MoneyReceiptTest extends TestCase
         $this->makeJob('JOB-001', ['party_name' => 'Acme Ltd (old name)', 'customer_id' => 7]);
 
         $request = IndexMoneyReceiptRequest::create('/', 'GET', ['party_id' => 7, 'party_name' => 'Acme']);
-        $results = (new MoneyReceiptController)->partyJobs($request)->getData(true)['results'];
+        $results = app(MoneyReceiptController::class)->partyJobs($request)->getData(true)['results'];
 
         $this->assertSame(['JOB-001'], array_column($results, 'text'));
     }
@@ -902,7 +905,7 @@ class MoneyReceiptTest extends TestCase
         $receipt = ChevronMoneyReceipt::firstOrFail();
         $receipt->update(['status' => 'Approved']);
 
-        $deleteResponse = (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
+        $deleteResponse = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
         $this->assertSame(422, $deleteResponse->getStatusCode());
         $this->assertSame(1, ChevronMoneyReceipt::count());
 
@@ -917,7 +920,7 @@ class MoneyReceiptTest extends TestCase
         $receipt->update(['branch_id' => 99]);
 
         $this->expectException(HttpException::class);
-        (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
+        app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt);
     }
 
     public function test_party_bills_lists_only_outstanding_bills_and_adds_back_the_edited_receipt(): void
@@ -929,7 +932,7 @@ class MoneyReceiptTest extends TestCase
         $this->storeReceipt($this->billPayload([[$open->id, 250]], 250));
         $editing = ChevronMoneyReceipt::where('receipt_no', 'MR000002')->firstOrFail();
 
-        $controller = new MoneyReceiptController;
+        $controller = app(MoneyReceiptController::class);
         $plain = $controller->partyBills(IndexMoneyReceiptRequest::create('/', 'GET', ['party_name' => 'Acme']))->getData(true)['bills'];
         $whileEditing = $controller->partyBills(IndexMoneyReceiptRequest::create('/', 'GET', ['party_name' => 'Acme', 'receipt_id' => $editing->id]))->getData(true)['bills'];
 
@@ -951,7 +954,7 @@ class MoneyReceiptTest extends TestCase
         ]);
 
         try {
-            (new BillController)->update($request, $bill->fresh());
+            app(BillController::class)->update($request, $bill->fresh());
             $this->fail('Expected a validation error.');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('advance_amount', $e->errors());
@@ -965,7 +968,7 @@ class MoneyReceiptTest extends TestCase
         $bill = $this->makeBill(1000);
         $this->storeReceipt($this->billPayload([[$bill->id, 400]], 400));
 
-        $response = (new BillController)->destroy(DestroyBillRequest::create('/', 'DELETE'), $bill->fresh());
+        $response = app(BillController::class)->destroy(DestroyBillRequest::create('/', 'DELETE'), $bill->fresh());
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertSame(1, ChevronBill::count());
@@ -1006,6 +1009,34 @@ class MoneyReceiptTest extends TestCase
         ], $rules)->errors()->toArray());
     }
 
+    public function test_receipt_create_update_and_delete_are_written_to_the_activity_log(): void
+    {
+        $bill = $this->makeBill(1000);
+
+        $this->storeReceipt($this->billPayload([[$bill->id, 400]]));
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $activity = $this->assertLastActivity('chevron_money_receipt', 'CREATE', "Created money receipt: {$receipt->receipt_no}");
+        $this->assertSame('Cash: 400.00', $activity->properties['attributes']['payments']);
+        $this->assertSame("{$bill->bill_no}: 400.00", $activity->properties['attributes']['allocations']);
+
+        $this->updateReceipt($receipt, $this->billPayload([[$bill->id, 600]]));
+        $activity = $this->assertLastActivity('chevron_money_receipt', 'UPDATE', "Updated money receipt: {$receipt->receipt_no}");
+        $this->assertSame('Cash: 400.00', $activity->properties['old']['payments']);
+        $this->assertSame('Cash: 600.00', $activity->properties['attributes']['payments']);
+
+        app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), $receipt->fresh());
+        $activity = $this->assertLastActivity('chevron_money_receipt', 'DELETE', "Deleted money receipt: {$receipt->receipt_no}");
+        $this->assertSame('Cash: 600.00', $activity->properties['old']['payments']);
+    }
+
+    private function assertLastActivity(string $module, string $event, string $description): Activity
+    {
+        $activity = Activity::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame([$module, $event, $description], [$activity->log_name, $activity->event, $activity->description]);
+
+        return $activity;
+    }
+
     /**
      * Run the receipt list DataTable with a Reference column search and return the Reference values.
      *
@@ -1030,7 +1061,7 @@ class MoneyReceiptTest extends TestCase
         $this->app->forgetInstance('datatables.request');
         $request->setUserResolver(fn () => $user);
 
-        $payload = json_decode((new MoneyReceiptController)->index($request)->getContent(), true);
+        $payload = json_decode(app(MoneyReceiptController::class)->index($request)->getContent(), true);
 
         return $payload['data'];
     }
@@ -1042,7 +1073,7 @@ class MoneyReceiptTest extends TestCase
     {
         $this->actingAs($this->userWithAllPermissions());
 
-        $view = (new MoneyReceiptController)->show($this->requestAs(ShowMoneyReceiptRequest::class), $receipt);
+        $view = app(MoneyReceiptController::class)->show($this->requestAs(ShowMoneyReceiptRequest::class), $receipt);
 
         return html_entity_decode($view->render());
     }
@@ -1157,7 +1188,7 @@ class MoneyReceiptTest extends TestCase
      */
     private function storeReceipt(array $payload): void
     {
-        (new MoneyReceiptController)->store(StoreMoneyReceiptRequest::create('/', 'POST', $payload));
+        app(MoneyReceiptController::class)->store(StoreMoneyReceiptRequest::create('/', 'POST', $payload));
     }
 
     /**
@@ -1165,7 +1196,7 @@ class MoneyReceiptTest extends TestCase
      */
     private function updateReceipt(ChevronMoneyReceipt $receipt, array $payload): void
     {
-        (new MoneyReceiptController)->update(UpdateMoneyReceiptRequest::create('/', 'PUT', $payload), $receipt);
+        app(MoneyReceiptController::class)->update(UpdateMoneyReceiptRequest::create('/', 'PUT', $payload), $receipt);
     }
 
     /**

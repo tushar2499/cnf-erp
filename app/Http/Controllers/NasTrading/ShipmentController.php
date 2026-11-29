@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ShipmentActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCnfAgent;
 use App\Models\NasTrading\NasTradingExpenseHead;
@@ -10,12 +12,15 @@ use App\Models\NasTrading\NasTradingPort;
 use App\Models\NasTrading\NasTradingPsiCompany;
 use App\Models\NasTrading\NasTradingShipment;
 use App\Models\NasTrading\NasTradingTransportCompany;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ShipmentController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -76,6 +81,8 @@ class ShipmentController extends Controller
                     }
                 }
             }
+
+            $this->logActivity($shipment, ShipmentActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($shipment)]);
         });
 
         return response()->json(['message' => 'Shipment created successfully.', 'redirect' => route('nas-trading.shipments.index')]);
@@ -105,6 +112,8 @@ class ShipmentController extends Controller
         $request->validate(['lc_id' => 'required|exists:nas_trading_lcs,id']);
 
         DB::transaction(function () use ($request, $shipment) {
+            $before = $this->activitySnapshot($shipment);
+
             $shipment->update($request->except(['_token', '_method', 'items', 'costs']));
             $shipment->items()->delete();
             $shipment->costs()->delete();
@@ -122,6 +131,8 @@ class ShipmentController extends Controller
                     }
                 }
             }
+
+            $this->logActivity($shipment, ShipmentActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($shipment)));
         });
 
         return response()->json(['message' => 'Shipment updated successfully.', 'redirect' => route('nas-trading.shipments.show', $shipment->id)]);
@@ -129,9 +140,13 @@ class ShipmentController extends Controller
 
     public function destroy(NasTradingShipment $shipment)
     {
-        $shipment->items()->delete();
-        $shipment->costs()->delete();
-        $shipment->delete();
+        DB::transaction(function () use ($shipment) {
+            $this->logActivity($shipment, ShipmentActivityEnum::DELETE, ['old' => $this->activitySnapshot($shipment)]);
+
+            $shipment->items()->delete();
+            $shipment->costs()->delete();
+            $shipment->delete();
+        });
 
         return response()->json(['message' => 'Shipment deleted.']);
     }
@@ -144,6 +159,35 @@ class ShipmentController extends Controller
             NasTradingLc::where(fn ($q) => $q->where('lc_no_system', 'like', "%{$term}%")->orWhere('pfi_no', 'like', "%{$term}%")->orWhere('customer_name', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'lc_no_system', 'lc_no', 'pfi_no', 'customer_id', 'customer_name'])
                 ->map(fn ($l) => ['id' => $l->id, 'text' => $l->lc_no_system.' | '.$l->customer_name, 'lc_no' => $l->lc_no, 'pfi_no' => $l->pfi_no, 'customer_id' => $l->customer_id, 'customer_name' => $l->customer_name])
+        );
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasTradingShipment $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'items' => $this->activityLogService->lines($document->items()->get(), ['item_name' => '', 'grn_qty' => 'qty', 'rate' => 'rate', 'assessable' => 'assessable', 'cd_amt' => 'cd', 'vat_amt' => 'vat']),
+            'costs' => $this->activityLogService->lines($document->costs()->get(), ['cost_head' => '', 'amount' => 'amount']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasTradingShipment $document, ShipmentActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_SHIPMENT,
+            description: $event->value.': '.$document->shipment_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
         );
     }
 }

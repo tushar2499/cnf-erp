@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Import\ImportBookingsRequest;
 use App\Http\Requests\NasFreights\Import\ImportBookingUpdatesRequest;
@@ -15,14 +16,19 @@ use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
 use App\Models\NasFreights\NasFreightsVehicle;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 class ImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private array $supplierMap = [];
 
     private array $customerMap = [];
@@ -83,6 +89,24 @@ class ImportController extends Controller
         }
     }
 
+    /**
+     * The file the preview step stored. Its path comes back from the browser, so only a file name
+     * directly inside imports/ is accepted: anything else could read or delete another server file.
+     */
+    private function storedImportPath(Request $request): string
+    {
+        $path = $request->validate(
+            ['file_path' => ['required', 'string', 'regex:/\Aimports\/[A-Za-z0-9]+\.[A-Za-z0-9]+\z/']],
+            ['file_path.regex' => 'Upload the file again.'],
+        )['file_path'];
+
+        if (! Storage::exists($path)) {
+            throw ValidationException::withMessages(['file_path' => 'The uploaded file is no longer there. Upload it again.']);
+        }
+
+        return $path;
+    }
+
     private function loadRows(string $storedPath): array
     {
         $path = Storage::path($storedPath);
@@ -119,8 +143,8 @@ class ImportController extends Controller
 
     public function supplierPaymentsImport(ImportSupplierPaymentsRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $rows = $this->parseSupplierPaymentRows($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $rows = $this->parseSupplierPaymentRows($this->loadRows($path));
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
@@ -128,7 +152,9 @@ class ImportController extends Controller
                 $count++;
             }
         });
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_SUPPLIER_PAYMENT, 'supplier payments', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.supplier-payments')
             ->with('success', "Imported {$count} supplier payment(s) successfully.");
@@ -191,8 +217,8 @@ class ImportController extends Controller
 
     public function customerBillsImport(ImportCustomerBillsRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $rows = $this->parseCustomerBillRows($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $rows = $this->parseCustomerBillRows($this->loadRows($path));
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
@@ -200,7 +226,9 @@ class ImportController extends Controller
                 $count++;
             }
         });
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL, 'customer bills', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.customer-bills')
             ->with('success', "Imported {$count} customer bill(s) successfully.");
@@ -273,8 +301,8 @@ class ImportController extends Controller
 
     public function vehiclesImport(ImportVehiclesRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $rows = $this->parseVehicleRows($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $rows = $this->parseVehicleRows($this->loadRows($path));
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
@@ -282,7 +310,9 @@ class ImportController extends Controller
                 $count++;
             }
         });
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE, 'vehicles', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.vehicles')
             ->with('success', "Imported {$count} vehicle(s) successfully.");
@@ -352,8 +382,8 @@ class ImportController extends Controller
 
     public function customerBillSummaryImport(ImportCustomerBillSummaryRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $parsed = $this->parseCustomerBillSummaryFile($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $parsed = $this->parseCustomerBillSummaryFile($this->loadRows($path));
         $rows = $parsed['rows'];
         $count = 0;
 
@@ -421,7 +451,9 @@ class ImportController extends Controller
             }
         });
 
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL, 'customer bill summary', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.customer-bill-summary')
             ->with('success', "Imported {$count} customer bill(s) successfully.");
@@ -609,8 +641,8 @@ class ImportController extends Controller
 
     public function bookingUpdatesImport(ImportBookingUpdatesRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $rows = $this->parseBookingUpdateRows($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $rows = $this->parseBookingUpdateRows($this->loadRows($path));
         $count = 0;
         $skipped = 0;
         DB::transaction(function () use ($rows, &$count, &$skipped) {
@@ -621,7 +653,9 @@ class ImportController extends Controller
                 $affected ? $count++ : $skipped++;
             }
         });
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_BOOKING, 'booking updates', ['updated' => $count, 'not_found' => $skipped]);
 
         return redirect()->route('nas-freights.import.booking-updates')
             ->with('success', "Updated {$count} booking(s). {$skipped} job no(s) not found.");
@@ -701,8 +735,8 @@ class ImportController extends Controller
 
     public function bookingsImport(ImportBookingsRequest $request)
     {
-        $request->validate(['file_path' => 'required|string']);
-        $rows = $this->parseBookingRows($this->loadRows($request->file_path));
+        $path = $this->storedImportPath($request);
+        $rows = $this->parseBookingRows($this->loadRows($path));
 
         // Group flat rows by job_no — one booking may have multiple items (suppliers)
         $grouped = [];
@@ -765,7 +799,9 @@ class ImportController extends Controller
             }
         });
 
-        Storage::delete($request->file_path);
+        Storage::delete($path);
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_BOOKING, 'bookings', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.bookings')
             ->with('success', "Imported {$count} booking(s) successfully.");

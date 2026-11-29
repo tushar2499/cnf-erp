@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateImportRequest;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureBranchSelected;
 use App\Http\Middleware\EnsureCompanyAccess;
@@ -30,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'company'         => EnsureCompanyAccess::class,
             'admin'           => EnsureAdmin::class,
             'branch.selected' => EnsureBranchSelected::class,
+            'import.auth'     => AuthenticateImportRequest::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

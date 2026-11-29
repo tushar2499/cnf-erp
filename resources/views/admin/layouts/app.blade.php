@@ -100,7 +100,8 @@
                 auth()->user()->hasPermission('admin.users.list') ||
                 auth()->user()->hasPermission('admin.roles.list') ||
                 auth()->user()->hasPermission('admin.employees.list') ||
-                auth()->user()->hasPermission('admin.designations.list'))
+                auth()->user()->hasPermission('admin.designations.list') ||
+                auth()->user()->hasPermission('admin.activity-logs.list'))
             <div class="nav-item-group">
                 <div class="nav-section">Settings</div>
 
@@ -136,6 +137,13 @@
                     <a href="{{ route('admin.designations.index') }}"
                         class="nav-link {{ request()->routeIs('admin.designations.*') ? 'active' : '' }}">
                         <i class="fa fa-id-badge"></i> Designations
+                    </a>
+                @endif
+
+                @if (auth()->user()->hasPermission('admin.activity-logs.list'))
+                    <a href="{{ route('admin.activity-logs.index') }}"
+                        class="nav-link {{ request()->routeIs('admin.activity-logs.*') ? 'active' : '' }}">
+                        <i class="fa fa-clock-rotate-left"></i> User Activity
                     </a>
                 @endif
             </div>

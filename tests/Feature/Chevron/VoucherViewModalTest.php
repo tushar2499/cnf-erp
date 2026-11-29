@@ -173,15 +173,15 @@ class VoucherViewModalTest extends TestCase
 
         $bill = (new ChevronBill)->forceFill(['id' => 10, 'bill_no' => 'BIL-1']);
         $bill->setRelation('postedVoucher', $voucher);
-        $billCell = $this->voucherCell(new BillController, $bill);
+        $billCell = $this->voucherCell(app(BillController::class), $bill);
 
         $receipt = (new ChevronMoneyReceipt)->forceFill(['id' => 20, 'receipt_no' => 'MR-1']);
         $receipt->setRelation('postedVoucher', $voucher);
-        $receiptCell = $this->voucherCell(new MoneyReceiptController, $receipt);
+        $receiptCell = $this->voucherCell(app(MoneyReceiptController::class), $receipt);
 
         $expense = (new ChevronJobExpense)->forceFill(['id' => 30, 'expense_no' => 'EXP-1']);
         $expense->setRelation('postedVouchers', new EloquentCollection([$voucher]));
-        $expenseCell = $this->voucherCell(new JobExpenseController, $expense);
+        $expenseCell = $this->voucherCell(app(JobExpenseController::class), $expense);
 
         foreach ([$billCell, $receiptCell, $expenseCell] as $cell) {
             $this->assertStringContainsString('btn-view-voucher', $cell);
@@ -199,9 +199,9 @@ class VoucherViewModalTest extends TestCase
         auth()->setUser(new User);
 
         $views = [
-            (new BillController)->index(IndexBillRequest::create('/', 'GET'))->render(),
-            (new MoneyReceiptController)->index(IndexMoneyReceiptRequest::create('/', 'GET'))->render(),
-            (new JobExpenseController)->index(IndexJobExpenseRequest::create('/', 'GET'))->render(),
+            app(BillController::class)->index(IndexBillRequest::create('/', 'GET'))->render(),
+            app(MoneyReceiptController::class)->index(IndexMoneyReceiptRequest::create('/', 'GET'))->render(),
+            app(JobExpenseController::class)->index(IndexJobExpenseRequest::create('/', 'GET'))->render(),
         ];
 
         foreach ($views as $html) {

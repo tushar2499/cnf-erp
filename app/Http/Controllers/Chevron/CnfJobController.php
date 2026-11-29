@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\JobActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Job\CreateJobRequest;
 use App\Http\Requests\Chevron\Job\DestroyJobRequest;
@@ -21,6 +23,7 @@ use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Models\Chevron\ChevronService;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -28,6 +31,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class CnfJobController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const DELETE_BLOCKER_LIST_LIMIT = 10;
 
     private function formData(): array
@@ -129,7 +134,17 @@ class CnfJobController extends Controller
         $job = DB::transaction(function () use ($data, $jobTypeId, $branchId) {
             $data['job_no'] = ChevronJob::generateJobNo($jobTypeId, $branchId);
 
-            return ChevronJob::create($data);
+            $job = ChevronJob::create($data);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_JOB,
+                description: JobActivityEnum::CREATE->value.': '.$job->job_no,
+                subject: $job,
+                additionalProperties: ['attributes' => $this->activityLogService->values($job)],
+                event: JobActivityEnum::CREATE->name,
+            );
+
+            return $job;
         });
 
         return redirect()->route('chevron.cnf.jobs.index')
@@ -145,7 +160,19 @@ class CnfJobController extends Controller
                 ->with('error', 'Job '.$job->job_no.' is already a partial job. Create the partial from its parent job.');
         }
 
-        $partial = DB::transaction(fn () => $job->createPartialJob());
+        $partial = DB::transaction(function () use ($job) {
+            $partial = $job->createPartialJob();
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_JOB,
+                description: JobActivityEnum::CREATE->value.': '.$partial->job_no,
+                subject: $partial,
+                additionalProperties: ['attributes' => $this->activityLogService->values($partial) + ['parent_job' => $job->job_no]],
+                event: JobActivityEnum::CREATE->name,
+            );
+
+            return $partial;
+        });
         $partialCount = $job->partials()->count();
 
         return redirect()->route('chevron.cnf.jobs.edit', $partial->id)
@@ -222,7 +249,17 @@ class CnfJobController extends Controller
     public function update(UpdateJobRequest $request, ChevronJob $job)
     {
 
+        $original = $job->getRawOriginal();
+
         $job->update($this->prepareData($request));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_JOB,
+            description: JobActivityEnum::UPDATE->value.': '.$job->job_no,
+            subject: $job,
+            additionalProperties: $this->activityLogService->changes($job, $original),
+            event: JobActivityEnum::UPDATE->name,
+        );
 
         return redirect()->route('chevron.cnf.jobs.index')
             ->with('success', 'Job '.$job->job_no.' updated successfully.');
@@ -239,7 +276,17 @@ class CnfJobController extends Controller
             ], 422);
         }
 
-        $job->delete();
+        DB::transaction(function () use ($job) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_JOB,
+                description: JobActivityEnum::DELETE->value.': '.$job->job_no,
+                subject: $job,
+                additionalProperties: ['old' => $this->activityLogService->values($job)],
+                event: JobActivityEnum::DELETE->name,
+            );
+
+            $job->delete();
+        });
 
         return response()->json(['message' => 'Job '.$job->job_no.' deleted.']);
     }

@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\PackageTypeActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\PackageType\DestroyPackageTypeRequest;
 use App\Http\Requests\NasFreights\PackageType\IndexPackageTypeRequest;
 use App\Http\Requests\NasFreights\PackageType\StorePackageTypeRequest;
 use App\Http\Requests\NasFreights\PackageType\UpdatePackageTypeRequest;
 use App\Models\NasFreights\NasFreightsPackageType;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class PackageTypeController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexPackageTypeRequest $request)
     {
         if ($request->ajax()) {
@@ -42,18 +48,28 @@ class PackageTypeController extends Controller
 
     public function store(StorePackageTypeRequest $request)
     {
-        NasFreightsPackageType::create([
+        $packageType = NasFreightsPackageType::create([
             'name'        => $request->name,
             'description' => $request->description,
             'sort_order'  => $request->sort_order ?? 0,
             'is_active'   => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_PACKAGE_TYPE,
+            description: PackageTypeActivityEnum::CREATE->value.': '.$packageType->name,
+            subject: $packageType,
+            additionalProperties: ['attributes' => $this->activityLogService->values($packageType)],
+            event: PackageTypeActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Package type created.']);
     }
 
     public function update(UpdatePackageTypeRequest $request, NasFreightsPackageType $packageType)
     {
+        $original = $packageType->getRawOriginal();
+
         $packageType->update([
             'name'        => $request->name,
             'description' => $request->description,
@@ -61,12 +77,30 @@ class PackageTypeController extends Controller
             'is_active'   => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_PACKAGE_TYPE,
+            description: PackageTypeActivityEnum::UPDATE->value.': '.$packageType->name,
+            subject: $packageType,
+            additionalProperties: $this->activityLogService->changes($packageType, $original),
+            event: PackageTypeActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Package type updated.']);
     }
 
     public function destroy(DestroyPackageTypeRequest $request, NasFreightsPackageType $packageType)
     {
-        $packageType->delete();
+        DB::transaction(function () use ($packageType) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_PACKAGE_TYPE,
+                description: PackageTypeActivityEnum::DELETE->value.': '.$packageType->name,
+                subject: $packageType,
+                additionalProperties: ['old' => $this->activityLogService->values($packageType)],
+                event: PackageTypeActivityEnum::DELETE->name,
+            );
+
+            $packageType->delete();
+        });
 
         return response()->json(['message' => 'Package type deleted.']);
     }

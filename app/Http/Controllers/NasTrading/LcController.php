@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\LcActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasTrading\StoreNasTradingLcRequest;
 use App\Models\NasTrading\NasTradingBank;
@@ -12,12 +14,15 @@ use App\Models\NasTrading\NasTradingLc;
 use App\Models\NasTrading\NasTradingPort;
 use App\Models\NasTrading\NasTradingPsiCompany;
 use App\Models\NasTrading\NasTradingSupplier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class LcController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -134,6 +139,7 @@ class LcController extends Controller
                 }
             }
 
+            $this->logActivity($lc, LcActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($lc)]);
         });
 
         return response()->json(['message' => 'LC created successfully.', 'redirect' => route('nas-trading.lcs.index')]);
@@ -165,6 +171,8 @@ class LcController extends Controller
     public function update(StoreNasTradingLcRequest $request, NasTradingLc $lc)
     {
         DB::transaction(function () use ($request, $lc) {
+            $before = $this->activitySnapshot($lc);
+
             $lc->update($request->except(['_token', '_method', 'items', 'payments', 'other_charge_items', 'invoices', 'bill_of_entries', 'rt_values', 'bill_paid']));
 
             $lc->rtValues()->delete();
@@ -279,6 +287,7 @@ class LcController extends Controller
                 $lc->billOfEntries()->delete();
             }
 
+            $this->logActivity($lc, LcActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($lc)));
         });
 
         return response()->json(['message' => 'LC updated successfully.', 'redirect' => route('nas-trading.lcs.show', $lc->id)]);
@@ -286,15 +295,19 @@ class LcController extends Controller
 
     public function destroy(NasTradingLc $lc)
     {
-        $lc->items()->delete();
-        $lc->expenses()->delete();
-        $lc->otherChargeItems()->delete();
-        $lc->invoiceValues()->delete();
-        foreach ($lc->billOfEntries as $boe) {
-            $boe->dutyAdvances()->delete();
-        }
-        $lc->billOfEntries()->delete();
-        $lc->delete();
+        DB::transaction(function () use ($lc) {
+            $this->logActivity($lc, LcActivityEnum::DELETE, ['old' => $this->activitySnapshot($lc)]);
+
+            $lc->items()->delete();
+            $lc->expenses()->delete();
+            $lc->otherChargeItems()->delete();
+            $lc->invoiceValues()->delete();
+            foreach ($lc->billOfEntries as $boe) {
+                $boe->dutyAdvances()->delete();
+            }
+            $lc->billOfEntries()->delete();
+            $lc->delete();
+        });
 
         return response()->json(['message' => 'LC deleted.']);
     }
@@ -339,6 +352,43 @@ class LcController extends Controller
             NasTradingLc::where(fn ($q) => $q->where('lc_no_system', 'like', "%{$term}%")->orWhere('lc_no', 'like', "%{$term}%")->orWhere('pfi_no', 'like', "%{$term}%")->orWhere('customer_name', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'lc_no_system', 'lc_no', 'pfi_no', 'customer_id', 'customer_name'])
                 ->map(fn ($l) => ['id' => $l->id, 'text' => $l->lc_no_system.' | '.$l->pfi_no.' | '.$l->customer_name, 'lc_no' => $l->lc_no, 'pfi_no' => $l->pfi_no, 'customer_id' => $l->customer_id, 'customer_name' => $l->customer_name])
+        );
+    }
+
+    /**
+     * The saved LC with all its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasTradingLc $document): array
+    {
+        $document = $document->fresh();
+        $lines = fn (iterable $rows, array $fields): string => $this->activityLogService->lines($rows, $fields);
+
+        return $this->activityLogService->values($document) + [
+            'items'          => $lines($document->items()->get(), ['product_name' => '', 'qty_count' => 'qty', 'qty_unit' => '', 'unit_price' => 'price', 'line_amount' => 'amount']),
+            'payments'       => $lines($document->payments()->get(), ['payment_type' => '', 'receipt_no' => '', 'date' => '', 'amount' => 'amount']),
+            'rt_values'      => $lines($document->rtValues()->get(), ['date' => '', 'note' => '', 'amount' => 'amount']),
+            'other_charge'   => $lines($document->otherChargeItems()->get(), ['name' => '', 'amount' => 'amount']),
+            'invoices'       => $lines($document->invoiceValues()->get(), ['invoice_no' => '', 'invoice_value' => 'value']),
+            'bills_paid'     => $lines($document->billPaids()->get(), ['date' => '', 'posting' => '', 'amount' => 'amount']),
+            'bills_of_entry' => $lines($document->billOfEntries()->get(), ['be_no' => '', 'be_date' => '', 'customs_duty' => 'duty', 'cnf_total_costing' => 'cnf']),
+            'duty_advances'  => $lines($document->billOfEntries()->with('dutyAdvances')->get()->flatMap->dutyAdvances, ['date' => '', 'posting' => '', 'amount' => 'amount']),
+            'expenses'       => $lines($document->expenses()->get(), ['expense_head_name' => '', 'amount' => 'amount']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasTradingLc $document, LcActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_LC,
+            description: $event->value.': '.$document->lc_no_system,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
         );
     }
 }

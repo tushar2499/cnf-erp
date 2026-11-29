@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\VehicleActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Vehicle\DestroyVehicleRequest;
 use App\Http\Requests\NasFreights\Vehicle\IndexVehicleRequest;
@@ -10,12 +12,16 @@ use App\Http\Requests\NasFreights\Vehicle\StoreVehicleRequest;
 use App\Http\Requests\NasFreights\Vehicle\UpdateVehicleRequest;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsVehicle;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Yajra\DataTables\Facades\DataTables;
 
 class VehicleController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexVehicleRequest $request)
     {
         if ($request->ajax()) {
@@ -78,7 +84,15 @@ class VehicleController extends Controller
             $data['image'] = $request->file('image')->store('nas-freights/vehicles', 'public');
         }
 
-        NasFreightsVehicle::create($data);
+        $vehicle = NasFreightsVehicle::create($data);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE,
+            description: VehicleActivityEnum::CREATE->value.': '.$vehicle->vehicle_number,
+            subject: $vehicle,
+            additionalProperties: ['attributes' => $this->activityLogService->values($vehicle)],
+            event: VehicleActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Vehicle created successfully.']);
     }
@@ -95,7 +109,17 @@ class VehicleController extends Controller
             $data['image'] = $request->file('image')->store('nas-freights/vehicles', 'public');
         }
 
+        $original = $vehicle->getRawOriginal();
+
         $vehicle->update($data);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE,
+            description: VehicleActivityEnum::UPDATE->value.': '.$vehicle->vehicle_number,
+            subject: $vehicle,
+            additionalProperties: $this->activityLogService->changes($vehicle, $original),
+            event: VehicleActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Vehicle updated successfully.']);
     }
@@ -105,7 +129,17 @@ class VehicleController extends Controller
         if ($vehicle->image) {
             Storage::disk('public')->delete($vehicle->image);
         }
-        $vehicle->delete();
+        DB::transaction(function () use ($vehicle) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE,
+                description: VehicleActivityEnum::DELETE->value.': '.$vehicle->vehicle_number,
+                subject: $vehicle,
+                additionalProperties: ['old' => $this->activityLogService->values($vehicle)],
+                event: VehicleActivityEnum::DELETE->name,
+            );
+
+            $vehicle->delete();
+        });
 
         return response()->json(['message' => 'Vehicle deleted.']);
     }

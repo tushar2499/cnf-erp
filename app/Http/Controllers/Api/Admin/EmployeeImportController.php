@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ImportActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
@@ -10,14 +12,18 @@ use App\Models\Employee;
 use App\Models\EmployeeBranchAccess;
 use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasTrading\NasTradingBranch;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
 class EmployeeImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function preview(Request $request): JsonResponse
     {
         $spreadsheet = $this->loadSpreadsheet($request);
@@ -55,12 +61,12 @@ class EmployeeImportController extends Controller
         $companyMap = $this->companyBranchMap();
 
         foreach ($parsed as &$row) {
-            $row['exists']             = $this->employeeExists($row['name'], $row['code']);
+            $row['exists'] = $this->employeeExists($row['name'], $row['code']);
             $row['designation_exists'] = $this->designationExists($row['designation']);
 
-            $company             = $this->resolveCompany($row['company'], $companyMap);
-            $row['company_id']   = $company !== null ? $company['id'] : null;
-            $row['branch_ids']   = $company !== null ? array_keys($company['branches']) : [];
+            $company = $this->resolveCompany($row['company'], $companyMap);
+            $row['company_id'] = $company !== null ? $company['id'] : null;
+            $row['branch_ids'] = $company !== null ? array_keys($company['branches']) : [];
             $row['branch_names'] = $company !== null ? array_values($company['branches']) : [];
         }
 
@@ -68,7 +74,7 @@ class EmployeeImportController extends Controller
 
         return response()->json([
             'current_designations' => Designation::pluck('name')->values(),
-            'companies'            => array_map(fn($c) => [
+            'companies'            => array_map(fn ($c) => [
                 'id'       => $c['id'],
                 'name'     => $c['name'],
                 'type'     => $c['type'],
@@ -119,7 +125,21 @@ class EmployeeImportController extends Controller
             ], 422);
         }
 
+        $removed = [
+            'employees'     => DB::table('employees')->count(),
+            'designations'  => DB::table('designations')->count(),
+            'branch_access' => DB::table('employee_branch_access')->count(),
+        ];
+
         $this->wipeExisting();
+
+        // Logged on its own: the wipe stays even when the import below fails.
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::EMPLOYEE,
+            description: ImportActivityEnum::DELETE->value.': employees and designations',
+            additionalProperties: ['old' => $removed],
+            event: ImportActivityEnum::DELETE->name,
+        );
 
         $companyMap = $this->companyBranchMap();
 
@@ -130,7 +150,7 @@ class EmployeeImportController extends Controller
                 $designationIds[$row['designation']] = $this->resolveDesignation($row['designation']);
             }
 
-            $inserted      = 0;
+            $inserted = 0;
             $accessCreated = 0;
 
             foreach ($parsed as $row) {
@@ -169,13 +189,17 @@ class EmployeeImportController extends Controller
             ];
         });
 
-        return response()->json([
-            'message' => "{$result['employees']} employee(s), {$result['designations']} designation(s) and {$result['branch_access']} branch access record(s) imported successfully.",
+        $response = [
+            'message'  => "{$result['employees']} employee(s), {$result['designations']} designation(s) and {$result['branch_access']} branch access record(s) imported successfully.",
             'inserted' => $result,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::EMPLOYEE, 'employees and designations', $response);
+
+        return response()->json($response);
     }
 
-    private function loadSpreadsheet(Request $request): JsonResponse | Spreadsheet
+    private function loadSpreadsheet(Request $request): JsonResponse|Spreadsheet
     {
         $request->validate(
             ['file' => 'required|file|mimes:xlsx,xls,csv|max:5120'],
@@ -187,7 +211,7 @@ class EmployeeImportController extends Controller
             ]
         );
 
-        if (!extension_loaded('zip')) {
+        if (! extension_loaded('zip')) {
             return response()->json([
                 'message' => 'The server is missing the PHP "zip" extension required to read .xlsx files. Please enable it in cPanel → MultiPHP INI Editor, or upload a .csv file instead.',
             ], 500);
@@ -197,7 +221,7 @@ class EmployeeImportController extends Controller
             return IOFactory::load($request->file('file')->getPathname());
         } catch (\Exception $e) {
             return response()->json([
-                'message' => 'Could not read the file: ' . $e->getMessage(),
+                'message' => 'Could not read the file: '.$e->getMessage(),
             ], 422);
         }
 
@@ -236,11 +260,11 @@ class EmployeeImportController extends Controller
         $formats = ['d/M/Y', 'd-m-Y', 'd/m/Y', 'Y-m-d', 'm/d/Y', 'd/M/Y H:i:s', 'Y-m-d H:i:s'];
 
         foreach ($formats as $format) {
-            $date      = \DateTime::createFromFormat($format, $trimmed);
-            $errors    = \DateTime::getLastErrors();
+            $date = \DateTime::createFromFormat($format, $trimmed);
+            $errors = \DateTime::getLastErrors();
             $hasErrors = $errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0);
 
-            if ($date !== false && !$hasErrors) {
+            if ($date !== false && ! $hasErrors) {
                 return $date->format('Y-m-d');
             }
 
@@ -290,7 +314,7 @@ class EmployeeImportController extends Controller
 
     private function wipeExisting(): void
     {
-        DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+        Schema::disableForeignKeyConstraints();
 
         try {
 
@@ -303,7 +327,7 @@ class EmployeeImportController extends Controller
             }
 
         } finally {
-            DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+            Schema::enableForeignKeyConstraints();
         }
 
     }
@@ -311,15 +335,15 @@ class EmployeeImportController extends Controller
     private function companyBranchMap(): array
     {
         $loaders = [
-            'cnf'     => fn()     => ChevronBranch::where('is_active', true)->pluck('name', 'id')->all(),
-            'freight' => fn() => NasFreightsBranch::where('is_active', true)->pluck('name', 'id')->all(),
-            'trading' => fn() => NasTradingBranch::where('is_active', true)->pluck('name', 'id')->all(),
+            'cnf'     => fn () => ChevronBranch::where('is_active', true)->pluck('name', 'id')->all(),
+            'freight' => fn () => NasFreightsBranch::where('is_active', true)->pluck('name', 'id')->all(),
+            'trading' => fn () => NasTradingBranch::where('is_active', true)->pluck('name', 'id')->all(),
         ];
 
         $map = [];
 
         foreach (Company::where('is_active', true)->get(['id', 'name', 'type']) as $company) {
-            $branches                              = isset($loaders[$company->type]) ? ($loaders[$company->type])() : [];
+            $branches = isset($loaders[$company->type]) ? ($loaders[$company->type])() : [];
             $map[strtolower(trim($company->name))] = [
                 'id'       => $company->id,
                 'name'     => $company->name,
@@ -353,5 +377,4 @@ class EmployeeImportController extends Controller
 
         return null;
     }
-
 }

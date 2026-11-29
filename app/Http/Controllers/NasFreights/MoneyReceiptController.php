@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\MoneyReceiptActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\MoneyReceipt\CreateMoneyReceiptRequest;
 use App\Http\Requests\NasFreights\MoneyReceipt\IndexMoneyReceiptRequest;
@@ -12,6 +14,7 @@ use App\Models\Company;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsMoneyReceipt;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +22,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class MoneyReceiptController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexMoneyReceiptRequest $request)
     {
         if ($request->ajax()) {
@@ -76,7 +81,7 @@ class MoneyReceiptController extends Controller
         DB::transaction(function () use ($request) {
             $bill = NasFreightsCustomerBill::findOrFail($request->bill_id);
 
-            NasFreightsMoneyReceipt::create([
+            $receipt = NasFreightsMoneyReceipt::create([
                 'branch_id'       => session('nas_freights_branch_id'),
                 'receipt_no'      => NasFreightsMoneyReceipt::generateReceiptNo(),
                 'hard_copy_no'    => $request->hard_copy_no,
@@ -94,6 +99,14 @@ class MoneyReceiptController extends Controller
             ]);
 
             $bill->update(['status' => 'Paid']);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_MONEY_RECEIPT,
+                description: MoneyReceiptActivityEnum::CREATE->value.': '.$receipt->receipt_no,
+                subject: $receipt,
+                additionalProperties: ['attributes' => $this->activityLogService->values($receipt) + ['bill_status' => 'Paid']],
+                event: MoneyReceiptActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Money receipt created successfully.', 'redirect' => route('nas-freights.money-receipts.index')]);

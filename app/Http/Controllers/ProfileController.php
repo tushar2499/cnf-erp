@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ProfileActivityEnum;
+use App\Http\Requests\ActivityLogFilterRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
 use App\Models\EmployeeBranchAccess;
@@ -9,6 +12,9 @@ use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasTrading\NasTradingBranch;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\ActivityLogExportService;
+use App\Services\ActivityLogReportService;
+use App\Services\ActivityLogService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -16,9 +22,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\Response;
 
 class ProfileController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function show(): View
     {
         $user = Auth::user();
@@ -42,11 +51,21 @@ class ProfileController extends Controller
             'email'    => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
         ]);
 
+        $original = $user->getRawOriginal();
+
         $user->update([
             'name'     => $validated['name'],
             'username' => $validated['username'],
             'email'    => filled($validated['email'] ?? null) ? $validated['email'] : null,
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::PROFILE,
+            description: ProfileActivityEnum::UPDATE->value.': '.$user->name,
+            subject: $user,
+            additionalProperties: $this->activityLogService->changes($user, $original),
+            event: ProfileActivityEnum::UPDATE->name,
+        );
 
         return back()->with('success', 'Profile updated successfully.');
     }
@@ -58,9 +77,39 @@ class ProfileController extends Controller
             'password'         => ['required', 'confirmed', Password::min(6)],
         ]);
 
-        Auth::user()->update(['password' => $request->password]);
+        $user = Auth::user();
+        $user->update(['password' => $request->password]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::PROFILE,
+            description: ProfileActivityEnum::PASSWORD_CHANGE->value.': '.$user->name,
+            subject: $user,
+            event: ProfileActivityEnum::PASSWORD_CHANGE->name,
+        );
 
         return back()->with('success', 'Password changed successfully.');
+    }
+
+    /** The signed-in user's own activity. The user is fixed here, never taken from the request. */
+    public function activity(ActivityLogFilterRequest $request, ActivityLogReportService $report)
+    {
+        $filters = $report->filters($request->validated());
+
+        if ($request->ajax()) {
+            return $report->dataTable($filters, $request->user()->id);
+        }
+
+        return view('shared.profile.activity', [
+            'filters' => $filters,
+            'options' => $report->options($request->user()->id),
+        ]);
+    }
+
+    public function activityExport(ActivityLogFilterRequest $request, string $format, ActivityLogReportService $report, ActivityLogExportService $exporter): Response
+    {
+        $filters = $report->filters($request->validated());
+
+        return $exporter->download($format, $report->query($filters, $request->user()->id), $filters);
     }
 
     /** @return array<int, array{company: Company, role: ?Role, permissions_by_module: array<string, list<string>>, branches: list<string>}> */

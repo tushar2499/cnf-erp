@@ -2,18 +2,23 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\LcBillStatementActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCustomer;
 use App\Models\NasTrading\NasTradingCustomerBill;
 use App\Models\NasTrading\NasTradingLc;
 use App\Models\NasTrading\NasTradingLcBillStatement;
 use App\Models\NasTrading\NasTradingLcBillStatementItem;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class LcBillStatementController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
 
@@ -74,6 +79,7 @@ class LcBillStatementController extends Controller
                 ]);
             }
 
+            $this->logActivity($statement, LcBillStatementActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($statement)]);
         });
 
         return response()->json(['message' => 'LC Bill Statement created successfully.', 'redirect' => route('nas-trading.lc-bill-statements.index')]);
@@ -114,6 +120,8 @@ class LcBillStatementController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $lcBillStatement) {
+            $before = $this->activitySnapshot($lcBillStatement);
+
             $lcBillStatement->update([
                 'customer_id' => $request->customer_id,
                 'bill_date'   => $request->bill_date,
@@ -132,6 +140,7 @@ class LcBillStatementController extends Controller
                 ]);
             }
 
+            $this->logActivity($lcBillStatement, LcBillStatementActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($lcBillStatement)));
         });
 
         return response()->json(['message' => 'LC Bill Statement updated successfully.', 'redirect' => route('nas-trading.lc-bill-statements.show', $lcBillStatement->id)]);
@@ -139,7 +148,11 @@ class LcBillStatementController extends Controller
 
     public function confirm(NasTradingLcBillStatement $lcBillStatement)
     {
+        $original = $lcBillStatement->getRawOriginal();
+
         $lcBillStatement->update(['status' => 'Confirmed']);
+
+        $this->logActivity($lcBillStatement, LcBillStatementActivityEnum::CONFIRM, $this->activityLogService->changes($lcBillStatement, $original));
 
         return response()->json(['message' => 'Statement confirmed successfully.']);
     }
@@ -151,8 +164,12 @@ class LcBillStatementController extends Controller
             return response()->json(['message' => 'Only Draft statements can be deleted.'], 422);
         }
 
-        $lcBillStatement->items()->delete();
-        $lcBillStatement->delete();
+        DB::transaction(function () use ($lcBillStatement) {
+            $this->logActivity($lcBillStatement, LcBillStatementActivityEnum::DELETE, ['old' => $this->activitySnapshot($lcBillStatement)]);
+
+            $lcBillStatement->items()->delete();
+            $lcBillStatement->delete();
+        });
 
         return response()->json(['message' => 'Statement deleted.']);
     }
@@ -263,6 +280,34 @@ class LcBillStatementController extends Controller
                 'lc_retirement_date'    => $l->lc_retirement_date?->format('d-M-Y'),
                 'bill_options'          => $billOptions->get($l->id, []),
             ])
+        );
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasTradingLcBillStatement $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->with('lc')->get(), ['serial_number' => '', 'lc.lc_no_system' => 'LC', 'bill_no' => 'bill']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasTradingLcBillStatement $document, LcBillStatementActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_LC_BILL_STATEMENT,
+            description: $event->value.': '.$document->bill_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
         );
     }
 }

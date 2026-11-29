@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +29,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  */
 class CtgJobExpenseImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const CHUNK_SIZE = 200;
 
     private const BRANCH_ID = 6;
@@ -159,7 +163,7 @@ class CtgJobExpenseImportController extends Controller
         // Step 2 – sheet 2 heads (after expenses so duplicates created in step 1 are detected)
         $headStats = $this->importExpenseHeads($lookups, $headNames);
 
-        return response()->json([
+        $response = [
             'message'            => "{$persistStats['inserted']} expense(s) imported successfully.",
             'inserted_expenses'  => $persistStats['inserted'],
             'inserted_items'     => $persistStats['inserted_items'],
@@ -171,7 +175,11 @@ class CtgJobExpenseImportController extends Controller
             'new_employees'      => $entityStats['new_employees'],
             'inserted_heads'     => $headStats['inserted'],
             'skipped_heads'      => $headStats['skipped'],
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB_EXPENSE, 'job expenses (Chittagong)', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     // ─── Spreadsheet loading ─────────────────────────────────────────────────

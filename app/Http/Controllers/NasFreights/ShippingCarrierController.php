@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ShippingCarrierActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\ShippingCarrier\DestroyShippingCarrierRequest;
 use App\Http\Requests\NasFreights\ShippingCarrier\IndexShippingCarrierRequest;
 use App\Http\Requests\NasFreights\ShippingCarrier\StoreShippingCarrierRequest;
 use App\Http\Requests\NasFreights\ShippingCarrier\UpdateShippingCarrierRequest;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ShippingCarrierController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexShippingCarrierRequest $request)
     {
         if ($request->ajax()) {
@@ -43,30 +49,58 @@ class ShippingCarrierController extends Controller
 
     public function store(StoreShippingCarrierRequest $request)
     {
-        NasFreightsShippingCarrier::create([
+        $shippingCarrier = NasFreightsShippingCarrier::create([
             'carrier_code' => NasFreightsShippingCarrier::generateCode(),
             'name'         => $request->name,
             'scac_code'    => $request->scac_code ? strtoupper($request->scac_code) : null,
             'is_active'    => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_SHIPPING_CARRIER,
+            description: ShippingCarrierActivityEnum::CREATE->value.': '.$shippingCarrier->name,
+            subject: $shippingCarrier,
+            additionalProperties: ['attributes' => $this->activityLogService->values($shippingCarrier)],
+            event: ShippingCarrierActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Shipping carrier created.']);
     }
 
     public function update(UpdateShippingCarrierRequest $request, NasFreightsShippingCarrier $shippingCarrier)
     {
+        $original = $shippingCarrier->getRawOriginal();
+
         $shippingCarrier->update([
             'name'      => $request->name,
             'scac_code' => $request->scac_code ? strtoupper($request->scac_code) : null,
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_SHIPPING_CARRIER,
+            description: ShippingCarrierActivityEnum::UPDATE->value.': '.$shippingCarrier->name,
+            subject: $shippingCarrier,
+            additionalProperties: $this->activityLogService->changes($shippingCarrier, $original),
+            event: ShippingCarrierActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Shipping carrier updated.']);
     }
 
     public function destroy(DestroyShippingCarrierRequest $request, NasFreightsShippingCarrier $shippingCarrier)
     {
-        $shippingCarrier->delete();
+        DB::transaction(function () use ($shippingCarrier) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_SHIPPING_CARRIER,
+                description: ShippingCarrierActivityEnum::DELETE->value.': '.$shippingCarrier->name,
+                subject: $shippingCarrier,
+                additionalProperties: ['old' => $this->activityLogService->values($shippingCarrier)],
+                event: ShippingCarrierActivityEnum::DELETE->name,
+            );
+
+            $shippingCarrier->delete();
+        });
 
         return response()->json(['message' => 'Shipping carrier deleted.']);
     }

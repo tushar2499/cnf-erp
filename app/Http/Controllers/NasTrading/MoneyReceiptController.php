@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\MoneyReceiptActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCustomer;
 use App\Models\NasTrading\NasTradingCustomerBill;
 use App\Models\NasTrading\NasTradingMoneyReceipt;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class MoneyReceiptController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -47,7 +52,7 @@ class MoneyReceiptController extends Controller
         DB::transaction(function () use ($request) {
             $bill = NasTradingCustomerBill::findOrFail($request->bill_id);
 
-            NasTradingMoneyReceipt::create([
+            $receipt = NasTradingMoneyReceipt::create([
                 'receipt_no'      => NasTradingMoneyReceipt::generateReceiptNo(),
                 'receipt_date'    => $request->receipt_date,
                 'customer_id'     => $request->customer_id,
@@ -63,6 +68,14 @@ class MoneyReceiptController extends Controller
             ]);
 
             $bill->update(['status' => 'Paid']);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_MONEY_RECEIPT,
+                description: MoneyReceiptActivityEnum::CREATE->value.': '.$receipt->receipt_no,
+                subject: $receipt,
+                additionalProperties: ['attributes' => $this->activityLogService->values($receipt) + ['bill_status' => 'Paid']],
+                event: MoneyReceiptActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Money receipt created. Bill marked as Paid.', 'redirect' => route('nas-trading.money-receipts.index')]);

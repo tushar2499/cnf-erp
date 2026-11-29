@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BillItemDescriptionActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\BillItemDescription\DestroyBillItemDescriptionRequest;
 use App\Http\Requests\NasFreights\BillItemDescription\IndexBillItemDescriptionRequest;
 use App\Http\Requests\NasFreights\BillItemDescription\StoreBillItemDescriptionRequest;
 use App\Http\Requests\NasFreights\BillItemDescription\UpdateBillItemDescriptionRequest;
 use App\Models\NasFreights\NasFreightsBillItemDescription;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BillItemDescriptionController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexBillItemDescriptionRequest $request)
     {
         if ($request->ajax()) {
@@ -41,29 +47,57 @@ class BillItemDescriptionController extends Controller
 
     public function store(StoreBillItemDescriptionRequest $request)
     {
-        NasFreightsBillItemDescription::create([
+        $billItemDescription = NasFreightsBillItemDescription::create([
             'name'       => trim($request->name),
             'sort_order' => $request->sort_order ?? 0,
             'is_active'  => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BILL_ITEM_DESCRIPTION,
+            description: BillItemDescriptionActivityEnum::CREATE->value.': '.$billItemDescription->name,
+            subject: $billItemDescription,
+            additionalProperties: ['attributes' => $this->activityLogService->values($billItemDescription)],
+            event: BillItemDescriptionActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Bill item description created.']);
     }
 
     public function update(UpdateBillItemDescriptionRequest $request, NasFreightsBillItemDescription $billItemDescription)
     {
+        $original = $billItemDescription->getRawOriginal();
+
         $billItemDescription->update([
             'name'       => trim($request->name),
             'sort_order' => $request->sort_order ?? 0,
             'is_active'  => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BILL_ITEM_DESCRIPTION,
+            description: BillItemDescriptionActivityEnum::UPDATE->value.': '.$billItemDescription->name,
+            subject: $billItemDescription,
+            additionalProperties: $this->activityLogService->changes($billItemDescription, $original),
+            event: BillItemDescriptionActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Bill item description updated.']);
     }
 
     public function destroy(DestroyBillItemDescriptionRequest $request, NasFreightsBillItemDescription $billItemDescription)
     {
-        $billItemDescription->delete();
+        DB::transaction(function () use ($billItemDescription) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_BILL_ITEM_DESCRIPTION,
+                description: BillItemDescriptionActivityEnum::DELETE->value.': '.$billItemDescription->name,
+                subject: $billItemDescription,
+                additionalProperties: ['old' => $this->activityLogService->values($billItemDescription)],
+                event: BillItemDescriptionActivityEnum::DELETE->name,
+            );
+
+            $billItemDescription->delete();
+        });
 
         return response()->json(['message' => 'Bill item description deleted.']);
     }

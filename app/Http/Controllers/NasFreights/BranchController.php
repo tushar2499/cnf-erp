@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BranchActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Branch\DestroyBranchRequest;
 use App\Http\Requests\NasFreights\Branch\IndexBranchRequest;
 use App\Http\Requests\NasFreights\Branch\StoreBranchRequest;
 use App\Http\Requests\NasFreights\Branch\UpdateBranchRequest;
 use App\Models\NasFreights\NasFreightsBranch;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BranchController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexBranchRequest $request)
     {
         if ($request->ajax()) {
@@ -43,7 +49,7 @@ class BranchController extends Controller
 
     public function store(StoreBranchRequest $request)
     {
-        NasFreightsBranch::create([
+        $branch = NasFreightsBranch::create([
             'name'      => $request->name,
             'code'      => $request->code ? strtoupper($request->code) : null,
             'address'   => $request->address,
@@ -51,11 +57,21 @@ class BranchController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BRANCH,
+            description: BranchActivityEnum::CREATE->value.': '.$branch->name,
+            subject: $branch,
+            additionalProperties: ['attributes' => $this->activityLogService->values($branch)],
+            event: BranchActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Branch created successfully.']);
     }
 
     public function update(UpdateBranchRequest $request, NasFreightsBranch $branch)
     {
+        $original = $branch->getRawOriginal();
+
         $branch->update([
             'name'      => $request->name,
             'code'      => $request->code ? strtoupper($request->code) : null,
@@ -64,12 +80,30 @@ class BranchController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BRANCH,
+            description: BranchActivityEnum::UPDATE->value.': '.$branch->name,
+            subject: $branch,
+            additionalProperties: $this->activityLogService->changes($branch, $original),
+            event: BranchActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Branch updated successfully.']);
     }
 
     public function destroy(DestroyBranchRequest $request, NasFreightsBranch $branch)
     {
-        $branch->delete();
+        DB::transaction(function () use ($branch) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_BRANCH,
+                description: BranchActivityEnum::DELETE->value.': '.$branch->name,
+                subject: $branch,
+                additionalProperties: ['old' => $this->activityLogService->values($branch)],
+                event: BranchActivityEnum::DELETE->name,
+            );
+
+            $branch->delete();
+        });
 
         return response()->json(['message' => 'Branch deleted.']);
     }

@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\OverseasAgentActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\OverseasAgent\DestroyOverseasAgentRequest;
 use App\Http\Requests\NasFreights\OverseasAgent\IndexOverseasAgentRequest;
 use App\Http\Requests\NasFreights\OverseasAgent\StoreOverseasAgentRequest;
 use App\Http\Requests\NasFreights\OverseasAgent\UpdateOverseasAgentRequest;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class OverseasAgentController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexOverseasAgentRequest $request)
     {
         if ($request->ajax()) {
@@ -52,7 +58,7 @@ class OverseasAgentController extends Controller
 
     public function store(StoreOverseasAgentRequest $request)
     {
-        NasFreightsOverseasAgent::create([
+        $overseasAgent = NasFreightsOverseasAgent::create([
             'agent_code'     => NasFreightsOverseasAgent::generateCode(),
             'name'           => $request->name,
             'country'        => $request->country,
@@ -68,11 +74,21 @@ class OverseasAgentController extends Controller
             'is_active'      => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_OVERSEAS_AGENT,
+            description: OverseasAgentActivityEnum::CREATE->value.': '.$overseasAgent->name,
+            subject: $overseasAgent,
+            additionalProperties: ['attributes' => $this->activityLogService->values($overseasAgent)],
+            event: OverseasAgentActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Overseas agent created.']);
     }
 
     public function update(UpdateOverseasAgentRequest $request, NasFreightsOverseasAgent $overseasAgent)
     {
+        $original = $overseasAgent->getRawOriginal();
+
         $overseasAgent->update([
             'name'           => $request->name,
             'country'        => $request->country,
@@ -88,12 +104,30 @@ class OverseasAgentController extends Controller
             'is_active'      => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_OVERSEAS_AGENT,
+            description: OverseasAgentActivityEnum::UPDATE->value.': '.$overseasAgent->name,
+            subject: $overseasAgent,
+            additionalProperties: $this->activityLogService->changes($overseasAgent, $original),
+            event: OverseasAgentActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Overseas agent updated.']);
     }
 
     public function destroy(DestroyOverseasAgentRequest $request, NasFreightsOverseasAgent $overseasAgent)
     {
-        $overseasAgent->delete();
+        DB::transaction(function () use ($overseasAgent) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_OVERSEAS_AGENT,
+                description: OverseasAgentActivityEnum::DELETE->value.': '.$overseasAgent->name,
+                subject: $overseasAgent,
+                additionalProperties: ['old' => $this->activityLogService->values($overseasAgent)],
+                event: OverseasAgentActivityEnum::DELETE->name,
+            );
+
+            $overseasAgent->delete();
+        });
 
         return response()->json(['message' => 'Overseas agent deleted.']);
     }

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +13,8 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class CustomerImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function preview(Request $request): JsonResponse
     {
         $request->validate(
@@ -164,10 +168,14 @@ class CustomerImportController extends Controller
 
         $inserted = $this->persistRows($parsed);
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} customer(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_CUSTOMER, 'customers', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     private function importFromRows(Request $request): JsonResponse
@@ -190,10 +198,14 @@ class CustomerImportController extends Controller
 
         $inserted = $this->persistRows($request->rows);
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} customer(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_CUSTOMER, 'customers', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     private function persistRows(array $rows): int

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
+use App\Services\ActivityLogService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +37,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  */
 class CtgJobImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const SHEET_NAME = 'JOB INFO';
 
     private const CTG_BRANCH_ID = 6;
@@ -205,7 +209,7 @@ class CtgJobImportController extends Controller
 
         $stats = $this->persistRows($pending, $lookups);
 
-        return response()->json([
+        $response = [
             'message' => $stats['inserted'] === 0
                 ? 'No new jobs to import. All records already exist.'
                 : "{$stats['inserted']} job(s) imported successfully.",
@@ -216,7 +220,11 @@ class CtgJobImportController extends Controller
             'unlinked_partials' => $stats['unlinked_partials'],
             'new_ports'         => $stats['new_ports'],
             'new_job_types'     => $stats['new_job_types'],
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB, 'jobs (Chittagong)', $response, 'chevron-lines');
+
+        return response()->json($response);
     }
 
     // ─── Spreadsheet loading ─────────────────────────────────────────────────

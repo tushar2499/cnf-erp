@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\PaymentOrderActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\SupplierBill\ConfirmSupplierBillRequest;
 use App\Http\Requests\NasFreights\SupplierBill\CreateSupplierBillRequest;
@@ -18,6 +20,7 @@ use App\Models\NasFreights\NasFreightsBookingItem;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierBillItem;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,6 +29,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class SupplierBillController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexSupplierBillRequest $request)
     {
         if ($request->ajax()) {
@@ -173,6 +178,8 @@ class SupplierBillController extends Controller
                     'notes'            => $item['notes'] ?? null,
                 ]);
             }
+
+            $this->logActivity($bill, PaymentOrderActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
         });
 
         return response()->json(['message' => 'Payment order created successfully.', 'redirect' => route('nas-freights.supplier-bills.index')]);
@@ -207,6 +214,8 @@ class SupplierBillController extends Controller
     {
 
         DB::transaction(function () use ($request, $supplierBill) {
+            $before = $this->activitySnapshot($supplierBill);
+
             $total = collect($request->items)->sum('line_amount');
 
             $supplierBill->update([
@@ -245,6 +254,8 @@ class SupplierBillController extends Controller
                     'notes'            => $item['notes'] ?? null,
                 ]);
             }
+
+            $this->logActivity($supplierBill, PaymentOrderActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($supplierBill)));
         });
 
         return response()->json(['message' => 'Payment order updated successfully.', 'redirect' => route('nas-freights.supplier-bills.index')]);
@@ -252,15 +263,23 @@ class SupplierBillController extends Controller
 
     public function confirm(ConfirmSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
+        $original = $supplierBill->getRawOriginal();
+
         $supplierBill->update(['status' => 'Approved']);
+
+        $this->logActivity($supplierBill, PaymentOrderActivityEnum::CONFIRM, $this->activityLogService->changes($supplierBill, $original));
 
         return response()->json(['message' => 'Payment order confirmed successfully.']);
     }
 
     public function destroy(DestroySupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
-        $supplierBill->items()->delete();
-        $supplierBill->delete();
+        DB::transaction(function () use ($supplierBill) {
+            $this->logActivity($supplierBill, PaymentOrderActivityEnum::DELETE, ['old' => $this->activitySnapshot($supplierBill)]);
+
+            $supplierBill->items()->delete();
+            $supplierBill->delete();
+        });
 
         return response()->json(['message' => 'Payment order deleted.']);
     }
@@ -275,6 +294,34 @@ class SupplierBillController extends Controller
                 ->where(fn ($q) => $q->where('company_name', 'like', "%{$term}%")->orWhere('code', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'code', 'company_name'])
                 ->map(fn ($s) => ['id' => $s->id, 'text' => $s->code.' | '.$s->company_name, 'name' => $s->company_name])
+        );
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsSupplierBill $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_name' => '', 'location' => '', 'd_qty' => 'qty', 'price' => 'price', 'line_amount' => 'amount']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsSupplierBill $document, PaymentOrderActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_SUPPLIER_BILL,
+            description: $event->value.': '.$document->pay_order_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
         );
     }
 }

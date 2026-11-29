@@ -12,6 +12,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class DhkJobImportTest extends TestCase
@@ -26,6 +27,10 @@ class DhkJobImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
 
         $this->createSchema();
         $this->seedBranches();
@@ -134,6 +139,17 @@ class DhkJobImportTest extends TestCase
         (new Xlsx($spreadsheet))->save($path);
 
         return new UploadedFile($path, 'DHK JOB INFO.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+    }
+
+    public function test_import_is_written_once_to_the_activity_log(): void
+    {
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => $this->makeXlsx([$this->makeRow()])])->assertOk();
+
+        $this->assertSame(1, Activity::count(), 'One entry per run, never one per row.');
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['chevron_job', 'IMPORT', 'Imported: jobs (Dhaka)'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame(1, $activity->properties['attributes']['inserted']);
+        $this->assertNotEmpty($activity->properties['attributes']['file']);
     }
 
     public function test_preview_lists_rows_and_marks_existing_jobs(): void

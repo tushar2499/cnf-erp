@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BookingExpenseActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightBookingExpense\CreateFreightBookingExpenseRequest;
 use App\Http\Requests\NasFreights\FreightBookingExpense\DestroyFreightBookingExpenseRequest;
@@ -16,11 +18,14 @@ use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightBookingExpense;
 use App\Models\NasFreights\NasFreightsFreightBookingExpenseItem;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightBookingExpenseController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private function bookingType(): string
     {
         return str_contains(request()->path(), 'export-expenses') ? 'export' : 'import';
@@ -165,6 +170,8 @@ class FreightBookingExpenseController extends Controller
                     'note'                       => $row['note'] ?? null,
                 ]);
             }
+
+            $this->logActivity($expense, BookingExpenseActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($expense)]);
         });
 
         return redirect()->route($routePrefix.'.index')
@@ -211,6 +218,8 @@ class FreightBookingExpenseController extends Controller
         $routePrefix = $this->routePrefix();
 
         DB::transaction(function () use ($request, $freightBookingExpense) {
+            $before = $this->activitySnapshot($freightBookingExpense);
+
             $totalExpense = collect($request->rows)->sum('expense_amount');
             $totalApproved = collect($request->rows)->sum('approved_amount');
 
@@ -241,6 +250,8 @@ class FreightBookingExpenseController extends Controller
                     'note'                       => $row['note'] ?? null,
                 ]);
             }
+
+            $this->logActivity($freightBookingExpense, BookingExpenseActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($freightBookingExpense)));
         });
 
         return redirect()->route($routePrefix.'.show', $freightBookingExpense->id)
@@ -249,7 +260,11 @@ class FreightBookingExpenseController extends Controller
 
     public function destroy(DestroyFreightBookingExpenseRequest $request, NasFreightsFreightBookingExpense $freightBookingExpense)
     {
-        $freightBookingExpense->delete();
+        DB::transaction(function () use ($freightBookingExpense) {
+            $this->logActivity($freightBookingExpense, BookingExpenseActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightBookingExpense)]);
+
+            $freightBookingExpense->delete();
+        });
 
         return response()->json(['message' => 'Freight booking expense '.$freightBookingExpense->expense_no.' deleted.']);
     }
@@ -286,5 +301,33 @@ class FreightBookingExpenseController extends Controller
         }
 
         return response()->json($results);
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsFreightBookingExpense $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->with('expenseHead')->get(), ['expenseHead.name' => '', 'receiptable' => 'receiptable', 'expense_amount' => 'expense', 'approved_amount' => 'approved']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsFreightBookingExpense $document, BookingExpenseActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BOOKING_EXPENSE,
+            description: $event->value.': '.$document->expense_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

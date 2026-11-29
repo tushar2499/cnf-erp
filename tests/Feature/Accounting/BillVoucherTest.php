@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Spatie\Activitylog\Models\Activity;
 
 class BillVoucherTest extends AccountingTestCase
 {
@@ -90,6 +91,19 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertEquals([0, 25000, 0, 12930], array_column($response->json('lines'), 'credit'));
         $this->assertSame(0, AccVoucher::count());
         $this->assertSame($ledgers, AccAccount::count());
+    }
+
+    public function test_posting_from_the_screen_is_written_to_the_activity_log(): void
+    {
+        $this->postVoucher($this->bill([20000]))->assertOk();
+
+        $activity = Activity::query()->where('log_name', 'voucher')->orderByDesc('id')->firstOrFail();
+        $voucher = AccVoucher::findOrFail($activity->subject_id);
+        $this->assertSame('POST', $activity->event);
+        $this->assertSame("Posted voucher: {$voucher->voucher_no}", $activity->description);
+        $this->assertSame('BIL000001', $activity->properties['attributes']['source_document']);
+        $this->assertSame((int) $voucher->company_id, (int) $activity->company_id);
+        $this->assertSame(auth()->id(), (int) $activity->causer_id);
     }
 
     public function test_posting_creates_a_journal_voucher_from_the_bill(): void

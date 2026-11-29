@@ -19,6 +19,13 @@ class EmployeeImportTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAsImportUser();
+    }
+
     protected function makeXlsx(array $rows): UploadedFile
     {
         $spreadsheet = new Spreadsheet;

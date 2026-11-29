@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronEmployee;
 use App\Models\Designation;
@@ -9,10 +10,13 @@ use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasTrading\NasTradingDepartment;
 use App\Models\NasTrading\NasTradingEmployee;
 use App\Models\NasTrading\NasTradingExpenseHead;
+use App\Services\ActivityLogService;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class ImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const SKIP_CODES = ['OT', 'NF', '-'];
 
     private function parseEmployees(): array
@@ -170,6 +174,11 @@ class ImportController extends Controller
             ])->save();
             $expCount++;
         }
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_TRADING_EMPLOYEE, 'employees and expense heads', [
+            'departments_new' => $deptCount, 'employees' => $empCount, 'nas_freights_new' => $freightsCount,
+            'chevron_new'     => $chevronCount, 'expense_heads' => $expCount,
+        ]);
 
         return response()->json([
             'message' => "Import complete. Departments: {$deptCount} new. "

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ItemActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Item\DestroyItemRequest;
 use App\Http\Requests\Chevron\Item\IndexItemRequest;
@@ -11,6 +13,7 @@ use App\Http\Requests\Chevron\Item\ShowItemRequest;
 use App\Http\Requests\Chevron\Item\StoreItemRequest;
 use App\Http\Requests\Chevron\Item\UpdateItemRequest;
 use App\Models\Chevron\ChevronItem;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -18,6 +21,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class ItemController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexItemRequest $request)
     {
 
@@ -74,7 +79,7 @@ class ItemController extends Controller
         }
 
         DB::transaction(function () use ($request, $imagePath) {
-            ChevronItem::create([
+            $item = ChevronItem::create([
                 'item_code'          => ChevronItem::generateItemCode(),
                 'item_name'          => $request->item_name,
                 'supplier'           => $request->supplier,
@@ -87,6 +92,14 @@ class ItemController extends Controller
                 'availability_in_so' => $request->boolean('availability_in_so', true),
                 'image'              => $imagePath,
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_ITEM,
+                description: ItemActivityEnum::CREATE->value.': '.$item->item_code.' '.$item->item_name,
+                subject: $item,
+                additionalProperties: ['attributes' => $this->activityLogService->values($item)],
+                event: ItemActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Item created successfully.']);
@@ -105,6 +118,8 @@ class ItemController extends Controller
             $imagePath = $request->file('image')->store('chevron/items', 'public');
         }
 
+        $original = $item->getRawOriginal();
+
         $item->update([
             'item_code'          => strtoupper($request->item_code),
             'item_name'          => $request->item_name,
@@ -119,6 +134,14 @@ class ItemController extends Controller
             'image'              => $imagePath,
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_ITEM,
+            description: ItemActivityEnum::UPDATE->value.': '.$item->item_code.' '.$item->item_name,
+            subject: $item,
+            additionalProperties: $this->activityLogService->changes($item, $original),
+            event: ItemActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Item updated successfully.']);
     }
 
@@ -129,7 +152,17 @@ class ItemController extends Controller
             Storage::disk('public')->delete($item->image);
         }
 
-        $item->delete();
+        DB::transaction(function () use ($item) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_ITEM,
+                description: ItemActivityEnum::DELETE->value.': '.$item->item_code.' '.$item->item_name,
+                subject: $item,
+                additionalProperties: ['old' => $this->activityLogService->values($item)],
+                event: ItemActivityEnum::DELETE->name,
+            );
+
+            $item->delete();
+        });
 
         return response()->json(['message' => 'Item deleted.']);
     }
@@ -137,7 +170,7 @@ class ItemController extends Controller
     public function quickStore(QuickStoreItemRequest $request)
     {
         $item = DB::transaction(function () use ($request) {
-            return ChevronItem::create([
+            $item = ChevronItem::create([
                 'item_code'          => ChevronItem::generateItemCode(),
                 'item_name'          => $request->item_name,
                 'purchase_unit'      => $request->purchase_unit ?? '',
@@ -146,6 +179,16 @@ class ItemController extends Controller
                 'availability_in_po' => true,
                 'availability_in_so' => true,
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_ITEM,
+                description: ItemActivityEnum::CREATE->value.': '.$item->item_code.' '.$item->item_name,
+                subject: $item,
+                additionalProperties: ['attributes' => $this->activityLogService->values($item)],
+                event: ItemActivityEnum::CREATE->name,
+            );
+
+            return $item;
         });
 
         return response()->json([

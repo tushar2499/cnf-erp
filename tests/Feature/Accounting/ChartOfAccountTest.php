@@ -12,6 +12,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,8 @@ class ChartOfAccountTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->createActivityLogTable();
 
         Schema::create('users', function (Blueprint $table) {
             $table->id();
@@ -218,6 +221,11 @@ class ChartOfAccountTest extends TestCase
             ->assertJsonPath('updated', 0);
 
         $this->assertDatabaseHas('acc_accounts', ['code' => '0102040000', 'party_type' => 'customer']);
+
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['account', 'IMPORT', 'Imported: chart of accounts'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame('coa.xlsx', $activity->properties['attributes']['file']);
+        $this->assertSame(0, $activity->properties['attributes']['updated']);
     }
 
     public function test_store_child_inherits_type_and_validates_code(): void

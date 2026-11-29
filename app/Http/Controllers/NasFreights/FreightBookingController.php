@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BookingActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightImportBooking\CreateFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\DestroyFreightImportBookingRequest;
@@ -17,12 +19,15 @@ use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightBookingController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private function formData(): array
     {
         return [
@@ -95,6 +100,8 @@ class FreightBookingController extends Controller
                 'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             ]));
             $this->saveItems($freightBooking, $request->input('items', []));
+
+            $this->logActivity($freightBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($freightBooking)]);
         });
 
         return redirect()->route('nas-freights.freight-import-bookings.index')
@@ -140,9 +147,13 @@ class FreightBookingController extends Controller
     {
 
         DB::transaction(function () use ($request, $freightBooking) {
+            $before = $this->activitySnapshot($freightBooking);
+
             $freightBooking->update($this->prepareData($request));
             $freightBooking->items()->delete();
             $this->saveItems($freightBooking, $request->input('items', []));
+
+            $this->logActivity($freightBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($freightBooking)));
         });
 
         return back()->with('success', 'Freight Import Booking/Job '.$freightBooking->freight_booking_no.' updated.');
@@ -150,7 +161,11 @@ class FreightBookingController extends Controller
 
     public function destroy(DestroyFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
-        $freightBooking->delete();
+        DB::transaction(function () use ($freightBooking) {
+            $this->logActivity($freightBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightBooking)]);
+
+            $freightBooking->delete();
+        });
 
         return response()->json(['message' => 'Freight Import Booking/Job '.$freightBooking->freight_booking_no.' deleted.']);
     }
@@ -313,5 +328,33 @@ class FreightBookingController extends Controller
                 'special_handling'   => $item['special_handling'] ?? null,
             ]);
         }
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsFreightBooking $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsFreightBooking $document, BookingActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_IMPORT_BOOKING,
+            description: $event->value.': '.$document->freight_booking_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

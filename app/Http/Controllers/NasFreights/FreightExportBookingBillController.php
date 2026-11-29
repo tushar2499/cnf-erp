@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BillActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\CreateFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\DestroyFreightExportBookingBillRequest;
@@ -16,6 +18,7 @@ use App\Models\NasFreights\NasFreightsBillItemDescription;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBillItem;
+use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +27,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class FreightExportBookingBillController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexFreightExportBookingBillRequest $request)
     {
 
@@ -168,6 +173,8 @@ class FreightExportBookingBillController extends Controller
                 'total_amount'     => round($totalAmount, 2),
                 'total_bdt_amount' => round($totalBdt, 2),
             ]);
+
+            $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
         });
 
         return redirect()->route('nas-freights.freight-export-booking-bills.index')
@@ -224,6 +231,8 @@ class FreightExportBookingBillController extends Controller
         $prefixValues = $this->resolvePrefixValuesForUpdate($request);
 
         DB::transaction(function () use ($request, $bill, $exchangeRate, $newBookingId, $prefixValues) {
+            $before = $this->activitySnapshot($bill);
+
             $vatAmount = round((float) ($request->vat_amount ?? 0), 2);
             $vatAmountBdt = round($vatAmount * $exchangeRate, 2);
 
@@ -264,6 +273,8 @@ class FreightExportBookingBillController extends Controller
                 'total_bdt_amount'  => round($totalBdt, 2),
                 ...$prefixValues,
             ]);
+
+            $this->logActivity($bill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($bill)));
         });
 
         return redirect()->route('nas-freights.freight-export-booking-bills.index')
@@ -279,7 +290,11 @@ class FreightExportBookingBillController extends Controller
 
     public function destroy(DestroyFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
-        $freightExportBookingBill->delete();
+        DB::transaction(function () use ($freightExportBookingBill) {
+            $this->logActivity($freightExportBookingBill, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightExportBookingBill)]);
+
+            $freightExportBookingBill->delete();
+        });
 
         return response()->json(['message' => 'Bill deleted.']);
     }
@@ -389,5 +404,33 @@ class FreightExportBookingBillController extends Controller
             'id'   => $b->id,
             'text' => $b->export_booking_no.($b->customer ? ' — '.$b->customer->name : ''),
         ]));
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsFreightExportBookingBill $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['name' => '', 'amount' => 'amount', 'amount_bdt' => 'bdt']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsFreightExportBookingBill $document, BillActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_BILL,
+            description: $event->value.': '.$document->bill_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

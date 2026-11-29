@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\MoneyReceiptActivityEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\MoneyReceipt\CreateMoneyReceiptRequest;
@@ -18,6 +20,7 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Company;
+use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +29,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class MoneyReceiptController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexMoneyReceiptRequest $request)
     {
         if ($request->ajax()) {
@@ -173,6 +178,8 @@ class MoneyReceiptController extends Controller
 
                 $billIds = $moneyReceipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->unique()->sort()->values();
                 $bills = ChevronBill::whereIn('id', $billIds)->orderBy('id')->lockForUpdate()->get();
+
+                $this->logActivity($moneyReceipt, MoneyReceiptActivityEnum::DELETE, ['old' => $this->activitySnapshot($moneyReceipt)]);
 
                 $moneyReceipt->allocations()->delete();
                 $moneyReceipt->delete();
@@ -346,8 +353,10 @@ class MoneyReceiptController extends Controller
 
             // Plain reads start only after both locks, so they see all that was committed before them.
             $previousBillIds = [];
+            $before = null;
             if ($receipt) {
                 $this->guardEditable($receipt);
+                $before = $this->activitySnapshot($receipt);
                 $previousBillIds = $receipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->all();
             }
 
@@ -508,6 +517,10 @@ class MoneyReceiptController extends Controller
                 ChevronCustomer::refreshAdvanceBalance($affectedPartyId);
             }
 
+            $before === null
+                ? $this->logActivity($receipt, MoneyReceiptActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($receipt)])
+                : $this->logActivity($receipt, MoneyReceiptActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($receipt)));
+
             return $receipt;
         });
     }
@@ -593,6 +606,39 @@ class MoneyReceiptController extends Controller
         $this->guardBranch($receipt);
 
         return $receipt->load(['branch', 'items.account', 'allocations.bill', 'allocations.job']);
+    }
+
+    /**
+     * The saved receipt with its payments and allocations, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(ChevronMoneyReceipt $receipt): array
+    {
+        $receipt = $receipt->fresh(['items.account', 'allocations.bill', 'allocations.job']);
+
+        return $this->activityLogService->values($receipt) + [
+            'payments' => $receipt->items
+                ->map(fn ($item) => $item->payment_type.($item->account ? " ({$item->account->account_name})" : '').': '.number_format((float) $item->amount, 2))
+                ->implode('; '),
+            'allocations' => $receipt->allocations
+                ->map(fn ($row) => ($row->bill?->bill_no ?? $row->job?->job_no ?? 'Unassigned').': '.number_format((float) $row->amount, 2))
+                ->implode('; '),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(ChevronMoneyReceipt $document, MoneyReceiptActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_MONEY_RECEIPT,
+            description: $event->value.': '.$document->receipt_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 
     private function guardBranch(ChevronMoneyReceipt $receipt): void

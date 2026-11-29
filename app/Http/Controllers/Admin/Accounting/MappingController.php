@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin\Accounting;
 
+use App\Enums\Activity\AccountMappingActivityEnum;
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Accounting\Mapping\DestroyMappingRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\FundLedgerOptionsRequest;
@@ -12,35 +14,51 @@ use App\Http\Requests\Admin\Accounting\Mapping\StoreMappingRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\UpdateMappingRequest;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use App\Observers\ChevronCustomerObserver;
+use App\Services\Accounting\JobCostLedgerService;
 use App\Services\Accounting\MappingPageData;
 use App\Services\Accounting\PartyHeadSaver;
 use App\Services\Accounting\PartyLedgerService;
 use App\Services\Accounting\Sources\MatchOptions;
 use App\Services\Accounting\Sources\SourceRegistry;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class MappingController extends Controller
 {
-    public function __construct(private SourceRegistry $registry) {}
+    public function __construct(private SourceRegistry $registry, private ActivityLogService $activityLogService) {}
 
     public function index(IndexMappingRequest $request, MappingPageData $pageData): View
     {
         return view('admin.accounting.mappings.index', $pageData->toArray());
     }
 
-    public function savePartyHeads(SavePartyHeadsRequest $request, PartyHeadSaver $saver): JsonResponse
+    public function savePartyHeads(SavePartyHeadsRequest $request, PartyHeadSaver $saver, JobCostLedgerService $jobCostLedgers): JsonResponse
     {
         $partyType = $request->partyType();
         $company = $this->partyCompany((string) $request->validated('company'), $partyType);
+        $before = $this->headSnapshot($company, $partyType, $jobCostLedgers);
 
         $message = $saver->save($company, $partyType, $request->validated('heads'), $request->user()->id);
+
+        $properties = $this->activityLogService->difference($before, $this->headSnapshot($company, $partyType, $jobCostLedgers));
+        $properties['attributes']['result'] = $message;
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
+            description: AccountMappingActivityEnum::LEDGER_HEADS->value.': '.$company->name.' ('.$partyType.')',
+            additionalProperties: $properties,
+            event: AccountMappingActivityEnum::LEDGER_HEADS->name,
+            companyId: $company->id,
+        );
 
         return response()->json(['message' => $message]);
     }
@@ -66,6 +84,7 @@ class MappingController extends Controller
     {
         $company = $this->partyCompany(ChevronCustomerObserver::COMPANY_SLUG, AccPartyControlHead::TYPE_FUND);
         $accountId = $request->validated('account_id');
+        $before = $this->fundLedgerLabel($company, $fund);
 
         if ($accountId) {
             $ledger = $partyLedgers->linkExisting($company, $fund, AccAccount::findOrFail($accountId));
@@ -73,6 +92,18 @@ class MappingController extends Controller
             $partyLedgers->headForFund($company, $fund);
             $ledger = $partyLedgers->ensureFund($company, $fund);
         }
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
+            description: AccountMappingActivityEnum::FUND_LEDGER->value.': '.$fund->account_name,
+            subject: $fund,
+            additionalProperties: $this->activityLogService->difference(
+                array_filter(['ledger' => $before]),
+                ['ledger' => $ledger->code.' '.$ledger->name],
+            ),
+            event: AccountMappingActivityEnum::FUND_LEDGER->name,
+            companyId: $company->id,
+        );
 
         return response()->json(['message' => "Ledger {$ledger->code} is now the ledger of {$fund->account_name}."]);
     }
@@ -104,10 +135,12 @@ class MappingController extends Controller
     {
         $data = $this->validatedRule($request->validated());
 
-        AccTransactionMapping::create($data + [
+        $mapping = AccTransactionMapping::create($data + [
             'is_active'  => $request->boolean('is_active', true),
             'created_by' => $request->user()->id,
         ]);
+
+        $this->logRule($mapping, AccountMappingActivityEnum::CREATE, ['attributes' => $this->ruleSnapshot($mapping)]);
 
         return response()->json(['message' => 'Mapping saved.']);
     }
@@ -116,16 +149,86 @@ class MappingController extends Controller
     {
         $data = $this->validatedRule($request->validated(), $mapping->id);
 
+        $before = $this->ruleSnapshot($mapping);
+
         $mapping->update($data + ['is_active' => $request->boolean('is_active', true)]);
+
+        $this->logRule($mapping, AccountMappingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->ruleSnapshot($mapping->fresh())));
 
         return response()->json(['message' => 'Mapping updated.']);
     }
 
     public function destroy(DestroyMappingRequest $request, AccTransactionMapping $mapping): JsonResponse
     {
-        $mapping->delete();
+        DB::transaction(function () use ($mapping) {
+            $this->logRule($mapping, AccountMappingActivityEnum::DELETE, ['old' => $this->ruleSnapshot($mapping)]);
+
+            $mapping->delete();
+        });
 
         return response()->json(['message' => 'Mapping deleted.']);
+    }
+
+    /**
+     * A posting rule in words, for the activity log.
+     *
+     * @return array<string, ?string>
+     */
+    private function ruleSnapshot(AccTransactionMapping $mapping): array
+    {
+        $source = $this->registry->has($mapping->source_type) ? $this->registry->get($mapping->source_type) : null;
+        $head = fn (?AccAccount $account, ?string $headType) => trim(($account?->code).' '.($account?->name)).($headType ? " (per {$headType})" : '');
+
+        return [
+            'document'    => $source?->label() ?? $mapping->source_type,
+            'amount_part' => $source?->components()[$mapping->component]['label'] ?? $mapping->component,
+            'match_value' => $mapping->match_key ?: null,
+            'debit_head'  => $head($mapping->debitAccount, $mapping->debit_head_type),
+            'credit_head' => $head($mapping->creditAccount, $mapping->credit_head_type),
+            'active'      => $mapping->is_active ? 'Yes' : 'No',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logRule(AccTransactionMapping $mapping, AccountMappingActivityEnum $event, array $properties): void
+    {
+        $rule = $this->ruleSnapshot($mapping);
+        $slug = $this->registry->has($mapping->source_type) ? $this->registry->get($mapping->source_type)->companySlug() : null;
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
+            description: $event->value.': '.$rule['document'].' / '.$rule['amount_part'],
+            subject: $mapping,
+            additionalProperties: $properties,
+            event: $event->name,
+            companyId: $slug ? Company::where('slug', $slug)->value('id') : null,
+        );
+    }
+
+    /**
+     * @return array<string, string> role => "code name"
+     */
+    private function headSnapshot(Company $company, string $partyType, JobCostLedgerService $jobCostLedgers): array
+    {
+        // The job cost card stores ledgers; the other cards store a group per role.
+        if ($partyType === AccPartyControlHead::TYPE_JOB_COST) {
+            return $jobCostLedgers->savedLedgers($company->slug)->map(fn (AccAccount $a) => "{$a->code} {$a->name}")->all();
+        }
+
+        return AccPartyControlHead::with('group')->where('company_id', $company->id)->where('party_type', $partyType)->orderBy('id')->get()
+            ->mapWithKeys(fn (AccPartyControlHead $head) => [$head->role => "{$head->group?->code} {$head->group?->name}"])
+            ->all();
+    }
+
+    private function fundLedgerLabel(Company $company, ChevronAccount $fund): ?string
+    {
+        $account = AccPartyLedger::with('account')
+            ->where(['company_id' => $company->id, 'party_type' => AccPartyControlHead::TYPE_FUND, 'party_id' => $fund->id])
+            ->first()?->account;
+
+        return $account ? "{$account->code} {$account->name}" : null;
     }
 
     /**

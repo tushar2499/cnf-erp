@@ -26,6 +26,8 @@ class ExpenseHeadApplicabilityTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         Schema::create('employees', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -85,7 +87,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
     {
         $category = $this->category(['name' => 'JOB CATEGORY', 'is_bill' => false, 'is_job' => true]);
 
-        (new ExpenseHeadController)->store($this->storeRequest([
+        app(ExpenseHeadController::class)->store($this->storeRequest([
             'name'                => 'Job Head',
             'expense_category_id' => $category->id,
             'type'                => 'External',
@@ -105,7 +107,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
     {
         $category = $this->category(['name' => 'BILL CATEGORY', 'is_bill' => true, 'is_job' => false]);
 
-        (new ExpenseHeadController)->store($this->storeRequest([
+        app(ExpenseHeadController::class)->store($this->storeRequest([
             'name'                => 'Bill Head',
             'expense_category_id' => $category->id,
             'type'                => 'External',
@@ -125,7 +127,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
     {
         $category = $this->category(['name' => 'BOTH CATEGORY', 'is_bill' => true, 'is_job' => true]);
 
-        (new ExpenseHeadController)->store($this->storeRequest([
+        app(ExpenseHeadController::class)->store($this->storeRequest([
             'name'                => 'Shared Head',
             'expense_category_id' => $category->id,
             'type'                => 'Internal',
@@ -147,7 +149,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
 
         $this->expectException(ValidationException::class);
 
-        (new ExpenseHeadController)->store($this->storeRequest([
+        app(ExpenseHeadController::class)->store($this->storeRequest([
             'name'                => 'Invalid Head',
             'expense_category_id' => $category->id,
             'type'                => 'External',
@@ -180,7 +182,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
             'is_active'           => true,
         ]);
 
-        $view = (new BillController)->create(CreateBillRequest::create('/chevron/cnf/bills/create', 'GET'));
+        $view = app(BillController::class)->create(CreateBillRequest::create('/chevron/cnf/bills/create', 'GET'));
         $headNames = collect($view->getData()['expenseHeads'])->pluck('name')->all();
 
         $this->assertContains('Bill Head', $headNames);
@@ -212,7 +214,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
         ]);
 
         session(['active_branch_id' => 1]);
-        $view = (new JobExpenseController)->create(CreateJobExpenseRequest::create('/chevron/cnf/job-expenses/create', 'GET'));
+        $view = app(JobExpenseController::class)->create(CreateJobExpenseRequest::create('/chevron/cnf/job-expenses/create', 'GET'));
         $headNames = collect($view->getData()['expenseHeads'])->pluck('name')->all();
 
         $this->assertContains('Job Head', $headNames);
@@ -259,7 +261,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
     }
 
     #[Test]
-    public function bill_rows_reject_heads_not_applicable_to_bills(): void
+    public function bill_rows_accept_heads_from_job_expenses(): void
     {
         $billCategory = $this->category(['name' => 'BILL CATEGORY', 'is_bill' => true, 'is_job' => false]);
         $jobCategory = $this->category(['name' => 'JOB CATEGORY', 'is_bill' => false, 'is_job' => true]);
@@ -283,17 +285,17 @@ class ExpenseHeadApplicabilityTest extends TestCase
         ]);
 
         $rules = (new StoreBillRequest)->rules();
-        $payload = fn (int $headId) => [
+        $payload = fn (ChevronExpenseHead $head) => [
             'bill_date' => '2026-01-01',
             'job_no'    => 'JOB-001',
             'rows'      => [[
-                'expense_category_id' => $billCategory->id,
-                'expense_head_id'     => $headId,
+                'expense_category_id' => $head->expense_category_id,
+                'expense_head_id'     => $head->id,
             ]],
         ];
 
-        $this->assertTrue(Validator::make($payload($billHead->id), $rules)->passes());
-        $this->assertTrue(Validator::make($payload($jobHead->id), $rules)->errors()->has('rows.0.expense_head_id'));
+        $this->assertTrue(Validator::make($payload($billHead), $rules)->passes());
+        $this->assertTrue(Validator::make($payload($jobHead), $rules)->passes());
     }
 
     #[Test]

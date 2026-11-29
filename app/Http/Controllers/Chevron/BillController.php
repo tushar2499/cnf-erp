@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BillActivityEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Bill\CreateBillRequest;
@@ -21,29 +23,34 @@ use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
+use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class BillController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private function formData(): array
     {
-        $heads = ChevronExpenseHead::where('is_active', true)
-            ->where('is_bill', true)
-            ->orderBy('name')
-            ->get();
+        $allCategories = ChevronExpenseCategory::orderBy('name')->get();
+        $allHeads = ChevronExpenseHead::orderBy('name')->get();
+        $heads = $allHeads->where('is_active', true)->where('is_bill', true)->values();
 
         return [
-            'billTypes'           => ChevronBill::billTypes(),
-            'commissionOnOptions' => ChevronBill::commissionOnOptions(),
-            'expenseCategories'   => ChevronExpenseCategory::where('is_active', true)->where('is_bill', true)->orderBy('name')->get(),
-            'expenseHeads'        => $heads,
-            'expenseHeadsJson'    => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values(),
-            'today'               => now()->format('Y-m-d'),
+            'billTypes'                => ChevronBill::billTypes(),
+            'commissionOnOptions'      => ChevronBill::commissionOnOptions(),
+            'expenseCategories'        => $allCategories->where('is_active', true)->where('is_bill', true)->values(),
+            'expenseHeads'             => $heads,
+            'expenseHeadsJson'         => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
+            'allExpenseCategoriesJson' => $allCategories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all(),
+            'allExpenseHeadsJson'      => $allHeads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
+            'today'                    => now()->format('Y-m-d'),
         ];
     }
 
@@ -99,6 +106,8 @@ class BillController extends Controller
             $this->saveItems($bill, $request->rows);
 
             $this->refreshAdvanceBalances([$bill->customer_id]);
+
+            $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
         });
 
         return redirect()->route('chevron.cnf.bills.index')
@@ -147,11 +156,15 @@ class BillController extends Controller
                 ]);
             }
 
+            $before = $this->activitySnapshot($bill);
+
             $bill->update($data);
             $bill->items()->delete();
             $this->saveItems($bill, $request->rows);
 
             $this->refreshAdvanceBalances([$previousCustomerId, $bill->customer_id]);
+
+            $this->logActivity($bill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($bill)));
 
             return null;
         });
@@ -181,6 +194,8 @@ class BillController extends Controller
             if ($reason = $locked->currentLockReason()) {
                 return $reason;
             }
+
+            $this->logActivity($locked, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($locked)]);
 
             $locked->delete();
 
@@ -267,8 +282,9 @@ class BillController extends Controller
     }
 
     /**
-     * The selected job's expenses for the bill form: one entry per job expense of the active branch, oldest first.
-     * Only approved expenses count towards the total, the same as the job cost posted with the bill.
+     * The selected job's expenses for the bill form, grouped by expense category, then head.
+     * Categories and heads follow first expense order. Repeated heads are merged and carry the expense numbers
+     * they came from. Only approved expenses count towards the total, the same as the job cost posted with the bill.
      */
     public function jobExpenses(IndexBillRequest $request): JsonResponse
     {
@@ -276,7 +292,8 @@ class BillController extends Controller
         ? ChevronJobExpense::with([
             'employee:id,name',
             'items' => fn ($query) => $query->orderBy('id'),
-            'items.expenseHead:id,name',
+            'items.expenseHead:id,name,expense_category_id',
+            'items.expenseHead.expenseCategory:id,name',
         ])
             ->where('branch_id', session('active_branch_id'))
             ->where('job_id', $request->integer('job_id'))
@@ -288,7 +305,7 @@ class BillController extends Controller
         $entries = $expenses->map(fn (ChevronJobExpense $expense) => $this->jobExpenseEntry($expense, $canOpen));
 
         return response()->json([
-            'expenses'         => $entries->values()->all(),
+            'expenses'         => $this->groupJobExpensesByCategory($entries),
             'total_approved'   => round((float) $entries->where('is_approved', true)->sum('total'), 2),
             'total_unapproved' => round((float) $entries->where('is_approved', false)->sum('total'), 2),
         ]);
@@ -348,17 +365,20 @@ class BillController extends Controller
     /**
      * One job expense with its lines. An approved expense shows approved amounts; any other shows what was claimed.
      *
-     * @return array{expense_no: string, date: ?string, employee: ?string, status: string, is_approved: bool, url: ?string, total: float, items: list<array{head: string, amount: float, receiptable: bool, note: ?string}>}
+     * @return array{expense_no: string, date: ?string, employee: ?string, status: string, is_approved: bool, url: ?string, total: float, items: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, expense_category: string, amount: float, receiptable: bool, note: ?string}>}
      */
     private function jobExpenseEntry(ChevronJobExpense $expense, bool $canOpen): array
     {
         $isApproved = $expense->status === ChevronJobExpense::STATUS_APPROVED;
         $amountColumn = $isApproved ? 'approved_amount' : 'expense_amount';
         $items = $expense->items->map(fn (ChevronJobExpenseItem $item) => [
-            'head'        => $item->expenseHead?->name ?? '—',
-            'amount'      => round((float) $item->{$amountColumn}, 2),
-            'receiptable' => $item->receiptable === 'Yes',
-            'note'        => $item->note,
+            'head'                => $item->expenseHead?->name ?? '—',
+            'expense_head_id'     => $item->expenseHead?->id,
+            'expense_category_id' => $item->expenseHead?->expense_category_id,
+            'expense_category'    => $item->expenseHead?->expenseCategory?->name ?? 'Uncategorized',
+            'amount'              => round((float) $item->{$amountColumn}, 2),
+            'receiptable'         => $item->receiptable === 'Yes',
+            'note'                => $item->note,
         ]);
 
         return [
@@ -371,6 +391,69 @@ class BillController extends Controller
             'total'       => round((float) $items->sum('amount'), 2),
             'items'       => $items->values()->all(),
         ];
+    }
+
+    /**
+     * Merge job expense items into categories, then rows keyed by head and approval state.
+     * Categories and rows keep first expense order, and every row keeps its expense numbers.
+     *
+     * @param  Collection<int, array<string, mixed>>  $entries
+     * @return list<array{category: string, category_id: ?int, rows: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, is_approved: bool, status: string, amount: float, receiptable: bool, notes: list<string>, expenses: list<array{expense_no: string, url: ?string}>}>}>
+     */
+    private function groupJobExpensesByCategory(Collection $entries): array
+    {
+        $rows = $entries->flatMap(fn (array $entry) => collect($entry['items'])->map(fn (array $item) => [
+            'category_key'        => $item['expense_category_id'] ? 'id:'.$item['expense_category_id'] : 'name:'.$item['expense_category'],
+            'expense_category'    => (string) $item['expense_category'],
+            'head'                => (string) $item['head'],
+            'head_key'            => $item['expense_head_id'] ? 'id:'.$item['expense_head_id'] : 'name:'.$item['head'],
+            'expense_head_id'     => $item['expense_head_id'] ? (int) $item['expense_head_id'] : null,
+            'expense_category_id' => $item['expense_category_id'] ? (int) $item['expense_category_id'] : null,
+            'is_approved'         => (bool) $entry['is_approved'],
+            'status'              => (string) $entry['status'],
+            'amount'              => (float) $item['amount'],
+            'receiptable'         => (bool) $item['receiptable'],
+            'note'                => $item['note'],
+            'expense'             => [
+                'expense_no' => (string) $entry['expense_no'],
+                'url'        => $entry['url'],
+            ],
+        ]));
+
+        $headGroups = $rows->groupBy(fn (array $row) => json_encode([$row['category_key'], $row['head_key'], $row['is_approved']]))
+            ->map(function (Collection $group) {
+                $first = $group->first();
+
+                return [
+                    'category_key'        => $first['category_key'],
+                    'expense_category'    => $first['expense_category'],
+                    'head'                => $first['head'],
+                    'expense_head_id'     => $group->pluck('expense_head_id')->filter()->first(),
+                    'expense_category_id' => $group->pluck('expense_category_id')->filter()->first(),
+                    'is_approved'         => $first['is_approved'],
+                    'status'              => $group->pluck('status')->unique()->implode(' / '),
+                    'amount'              => round((float) $group->sum('amount'), 2),
+                    'receiptable'         => $group->contains('receiptable', true),
+                    'notes'               => $group->pluck('note')->filter(fn ($note) => filled($note))->unique()->values()->all(),
+                    'expenses'            => $group->pluck('expense')->unique('expense_no')->values()->all(),
+                ];
+            })
+            ->values();
+
+        return $headGroups->groupBy('category_key')
+            ->map(function (Collection $group) {
+                $first = $group->first();
+
+                return [
+                    'category'    => (string) $first['expense_category'],
+                    'category_id' => $first['expense_category_id'] ? (int) $first['expense_category_id'] : null,
+                    'rows'        => $group->map(fn (array $row) => collect($row)->except([
+                        'category_key', 'head_key', 'expense_category',
+                    ])->all())->values()->all(),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**
@@ -469,6 +552,36 @@ class BillController extends Controller
     {
         collect($customerIds)->filter()->map(fn ($id) => (int) $id)->unique()
             ->each(fn (int $id) => ChevronCustomer::refreshAdvanceBalance($id));
+    }
+
+    /**
+     * The saved bill with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(ChevronBill $bill): array
+    {
+        $bill = $bill->fresh(['items.expenseHead', 'items.expenseCategory']);
+
+        return $this->activityLogService->values($bill) + [
+            'rows' => $bill->items
+                ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2))
+                ->implode('; '),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(ChevronBill $document, BillActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_BILL,
+            description: $event->value.': '.$document->bill_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 
     private function guardBranch(ChevronBill $bill): void

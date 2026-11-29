@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class FreightExportBookingExpenseImportTest extends TestCase
@@ -27,6 +28,10 @@ class FreightExportBookingExpenseImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
 
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
@@ -175,6 +180,17 @@ class FreightExportBookingExpenseImportTest extends TestCase
     private function callImport(string $uri, array $data)
     {
         return $this->postJson('/api/nas-freights/freight-export-booking-expenses/'.$uri, $data);
+    }
+
+    public function test_import_is_written_once_to_the_activity_log(): void
+    {
+        $this->callImport('import', ['file' => $this->headerlessWorkbook([$this->row('NF_EXDHK-2026-800038', '2026-08-14', self::AMRAN, 'Sea Freight Charge', 1000)])])->assertOk();
+
+        $this->assertSame(1, Activity::count(), 'One entry per run, never one per row.');
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['nas_freights_export_booking_expense', 'IMPORT', 'Imported: export booking expenses'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame(1, $activity->properties['attributes']['inserted']);
+        $this->assertNotEmpty($activity->properties['attributes']['file']);
     }
 
     public function test_preview_reads_headerless_workbook_and_writes_nothing(): void

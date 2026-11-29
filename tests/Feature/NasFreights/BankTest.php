@@ -14,6 +14,8 @@ class BankTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         $this->createSchema();
         $this->actingAsSuperUser();
         $this->withSession($this->sessionWithBranch());

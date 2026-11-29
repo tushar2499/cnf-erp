@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\JobTypeActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\JobType\DestroyJobTypeRequest;
 use App\Http\Requests\Chevron\JobType\IndexJobTypeRequest;
 use App\Http\Requests\Chevron\JobType\StoreJobTypeRequest;
 use App\Http\Requests\Chevron\JobType\UpdateJobTypeRequest;
 use App\Models\Chevron\ChevronJobType;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class JobTypeController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexJobTypeRequest $request)
     {
 
@@ -53,29 +59,57 @@ class JobTypeController extends Controller
 
     public function store(StoreJobTypeRequest $request)
     {
-        ChevronJobType::create([
+        $jobType = ChevronJobType::create([
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
             'is_active' => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_JOB_TYPE,
+            description: JobTypeActivityEnum::CREATE->value.': '.$jobType->name,
+            subject: $jobType,
+            additionalProperties: ['attributes' => $this->activityLogService->values($jobType)],
+            event: JobTypeActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Job type created successfully.']);
     }
 
     public function update(UpdateJobTypeRequest $request, ChevronJobType $jobType)
     {
+        $original = $jobType->getRawOriginal();
+
         $jobType->update([
             'name'      => $request->name,
             'code'      => strtoupper($request->code),
             'is_active' => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_JOB_TYPE,
+            description: JobTypeActivityEnum::UPDATE->value.': '.$jobType->name,
+            subject: $jobType,
+            additionalProperties: $this->activityLogService->changes($jobType, $original),
+            event: JobTypeActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Job type updated successfully.']);
     }
 
     public function destroy(DestroyJobTypeRequest $request, ChevronJobType $jobType)
     {
-        $jobType->delete();
+        DB::transaction(function () use ($jobType) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_JOB_TYPE,
+                description: JobTypeActivityEnum::DELETE->value.': '.$jobType->name,
+                subject: $jobType,
+                additionalProperties: ['old' => $this->activityLogService->values($jobType)],
+                event: JobTypeActivityEnum::DELETE->name,
+            );
+
+            $jobType->delete();
+        });
 
         return response()->json(['message' => 'Job type deleted.']);
     }

@@ -12,7 +12,7 @@ class JobExpenseListColumnOrderTest extends TestCase
     public function test_job_expense_list_places_voucher_after_action(): void
     {
         auth()->setUser(new User);
-        $html = (new JobExpenseController)->index(IndexJobExpenseRequest::create('/', 'GET'))->render();
+        $html = app(JobExpenseController::class)->index(IndexJobExpenseRequest::create('/', 'GET'))->render();
         $table = strstr($html, '<table id="expTable"');
         $this->assertNotFalse($table);
 

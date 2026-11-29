@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Spatie\Activitylog\Models\Activity;
 
 class JobExpenseVoucherTest extends AccountingTestCase
 {
@@ -75,6 +76,19 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertEquals([0, 5000], array_column($response->json('lines'), 'credit'));
         $this->assertSame(0, AccVoucher::count());
         $this->assertSame($ledgers, AccAccount::count());
+    }
+
+    public function test_posting_from_the_screen_is_written_to_the_activity_log(): void
+    {
+        $this->postVoucher($this->expense())->assertOk();
+
+        $activity = Activity::query()->where('log_name', 'voucher')->orderByDesc('id')->firstOrFail();
+        $voucher = AccVoucher::findOrFail($activity->subject_id);
+        $this->assertSame('POST', $activity->event);
+        $this->assertSame("Posted voucher: {$voucher->voucher_no}", $activity->description);
+        $this->assertSame('EXP000001', $activity->properties['attributes']['source_document']);
+        $this->assertSame((int) $voucher->company_id, (int) $activity->company_id);
+        $this->assertSame(auth()->id(), (int) $activity->causer_id);
     }
 
     public function test_posting_creates_a_journal_voucher_from_the_expense(): void
@@ -414,6 +428,31 @@ class JobExpenseVoucherTest extends AccountingTestCase
 
         $this->assertSame(1, ChevronJobExpense::count());
         $this->assertEquals(5000, $expense->fresh()->total_approved_amount);
+    }
+
+    public function test_job_expense_create_update_and_delete_are_written_to_the_activity_log(): void
+    {
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), $this->payload(500))->assertSessionHasNoErrors();
+        $expense = ChevronJobExpense::firstOrFail();
+        $activity = $this->assertLastActivity('chevron_job_expense', 'CREATE', "Created job expense: {$expense->expense_no}");
+        $this->assertStringContainsString('[Yes] 500.00 / 500.00', $activity->properties['attributes']['rows']);
+        $this->assertSame([$this->chevron()->id, $this->office->id], [(int) $activity->company_id, (int) $activity->branch_id]);
+
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(800))->assertSessionHasNoErrors();
+        $activity = $this->assertLastActivity('chevron_job_expense', 'UPDATE', "Updated job expense: {$expense->expense_no}");
+        $this->assertStringContainsString('500.00 / 500.00', $activity->properties['old']['rows']);
+        $this->assertStringContainsString('800.00 / 800.00', $activity->properties['attributes']['rows']);
+
+        $this->asChevron()->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))->assertOk();
+        $this->assertLastActivity('chevron_job_expense', 'DELETE', "Deleted job expense: {$expense->expense_no}");
+    }
+
+    private function assertLastActivity(string $module, string $event, string $description): Activity
+    {
+        $activity = Activity::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame([$module, $event, $description], [$activity->log_name, $activity->event, $activity->description]);
+
+        return $activity;
     }
 
     private function group(string $code): int

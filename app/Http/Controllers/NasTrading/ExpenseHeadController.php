@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ExpenseHeadActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingExpenseHead;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ExpenseHeadController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -34,7 +40,15 @@ class ExpenseHeadController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255', 'category' => 'required']);
-        NasTradingExpenseHead::create($request->only('name', 'category', 'status'));
+        $expenseHead = NasTradingExpenseHead::create($request->only('name', 'category', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::CREATE->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: ['attributes' => $this->activityLogService->values($expenseHead)],
+            event: ExpenseHeadActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Expense Head created successfully.']);
     }
@@ -42,14 +56,34 @@ class ExpenseHeadController extends Controller
     public function update(Request $request, NasTradingExpenseHead $expenseHead)
     {
         $request->validate(['name' => 'required|string|max:255', 'category' => 'required']);
+        $original = $expenseHead->getRawOriginal();
+
         $expenseHead->update($request->only('name', 'category', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::UPDATE->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: $this->activityLogService->changes($expenseHead, $original),
+            event: ExpenseHeadActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Expense Head updated successfully.']);
     }
 
     public function destroy(NasTradingExpenseHead $expenseHead)
     {
-        $expenseHead->delete();
+        DB::transaction(function () use ($expenseHead) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_EXPENSE_HEAD,
+                description: ExpenseHeadActivityEnum::DELETE->value.': '.$expenseHead->name,
+                subject: $expenseHead,
+                additionalProperties: ['old' => $this->activityLogService->values($expenseHead)],
+                event: ExpenseHeadActivityEnum::DELETE->name,
+            );
+
+            $expenseHead->delete();
+        });
 
         return response()->json(['message' => 'Expense Head deleted.']);
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasFreights\NasFreightsDepartment;
 use App\Models\NasFreights\NasFreightsDesignation;
@@ -9,6 +10,7 @@ use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasFreights\NasFreightsExpenseHead;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
  */
 class FreightExportBookingExpenseImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const HEADER_SCAN_ROWS = 15;
 
     /** The accounts workbook numbers jobs NF_EXDHK-2026-800038; the booking is stored as NASEXP26038. */
@@ -122,7 +126,7 @@ class FreightExportBookingExpenseImportController extends Controller
         $skipped['existing'] = array_merge($skipped['existing'], $result['late_existing']);
         $skipped['not_found'] = array_merge($skipped['not_found'], $result['late_not_found']);
 
-        return response()->json([
+        $response = [
             'message'              => "{$result['inserted']} expense(s) imported with {$result['items']} line(s).",
             'inserted'             => $result['inserted'],
             'inserted_items'       => $result['items'],
@@ -131,7 +135,11 @@ class FreightExportBookingExpenseImportController extends Controller
             'new_employees'        => $result['new_employees'],
             'summary'              => $analysis['summary'],
             'skipped'              => $skipped,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_EXPENSE, 'export booking expenses', $response, 'nas-freights');
+
+        return response()->json($response);
     }
 
     private function validateFile(Request $request): void

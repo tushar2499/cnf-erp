@@ -4,6 +4,7 @@ namespace App\Http\Requests\Chevron\Bill;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreBillRequest extends FormRequest
 {
@@ -30,8 +31,8 @@ class StoreBillRequest extends FormRequest
             'less_customs_duty_tax'      => $amount,
             'income_tax_cnf_com'         => $amount,
             'rows'                       => ['required', 'array', 'min:1'],
-            'rows.*.expense_category_id' => ['required', Rule::exists('chevron_expense_categories', 'id')],
-            'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')->where('is_bill', true)],
+            'rows.*.expense_category_id' => ['nullable', Rule::exists('chevron_expense_categories', 'id')],
+            'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')],
             'rows.*.amount'              => $amount,
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
         ];
@@ -47,6 +48,43 @@ class StoreBillRequest extends FormRequest
             'rows.*.expense_head_id'     => 'row expense head',
             'rows.*.amount'              => 'row amount',
             'rows.*.note'                => 'row note',
+        ];
+    }
+
+    /**
+     * @return list<callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                $seen = [];
+
+                foreach ((array) $this->input('rows', []) as $index => $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+
+                    $headId = $row['expense_head_id'] ?? null;
+
+                    if ($headId === null || $headId === '') {
+                        continue;
+                    }
+
+                    $key = (string) $headId;
+
+                    if (isset($seen[$key])) {
+                        $validator->errors()->add(
+                            "rows.$index.expense_head_id",
+                            'This expense head is already added to the bill.'
+                        );
+
+                        continue;
+                    }
+
+                    $seen[$key] = true;
+                }
+            },
         ];
     }
 

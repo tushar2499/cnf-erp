@@ -2,6 +2,10 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BookingActivityEnum;
+use App\Enums\Activity\CustomerActivityEnum;
+use App\Enums\Activity\OverseasAgentActivityEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightExportBooking\CreateFreightExportBookingRequest;
@@ -20,12 +24,15 @@ use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightExportBookingController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private function formData(): array
     {
         return [
@@ -139,6 +146,8 @@ class FreightExportBookingController extends Controller
             ]));
             $this->saveItems($exportBooking, $request->input('items', []));
             $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
+
+            $this->logActivity($exportBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($exportBooking)]);
         });
 
         return redirect()->route('nas-freights.freight-export-bookings.index')
@@ -183,6 +192,8 @@ class FreightExportBookingController extends Controller
     {
 
         DB::transaction(function () use ($request, $exportBooking) {
+            $before = $this->activitySnapshot($exportBooking);
+
             $exportBooking->update(array_merge(
                 $this->prepareData($request),
                 $request->has('export_booking_no') ? ['export_booking_no' => $request->input('export_booking_no')] : [],
@@ -191,6 +202,8 @@ class FreightExportBookingController extends Controller
             $this->saveItems($exportBooking, $request->input('items', []));
             $exportBooking->partyInvoices()->delete();
             $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
+
+            $this->logActivity($exportBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($exportBooking)));
         });
 
         $destination = $request->user()->hasPermission('freight.export-booking.view')
@@ -202,7 +215,11 @@ class FreightExportBookingController extends Controller
 
     public function destroy(DestroyFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
-        $exportBooking->delete();
+        DB::transaction(function () use ($exportBooking) {
+            $this->logActivity($exportBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($exportBooking)]);
+
+            $exportBooking->delete();
+        });
 
         return response()->json(['message' => 'Freight Export Booking/Job '.$exportBooking->export_booking_no.' deleted.']);
     }
@@ -231,7 +248,7 @@ class FreightExportBookingController extends Controller
         $customer = DB::transaction(function () use ($request) {
             $prefix = 'CUS-';
 
-            return NasFreightsCustomer::create([
+            $customer = NasFreightsCustomer::create([
                 'branch_id'   => session('nas_freights_branch_id'),
                 'id_prefix'   => $prefix,
                 'customer_id' => NasFreightsCustomer::generateCustomerId($prefix),
@@ -239,6 +256,16 @@ class FreightExportBookingController extends Controller
                 'phone'       => $request->phone ?? '',
                 'status'      => 'Active',
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER,
+                description: CustomerActivityEnum::CREATE->value.': '.$customer->name,
+                subject: $customer,
+                additionalProperties: ['attributes' => $this->activityLogService->values($customer)],
+                event: CustomerActivityEnum::CREATE->name,
+            );
+
+            return $customer;
         });
 
         return response()->json([
@@ -267,6 +294,14 @@ class FreightExportBookingController extends Controller
             'remarks'        => $request->remarks,
             'is_active'      => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_OVERSEAS_AGENT,
+            description: OverseasAgentActivityEnum::CREATE->value.': '.$agent->name,
+            subject: $agent,
+            additionalProperties: ['attributes' => $this->activityLogService->values($agent)],
+            event: OverseasAgentActivityEnum::CREATE->name,
+        );
 
         return response()->json([
             'id'      => $agent->id,
@@ -428,5 +463,34 @@ class FreightExportBookingController extends Controller
             ]);
         }
 
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsFreightExportBooking $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows'     => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
+            'invoices' => $this->activityLogService->lines($document->partyInvoices()->get(), ['invoice_no' => '', 'invoice_date' => '']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsFreightExportBooking $document, BookingActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING,
+            description: $event->value.': '.$document->export_booking_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

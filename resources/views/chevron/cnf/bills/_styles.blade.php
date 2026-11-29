@@ -98,6 +98,16 @@
             white-space: pre-line;
         }
 
+        .job-info-item.is-critical {
+            border-left: 2px solid #14b8a6;
+            padding-left: .45rem;
+        }
+
+        .job-info-item.is-critical dt {
+            color: #0a4f3c;
+            font-weight: 700;
+        }
+
         /* ── Job expenses ── */
         .expense-note {
             padding: .6rem .75rem;
@@ -107,8 +117,36 @@
             color: #b42318;
         }
 
+        .expense-add-message {
+            padding: .35rem .75rem;
+            background: #e8f5f0;
+            color: #0a4f3c;
+            font-size: .72rem;
+            font-weight: 600;
+        }
+
+        .expense-add-message.is-error {
+            background: #fff1f0;
+            color: #b42318;
+        }
+
         .expense-retry {
             padding: 0 .75rem .6rem;
+        }
+
+        .expense-category-group+.expense-category-group {
+            border-top: 1px solid #b2d8c8;
+        }
+
+        .expense-category-heading {
+            margin: 0;
+            padding: .3rem .75rem;
+            background: #e8f5f0;
+            color: #0a4f3c;
+            font-size: .72rem;
+            font-weight: 700;
+            line-height: 1.25;
+            overflow-wrap: anywhere;
         }
 
         .expense-entry+.expense-entry {
@@ -125,35 +163,44 @@
             font-size: .72rem;
         }
 
-        .expense-no {
-            color: #0a4f3c;
-            font-weight: 700;
+        .expense-entry-title {
+            min-width: 0;
         }
 
-        .expense-meta {
-            display: block;
+        .expense-entry-side {
+            display: flex;
+            flex: 0 0 auto;
+            align-items: center;
+            gap: .35rem;
+        }
+
+        .expense-add-btn {
+            min-width: 24px;
+            min-height: 24px;
+            line-height: 1;
+            padding: .1rem .35rem;
+        }
+
+        .expense-refs {
             color: #6b7280;
             font-size: .66rem;
+            overflow-wrap: anywhere;
+        }
+
+        .expense-ref {
+            color: #0a4f3c;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .expense-ref:hover,
+        .expense-ref:focus-visible {
+            text-decoration: underline;
         }
 
         .expense-entry-total {
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
-        }
-
-        .expense-lines {
-            list-style: none;
-            margin: 0;
-            padding: .15rem 0 .25rem;
-        }
-
-        .expense-lines li {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: .5rem;
-            padding: .15rem .75rem .15rem 1.25rem;
-            font-size: .72rem;
         }
 
         .expense-head {
@@ -164,11 +211,6 @@
         .expense-line-note {
             display: block;
             color: #6b7280;
-        }
-
-        .expense-amount {
-            font-variant-numeric: tabular-nums;
-            white-space: nowrap;
         }
 
         .expense-tag {
@@ -186,8 +228,7 @@
             color: #8a5300;
         }
 
-        .expense-entry.is-unapproved .expense-entry-total,
-        .expense-entry.is-unapproved .expense-amount {
+        .expense-entry.is-unapproved .expense-entry-total {
             color: #6b7280;
         }
 
@@ -585,8 +626,13 @@
                 --bill-bar-height: 5.75rem;
             }
 
-            .advance-actions .btn {
-                min-height: 38px;
+            .advance-actions .btn,
+            .expense-add-btn {
+                min-height: 44px;
+            }
+
+            .expense-add-btn {
+                min-width: 44px;
             }
 
             .bill-input {

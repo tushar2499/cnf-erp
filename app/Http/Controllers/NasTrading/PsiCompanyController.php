@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\PsiCompanyActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingPsiCompany;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class PsiCompanyController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -34,7 +40,15 @@ class PsiCompanyController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        NasTradingPsiCompany::create($request->only('name', 'country', 'status'));
+        $psiCompany = NasTradingPsiCompany::create($request->only('name', 'country', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_PSI_COMPANY,
+            description: PsiCompanyActivityEnum::CREATE->value.': '.$psiCompany->name,
+            subject: $psiCompany,
+            additionalProperties: ['attributes' => $this->activityLogService->values($psiCompany)],
+            event: PsiCompanyActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'PSI Company created successfully.']);
     }
@@ -42,14 +56,34 @@ class PsiCompanyController extends Controller
     public function update(Request $request, NasTradingPsiCompany $psiCompany)
     {
         $request->validate(['name' => 'required|string|max:255']);
+        $original = $psiCompany->getRawOriginal();
+
         $psiCompany->update($request->only('name', 'country', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_PSI_COMPANY,
+            description: PsiCompanyActivityEnum::UPDATE->value.': '.$psiCompany->name,
+            subject: $psiCompany,
+            additionalProperties: $this->activityLogService->changes($psiCompany, $original),
+            event: PsiCompanyActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'PSI Company updated successfully.']);
     }
 
     public function destroy(NasTradingPsiCompany $psiCompany)
     {
-        $psiCompany->delete();
+        DB::transaction(function () use ($psiCompany) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_PSI_COMPANY,
+                description: PsiCompanyActivityEnum::DELETE->value.': '.$psiCompany->name,
+                subject: $psiCompany,
+                additionalProperties: ['old' => $this->activityLogService->values($psiCompany)],
+                event: PsiCompanyActivityEnum::DELETE->name,
+            );
+
+            $psiCompany->delete();
+        });
 
         return response()->json(['message' => 'PSI Company deleted.']);
     }

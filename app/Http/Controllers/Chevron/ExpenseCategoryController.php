@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ExpenseCategoryActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\ExpenseCategory\DestroyExpenseCategoryRequest;
 use App\Http\Requests\Chevron\ExpenseCategory\ImportExpenseCategoryRequest;
@@ -10,6 +12,8 @@ use App\Http\Requests\Chevron\ExpenseCategory\IndexExpenseCategoryRequest;
 use App\Http\Requests\Chevron\ExpenseCategory\StoreExpenseCategoryRequest;
 use App\Http\Requests\Chevron\ExpenseCategory\UpdateExpenseCategoryRequest;
 use App\Models\Chevron\ChevronExpenseCategory;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -18,6 +22,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class ExpenseCategoryController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexExpenseCategoryRequest $request)
     {
         if ($request->ajax()) {
@@ -67,13 +73,21 @@ class ExpenseCategoryController extends Controller
             ], 422);
         }
 
-        ChevronExpenseCategory::create([
+        $expenseCategory = ChevronExpenseCategory::create([
             'name'        => $request->name,
             'is_bill'     => $request->boolean('is_bill'),
             'is_job'      => $request->boolean('is_job'),
             'description' => $request->description,
             'is_active'   => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_EXPENSE_CATEGORY,
+            description: ExpenseCategoryActivityEnum::CREATE->value.': '.$expenseCategory->name,
+            subject: $expenseCategory,
+            additionalProperties: ['attributes' => $this->activityLogService->values($expenseCategory)],
+            event: ExpenseCategoryActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Expense category created successfully.']);
     }
@@ -86,6 +100,8 @@ class ExpenseCategoryController extends Controller
             ], 422);
         }
 
+        $original = $expenseCategory->getRawOriginal();
+
         $expenseCategory->update([
             'name'        => $request->name,
             'is_bill'     => $request->boolean('is_bill'),
@@ -94,12 +110,30 @@ class ExpenseCategoryController extends Controller
             'is_active'   => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_EXPENSE_CATEGORY,
+            description: ExpenseCategoryActivityEnum::UPDATE->value.': '.$expenseCategory->name,
+            subject: $expenseCategory,
+            additionalProperties: $this->activityLogService->changes($expenseCategory, $original),
+            event: ExpenseCategoryActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Expense category updated successfully.']);
     }
 
     public function destroy(DestroyExpenseCategoryRequest $request, ChevronExpenseCategory $expenseCategory)
     {
-        $expenseCategory->delete();
+        DB::transaction(function () use ($expenseCategory) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_EXPENSE_CATEGORY,
+                description: ExpenseCategoryActivityEnum::DELETE->value.': '.$expenseCategory->name,
+                subject: $expenseCategory,
+                additionalProperties: ['old' => $this->activityLogService->values($expenseCategory)],
+                event: ExpenseCategoryActivityEnum::DELETE->name,
+            );
+
+            $expenseCategory->delete();
+        });
 
         return response()->json(['message' => 'Expense category deleted.']);
     }
@@ -197,10 +231,14 @@ class ExpenseCategoryController extends Controller
             $inserted++;
         }
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} category(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_EXPENSE_CATEGORY, 'expense categories', $response);
+
+        return response()->json($response);
     }
 
     private function parseTypeString(string $type): array

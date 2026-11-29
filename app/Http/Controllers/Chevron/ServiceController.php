@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ServiceActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Service\DestroyServiceRequest;
 use App\Http\Requests\Chevron\Service\IndexServiceRequest;
 use App\Http\Requests\Chevron\Service\StoreServiceRequest;
 use App\Http\Requests\Chevron\Service\UpdateServiceRequest;
 use App\Models\Chevron\ChevronService;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ServiceController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexServiceRequest $request)
     {
         if ($request->ajax()) {
@@ -53,27 +59,55 @@ class ServiceController extends Controller
 
     public function store(StoreServiceRequest $request)
     {
-        ChevronService::create([
+        $service = ChevronService::create([
             'name'      => $request->name,
             'is_active' => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_SERVICE,
+            description: ServiceActivityEnum::CREATE->value.': '.$service->name,
+            subject: $service,
+            additionalProperties: ['attributes' => $this->activityLogService->values($service)],
+            event: ServiceActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Service created successfully.']);
     }
 
     public function update(UpdateServiceRequest $request, ChevronService $service)
     {
+        $original = $service->getRawOriginal();
+
         $service->update([
             'name'      => $request->name,
             'is_active' => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_SERVICE,
+            description: ServiceActivityEnum::UPDATE->value.': '.$service->name,
+            subject: $service,
+            additionalProperties: $this->activityLogService->changes($service, $original),
+            event: ServiceActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Service updated successfully.']);
     }
 
     public function destroy(DestroyServiceRequest $request, ChevronService $service)
     {
-        $service->delete();
+        DB::transaction(function () use ($service) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_SERVICE,
+                description: ServiceActivityEnum::DELETE->value.': '.$service->name,
+                subject: $service,
+                additionalProperties: ['old' => $this->activityLogService->values($service)],
+                event: ServiceActivityEnum::DELETE->name,
+            );
+
+            $service->delete();
+        });
 
         return response()->json(['message' => 'Service deleted.']);
     }

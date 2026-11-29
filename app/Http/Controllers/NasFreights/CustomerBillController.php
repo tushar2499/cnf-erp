@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BillActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\CustomerBill\ConfirmCustomerBillRequest;
 use App\Http\Requests\NasFreights\CustomerBill\CreateCustomerBillRequest;
@@ -18,6 +20,7 @@ use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsVehicle;
+use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,6 +37,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class CustomerBillController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexCustomerBillRequest $request)
     {
         if ($request->ajax()) {
@@ -227,6 +232,8 @@ class CustomerBillController extends Controller
             ]);
 
             $this->saveItems($bill, $calc['rows']);
+
+            $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
         });
 
         return response()->json(['message' => 'Customer bill created successfully.', 'redirect' => route('nas-freights.customer-bills.index')]);
@@ -270,6 +277,8 @@ class CustomerBillController extends Controller
         );
 
         DB::transaction(function () use ($request, $customerBill, $calc) {
+            $before = $this->activitySnapshot($customerBill);
+
             $customerBill->update([
                 'from_date'        => $request->from_date,
                 'to_date'          => $request->to_date,
@@ -295,6 +304,8 @@ class CustomerBillController extends Controller
 
             $customerBill->items()->delete();
             $this->saveItems($customerBill, $calc['rows']);
+
+            $this->logActivity($customerBill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($customerBill)));
         });
 
         return response()->json(['message' => 'Customer bill updated successfully.', 'redirect' => route('nas-freights.customer-bills.index')]);
@@ -470,15 +481,23 @@ class CustomerBillController extends Controller
 
     public function confirm(ConfirmCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
+        $original = $customerBill->getRawOriginal();
+
         $customerBill->update(['status' => 'Approved']);
+
+        $this->logActivity($customerBill, BillActivityEnum::CONFIRM, $this->activityLogService->changes($customerBill, $original));
 
         return response()->json(['message' => 'Bill confirmed successfully.']);
     }
 
     public function destroy(DestroyCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
-        $customerBill->items()->delete();
-        $customerBill->delete();
+        DB::transaction(function () use ($customerBill) {
+            $this->logActivity($customerBill, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($customerBill)]);
+
+            $customerBill->items()->delete();
+            $customerBill->delete();
+        });
 
         return response()->json(['message' => 'Bill deleted.']);
     }
@@ -617,5 +636,33 @@ class CustomerBillController extends Controller
             ->distinct()
             ->orderBy('capacity')
             ->pluck('capacity');
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsCustomerBill $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_name' => '', 'location' => '', 'd_qty' => 'qty', 'price' => 'price', 'line_amount' => 'amount']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsCustomerBill $document, BillActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL,
+            description: $event->value.': '.$document->bill_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

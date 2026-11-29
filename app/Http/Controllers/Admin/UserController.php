@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\UserActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\User\CreateUserRequest;
 use App\Http\Requests\Admin\User\DestroyUserRequest;
@@ -13,11 +15,14 @@ use App\Http\Requests\Admin\User\UpdateUserRequest;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class UserController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexUserRequest $request)
     {
         if ($request->ajax()) {
@@ -208,6 +213,14 @@ class UserController extends Controller
             'employee_id' => $validated['employee_id'] ?? null,
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::USER,
+            description: UserActivityEnum::CREATE->value.': '.$user->name,
+            subject: $user,
+            additionalProperties: ['attributes' => $this->activityLogService->values($user) + ['role' => $user->role?->name]],
+            event: UserActivityEnum::CREATE->name,
+        );
+
         return redirect()->route('admin.users.index')
             ->with('success', 'User "'.$user->name.'" created successfully.');
     }
@@ -246,7 +259,24 @@ class UserController extends Controller
             $userData['employee_id'] = $validated['employee_id'] ?? null;
         }
 
+        $original = $user->getRawOriginal();
+
         $user->update($userData);
+
+        $properties = $this->activityLogService->changes($user, $original);
+
+        if (array_key_exists('role_id', $properties['attributes'])) {
+            $properties['old']['role'] = Role::find($properties['old']['role_id'])?->name;
+            $properties['attributes']['role'] = Role::find($properties['attributes']['role_id'])?->name;
+        }
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::USER,
+            description: UserActivityEnum::UPDATE->value.': '.$user->name,
+            subject: $user,
+            additionalProperties: $properties,
+            event: UserActivityEnum::UPDATE->name,
+        );
 
         return redirect()->route('admin.users.index')
             ->with('success', 'User "'.$user->name.'" updated successfully.');
@@ -254,7 +284,17 @@ class UserController extends Controller
 
     public function destroy(DestroyUserRequest $request, User $user)
     {
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::USER,
+                description: UserActivityEnum::DELETE->value.': '.$user->name,
+                subject: $user,
+                additionalProperties: ['old' => $this->activityLogService->values($user) + ['role' => $user->role?->name]],
+                event: UserActivityEnum::DELETE->name,
+            );
+
+            $user->delete();
+        });
 
         return response()->json(['message' => 'User deleted successfully.']);
     }

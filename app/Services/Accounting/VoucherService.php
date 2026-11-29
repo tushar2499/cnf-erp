@@ -2,14 +2,19 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\VoucherActivityEnum;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccVoucher;
+use App\Services\ActivityLogService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class VoucherService
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     /**
      * Create a posted voucher. Lines: account_id, debit, credit, party_type, party_id, party_name, narration.
      *
@@ -42,6 +47,13 @@ class VoucherService
 
             $this->saveLines($voucher, $lines);
 
+            // A voucher made from a document is a posting; one typed by hand is a new voucher.
+            $this->record(
+                $voucher,
+                $voucher->source_type ? VoucherActivityEnum::POST : VoucherActivityEnum::CREATE,
+                ['attributes' => array_filter($this->snapshot($voucher))],
+            );
+
             return $voucher;
         });
     }
@@ -60,6 +72,8 @@ class VoucherService
         $lines = $this->validateLines($data['lines'] ?? []);
 
         return DB::transaction(function () use ($voucher, $data, $lines) {
+            $before = $this->snapshot($voucher);
+
             $voucher->update([
                 'voucher_date' => Carbon::parse($data['voucher_date'])->toDateString(),
                 'narration'    => $data['narration'] ?? null,
@@ -68,8 +82,11 @@ class VoucherService
             ]);
             $voucher->lines()->delete();
             $this->saveLines($voucher, $lines);
+            $voucher->refresh();
 
-            return $voucher->refresh();
+            $this->record($voucher, VoucherActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->snapshot($voucher)));
+
+            return $voucher;
         });
     }
 
@@ -82,15 +99,59 @@ class VoucherService
             throw ValidationException::withMessages(['voucher' => 'Voucher is already cancelled.']);
         }
 
-        $voucher->update([
-            'status'        => 'cancelled',
-            'source_ref'    => null,
-            'cancelled_by'  => $userId,
-            'cancelled_at'  => now(),
-            'cancel_reason' => $reason,
-        ]);
+        DB::transaction(function () use ($voucher, $reason, $userId) {
+            $voucher->update([
+                'status'        => 'cancelled',
+                'source_ref'    => null,
+                'cancelled_by'  => $userId,
+                'cancelled_at'  => now(),
+                'cancel_reason' => $reason,
+            ]);
+
+            $this->record($voucher, VoucherActivityEnum::CANCEL, [
+                'old'        => ['status' => 'posted'],
+                'attributes' => ['status' => 'cancelled', 'reason' => $reason, 'total_amount' => $this->snapshot($voucher)['total_amount']],
+            ]);
+        });
 
         return $voucher;
+    }
+
+    /**
+     * A voucher in words, for the activity log. Reads the lines from the database.
+     *
+     * @return array<string, ?string>
+     */
+    private function snapshot(AccVoucher $voucher): array
+    {
+        return [
+            'voucher_no'      => $voucher->voucher_no,
+            'voucher_type'    => AccVoucher::TYPES[$voucher->voucher_type] ?? $voucher->voucher_type,
+            'voucher_date'    => Carbon::parse($voucher->voucher_date)->format('d-m-Y'),
+            'total_amount'    => number_format((float) $voucher->total_amount, 2),
+            'narration'       => $voucher->narration,
+            'source_document' => $voucher->source_doc_no,
+            'lines'           => $voucher->lines()->with('account')->get()
+                ->map(fn ($line) => "{$line->account->code} {$line->account->name} "
+                    .((float) $line->debit > 0 ? 'Dr '.number_format((float) $line->debit, 2) : 'Cr '.number_format((float) $line->credit, 2)))
+                ->implode('; '),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function record(AccVoucher $voucher, VoucherActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::VOUCHER,
+            description: $event->value.': '.$voucher->voucher_no,
+            subject: $voucher,
+            additionalProperties: $properties,
+            event: $event->name,
+            companyId: (int) $voucher->company_id,
+            branchId: $voucher->branch_id ? (int) $voucher->branch_id : null,
+        );
     }
 
     /**

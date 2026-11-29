@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class FreightExportBookingImportTest extends TestCase
@@ -28,6 +29,10 @@ class FreightExportBookingImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
 
         Schema::create('nas_freights_branches', function (Blueprint $table) {
             $table->id();
@@ -209,6 +214,17 @@ class FreightExportBookingImportTest extends TestCase
     private function callImport(string $uri, array $data)
     {
         return $this->postJson('/api/nas-freights/freight-export-bookings/'.$uri, $data);
+    }
+
+    public function test_import_is_written_once_to_the_activity_log(): void
+    {
+        $this->callImport('import', ['branch_id' => 1, 'file' => $this->workbook([$this->sampleRow()])])->assertOk();
+
+        $this->assertSame(1, Activity::count(), 'One entry per run, never one per row.');
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['nas_freights_export_booking', 'IMPORT', 'Imported: export bookings'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame(1, $activity->properties['attributes']['inserted']);
+        $this->assertNotEmpty($activity->properties['attributes']['file']);
     }
 
     public function test_preview_maps_rows_without_writing(): void

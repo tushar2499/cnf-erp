@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BookingExpenseActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightExportBookingExpense\EditFreightExportBookingExpenseRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingExpense\UpdateFreightExportBookingExpenseRequest;
@@ -10,10 +12,13 @@ use App\Models\NasFreights\NasFreightsExpenseHead;
 use App\Models\NasFreights\NasFreightsFreightBookingExpenseItem;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
+use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
 
 class FreightExportBookingExpenseController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function edit(EditFreightExportBookingExpenseRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
         $exportBooking->load(['customer', 'salesperson']);
@@ -62,6 +67,8 @@ class FreightExportBookingExpenseController extends Controller
                 'booking_id' => $exportBooking->id,
             ]);
 
+            $before = $expense->exists ? $this->activitySnapshot($expense) : null;
+
             $expense->fill([
                 'expense_no'            => $expense->expense_no ?? NasFreightsFreightExportBookingExpense::generateExpenseNo(),
                 'booking_type'          => 'export',
@@ -94,11 +101,43 @@ class FreightExportBookingExpenseController extends Controller
                     'note'                       => $row['note'] ?? null,
                 ]);
             }
+
+            $before === null
+                ? $this->logActivity($expense, BookingExpenseActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($expense)])
+                : $this->logActivity($expense, BookingExpenseActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($expense)));
         });
 
         return response()->json([
             'message'  => 'Expense saved for '.$exportBooking->export_booking_no.'.',
             'redirect' => route('nas-freights.freight-export-bookings.show', $exportBooking),
         ]);
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsFreightExportBookingExpense $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->with('expenseHead')->get(), ['expenseHead.name' => '', 'receiptable' => 'receiptable', 'expense_amount' => 'expense', 'approved_amount' => 'approved']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsFreightExportBookingExpense $document, BookingExpenseActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_EXPENSE,
+            description: $event->value.': '.$document->expense_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

@@ -6,6 +6,8 @@
 @push('scripts')
     <script>
         var allHeads = @json($expenseHeadsJson);
+        var allExpenseHeads = @json($allExpenseHeadsJson);
+        var allCategories = @json($allExpenseCategoriesJson);
         var existingRows = @json($formRows);
         var billId = @json($bill?->id);
         var advanceInfoUrl = @json(route('chevron.cnf.bills.advance-info'));
@@ -66,20 +68,6 @@
             return String($('#' + id).val() || '').trim();
         }
 
-        function plainNumber(value, decimals) {
-            return value === '' ? '' : (parseFloat(value) || 0).toLocaleString('en-US', {
-                maximumFractionDigits: decimals
-            });
-        }
-
-        // 2026-11-05 → 05 Nov 2026, without a timezone shifting the day.
-        function shortDate(value) {
-            var parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-            var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-            return parts ? parts[3] + ' ' + months[parts[2] - 1] + ' ' + parts[1] : value;
-        }
-
         function joined(values, separator) {
             return values.filter(Boolean).join(separator);
         }
@@ -93,37 +81,18 @@
 
             if (!hasJob) return;
 
-            var quantity = plainNumber(fieldValue('quantity'), 3);
-            var weight = plainNumber(fieldValue('grossWeight'), 3);
-            var invoiceValue = fieldValue('invoiceValue');
-            var invoiceValueBdt = fieldValue('invoiceValueBdt');
-            var assessable = fieldValue('assessableValue');
             var info = {
+                jobNumber: fieldValue('jobNo'),
                 party: fieldValue('partyName'),
                 address: fieldValue('partyAddress'),
-                goods: fieldValue('goodsDesc'),
-                mate: fieldValue('mateCode'),
-                po: fieldValue('poNo'),
-                quantity: quantity ? joined([quantity, fieldValue('quantityUnit')], ' ') : '',
-                weight: weight ? joined([weight, fieldValue('grossWeightUnit')], ' ') : '',
-                lc: joined([fieldValue('lcNo'), fieldValue('lcRef')], ' / '),
-                be: joined([fieldValue('beNo'), shortDate(fieldValue('beDate'))], ' · '),
-                invoice: joined([fieldValue('invoiceNo'), fieldValue('invoiceRef')], ' / '),
-                invoiceDate: shortDate(fieldValue('invoiceDate')),
-                invoiceValue: invoiceValue ? joined([fieldValue('currencyType'), money(invoiceValue)], ' ') : '',
-                currencyRate: plainNumber(fieldValue('currencyRate'), 4),
-                invoiceValueBdt: invoiceValueBdt ? money(invoiceValueBdt) : '',
-                assessable: assessable ? money(assessable) : '',
-                bl: joined([fieldValue('blNo'), fieldValue('blRef')], ' / '),
-                blDate: shortDate(fieldValue('blDate')),
-                delivery: shortDate(fieldValue('deliveryDate'))
+                goods: fieldValue('goodsDesc')
             };
 
-            // Empty ones are left out to keep the side short; the party always shows
+            // Every job field stays visible; an empty value shows an em dash.
             $('#jobInfo [data-info]').each(function() {
                 var key = $(this).data('info');
 
-                $(this).text(info[key] || '—').parent().toggleClass('d-none', !info[key] && key !== 'party');
+                $(this).text(info[key] || '—').parent().removeClass('d-none');
             });
         }
 
@@ -166,56 +135,79 @@
                 });
         }
 
-        // One job expense: its number, date and employee, then its lines. Text is never inserted as HTML.
-        function expenseEntry(entry) {
-            var shown = function(amount) {
-                return entry.is_approved ? money(amount) : '(' + money(amount) + ')';
-            };
-            var $number = entry.url ?
-                $('<a>', {
-                    'class': 'expense-no',
-                    href: entry.url,
-                    target: '_blank',
-                    rel: 'noopener',
-                    title: 'Open job expense in a new tab',
-                    text: entry.expense_no
-                }) :
-                $('<span>', {
-                    'class': 'expense-no',
-                    text: entry.expense_no
-                });
-            var $title = $('<div>').append($number);
+        function expenseRefs(group) {
+            var $refs = $('<span class="expense-refs">').append('(');
 
-            if (!entry.is_approved) {
-                $title.append(' ', $('<span class="expense-tag is-unapproved">').text(entry.status));
-            }
-
-            $title.append($('<span class="expense-meta">').text(joined([entry.date, entry.employee], ' · ')));
-
-            var $lines = $('<ul class="expense-lines">');
-
-            entry.items.forEach(function(item) {
-                var $head = $('<span class="expense-head">').text(item.head);
-
-                if (item.receiptable) {
-                    $head.append(' ', $('<span class="expense-tag">').text('Receipt'));
-                }
-                if (item.note) {
-                    $head.append($('<small class="expense-line-note">').text(item.note));
+            group.expenses.forEach(function(ref, index) {
+                if (index) {
+                    $refs.append(', ');
                 }
 
-                $lines.append($('<li>').append($head, $('<span class="expense-amount">').text(shown(item.amount))));
+                $refs.append(ref.url ?
+                    $('<a>', {
+                        'class': 'expense-ref',
+                        href: ref.url,
+                        target: '_blank',
+                        rel: 'noopener',
+                        title: 'Open job expense ' + ref.expense_no + ' in a new tab',
+                        text: ref.expense_no
+                    }) :
+                    $('<span>', {
+                        'class': 'expense-ref',
+                        text: ref.expense_no
+                    })
+                );
             });
 
+            return $refs.append(')');
+        }
+
+        function expenseAddButton(group) {
+            var label = group.head === '—' ? 'Add expense to bill items' : 'Add ' + group.head + ' to bill items';
+
+            return $('<button>', {
+                'type': 'button',
+                'class': 'btn btn-sm btn-outline-success expense-add-btn',
+                'data-category-id': group.expense_category_id || '',
+                'data-head-id': group.expense_head_id || '',
+                'data-amount': group.amount,
+                'data-note': joined(group.notes, ' · ').slice(0, 255),
+                'data-add-label': label,
+                'title': label,
+                'aria-label': label
+            }).append($('<i class="fa fa-plus" aria-hidden="true">'));
+        }
+
+        function expenseCategoryHeading(category) {
+            return $('<h4 class="expense-category-heading">').text(category.category);
+        }
+
+        function expenseEntry(group) {
+            var shown = function(amount) {
+                return group.is_approved ? money(amount) : '(' + money(amount) + ')';
+            };
+            var $head = $('<span class="expense-head">').text(group.head);
+
+            if (group.receiptable) {
+                $head.append(' ', $('<span class="expense-tag">').text('Receipt'));
+            }
+            if (!group.is_approved) {
+                $head.append(' ', $('<span class="expense-tag is-unapproved">').text(group.status));
+            }
+
+            var $title = $('<div class="expense-entry-title">').append($head, ' ', expenseRefs(group));
+            var $side = $('<div class="expense-entry-side">');
+
+            group.notes.forEach(function(note) {
+                $title.append($('<small class="expense-line-note">').text(note));
+            });
+
+            $side.append(expenseAddButton(group));
+            $side.append($('<strong class="expense-entry-total">').text(shown(group.amount)));
+
             return $('<article class="expense-entry">')
-                .toggleClass('is-unapproved', !entry.is_approved)
-                .append(
-                    $('<div class="expense-entry-head">').append(
-                        $title,
-                        $('<strong class="expense-entry-total">').text(shown(entry.total))
-                    ),
-                    $lines
-                );
+                .toggleClass('is-unapproved', !group.is_approved)
+                .append($('<div class="expense-entry-head">').append($title, $side));
         }
 
         function renderJobExpenses(data) {
@@ -227,15 +219,25 @@
             showExpenseNote('');
             $('#expenseNote').addClass('d-none');
 
-            data.expenses.forEach(function(entry) {
-                $('#expenseList').append(expenseEntry(entry));
+            var rowCount = 0;
+
+            data.expenses.forEach(function(category) {
+                var $group = $('<div class="expense-category-group">').append(expenseCategoryHeading(category));
+
+                category.rows.forEach(function(row) {
+                    $group.append(expenseEntry(row));
+                    rowCount++;
+                });
+
+                $('#expenseList').append($group);
             });
 
             $('#expenseList, #expenseTotals').removeClass('d-none');
-            $('#expenseCount').text('(' + data.expenses.length + ')');
+            $('#expenseCount').text('(' + rowCount + ')');
             $('#expenseTotal').text(money(data.total_approved));
             $('#expenseUnapproved').text(money(data.total_unapproved));
             $('#expenseUnapprovedLine').toggleClass('d-none', !(data.total_unapproved > 0));
+            refreshExpenseAddButtons();
         }
 
         // ── Customer advance ──
@@ -455,6 +457,35 @@
                 loadJobExpenses($('#jobSelect').val());
             });
 
+            $(document).on('click', '.expense-add-btn', function() {
+                var $button = $(this);
+                var headId = $button.attr('data-head-id') || '';
+                var $existing = findBillRowByHead(headId);
+
+                if ($existing) {
+                    showExpenseAddMessage('This expense head is already added to bill items.', true);
+                    $existing.find('.head-select').trigger('focus');
+                    return;
+                }
+
+                var $rows = $('#rowsBody tr');
+
+                if ($rows.length === 1 && isBlankBillRow($rows.first())) {
+                    $rows.first().remove();
+                }
+
+                addRow({
+                    expense_category_id: $button.attr('data-category-id') || '',
+                    expense_head_id: headId,
+                    amount: $button.attr('data-amount'),
+                    note: $button.attr('data-note') || null
+                });
+                showExpenseAddMessage('');
+                refreshExpenseAddButtons();
+                recalcAll();
+                $('#rowsBody tr:last .row-amount').trigger('focus');
+            });
+
             // Load existing rows or start with 1 blank
             if (existingRows.length > 0) {
                 existingRows.forEach(function(r) {
@@ -467,6 +498,7 @@
             // Add row button
             $('#addRow').on('click', function() {
                 addRow();
+                refreshExpenseAddButtons();
             });
 
             // Remove row
@@ -474,6 +506,7 @@
                 if ($('#rowsBody tr').length <= 1) return;
                 $(this).closest('tr').remove();
                 reindex();
+                refreshExpenseAddButtons();
                 recalcAll();
             });
 
@@ -532,14 +565,81 @@
 
             // Head select → fill default amount
             $(document).on('change', '.head-select', function() {
-                applyHeadAmount($(this).closest('tr'));
+                applyHeadAmount($(this));
+                refreshExpenseAddButtons();
             });
 
+            refreshExpenseAddButtons();
             renderJobInfo();
             recalcAll();
             loadJobExpenses($('#jobSelect').val());
             loadAdvance($('#jobSelect').val());
         });
+
+        function isBlankBillRow($row) {
+            return !$row.find('.cat-select').val() &&
+                !$row.find('.head-select').val() &&
+                (parseFloat($row.find('.row-amount').val()) || 0) === 0 &&
+                !String($row.find('.row-note').val() || '').trim();
+        }
+
+        function findById(items, id) {
+            return items.find(function(item) {
+                return String(item.id) === String(id);
+            });
+        }
+
+        function ensureSelectOption($select, id, name) {
+            if (!id || !name) return;
+
+            var exists = $select.find('option').filter(function() {
+                return String(this.value) === String(id);
+            }).length > 0;
+
+            if (!exists) {
+                $select.append(new Option(name, id));
+            }
+        }
+
+        function showExpenseAddMessage(message, isError) {
+            var $message = $('#expenseAddMessage');
+
+            if (!message) {
+                $message.addClass('d-none').removeClass('is-error').attr('role', 'status').text('');
+                return;
+            }
+
+            $message.removeClass('d-none').toggleClass('is-error', !!isError)
+                .attr('role', isError ? 'alert' : 'status')
+                .text(message);
+        }
+
+        function findBillRowByHead(headId) {
+            if (!headId) return null;
+
+            var found = null;
+
+            $('#rowsBody tr').each(function() {
+                if (String($(this).find('.head-select').val() || '') === String(headId)) {
+                    found = $(this);
+                    return false;
+                }
+            });
+
+            return found;
+        }
+
+        function refreshExpenseAddButtons() {
+            $('.expense-add-btn').each(function() {
+                var $button = $(this);
+                var headId = $button.attr('data-head-id') || '';
+                var label = $button.attr('data-add-label') || 'Add expense to bill items';
+                var duplicate = !!findBillRowByHead(headId);
+                var text = duplicate ? 'Already added to bill items' : label;
+
+                $button.prop('disabled', duplicate).attr('title', text).attr('aria-label', text);
+            });
+        }
 
         function addRow(data) {
             var tmpl = document.getElementById('rowTemplate').content.cloneNode(true);
@@ -548,9 +648,16 @@
             var $row = $('#rowsBody tr:last');
 
             if (data) {
-                $row.find('.cat-select').val(data.expense_category_id);
+                var category = findById(allCategories, data.expense_category_id);
+                var head = findById(allExpenseHeads, data.expense_head_id);
+
+                ensureSelectOption($row.find('.cat-select'), data.expense_category_id, category ? category.name : '');
+                $row.data('extra-head-id', head ? head.id : '');
+                $row.data('extra-head-name', head ? head.name : '');
+                $row.data('extra-head-cat', head ? head.cat : '');
+                $row.find('.cat-select').val(data.expense_category_id || '');
                 filterHeads($row);
-                $row.find('.head-select').val(data.expense_head_id);
+                $row.find('.head-select').val(data.expense_head_id || '');
                 $row.find('.row-amount').val(data.amount);
                 $row.find('.row-note').val(data.note);
             }
@@ -571,17 +678,30 @@
         function filterHeads($row) {
             var catId = parseInt($row.find('.cat-select').val());
             var $head = $row.find('.head-select');
-            var curVal = $head.val();
-            var keep = '';
+            var curVal = String($head.val() || '');
+            var extraId = String($row.data('extra-head-id') || '');
+            var options = [new Option('-- Head --', '')];
 
-            // new Option() takes the name as text, so a head name can never run as HTML
-            $head.empty().append(new Option('-- Head --', ''));
             allHeads.forEach(function(h) {
                 if (!catId || h.cat == catId) {
-                    $head.append(new Option(h.name, h.id));
-                    if (String(h.id) === String(curVal)) keep = curVal;
+                    options.push(new Option(h.name, h.id));
                 }
             });
+
+            var extraCat = parseInt($row.data('extra-head-cat'));
+            var isBillHead = allHeads.some(function(h) {
+                return String(h.id) === extraId;
+            });
+
+            if (extraId && !isBillHead && (!catId || extraCat === catId)) {
+                options.push(new Option($row.data('extra-head-name') || extraId, extraId));
+            }
+
+            $head.empty().append(options);
+            var keep = options.some(function(option) {
+                return String(option.value) === curVal;
+            }) ? curVal : '';
+
             // A head outside the category falls back to the empty choice, which is still submitted
             $head.val(keep).trigger('change');
         }

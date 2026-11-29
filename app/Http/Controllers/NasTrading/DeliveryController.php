@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\DeliveryActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCustomerBill;
 use App\Models\NasTrading\NasTradingDelivery;
 use App\Models\NasTrading\NasTradingTransportCompany;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class DeliveryController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -80,6 +85,8 @@ class DeliveryController extends Controller
                     ]);
                 }
             }
+
+            $this->logActivity($delivery, DeliveryActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($delivery)]);
         });
 
         return response()->json(['message' => 'Delivery created successfully.', 'redirect' => route('nas-trading.deliveries.index')]);
@@ -102,22 +109,62 @@ class DeliveryController extends Controller
 
     public function update(Request $request, NasTradingDelivery $delivery)
     {
+        $original = $delivery->getRawOriginal();
+
         $delivery->update($request->only('delivery_date', 'delivery_address', 'transport_co_id', 'vehicle_no', 'driver_name', 'driver_phone', 'note'));
+
+        $this->logActivity($delivery, DeliveryActivityEnum::UPDATE, $this->activityLogService->changes($delivery, $original));
 
         return response()->json(['message' => 'Delivery updated successfully.']);
     }
 
     public function dispatch(NasTradingDelivery $delivery)
     {
+        $original = $delivery->getRawOriginal();
+
         $delivery->update(['delivery_status' => 'Dispatched']);
+
+        $this->logActivity($delivery, DeliveryActivityEnum::DISPATCH, $this->activityLogService->changes($delivery, $original));
 
         return response()->json(['message' => 'Marked as Dispatched.']);
     }
 
     public function deliver(NasTradingDelivery $delivery)
     {
+        $original = $delivery->getRawOriginal();
+
         $delivery->update(['delivery_status' => 'Delivered']);
 
+        $this->logActivity($delivery, DeliveryActivityEnum::DELIVER, $this->activityLogService->changes($delivery, $original));
+
         return response()->json(['message' => 'Marked as Delivered.']);
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasTradingDelivery $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->deliveryItems()->get(), ['product_name' => '', 'qty' => 'qty', 'unit' => '']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasTradingDelivery $document, DeliveryActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_DELIVERY,
+            description: $event->value.': '.$document->delivery_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

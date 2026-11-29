@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\CustomerActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Customer\DestroyCustomerRequest;
 use App\Http\Requests\Chevron\Customer\IndexCustomerRequest;
@@ -11,11 +13,14 @@ use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
+use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomerController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexCustomerRequest $request)
     {
         if ($request->ajax()) {
@@ -69,7 +74,7 @@ class CustomerController extends Controller
     public function store(StoreCustomerRequest $request)
     {
         DB::transaction(function () use ($request) {
-            ChevronCustomer::create([
+            $customer = ChevronCustomer::create([
                 'id_prefix'              => $request->id_prefix,
                 'customer_id'            => ChevronCustomer::generateCustomerId($request->id_prefix),
                 'name'                   => $request->name,
@@ -105,6 +110,14 @@ class CustomerController extends Controller
                 'maturity_days'          => $request->maturity_days ?? 0,
                 'prefix'                 => $request->prefix,
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_CUSTOMER,
+                description: CustomerActivityEnum::CREATE->value.': '.$customer->name,
+                subject: $customer,
+                additionalProperties: ['attributes' => $this->activityLogService->values($customer)],
+                event: CustomerActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Customer created successfully.']);
@@ -112,6 +125,8 @@ class CustomerController extends Controller
 
     public function update(UpdateCustomerRequest $request, ChevronCustomer $customer)
     {
+        $original = $customer->getRawOriginal();
+
         $customer->update([
             'name'                   => $request->name,
             'branch_id'              => $request->branch_id ?: null,
@@ -147,12 +162,30 @@ class CustomerController extends Controller
             'prefix'                 => $request->prefix,
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_CUSTOMER,
+            description: CustomerActivityEnum::UPDATE->value.': '.$customer->name,
+            subject: $customer,
+            additionalProperties: $this->activityLogService->changes($customer, $original),
+            event: CustomerActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Customer updated successfully.']);
     }
 
     public function destroy(DestroyCustomerRequest $request, ChevronCustomer $customer)
     {
-        $customer->delete();
+        DB::transaction(function () use ($customer) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_CUSTOMER,
+                description: CustomerActivityEnum::DELETE->value.': '.$customer->name,
+                subject: $customer,
+                additionalProperties: ['old' => $this->activityLogService->values($customer)],
+                event: CustomerActivityEnum::DELETE->name,
+            );
+
+            $customer->delete();
+        });
 
         return response()->json(['message' => 'Customer deleted.']);
     }

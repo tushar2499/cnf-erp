@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ContainerTypeActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\ContainerType\DestroyContainerTypeRequest;
 use App\Http\Requests\NasFreights\ContainerType\IndexContainerTypeRequest;
 use App\Http\Requests\NasFreights\ContainerType\StoreContainerTypeRequest;
 use App\Http\Requests\NasFreights\ContainerType\UpdateContainerTypeRequest;
 use App\Models\NasFreights\NasFreightsContainerType;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ContainerTypeController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexContainerTypeRequest $request)
     {
         if ($request->ajax()) {
@@ -42,18 +48,28 @@ class ContainerTypeController extends Controller
 
     public function store(StoreContainerTypeRequest $request)
     {
-        NasFreightsContainerType::create([
+        $containerType = NasFreightsContainerType::create([
             'name'        => strtoupper(trim($request->name)),
             'description' => $request->description,
             'sort_order'  => $request->sort_order ?? 0,
             'is_active'   => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_CONTAINER_TYPE,
+            description: ContainerTypeActivityEnum::CREATE->value.': '.$containerType->name,
+            subject: $containerType,
+            additionalProperties: ['attributes' => $this->activityLogService->values($containerType)],
+            event: ContainerTypeActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Container type created.']);
     }
 
     public function update(UpdateContainerTypeRequest $request, NasFreightsContainerType $containerType)
     {
+        $original = $containerType->getRawOriginal();
+
         $containerType->update([
             'name'        => strtoupper(trim($request->name)),
             'description' => $request->description,
@@ -61,12 +77,30 @@ class ContainerTypeController extends Controller
             'is_active'   => $request->boolean('is_active', true),
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_CONTAINER_TYPE,
+            description: ContainerTypeActivityEnum::UPDATE->value.': '.$containerType->name,
+            subject: $containerType,
+            additionalProperties: $this->activityLogService->changes($containerType, $original),
+            event: ContainerTypeActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Container type updated.']);
     }
 
     public function destroy(DestroyContainerTypeRequest $request, NasFreightsContainerType $containerType)
     {
-        $containerType->delete();
+        DB::transaction(function () use ($containerType) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_CONTAINER_TYPE,
+                description: ContainerTypeActivityEnum::DELETE->value.': '.$containerType->name,
+                subject: $containerType,
+                additionalProperties: ['old' => $this->activityLogService->values($containerType)],
+                event: ContainerTypeActivityEnum::DELETE->name,
+            );
+
+            $containerType->delete();
+        });
 
         return response()->json(['message' => 'Container type deleted.']);
     }

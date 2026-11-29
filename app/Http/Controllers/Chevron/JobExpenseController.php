@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\JobExpenseActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\JobExpense\CreateJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\DestroyJobExpenseRequest;
@@ -15,6 +17,7 @@ use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Employee;
 use App\Models\User;
+use App\Services\ActivityLogService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +26,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class JobExpenseController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexJobExpenseRequest $request)
     {
         if ($request->ajax()) {
@@ -103,6 +108,8 @@ class JobExpenseController extends Controller
             ] + $this->totals($request->rows));
 
             $this->saveRows($expense, $request->rows);
+
+            $this->logActivity($expense, JobExpenseActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($expense)]);
         });
 
         return redirect()->route('chevron.cnf.job-expenses.index')
@@ -173,6 +180,8 @@ class JobExpenseController extends Controller
                 return $reason;
             }
 
+            $before = $this->activitySnapshot($expense);
+
             $expense->update([
                 'job_id'            => $request->job_id,
                 'job_no'            => $request->job_no,
@@ -190,6 +199,8 @@ class JobExpenseController extends Controller
 
             // Rows alone can change (the receiptable flag), and accounting must still see the expense as changed.
             $expense->touch();
+
+            $this->logActivity($expense, JobExpenseActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($expense)));
 
             return null;
         });
@@ -211,6 +222,8 @@ class JobExpenseController extends Controller
             if ($lockReason = $expense->lockReason()) {
                 throw ValidationException::withMessages(['expense' => $lockReason]);
             }
+
+            $this->logActivity($expense, JobExpenseActivityEnum::DELETE, ['old' => $this->activitySnapshot($expense)]);
 
             $expense->delete();
         });
@@ -256,6 +269,38 @@ class JobExpenseController extends Controller
             ]);
 
         return response()->json($results);
+    }
+
+    /**
+     * The saved expense with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(ChevronJobExpense $expense): array
+    {
+        $expense = $expense->fresh(['items.expenseHead', 'employee']);
+
+        return $this->activityLogService->values($expense) + [
+            'employee' => $expense->employee?->name,
+            'rows'     => $expense->items
+                ->map(fn ($item) => ($item->expenseHead?->name ?? 'Row')." [{$item->receiptable}] "
+                    .number_format((float) $item->expense_amount, 2).' / '.number_format((float) $item->approved_amount, 2))
+                ->implode('; '),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(ChevronJobExpense $document, JobExpenseActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_JOB_EXPENSE,
+            description: $event->value.': '.$document->expense_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 
     private function guardBranch(ChevronJobExpense $expense): void

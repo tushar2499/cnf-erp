@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class CtgJobExpenseStatementImportTest extends TestCase
@@ -28,6 +29,10 @@ class CtgJobExpenseStatementImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
 
         $this->createSchema();
     }
@@ -159,6 +164,19 @@ class CtgJobExpenseStatementImportTest extends TestCase
     private function seedEmployee(string $name, ?string $code = null): Employee
     {
         return Employee::create(['name' => $name, 'code' => $code, 'type' => 'prepare', 'current_status' => 'Active', 'is_active' => true]);
+    }
+
+    public function test_import_is_written_once_to_the_activity_log(): void
+    {
+        $file = $this->makeXlsx([$this->row('CF_IMCTG-2026-000612', 'ODESSA', '2026-04-19', 'MEZBAH UDDIN', 'DELIVERY SECTION', 'NIGHT ALLOWANCE', 'NO', 550)]);
+
+        $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk();
+
+        $this->assertSame(1, Activity::count(), 'One entry per run, never one per row.');
+        $activity = Activity::firstOrFail();
+        $this->assertSame(['chevron_job_expense', 'IMPORT', 'Imported: job expense statement (Chittagong)'], [$activity->log_name, $activity->event, $activity->description]);
+        $this->assertSame(1, $activity->properties['attributes']['inserted_expenses']);
+        $this->assertNotEmpty($activity->properties['attributes']['file']);
     }
 
     public function test_preview_reports_new_and_existing_entities(): void

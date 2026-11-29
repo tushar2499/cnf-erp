@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\SupplierActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingSupplier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class SupplierController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -36,7 +41,7 @@ class SupplierController extends Controller
     {
         $request->validate(['company_name' => 'required|string|max:255']);
         DB::transaction(function () use ($request) {
-            NasTradingSupplier::create([
+            $supplier = NasTradingSupplier::create([
                 'code'           => NasTradingSupplier::generateCode(),
                 'company_name'   => $request->company_name,
                 'country'        => $request->country,
@@ -46,6 +51,14 @@ class SupplierController extends Controller
                 'currency'       => $request->currency ?? 'USD',
                 'status'         => $request->status ?? 'Active',
             ]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_SUPPLIER,
+                description: SupplierActivityEnum::CREATE->value.': '.$supplier->company_name,
+                subject: $supplier,
+                additionalProperties: ['attributes' => $this->activityLogService->values($supplier)],
+                event: SupplierActivityEnum::CREATE->name,
+            );
         });
 
         return response()->json(['message' => 'Supplier created successfully.']);
@@ -54,6 +67,8 @@ class SupplierController extends Controller
     public function update(Request $request, NasTradingSupplier $supplier)
     {
         $request->validate(['company_name' => 'required|string|max:255']);
+        $original = $supplier->getRawOriginal();
+
         $supplier->update([
             'company_name'   => $request->company_name,
             'country'        => $request->country,
@@ -64,12 +79,30 @@ class SupplierController extends Controller
             'status'         => $request->status ?? 'Active',
         ]);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_SUPPLIER,
+            description: SupplierActivityEnum::UPDATE->value.': '.$supplier->company_name,
+            subject: $supplier,
+            additionalProperties: $this->activityLogService->changes($supplier, $original),
+            event: SupplierActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Supplier updated successfully.']);
     }
 
     public function destroy(NasTradingSupplier $supplier)
     {
-        $supplier->delete();
+        DB::transaction(function () use ($supplier) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_SUPPLIER,
+                description: SupplierActivityEnum::DELETE->value.': '.$supplier->company_name,
+                subject: $supplier,
+                additionalProperties: ['old' => $this->activityLogService->values($supplier)],
+                event: SupplierActivityEnum::DELETE->name,
+            );
+
+            $supplier->delete();
+        });
 
         return response()->json(['message' => 'Supplier deleted.']);
     }

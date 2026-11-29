@@ -2,17 +2,22 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\TransportActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightExportBookingTransport\EditFreightExportBookingTransportRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingTransport\UpdateFreightExportBookingTransportRequest;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsVehicle;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class FreightExportBookingTransportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function edit(EditFreightExportBookingTransportRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
         $exportBooking->load(['customer', 'salesperson', 'transportItems']);
@@ -44,6 +49,8 @@ class FreightExportBookingTransportController extends Controller
     public function update(UpdateFreightExportBookingTransportRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
         DB::transaction(function () use ($request, $exportBooking) {
+            $before = $this->transportSnapshot($exportBooking);
+
             $exportBooking->transportItems()->delete();
 
             $totalTransportAmount = 0;
@@ -75,6 +82,14 @@ class FreightExportBookingTransportController extends Controller
             }
 
             $exportBooking->update(['transport_amount' => $totalTransportAmount]);
+
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_TRANSPORT,
+                description: TransportActivityEnum::UPDATE->value.': '.$exportBooking->export_booking_no,
+                subject: $exportBooking,
+                additionalProperties: $this->activityLogService->difference($before, $this->transportSnapshot($exportBooking)),
+                event: TransportActivityEnum::UPDATE->name,
+            );
         });
 
         return response()->json([
@@ -106,5 +121,16 @@ class FreightExportBookingTransportController extends Controller
                 ->limit(15)->get(['id', 'code', 'company_name'])
                 ->map(fn ($s) => ['id' => $s->id, 'text' => $s->code.' — '.$s->company_name, 'name' => $s->company_name])
         );
+    }
+
+    /**
+     * @return array{transport_amount: string, rows: string}
+     */
+    private function transportSnapshot(NasFreightsFreightExportBooking $exportBooking): array
+    {
+        return [
+            'transport_amount' => number_format((float) $exportBooking->fresh()->transport_amount, 2),
+            'rows'             => $this->activityLogService->lines($exportBooking->transportItems()->get(), ['cover_van_no' => '', 'supplier_name' => '', 'qty' => 'qty', 'supplier_rate' => 'buy', 'customer_rate' => 'sell', 'amount' => 'amount']),
+        ];
     }
 }

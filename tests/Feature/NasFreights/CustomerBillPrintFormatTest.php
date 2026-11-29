@@ -16,6 +16,8 @@ class CustomerBillPrintFormatTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         $this->createSchema();
         $this->actingAs($this->superUser());
     }

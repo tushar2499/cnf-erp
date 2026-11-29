@@ -25,6 +25,10 @@ class DhkJobExpenseImportTest extends TestCase
     {
         parent::setUp();
 
+        $this->actingAsImportUser();
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
+
         $this->createSchema();
         $this->seedBranches();
     }

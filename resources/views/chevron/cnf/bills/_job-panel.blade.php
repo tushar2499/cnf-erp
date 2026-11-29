@@ -30,26 +30,12 @@
         'bl_date'           => ['blDate', old('bl_date', $bill?->bl_date?->format('Y-m-d'))],
     ];
 
-    // key => [label, spans the full width]
+    // key => [label, spans the full width, always visible]
     $jobInfo = [
-        'party'           => ['Party Name', true],
-        'address'         => ['Address', true],
-        'goods'           => ['Goods Description', true],
-        'mate'            => ['Mate Code', false],
-        'po'              => ['P.O. No', false],
-        'quantity'        => ['Quantity', false],
-        'weight'          => ['Gross Weight', false],
-        'lc'              => ['L.C. No / LCA', false],
-        'be'              => ['B/E No / Date', false],
-        'invoice'         => ['Invoice No / HBL', false],
-        'invoiceDate'     => ['Invoice Date', false],
-        'invoiceValue'    => ['Invoice Value', false],
-        'currencyRate'    => ['Currency Rate', false],
-        'invoiceValueBdt' => ['Invoice Value (BDT)', false],
-        'assessable'      => ['Assessable Value', false],
-        'bl'              => ['B/L No / MBL', false],
-        'blDate'          => ['B/L Date', false],
-        'delivery'        => ['Delivery Date', false],
+        'jobNumber'       => ['Job No', true, true],
+        'party'           => ['Party Name', true, true],
+        'address'         => ['Address', true, true],
+        'goods'           => ['Goods Description', true, true],
     ];
 @endphp
 
@@ -77,10 +63,10 @@
 
             <div class="job-info-note" id="jobInfoNote">Select a job to see its information.</div>
             <dl class="job-info d-none" id="jobInfo">
-                @foreach ($jobInfo as $key => [$label, $isWide])
-                    <div class="job-info-item {{ $isWide ? 'is-wide' : '' }}">
+                @foreach ($jobInfo as $key => [$label, $isWide, $isCritical])
+                    <div class="job-info-item {{ $isWide ? 'is-wide' : '' }} {{ $isCritical ? 'is-critical' : '' }}">
                         <dt>{{ $label }}</dt>
-                        <dd data-info="{{ $key }}">—</dd>
+                        <dd data-info="{{ $key }}" data-always="{{ $isCritical ? '1' : '0' }}">—</dd>
                     </div>
                 @endforeach
             </dl>
@@ -101,8 +87,9 @@
         <div class="expense-retry d-none" id="expenseRetryWrap">
             <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="expenseRetry">Try again</button>
         </div>
-        <div class="expense-scroll d-none" id="expenseList" tabindex="0" role="region" aria-label="Job expense entries">
+        <div class="expense-scroll d-none" id="expenseList" tabindex="0" role="region" aria-label="Job expenses by category">
         </div>
+        <div class="expense-add-message d-none" id="expenseAddMessage" role="status" aria-live="polite"></div>
         <dl class="expense-totals d-none" id="expenseTotals">
             <div class="expense-total-line">
                 <dt>Total expense <small>(approved)</small></dt>

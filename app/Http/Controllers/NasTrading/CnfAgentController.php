@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers\NasTrading;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\CnfAgentActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\NasTrading\NasTradingCnfAgent;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class CnfAgentController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(Request $request)
     {
         if ($request->ajax()) {
@@ -34,7 +40,15 @@ class CnfAgentController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        NasTradingCnfAgent::create($request->only('name', 'phone', 'address', 'status'));
+        $cnfAgent = NasTradingCnfAgent::create($request->only('name', 'phone', 'address', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_CNF_AGENT,
+            description: CnfAgentActivityEnum::CREATE->value.': '.$cnfAgent->name,
+            subject: $cnfAgent,
+            additionalProperties: ['attributes' => $this->activityLogService->values($cnfAgent)],
+            event: CnfAgentActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'CNF Agent created successfully.']);
     }
@@ -42,14 +56,34 @@ class CnfAgentController extends Controller
     public function update(Request $request, NasTradingCnfAgent $cnfAgent)
     {
         $request->validate(['name' => 'required|string|max:255']);
+        $original = $cnfAgent->getRawOriginal();
+
         $cnfAgent->update($request->only('name', 'phone', 'address', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_TRADING_CNF_AGENT,
+            description: CnfAgentActivityEnum::UPDATE->value.': '.$cnfAgent->name,
+            subject: $cnfAgent,
+            additionalProperties: $this->activityLogService->changes($cnfAgent, $original),
+            event: CnfAgentActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'CNF Agent updated successfully.']);
     }
 
     public function destroy(NasTradingCnfAgent $cnfAgent)
     {
-        $cnfAgent->delete();
+        DB::transaction(function () use ($cnfAgent) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_TRADING_CNF_AGENT,
+                description: CnfAgentActivityEnum::DELETE->value.': '.$cnfAgent->name,
+                subject: $cnfAgent,
+                additionalProperties: ['old' => $this->activityLogService->values($cnfAgent)],
+                event: CnfAgentActivityEnum::DELETE->name,
+            );
+
+            $cnfAgent->delete();
+        });
 
         return response()->json(['message' => 'CNF Agent deleted.']);
     }

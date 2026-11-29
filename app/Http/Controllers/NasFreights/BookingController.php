@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\BookingActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Booking\ConfirmBookingRequest;
 use App\Http\Requests\NasFreights\Booking\CreateBookingRequest;
@@ -22,12 +24,15 @@ use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsVehicle;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BookingController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexBookingRequest $request)
     {
         if ($request->ajax()) {
@@ -100,14 +105,22 @@ class BookingController extends Controller
 
     public function confirm(ConfirmBookingRequest $request, NasFreightsBooking $booking)
     {
+        $original = $booking->getRawOriginal();
+
         $booking->update(['status' => 'Approved']);
+
+        $this->logActivity($booking, BookingActivityEnum::CONFIRM, $this->activityLogService->changes($booking, $original));
 
         return response()->json(['message' => 'Booking '.$booking->job_no.' confirmed.']);
     }
 
     public function reject(RejectBookingRequest $request, NasFreightsBooking $booking)
     {
+        $original = $booking->getRawOriginal();
+
         $booking->update(['status' => 'Rejected']);
+
+        $this->logActivity($booking, BookingActivityEnum::REJECT, $this->activityLogService->changes($booking, $original));
 
         return response()->json(['message' => 'Booking '.$booking->job_no.' rejected.']);
     }
@@ -186,6 +199,8 @@ class BookingController extends Controller
                     'location_to'          => $item['location_to'] ?? null,
                 ]);
             }
+
+            $this->logActivity($booking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($booking)]);
         });
 
         return response()->json(['message' => 'Booking created successfully.', 'redirect' => route('nas-freights.bookings.index')]);
@@ -202,6 +217,8 @@ class BookingController extends Controller
     {
 
         DB::transaction(function () use ($request, $booking) {
+            $before = $this->activitySnapshot($booking);
+
             $firstProduct = $request->products[0] ?? [];
 
             $booking->update([
@@ -262,6 +279,8 @@ class BookingController extends Controller
                     'location_to'          => $item['location_to'] ?? null,
                 ]);
             }
+
+            $this->logActivity($booking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($booking)));
         });
 
         return response()->json(['message' => 'Booking updated successfully.', 'redirect' => route('nas-freights.bookings.index')]);
@@ -279,8 +298,12 @@ class BookingController extends Controller
 
     public function destroy(DestroyBookingRequest $request, NasFreightsBooking $booking)
     {
-        $booking->items()->delete();
-        $booking->delete();
+        DB::transaction(function () use ($booking) {
+            $this->logActivity($booking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($booking)]);
+
+            $booking->items()->delete();
+            $booking->delete();
+        });
 
         return response()->json(['message' => 'Booking deleted.']);
     }
@@ -333,5 +356,34 @@ class BookingController extends Controller
             'weightUnits'     => NasFreightsBooking::weightUnits(),
             'suppliers'       => NasFreightsSupplier::where('is_active', true)->orderBy('company_name')->get(['id', 'code', 'company_name']),
         ];
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsBooking $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'products' => $this->activityLogService->lines($document->products()->get(), ['goods_name' => '', 'qty' => 'qty', 'qty_unit' => '']),
+            'rows'     => $this->activityLogService->lines($document->items()->get(), ['cover_van_no' => '', 'supplier_name' => '', 'qty' => 'qty', 'supplier_rate' => 'buy', 'customer_rate' => 'sell', 'amount' => 'amount', 'location_from' => 'from', 'location_to' => 'to']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsBooking $document, BookingActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_BOOKING,
+            description: $event->value.': '.$document->job_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

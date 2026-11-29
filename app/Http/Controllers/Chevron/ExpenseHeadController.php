@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Chevron;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ExpenseHeadActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\ExpenseHead\DestroyExpenseHeadRequest;
 use App\Http\Requests\Chevron\ExpenseHead\GetEmployeesExpenseHeadRequest;
@@ -15,7 +17,9 @@ use App\Http\Requests\Chevron\ExpenseHead\UpdateExpenseHeadRequest;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Employee;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -25,6 +29,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class ExpenseHeadController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexExpenseHeadRequest $request)
     {
         if ($request->ajax()) {
@@ -134,12 +140,26 @@ class ExpenseHeadController extends Controller
 
         $head->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::CREATE->value.': '.$head->name,
+            subject: $head,
+            additionalProperties: array_merge_recursive(
+                ['attributes' => $this->activityLogService->values($head)],
+                $this->activityLogService->listChanges('employees', [], $this->employeeLabels($head)),
+            ),
+            event: ExpenseHeadActivityEnum::CREATE->name,
+        );
+
         return response()->json(['message' => 'Expense head created successfully.']);
     }
 
     public function update(UpdateExpenseHeadRequest $request, ChevronExpenseHead $expenseHead)
     {
         [$isBill, $isJob] = $this->resolveApplicability($request->expense_category_id, $request);
+
+        $original = $expenseHead->getRawOriginal();
+        $employees = $this->employeeLabels($expenseHead);
 
         $expenseHead->update([
             'name'                => $request->name,
@@ -153,12 +173,36 @@ class ExpenseHeadController extends Controller
 
         $expenseHead->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::UPDATE->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: array_merge_recursive(
+                $this->activityLogService->changes($expenseHead, $original),
+                $this->activityLogService->listChanges('employees', $employees, $this->employeeLabels($expenseHead)),
+            ),
+            event: ExpenseHeadActivityEnum::UPDATE->name,
+        );
+
         return response()->json(['message' => 'Expense head updated successfully.']);
     }
 
     public function destroy(DestroyExpenseHeadRequest $request, ChevronExpenseHead $expenseHead)
     {
-        $expenseHead->delete();
+        DB::transaction(function () use ($expenseHead) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD,
+                description: ExpenseHeadActivityEnum::DELETE->value.': '.$expenseHead->name,
+                subject: $expenseHead,
+                additionalProperties: array_merge_recursive(
+                    ['old' => $this->activityLogService->values($expenseHead)],
+                    $this->activityLogService->listChanges('employees', $this->employeeLabels($expenseHead), []),
+                ),
+                event: ExpenseHeadActivityEnum::DELETE->name,
+            );
+
+            $expenseHead->delete();
+        });
 
         return response()->json(['message' => 'Expense head deleted.']);
     }
@@ -195,9 +239,27 @@ class ExpenseHeadController extends Controller
 
     public function syncEmployees(SyncEmployeesExpenseHeadRequest $request, ChevronExpenseHead $expenseHead)
     {
+        $employees = $this->employeeLabels($expenseHead);
+
         $expenseHead->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::EMPLOYEES->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: $this->activityLogService->listChanges('employees', $employees, $this->employeeLabels($expenseHead)),
+            event: ExpenseHeadActivityEnum::EMPLOYEES->name,
+        );
+
         return response()->json(['message' => 'Employees updated successfully.']);
+    }
+
+    /**
+     * @return list<string> "Name (code)"
+     */
+    private function employeeLabels(ChevronExpenseHead $head): array
+    {
+        return $head->employees()->get()->map(fn (Employee $e) => $e->code ? "{$e->name} ({$e->code})" : $e->name)->all();
     }
 
     protected function resolveRelevantEmployeeIds(array $employeeIds): array
@@ -361,10 +423,14 @@ class ExpenseHeadController extends Controller
             $inserted++;
         }
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} expense head(s) imported successfully.",
             'inserted' => $inserted,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD, 'expense heads', $response);
+
+        return response()->json($response);
     }
 
     /**

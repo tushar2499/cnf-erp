@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\RoleActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Role\CreateRoleRequest;
 use App\Http\Requests\Admin\Role\DestroyRoleRequest;
@@ -13,11 +15,15 @@ use App\Http\Requests\Admin\Role\UpdateRoleRequest;
 use App\Models\Company;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class RoleController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexRoleRequest $request)
     {
         if ($request->ajax()) {
@@ -121,6 +127,17 @@ class RoleController extends Controller
             $role->companies()->sync($companyIds);
         }
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ROLE,
+            description: RoleActivityEnum::CREATE->value.': '.$role->name,
+            subject: $role,
+            additionalProperties: array_merge_recursive(
+                ['attributes' => ['name' => $role->name]],
+                $this->accessChanges(['permissions' => [], 'companies' => []], $this->access($role)),
+            ),
+            event: RoleActivityEnum::CREATE->name,
+        );
+
         return redirect()->route('admin.roles.index')
             ->with('success', 'Role "'.$role->name.'" created successfully.');
     }
@@ -143,6 +160,9 @@ class RoleController extends Controller
     {
         $data = $request->validated();
 
+        $original = $role->getRawOriginal();
+        $before = $this->access($role);
+
         $role->update(['name' => $data['name']]);
 
         $permissionIds = $data['permission_ids'] ?? [];
@@ -153,15 +173,68 @@ class RoleController extends Controller
             : [];
         $role->companies()->sync($companyIds);
 
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::ROLE,
+            description: RoleActivityEnum::UPDATE->value.': '.$role->name,
+            subject: $role,
+            additionalProperties: array_merge_recursive(
+                $this->activityLogService->changes($role, $original),
+                $this->accessChanges($before, $this->access($role)),
+            ),
+            event: RoleActivityEnum::UPDATE->name,
+        );
+
         return redirect()->route('admin.roles.index')
             ->with('success', 'Role "'.$role->name.'" updated successfully.');
     }
 
     public function destroy(DestroyRoleRequest $request, Role $role)
     {
-        $role->delete();
+        DB::transaction(function () use ($role) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::ROLE,
+                description: RoleActivityEnum::DELETE->value.': '.$role->name,
+                subject: $role,
+                additionalProperties: array_merge_recursive(
+                    ['old' => ['name' => $role->name]],
+                    $this->accessChanges($this->access($role), ['permissions' => [], 'companies' => []]),
+                ),
+                event: RoleActivityEnum::DELETE->name,
+            );
+
+            $role->delete();
+        });
 
         return response()->json(['message' => 'Role deleted successfully.']);
+    }
+
+    /**
+     * What a role gives access to, by name. Company permissions carry the company,
+     * because two companies may use the same permission name.
+     *
+     * @return array{permissions: list<string>, companies: list<string>}
+     */
+    private function access(Role $role): array
+    {
+        return [
+            'permissions' => $role->permissions()->with('company')->orderBy('permissions.id')->get()
+                ->map(fn (Permission $p) => $p->company ? "{$p->company->name}: {$p->name}" : $p->name)
+                ->all(),
+            'companies' => $role->companies()->orderBy('companies.id')->get()->pluck('name')->all(),
+        ];
+    }
+
+    /**
+     * @param  array{permissions: list<string>, companies: list<string>}  $before
+     * @param  array{permissions: list<string>, companies: list<string>}  $after
+     * @return array<string, array<string, string>>
+     */
+    private function accessChanges(array $before, array $after): array
+    {
+        return array_merge_recursive(
+            $this->activityLogService->listChanges('permissions', $before['permissions'], $after['permissions']),
+            $this->activityLogService->listChanges('companies', $before['companies'], $after['companies']),
+        );
     }
 
     private function systemPermissions(): Collection

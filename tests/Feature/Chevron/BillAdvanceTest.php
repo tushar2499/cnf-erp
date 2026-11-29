@@ -23,6 +23,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\TestCase;
 
@@ -39,6 +40,8 @@ class BillAdvanceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->createActivityLogTable();
 
         $this->createSchema();
         session(['active_branch_id' => self::BRANCH]);
@@ -202,7 +205,7 @@ class BillAdvanceTest extends TestCase
         $this->storeBill($this->billPayload($job, 1200, 600));
         $this->assertEquals(400, ChevronCustomer::findOrFail(7)->advance_balance);
 
-        $response = (new BillController)->destroy(DestroyBillRequest::create('/', 'DELETE'), ChevronBill::firstOrFail());
+        $response = app(BillController::class)->destroy(DestroyBillRequest::create('/', 'DELETE'), ChevronBill::firstOrFail());
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertEquals(1000, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
@@ -238,7 +241,7 @@ class BillAdvanceTest extends TestCase
         $this->receiveAdvance(1000, 7);
         $this->storeBill($this->billPayload($job, 1200, 800));
 
-        $response = (new MoneyReceiptController)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::firstOrFail());
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::firstOrFail());
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertSame(1, ChevronMoneyReceipt::count());
@@ -541,15 +544,42 @@ class BillAdvanceTest extends TestCase
         $user = $this->userWithAllPermissions();
         $request->setUserResolver(fn () => $user);
 
-        $rows = (new BillController)->index($request)->getData(true)['data'];
+        $rows = app(BillController::class)->index($request)->getData(true)['data'];
 
         $this->assertStringContainsString(route('chevron.cnf.bills.show', $rows[0]['id']), $rows[0]['action']);
         $this->assertStringContainsString(route('chevron.cnf.bills.print', $rows[0]['id']), $rows[0]['action']);
     }
 
+    public function test_bill_create_update_and_delete_are_written_to_the_activity_log(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+
+        $this->storeBill($this->billPayload($job, 1000, 0));
+        $bill = ChevronBill::firstOrFail();
+        $activity = $this->assertLastActivity('chevron_bill', 'CREATE', "Created bill: {$bill->bill_no}");
+        $this->assertSame('Row: 1,000.00', $activity->properties['attributes']['rows']);
+
+        $this->updateBill($bill, $this->billPayload($job, 1500, 0));
+        $activity = $this->assertLastActivity('chevron_bill', 'UPDATE', "Updated bill: {$bill->bill_no}");
+        $this->assertSame('Row: 1,000.00', $activity->properties['old']['rows']);
+        $this->assertSame('Row: 1,500.00', $activity->properties['attributes']['rows']);
+        $this->assertArrayNotHasKey('party_name', $activity->properties['attributes'], 'Only what changed.');
+
+        app(BillController::class)->destroy(DestroyBillRequest::create('/', 'DELETE'), $bill->fresh());
+        $this->assertSame('Row: 1,500.00', $this->assertLastActivity('chevron_bill', 'DELETE', "Deleted bill: {$bill->bill_no}")->properties['old']['rows']);
+    }
+
+    private function assertLastActivity(string $module, string $event, string $description): Activity
+    {
+        $activity = Activity::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame([$module, $event, $description], [$activity->log_name, $activity->event, $activity->description]);
+
+        return $activity;
+    }
+
     private function printBill(ChevronBill $bill): string
     {
-        return (new BillController)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
+        return app(BillController::class)->print(PrintBillRequest::create('/', 'GET'), $bill)->render();
     }
 
     /**
@@ -566,7 +596,7 @@ class BillAdvanceTest extends TestCase
         $user = $this->userWithPermissions($permissions);
         $request->setUserResolver(fn () => $user);
 
-        return (new BillController)->show($request, $bill);
+        return app(BillController::class)->show($request, $bill);
     }
 
     private function collectOnBill(ChevronBill $bill, float|int $amount): void
@@ -592,7 +622,7 @@ class BillAdvanceTest extends TestCase
         $user = $this->userWithPermissions($permissions);
         $request->setUserResolver(fn () => $user);
 
-        return (new BillController)->advanceInfo($request)->getData(true);
+        return app(BillController::class)->advanceInfo($request)->getData(true);
     }
 
     /**
@@ -600,7 +630,7 @@ class BillAdvanceTest extends TestCase
      */
     private function storeBill(array $payload): void
     {
-        (new BillController)->store(StoreBillRequest::create('/', 'POST', $payload));
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload));
     }
 
     /**
@@ -608,7 +638,7 @@ class BillAdvanceTest extends TestCase
      */
     private function updateBill(ChevronBill $bill, array $payload): void
     {
-        (new BillController)->update(UpdateBillRequest::create('/', 'PUT', $payload), $bill);
+        app(BillController::class)->update(UpdateBillRequest::create('/', 'PUT', $payload), $bill);
     }
 
     /**
@@ -646,7 +676,7 @@ class BillAdvanceTest extends TestCase
      */
     private function storeReceipt(array $payload): void
     {
-        (new MoneyReceiptController)->store(StoreMoneyReceiptRequest::create('/', 'POST', $payload));
+        app(MoneyReceiptController::class)->store(StoreMoneyReceiptRequest::create('/', 'POST', $payload));
     }
 
     /**

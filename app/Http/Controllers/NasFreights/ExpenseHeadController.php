@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\ExpenseHeadActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\ExpenseHead\DestroyExpenseHeadRequest;
 use App\Http\Requests\NasFreights\ExpenseHead\IndexExpenseHeadRequest;
@@ -10,10 +12,14 @@ use App\Http\Requests\NasFreights\ExpenseHead\StoreExpenseHeadRequest;
 use App\Http\Requests\NasFreights\ExpenseHead\UpdateExpenseHeadRequest;
 use App\Models\NasFreights\NasFreightsExpenseCategory;
 use App\Models\NasFreights\NasFreightsExpenseHead;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class ExpenseHeadController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexExpenseHeadRequest $request)
     {
         if ($request->ajax()) {
@@ -65,21 +71,49 @@ class ExpenseHeadController extends Controller
 
     public function store(StoreExpenseHeadRequest $request)
     {
-        NasFreightsExpenseHead::create($request->only('name', 'type', 'expense_category_id', 'amount', 'status'));
+        $expenseHead = NasFreightsExpenseHead::create($request->only('name', 'type', 'expense_category_id', 'amount', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::CREATE->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: ['attributes' => $this->activityLogService->values($expenseHead)],
+            event: ExpenseHeadActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Expense head created successfully.']);
     }
 
     public function update(UpdateExpenseHeadRequest $request, NasFreightsExpenseHead $expenseHead)
     {
+        $original = $expenseHead->getRawOriginal();
+
         $expenseHead->update($request->only('name', 'type', 'expense_category_id', 'amount', 'status'));
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPENSE_HEAD,
+            description: ExpenseHeadActivityEnum::UPDATE->value.': '.$expenseHead->name,
+            subject: $expenseHead,
+            additionalProperties: $this->activityLogService->changes($expenseHead, $original),
+            event: ExpenseHeadActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Expense head updated successfully.']);
     }
 
     public function destroy(DestroyExpenseHeadRequest $request, NasFreightsExpenseHead $expenseHead)
     {
-        $expenseHead->delete();
+        DB::transaction(function () use ($expenseHead) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPENSE_HEAD,
+                description: ExpenseHeadActivityEnum::DELETE->value.': '.$expenseHead->name,
+                subject: $expenseHead,
+                additionalProperties: ['old' => $this->activityLogService->values($expenseHead)],
+                event: ExpenseHeadActivityEnum::DELETE->name,
+            );
+
+            $expenseHead->delete();
+        });
 
         return response()->json(['message' => 'Expense head deleted.']);
     }

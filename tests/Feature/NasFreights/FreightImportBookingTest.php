@@ -16,6 +16,8 @@ class FreightImportBookingTest extends TestCase
     {
         parent::setUp();
 
+        $this->createActivityLogTable();
+
         DB::connection()->getPdo()->sqliteCreateFunction(
             'REGEXP',
             fn ($pattern, $value) => (int) preg_match('/'.$pattern.'/', (string) $value),

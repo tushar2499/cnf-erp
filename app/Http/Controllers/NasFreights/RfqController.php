@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\RfqActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Rfq\ConvertRfqRequest;
 use App\Http\Requests\NasFreights\Rfq\CreateRfqRequest;
@@ -22,12 +24,15 @@ use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsRfqItem;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class RfqController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private function formData(): array
     {
         return [
@@ -103,6 +108,8 @@ class RfqController extends Controller
                 'rfq_no' => NasFreightsRfq::generateRfqNo(),
             ]));
             $this->saveItems($rfq, $request->input('items', []));
+
+            $this->logActivity($rfq, RfqActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($rfq)]);
         });
 
         return redirect()->route('nas-freights.rfqs.index')
@@ -147,9 +154,13 @@ class RfqController extends Controller
     {
 
         DB::transaction(function () use ($request, $rfq) {
+            $before = $this->activitySnapshot($rfq);
+
             $rfq->update($this->prepareData($request));
             $rfq->items()->delete();
             $this->saveItems($rfq, $request->input('items', []));
+
+            $this->logActivity($rfq, RfqActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($rfq)));
         });
 
         return redirect()->route('nas-freights.rfqs.index')
@@ -159,10 +170,14 @@ class RfqController extends Controller
     public function updateStatus(UpdateStatusRfqRequest $request, NasFreightsRfq $rfq)
     {
 
+        $original = $rfq->getRawOriginal();
+
         $rfq->update([
             'status'      => $request->status,
             'lost_reason' => $request->status === 'Lose' ? $request->lost_reason : null,
         ]);
+
+        $this->logActivity($rfq, RfqActivityEnum::STATUS_CHANGE, $this->activityLogService->changes($rfq, $original));
 
         return back()->with('success', 'Status updated to '.$request->status.'.');
     }
@@ -231,6 +246,8 @@ class RfqController extends Controller
 
             $rfq->update(['converted_freight_booking_id' => $freightBooking->id]);
 
+            $this->logActivity($rfq, RfqActivityEnum::CONVERT, ['attributes' => ['freight_booking' => $freightBooking->freight_booking_no]]);
+
             return $freightBooking;
         });
 
@@ -240,7 +257,11 @@ class RfqController extends Controller
 
     public function destroy(DestroyRfqRequest $request, NasFreightsRfq $rfq)
     {
-        $rfq->delete();
+        DB::transaction(function () use ($rfq) {
+            $this->logActivity($rfq, RfqActivityEnum::DELETE, ['old' => $this->activitySnapshot($rfq)]);
+
+            $rfq->delete();
+        });
 
         return response()->json(['message' => 'RFQ '.$rfq->rfq_no.' deleted.']);
     }
@@ -359,5 +380,33 @@ class RfqController extends Controller
                 'special_handling'   => $item['special_handling'] ?? null,
             ]);
         }
+    }
+
+    /**
+     * The saved document with its rows, for the activity log.
+     *
+     * @return array<string, mixed>
+     */
+    private function activitySnapshot(NasFreightsRfq $document): array
+    {
+        $document = $document->fresh();
+
+        return $this->activityLogService->values($document) + [
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'package_type' => '', 'commodity' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function logActivity(NasFreightsRfq $document, RfqActivityEnum $event, array $properties): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_RFQ,
+            description: $event->value.': '.$document->rfq_no,
+            subject: $document,
+            additionalProperties: $properties,
+            event: $event->name,
+        );
     }
 }

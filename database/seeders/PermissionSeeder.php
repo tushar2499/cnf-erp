@@ -69,6 +69,9 @@ class PermissionSeeder extends Seeder
             ['company_id' => null, 'module' => 'Accounting Reports', 'name' => 'admin.accounting.report.day-book', 'sorting_order' => 84],
             ['company_id' => null, 'module' => 'Accounting Reports', 'name' => 'admin.accounting.report.cash-book', 'sorting_order' => 85],
 
+            // Activity Log
+            ['company_id' => null, 'module' => 'Activity Log', 'name' => 'admin.activity-logs.list', 'sorting_order' => 90],
+
             // ── Chevron Lines (C&F) — company_id = 1 ──────────────────────
 
             // Jobs

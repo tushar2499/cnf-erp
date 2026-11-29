@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\NasFreights;
 
+use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
@@ -11,6 +12,7 @@ use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Models\NasFreights\NasFreightsSupplier;
+use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class FreightExportBookingImportController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     private const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
 
     private const PACKAGE_ALIASES = ['cartoon' => 'carton', 'cartoons' => 'carton', 'cartons' => 'carton', 'ctn' => 'carton', 'ctns' => 'carton'];
@@ -173,11 +177,15 @@ class FreightExportBookingImportController extends Controller
         $inserted = $this->persistRows($rows, $branchId);
         $skipped['existing'] += count($rows) - $inserted;
 
-        return response()->json([
+        $response = [
             'message'  => "{$inserted} export booking(s) imported successfully.",
             'inserted' => $inserted,
             'skipped'  => $skipped,
-        ]);
+        ];
+
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING, 'export bookings', $response, 'nas-freights');
+
+        return response()->json($response);
     }
 
     private function validateFile(Request $request): void

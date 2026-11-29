@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\Activity\DesignationActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Designation\DestroyDesignationRequest;
 use App\Http\Requests\Admin\Designation\IndexDesignationRequest;
 use App\Http\Requests\Admin\Designation\StoreDesignationRequest;
 use App\Http\Requests\Admin\Designation\UpdateDesignationRequest;
 use App\Models\Designation;
+use App\Services\ActivityLogService;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class DesignationController extends Controller
 {
+    public function __construct(private ActivityLogService $activityLogService) {}
+
     public function index(IndexDesignationRequest $request)
     {
         if ($request->ajax()) {
@@ -55,10 +61,18 @@ class DesignationController extends Controller
     {
         $validated = $request->validated();
 
-        Designation::create([
+        $designation = Designation::create([
             'name'      => $validated['name'],
             'is_active' => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::DESIGNATION,
+            description: DesignationActivityEnum::CREATE->value.': '.$designation->name,
+            subject: $designation,
+            additionalProperties: ['attributes' => $this->activityLogService->values($designation)],
+            event: DesignationActivityEnum::CREATE->name,
+        );
 
         return response()->json(['message' => 'Designation created successfully.']);
     }
@@ -67,17 +81,37 @@ class DesignationController extends Controller
     {
         $validated = $request->validated();
 
+        $original = $designation->getRawOriginal();
+
         $designation->update([
             'name'      => $validated['name'],
             'is_active' => $request->boolean('is_active', true),
         ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::DESIGNATION,
+            description: DesignationActivityEnum::UPDATE->value.': '.$designation->name,
+            subject: $designation,
+            additionalProperties: $this->activityLogService->changes($designation, $original),
+            event: DesignationActivityEnum::UPDATE->name,
+        );
 
         return response()->json(['message' => 'Designation updated successfully.']);
     }
 
     public function destroy(DestroyDesignationRequest $request, Designation $designation)
     {
-        $designation->delete();
+        DB::transaction(function () use ($designation) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::DESIGNATION,
+                description: DesignationActivityEnum::DELETE->value.': '.$designation->name,
+                subject: $designation,
+                additionalProperties: ['old' => $this->activityLogService->values($designation)],
+                event: DesignationActivityEnum::DELETE->name,
+            );
+
+            $designation->delete();
+        });
 
         return response()->json(['message' => 'Designation deleted.']);
     }
