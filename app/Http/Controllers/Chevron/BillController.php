@@ -17,6 +17,8 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -47,12 +49,11 @@ class BillController extends Controller
 
     public function index(IndexBillRequest $request)
     {
+
         if ($request->ajax()) {
             $query = ChevronBill::with('postedVoucher:id,source_id,source_type,voucher_no')
                 ->where('branch_id', session('active_branch_id'))
                 ->orderByDesc('id');
-
-            $canViewVoucher = (bool) $request->user()->hasPermission('admin.accounting.voucher.view');
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -68,9 +69,9 @@ class BillController extends Controller
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
                     default     => '<span class="badge bg-primary">Active</span>',
                 })
-                ->addColumn('voucher', fn ($r) => $this->voucherCell($r, $canViewVoucher))
-                ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user()))
+                ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
+                ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->rawColumns(['status_badge', 'voucher', 'action'])
                 ->make(true);
         }
@@ -81,9 +82,9 @@ class BillController extends Controller
     public function create(CreateBillRequest $request)
     {
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
-            'bill'             => null,
-            'assessableValue'  => null,
-            'existingRows'     => [],
+            'bill'            => null,
+            'assessableValue' => null,
+            'existingRows'    => [],
         ]));
     }
 
@@ -116,14 +117,12 @@ class BillController extends Controller
             'expense_head_id'     => $i->expense_head_id,
             'amount'              => $i->amount,
             'note'                => $i->note,
-            'rate'                => $i->rate,
-            'qty'                 => $i->qty,
         ])->values();
 
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
-            'bill'             => $bill,
-            'assessableValue'  => $bill->job?->assessable_value ?? $bill->assessable_value,
-            'existingRows'     => $existingRows,
+            'bill'            => $bill,
+            'assessableValue' => $bill->job?->assessable_value ?? $bill->assessable_value,
+            'existingRows'    => $existingRows,
         ]));
     }
 
@@ -137,6 +136,7 @@ class BillController extends Controller
 
             // Voucher posting takes the same row lock.
             $bill = ChevronBill::lockForUpdate()->findOrFail($bill->id);
+
             if ($reason = $bill->currentLockReason()) {
                 return $reason;
             }
@@ -177,6 +177,7 @@ class BillController extends Controller
 
             // Voucher posting takes the same row lock.
             $locked = ChevronBill::lockForUpdate()->findOrFail($bill->id);
+
             if ($reason = $locked->currentLockReason()) {
                 return $reason;
             }
@@ -241,12 +242,12 @@ class BillController extends Controller
         $branchId = (int) session('active_branch_id');
         $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
         $bill = $request->filled('bill_id')
-            ? ChevronBill::where('branch_id', $branchId)->find($request->integer('bill_id'))
-            : null;
+        ? ChevronBill::where('branch_id', $branchId)->find($request->integer('bill_id'))
+        : null;
         $customer = $this->resolveCustomer($job);
         $jobCollections = $customer && $job
-            ? ChevronMoneyReceipt::advanceCollectionsForJob($branchId, $customer->id, $job->id)
-            : collect();
+        ? ChevronMoneyReceipt::advanceCollectionsForJob($branchId, $customer->id, $job->id)
+        : collect();
         $canOpenReceipts = (bool) $request->user()?->hasPermission('cnf.money-receipt.list');
 
         return response()->json([
@@ -258,10 +259,38 @@ class BillController extends Controller
                 'receipt_url' => $canOpenReceipts ? route('chevron.cnf.money-receipts.show', $row['receipt_id']) : null,
                 'amount'      => $row['amount'],
             ])->all(),
-            'job_advance'   => round((float) $jobCollections->sum('amount'), 2),
-            'total_advance' => $customer ? max(ChevronMoneyReceipt::advanceBalance($branchId, $customer->id, null, $bill?->id), 0.0) : 0.0,
-            'available'     => $this->availableAdvance($customer?->id, $bill),
-            'statement_url' => $customer ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
+            'job_advance'     => round((float) $jobCollections->sum('amount'), 2),
+            'total_advance'   => $customer ? max(ChevronMoneyReceipt::advanceBalance($branchId, $customer->id, null, $bill?->id), 0.0) : 0.0,
+            'available'       => $this->availableAdvance($customer?->id, $bill),
+            'statement_url'   => $customer ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
+        ]);
+    }
+
+    /**
+     * The selected job's expenses for the bill form: one entry per job expense of the active branch, oldest first.
+     * Only approved expenses count towards the total, the same as the job cost posted with the bill.
+     */
+    public function jobExpenses(IndexBillRequest $request): JsonResponse
+    {
+        $expenses = $request->filled('job_id')
+        ? ChevronJobExpense::with([
+            'employee:id,name',
+            'items' => fn ($query) => $query->orderBy('id'),
+            'items.expenseHead:id,name',
+        ])
+            ->where('branch_id', session('active_branch_id'))
+            ->where('job_id', $request->integer('job_id'))
+            ->orderBy('date')
+            ->orderBy('id')
+            ->get()
+        : collect();
+        $canOpen = (bool) $request->user()?->hasPermission('cnf.job-expense.list');
+        $entries = $expenses->map(fn (ChevronJobExpense $expense) => $this->jobExpenseEntry($expense, $canOpen));
+
+        return response()->json([
+            'expenses'         => $entries->values()->all(),
+            'total_approved'   => round((float) $entries->where('is_approved', true)->sum('total'), 2),
+            'total_unapproved' => round((float) $entries->where('is_approved', false)->sum('total'), 2),
         ]);
     }
 
@@ -317,10 +346,39 @@ class BillController extends Controller
     }
 
     /**
+     * One job expense with its lines. An approved expense shows approved amounts; any other shows what was claimed.
+     *
+     * @return array{expense_no: string, date: ?string, employee: ?string, status: string, is_approved: bool, url: ?string, total: float, items: list<array{head: string, amount: float, receiptable: bool, note: ?string}>}
+     */
+    private function jobExpenseEntry(ChevronJobExpense $expense, bool $canOpen): array
+    {
+        $isApproved = $expense->status === ChevronJobExpense::STATUS_APPROVED;
+        $amountColumn = $isApproved ? 'approved_amount' : 'expense_amount';
+        $items = $expense->items->map(fn (ChevronJobExpenseItem $item) => [
+            'head'        => $item->expenseHead?->name ?? '—',
+            'amount'      => round((float) $item->{$amountColumn}, 2),
+            'receiptable' => $item->receiptable === 'Yes',
+            'note'        => $item->note,
+        ]);
+
+        return [
+            'expense_no'  => (string) $expense->expense_no,
+            'date'        => $expense->date?->format('d M Y'),
+            'employee'    => $expense->employee?->name,
+            'status'      => (string) $expense->status,
+            'is_approved' => $isApproved,
+            'url'         => $canOpen ? route('chevron.cnf.job-expenses.show', $expense->id) : null,
+            'total'       => round((float) $items->sum('amount'), 2),
+            'items'       => $items->values()->all(),
+        ];
+    }
+
+    /**
      * The customer a job's bill belongs to: the job's linked customer, else the one customer carrying the party name.
      */
     private function resolveCustomer(?ChevronJob $job): ?ChevronCustomer
     {
+
         if (! $job) {
             return null;
         }
@@ -344,6 +402,7 @@ class BillController extends Controller
      */
     private function availableAdvance(?int $customerId, ?ChevronBill $bill): float
     {
+
         if ($customerId) {
             return max(ChevronMoneyReceipt::advanceBalance((int) session('active_branch_id'), $customerId, null, $bill?->id), 0.0);
         }
@@ -382,8 +441,8 @@ class BillController extends Controller
         if (round($advance - $available, 2) > 0) {
             throw ValidationException::withMessages([
                 'advance_amount' => $customer
-                    ? 'Advance ('.number_format($advance, 2).') exceeds the available advance balance of '.$customer->name.' ('.number_format($available, 2).').'
-                    : 'Advance can only be applied from a customer\'s advance balance, and this job has no linked customer.',
+                ? 'Advance ('.number_format($advance, 2).') exceeds the available advance balance of '.$customer->name.' ('.number_format($available, 2).').'
+                : 'Advance can only be applied from a customer\'s advance balance, and this job has no linked customer.',
             ]);
         }
 
@@ -400,6 +459,7 @@ class BillController extends Controller
         if ($ids->isNotEmpty()) {
             ChevronCustomer::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
         }
+
     }
 
     /**
@@ -417,18 +477,13 @@ class BillController extends Controller
     }
 
     /**
-     * The amount of one charge row: rate times quantity when both are given, else the typed amount.
+     * The amount of one charge row, as it is saved.
      *
      * @param  array<string, mixed>  $row
      */
     private function rowAmount(array $row): float
     {
-        $rate = is_numeric($row['rate'] ?? '') ? (float) $row['rate'] : null;
-        $qty = is_numeric($row['qty'] ?? '') ? (float) $row['qty'] : null;
-
-        return ($rate !== null && $qty !== null && $qty > 0)
-            ? round($rate * $qty, 2)
-            : round((float) ($row['amount'] ?? 0), 2);
+        return round((float) ($row['amount'] ?? 0), 2);
     }
 
     private function prepareData(Request $request): array
@@ -439,12 +494,14 @@ class BillController extends Controller
         $commOn = $request->commission_on ?? 'ASSESSABLE';
         $assessable = (float) $request->assessable_value;
         $invoiceBdt = (float) $request->invoice_value_bdt;
+
         if (in_array($commOn, ['MINIMUM', 'MAXIMUM'])) {
             $commAmt = round((float) $request->commission_amount, 2);
         } else {
             $base = $commOn === 'INVOICE VALUE' ? $invoiceBdt : $assessable;
             $commAmt = round($base * $commRate / 100, 2);
         }
+
         $totalPayable = round($subTotal + $commAmt, 2);
         $lessDuty = (float) $request->less_customs_duty_tax;
         $incomeTax = (float) $request->income_tax_cnf_com;
@@ -501,36 +558,35 @@ class BillController extends Controller
 
     private function saveItems(ChevronBill $bill, array $rows): void
     {
+
         foreach ($rows as $row) {
             $bill->items()->create([
-                'expense_category_id' => $row['expense_category_id'] ?: null,
-                'expense_head_id'     => $row['expense_head_id'] ?: null,
+                'expense_category_id' => ($row['expense_category_id'] ?? null) ?: null,
+                'expense_head_id'     => ($row['expense_head_id'] ?? null) ?: null,
                 'note'                => $row['note'] ?? null,
-                'rate'                => is_numeric($row['rate'] ?? '') ? (float) $row['rate'] : null,
-                'qty'                 => is_numeric($row['qty'] ?? '') ? (float) $row['qty'] : null,
                 'amount'              => $this->rowAmount($row),
             ]);
         }
+
     }
 
     /**
      * The list's Voucher column: the posted voucher number, "Not posted" when it can be posted, a dash otherwise.
      */
-    private function voucherCell(ChevronBill $bill, bool $canViewVoucher): string
+    private function voucherCell(ChevronBill $bill): string
     {
         $voucher = $bill->postedVoucher;
 
         if (! $voucher) {
             return $bill->canBePosted()
-                ? '<span class="badge bg-light text-dark border">Not posted</span>'
-                : '<span class="text-muted">—</span>';
+            ? '<span class="badge bg-light text-dark border">Not posted</span>'
+            : '<span class="text-muted">—</span>';
         }
 
-        $badge = '<span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.e($voucher->voucher_no).'</span>';
+        $number = e($voucher->voucher_no);
+        $url = e(route('chevron.cnf.bills.voucher.view', $bill->id));
 
-        return $canViewVoucher
-            ? '<a href="'.route('admin.accounting.vouchers.show', $voucher->id).'" target="_blank" rel="noopener" title="Open voucher">'.$badge.'</a>'
-            : $badge;
+        return '<button type="button" class="btn btn-link btn-sm p-0 btn-view-voucher" data-url="'.$url.'" title="View voucher" aria-label="View voucher '.$number.'"><span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.$number.'</span></button>';
     }
 
     /**
@@ -543,7 +599,7 @@ class BillController extends Controller
             'unposted' => $query->whereDoesntHave('postedVoucher')
                 ->where('total_payable', '>', 0)
                 ->where(fn (Builder $type) => $type->whereNull('bill_type')->orWhere('bill_type', '!=', ChevronBill::TYPE_ADVANCE)),
-            default => $query->whereRaw('1 = 0'),
+            default    => $query->whereRaw('1 = 0'),
         };
     }
 
@@ -561,6 +617,7 @@ class BillController extends Controller
         }
 
         $lockReason = $bill->lockReason();
+
         if ($lockReason !== null) {
             return $html.'<span class="text-muted ms-1" title="'.e($lockReason).'"><i class="fa fa-lock" aria-hidden="true"></i><span class="visually-hidden">Locked: '.e($lockReason).'</span></span>';
         }
@@ -568,6 +625,7 @@ class BillController extends Controller
         if ($user->hasPermission('cnf.bill.edit')) {
             $html .= '<a href="'.route('chevron.cnf.bills.edit', $bill->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit" aria-label="Edit bill '.$number.'"><i class="fa fa-edit" aria-hidden="true"></i></a> ';
         }
+
         if ($user->hasPermission('cnf.bill.delete')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.bills.destroy', $bill->id).'" data-name="'.$number.'" title="Delete" aria-label="Delete bill '.$number.'"><i class="fa fa-trash" aria-hidden="true"></i></button>';
         }

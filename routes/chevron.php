@@ -52,6 +52,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/', [JobExpenseController::class, 'index'])->name('index');
         Route::post('/', [JobExpenseController::class, 'store'])->name('store');
         Route::get('/{jobExpense}/edit', [JobExpenseController::class, 'edit'])->name('edit');
+        Route::get('/{jobExpense}/voucher/view', [JobExpenseVoucherController::class, 'view'])->name('voucher.view');
         Route::get('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'preview'])->name('voucher.preview');
         Route::post('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{jobExpense}', [JobExpenseController::class, 'show'])->name('show');
@@ -69,6 +70,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/', [MoneyReceiptController::class, 'store'])->name('store');
         Route::get('/{moneyReceipt}/edit', [MoneyReceiptController::class, 'edit'])->name('edit');
         Route::get('/{moneyReceipt}/print', [MoneyReceiptController::class, 'printView'])->name('print');
+        Route::get('/{moneyReceipt}/voucher/view', [MoneyReceiptVoucherController::class, 'view'])->name('voucher.view');
         Route::get('/{moneyReceipt}/voucher', [MoneyReceiptVoucherController::class, 'preview'])->name('voucher.preview');
         Route::post('/{moneyReceipt}/voucher', [MoneyReceiptVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{moneyReceipt}', [MoneyReceiptController::class, 'show'])->name('show');
@@ -84,11 +86,13 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
     Route::prefix('bills')->name('bills.')->group(function () {
         Route::get('/search-jobs', [BillController::class, 'searchJobs'])->name('search-jobs');
         Route::get('/advance-info', [BillController::class, 'advanceInfo'])->name('advance-info');
+        Route::get('/job-expenses', [BillController::class, 'jobExpenses'])->name('job-expenses');
         Route::get('/create', [BillController::class, 'create'])->name('create');
         Route::get('/', [BillController::class, 'index'])->name('index');
         Route::post('/', [BillController::class, 'store'])->name('store');
         Route::get('/{bill}/print', [BillController::class, 'print'])->name('print');
         Route::get('/{bill}/edit', [BillController::class, 'edit'])->name('edit');
+        Route::get('/{bill}/voucher/view', [BillVoucherController::class, 'view'])->name('voucher.view');
         Route::get('/{bill}/voucher', [BillVoucherController::class, 'preview'])->name('voucher.preview');
         Route::post('/{bill}/voucher', [BillVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{bill}', [BillController::class, 'show'])->name('show');

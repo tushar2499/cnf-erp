@@ -5,14 +5,26 @@ namespace App\Http\Controllers\Chevron;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Bill\PostBillVoucherRequest;
 use App\Http\Requests\Chevron\Bill\PreviewBillVoucherRequest;
+use App\Http\Requests\Chevron\Bill\ViewBillVoucherRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Services\Accounting\BillVoucherService;
+use App\Services\Accounting\VoucherViewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Arr;
 
 class BillVoucherController extends Controller
 {
     public function __construct(private BillVoucherService $vouchers) {}
+
+    public function view(ViewBillVoucherRequest $request, ChevronBill $bill, VoucherViewService $views): JsonResponse
+    {
+        $this->guardBranch($bill);
+
+        $voucher = $bill->postedVoucher;
+        abort_unless($voucher !== null, 404, 'No voucher is posted for this bill.');
+
+        return response()->json($views->payload($voucher, 'Bill', $bill->bill_no, $bill->job_no));
+    }
 
     /**
      * What posting the bill would create, for the confirm dialog.

@@ -1,0 +1,64 @@
+{{-- Right side: the charge rows of the bill --}}
+<div class="section-card">
+    <div class="form-header d-flex justify-content-between align-items-center">
+        <span><i class="fa fa-list me-1" aria-hidden="true"></i> Bill Items</span>
+        <button type="button" class="btn btn-sm btn-light py-0 px-2" id="addRow">
+            <i class="fa fa-plus me-1" aria-hidden="true"></i> Add Row
+        </button>
+    </div>
+    <div class="section-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0" id="rowsTable">
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:32px">SL</th>
+                        <th scope="col" style="width:34px"><span class="visually-hidden">Remove</span></th>
+                        <th scope="col" style="width:25%">Expense Category</th>
+                        <th scope="col" style="width:31%">Particular Info (Head)</th>
+                        <th scope="col" style="width:112px">Amount</th>
+                        <th scope="col">Note</th>
+                    </tr>
+                </thead>
+                <tbody id="rowsBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{{-- Row template --}}
+<template id="rowTemplate">
+    <tr>
+        <td class="sl-no text-center fw-bold" style="font-size:.72rem;"></td>
+        <td class="text-center">
+            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 remove-row" title="Remove row"
+                aria-label="Remove row"><i class="fa fa-times" aria-hidden="true"></i></button>
+        </td>
+        <td>
+            <select name="rows[0][expense_category_id]" class="form-select form-select-sm cat-select"
+                aria-label="Expense category" style="font-size:.72rem;">
+                <option value="">-- Category --</option>
+                @foreach ($expenseCategories as $cat)
+                    <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                @endforeach
+            </select>
+        </td>
+        <td>
+            <select name="rows[0][expense_head_id]" class="form-select form-select-sm head-select"
+                aria-label="Expense head" style="font-size:.72rem;">
+                <option value="">-- Head --</option>
+                @foreach ($expenseHeads as $h)
+                    <option value="{{ $h->id }}" data-cat="{{ $h->expense_category_id }}">
+                        {{ $h->name }}</option>
+                @endforeach
+            </select>
+        </td>
+        <td>
+            <input type="number" name="rows[0][amount]" class="form-control form-control-sm row-amount text-end"
+                aria-label="Amount" step="0.01" value="0" style="font-size:.72rem;">
+        </td>
+        <td>
+            <input type="text" name="rows[0][note]" class="form-control form-control-sm row-note" aria-label="Note"
+                maxlength="255" style="font-size:.72rem;">
+        </td>
+    </tr>
+</template>

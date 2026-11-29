@@ -30,8 +30,6 @@ class JobExpenseController extends Controller
                 ->where('branch_id', session('active_branch_id'))
                 ->latest();
 
-            $canViewVoucher = (bool) $request->user()->hasPermission('admin.accounting.voucher.view');
-
             return DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('date', fn ($r) => $r->date?->format('d M Y') ?? '—')
@@ -45,9 +43,9 @@ class JobExpenseController extends Controller
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
                     default     => '<span class="badge bg-secondary">Draft</span>',
                 })
-                ->addColumn('voucher', fn ($r) => $this->voucherCell($r, $canViewVoucher))
-                ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user()))
+                ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
+                ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->rawColumns(['status_badge', 'voucher', 'action'])
                 ->make(true);
         }
@@ -302,7 +300,7 @@ class JobExpenseController extends Controller
     /**
      * The list's Voucher column: the posted voucher number, "Not posted" when it can be posted, a dash otherwise.
      */
-    private function voucherCell(ChevronJobExpense $expense, bool $canViewVoucher): string
+    private function voucherCell(ChevronJobExpense $expense): string
     {
         $voucher = $expense->wipVoucher();
 
@@ -312,11 +310,10 @@ class JobExpenseController extends Controller
                 : '<span class="text-muted">—</span>';
         }
 
-        $badge = '<span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.e($voucher->voucher_no).'</span>';
+        $number = e($voucher->voucher_no);
+        $url = e(route('chevron.cnf.job-expenses.voucher.view', $expense->id));
 
-        return $canViewVoucher
-            ? '<a href="'.route('admin.accounting.vouchers.show', $voucher->id).'" target="_blank" rel="noopener" title="Open voucher">'.$badge.'</a>'
-            : $badge;
+        return '<button type="button" class="btn btn-link btn-sm p-0 btn-view-voucher" data-url="'.$url.'" title="View voucher" aria-label="View voucher '.$number.'"><span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.$number.'</span></button>';
     }
 
     /**

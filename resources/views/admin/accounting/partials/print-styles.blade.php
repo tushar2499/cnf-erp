@@ -6,6 +6,9 @@
 .report-table tr.group-row td { background: #f3f6f9; font-weight: 600; }
 .report-table tr.subgroup-row td { background: #fafbfc; font-weight: 600; }
 .report-table tr.total-row td { font-weight: 700; border-top: 2px solid #6c757d; }
+.voucher-meta { display: grid; grid-template-columns: 5.5rem 1fr; column-gap: .5rem; row-gap: .15rem; font-size: .85rem; }
+.voucher-meta dt { color: #6c757d; font-weight: 600; }
+.voucher-meta dd { margin: 0; font-variant-numeric: tabular-nums; }
 .report-title { text-align: center; margin-bottom: 1rem; }
 .report-title h5 { margin: 0; font-weight: 700; }
 .report-title .period { font-size: .85rem; color: #6c757d; }

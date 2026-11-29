@@ -5,14 +5,33 @@ namespace App\Http\Controllers\Chevron;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\MoneyReceipt\PostMoneyReceiptVoucherRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\PreviewMoneyReceiptVoucherRequest;
+use App\Http\Requests\Chevron\MoneyReceipt\ViewMoneyReceiptVoucherRequest;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Services\Accounting\MoneyReceiptVoucherService;
+use App\Services\Accounting\VoucherViewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Arr;
 
 class MoneyReceiptVoucherController extends Controller
 {
     public function __construct(private MoneyReceiptVoucherService $vouchers) {}
+
+    public function view(ViewMoneyReceiptVoucherRequest $request, ChevronMoneyReceipt $moneyReceipt, VoucherViewService $views): JsonResponse
+    {
+        $this->guardBranch($moneyReceipt);
+
+        $voucher = $moneyReceipt->postedVoucher;
+        abort_unless($voucher !== null, 404, 'No voucher is posted for this receipt.');
+
+        $jobNo = $moneyReceipt->allocations()
+            ->with('job:id,job_no')
+            ->get()
+            ->pluck('job.job_no')
+            ->filter()
+            ->implode(', ');
+
+        return response()->json($views->payload($voucher, 'Money Receipt', $moneyReceipt->receipt_no, $jobNo));
+    }
 
     /**
      * What posting the receipt would create, for the confirm dialog.

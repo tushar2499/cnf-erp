@@ -109,6 +109,7 @@
                         <tr>
                             <th>#</th>
                             <th>Action</th>
+                            <th>Voucher</th>
                             <th>Receipt No</th>
                             <th>Date</th>
                             <th>Party Name</th>
@@ -117,10 +118,10 @@
                             <th>Payment Method</th>
                             <th>Payable Amt</th>
                             <th>Total Amt</th>
-                            <th>Voucher</th>
                             <th>Status</th>
                         </tr>
                         <tr>
+                            <th></th>
                             <th></th>
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -129,7 +130,6 @@
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Bill / Job no..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
                             <th></th>
                             <th></th>
                             <th></th>
@@ -174,6 +174,13 @@
                         className: 'text-center'
                     },
                     {
+                        data: 'voucher',
+                        name: 'voucher',
+                        orderable: false,
+                        searchable: false,
+                        className: 'text-center'
+                    },
+                    {
                         data: 'receipt_no',
                         name: 'receipt_no'
                     },
@@ -212,13 +219,6 @@
                         name: 'total_amount',
                         searchable: false,
                         className: 'text-end'
-                    },
-                    {
-                        data: 'voucher',
-                        name: 'voucher',
-                        orderable: false,
-                        searchable: false,
-                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -305,4 +305,5 @@
         });
     </script>
     @include('shared.accounting.post-voucher-script')
+    @include('shared.accounting.view-voucher-script')
 @endpush

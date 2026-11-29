@@ -110,6 +110,7 @@
                         <tr>
                             <th>#</th>
                             <th>Action</th>
+                            <th>Voucher</th>
                             <th>Expense No</th>
                             <th>Job No</th>
                             <th>Employee</th>
@@ -121,23 +122,11 @@
                             <th>Total Expense</th>
                             <th>Total Approved</th>
                             <th>Remarks</th>
-                            <th>Voucher</th>
                             <th>Status</th>
                         </tr>
                         <tr>
                             <th></th>
                             <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th>
                                 <select class="form-select form-select-sm" aria-label="Filter by voucher">
                                     <option value="">All</option>
@@ -145,6 +134,17 @@
                                     <option value="posted">Posted</option>
                                 </select>
                             </th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th></th>
                         </tr>
                     </thead>
@@ -197,6 +197,13 @@
                         className: 'text-center'
                     },
                     {
+                        data: 'voucher',
+                        name: 'voucher',
+                        orderable: false,
+                        searchable: true,
+                        className: 'text-center'
+                    },
+                    {
                         data: 'expense_no',
                         name: 'expense_no'
                     },
@@ -242,13 +249,6 @@
                     {
                         data: 'remarks',
                         name: 'remarks'
-                    },
-                    {
-                        data: 'voucher',
-                        name: 'voucher',
-                        orderable: false,
-                        searchable: true,
-                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -362,4 +362,5 @@
         });
     </script>
     @include('shared.accounting.post-voucher-script')
+    @include('shared.accounting.view-voucher-script')
 @endpush

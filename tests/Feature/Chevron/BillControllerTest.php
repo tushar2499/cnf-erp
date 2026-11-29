@@ -90,6 +90,30 @@ class BillControllerTest extends TestCase
         $this->assertSame(200, (new BillController)->index($request)->getStatusCode());
     }
 
+    public function test_bill_list_places_voucher_after_action(): void
+    {
+        auth()->setUser(new User);
+        $html = (new BillController)->index(IndexBillRequest::create('/', 'GET'))->render();
+
+        $actionHeader = strpos($html, '<th>Action</th>');
+        $voucherHeader = strpos($html, '<th>Voucher</th>');
+        $billNoHeader = strpos($html, '<th>Bill No</th>');
+        $actionColumn = strpos($html, "data: 'action'");
+        $voucherColumn = strpos($html, "data: 'voucher'");
+        $billNoColumn = strpos($html, "data: 'bill_no'");
+
+        $this->assertNotFalse($actionHeader);
+        $this->assertNotFalse($voucherHeader);
+        $this->assertNotFalse($billNoHeader);
+        $this->assertNotFalse($actionColumn);
+        $this->assertNotFalse($voucherColumn);
+        $this->assertNotFalse($billNoColumn);
+        $this->assertLessThan($voucherHeader, $actionHeader);
+        $this->assertLessThan($billNoHeader, $voucherHeader);
+        $this->assertLessThan($voucherColumn, $actionColumn);
+        $this->assertLessThan($billNoColumn, $voucherColumn);
+    }
+
     public function test_edit_uses_the_linked_jobs_original_assessable_value(): void
     {
         $job = ChevronJob::create([

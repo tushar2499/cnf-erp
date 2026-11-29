@@ -33,8 +33,6 @@ class MoneyReceiptController extends Controller
                 ->where('branch_id', session('active_branch_id'))
                 ->orderByDesc('id');
 
-            $canViewVoucher = (bool) $request->user()->hasPermission('admin.accounting.voucher.view');
-
             return DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('receipt_date', fn ($r) => $r->receipt_date?->format('d-M-Y'))
@@ -61,7 +59,6 @@ class MoneyReceiptController extends Controller
                         default     => '<span class="badge bg-primary">Active</span>',
                     };
                 })
-                ->addColumn('voucher', fn ($r) => $this->voucherCell($r, $canViewVoucher))
                 ->addColumn('action', function ($r) use ($request) {
                     $html = '<a href="'.route('chevron.cnf.money-receipts.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View receipt '.e($r->receipt_no).'"><i class="fa fa-eye"></i></a> '
                         .'<a href="'.route('chevron.cnf.money-receipts.print', $r->id).'" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-1" title="Print" aria-label="Print receipt '.e($r->receipt_no).'"><i class="fa fa-print"></i></a> ';
@@ -84,6 +81,7 @@ class MoneyReceiptController extends Controller
 
                     return $html;
                 })
+                ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
                 ->rawColumns(['type_badge', 'status_badge', 'voucher', 'action'])
                 ->make(true);
         }
@@ -621,7 +619,7 @@ class MoneyReceiptController extends Controller
     /**
      * The list's Voucher column: the posted voucher number, "Not posted" for an advance, a dash otherwise.
      */
-    private function voucherCell(ChevronMoneyReceipt $receipt, bool $canViewVoucher): string
+    private function voucherCell(ChevronMoneyReceipt $receipt): string
     {
         $voucher = $receipt->postedVoucher;
 
@@ -631,11 +629,10 @@ class MoneyReceiptController extends Controller
                 : '<span class="text-muted">—</span>';
         }
 
-        $badge = '<span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.e($voucher->voucher_no).'</span>';
+        $number = e($voucher->voucher_no);
+        $url = e(route('chevron.cnf.money-receipts.voucher.view', $receipt->id));
 
-        return $canViewVoucher
-            ? '<a href="'.route('admin.accounting.vouchers.show', $voucher->id).'" target="_blank" rel="noopener" title="Open voucher">'.$badge.'</a>'
-            : $badge;
+        return '<button type="button" class="btn btn-link btn-sm p-0 btn-view-voucher" data-url="'.$url.'" title="View voucher" aria-label="View voucher '.$number.'"><span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.$number.'</span></button>';
     }
 
     /**

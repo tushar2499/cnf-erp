@@ -363,7 +363,8 @@ class JobExpenseVoucherTest extends AccountingTestCase
 
         $this->actingAs($this->superUser())->get(route('admin.accounting.vouchers.show', AccVoucher::firstOrFail()->id))
             ->assertOk()
-            ->assertSee('C&F Operation — Job Expense (Work in Process)');
+            ->assertSee('C&F Operation — Job Expense (Work in Process)')
+            ->assertSeeInOrder(['Document', 'EXP000001', 'Job No', 'JOB-10']);
     }
 
     public function test_the_work_in_process_ledger_is_locked_once_an_expense_is_posted_to_it(): void

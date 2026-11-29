@@ -1,0 +1,640 @@
+@push('styles')
+    <style>
+        :root {
+            --bill-bar-height: 3.25rem;
+        }
+
+        /* Keeps a focused field from hiding under the action bar */
+        html {
+            scroll-padding-bottom: calc(var(--bill-bar-height) + .5rem);
+        }
+
+        .form-header {
+            background: linear-gradient(135deg, #0a4f3c, #14b8a6);
+            color: #fff;
+            padding: .5rem 1rem;
+            border-radius: .35rem .35rem 0 0;
+            font-weight: 600;
+            font-size: .78rem;
+        }
+
+        .section-card {
+            border: 1px solid #dee2e6;
+            border-radius: .35rem;
+            margin-bottom: .75rem;
+            background: #fff;
+        }
+
+        .section-card .section-body {
+            padding: .6rem .75rem;
+        }
+
+        .bill-form-label {
+            display: block;
+            font-size: .7rem;
+            font-weight: 600;
+            color: #495057;
+            margin-bottom: .1rem;
+        }
+
+        .bill-input {
+            font-size: .75rem;
+            height: 28px;
+            padding: .18rem .4rem;
+        }
+
+        /* Fixed columns: a long head name is cut off with … instead of squeezing the amount */
+        #rowsTable {
+            table-layout: fixed;
+            min-width: 540px;
+        }
+
+        #rowsTable th {
+            background: #f1f3f5;
+            font-size: .68rem;
+            font-weight: 700;
+            padding: .25rem .4rem;
+            white-space: nowrap;
+        }
+
+        #rowsTable td {
+            padding: .2rem .3rem;
+            vertical-align: middle;
+        }
+
+        /* ── Job information ── */
+        .job-info-note,
+        .expense-note {
+            padding: .55rem 0 0;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        /* Short on purpose: the expenses below must stay on screen */
+        .job-info {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+            gap: .2rem .75rem;
+            margin: .45rem 0 0;
+        }
+
+        .job-info-item.is-wide {
+            grid-column: 1 / -1;
+        }
+
+        .job-info dt {
+            color: #6b7280;
+            font-size: .62rem;
+            font-weight: 600;
+            line-height: 1.3;
+        }
+
+        .job-info dd {
+            margin: 0;
+            color: #111827;
+            font-size: .72rem;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+            white-space: pre-line;
+        }
+
+        /* ── Job expenses ── */
+        .expense-note {
+            padding: .6rem .75rem;
+        }
+
+        .expense-note.is-error {
+            color: #b42318;
+        }
+
+        .expense-retry {
+            padding: 0 .75rem .6rem;
+        }
+
+        .expense-entry+.expense-entry {
+            border-top: 1px solid #dee2e6;
+        }
+
+        .expense-entry-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: .5rem;
+            padding: .35rem .75rem .25rem;
+            background: #f4faf7;
+            font-size: .72rem;
+        }
+
+        .expense-no {
+            color: #0a4f3c;
+            font-weight: 700;
+        }
+
+        .expense-meta {
+            display: block;
+            color: #6b7280;
+            font-size: .66rem;
+        }
+
+        .expense-entry-total {
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .expense-lines {
+            list-style: none;
+            margin: 0;
+            padding: .15rem 0 .25rem;
+        }
+
+        .expense-lines li {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: .5rem;
+            padding: .15rem .75rem .15rem 1.25rem;
+            font-size: .72rem;
+        }
+
+        .expense-head {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .expense-line-note {
+            display: block;
+            color: #6b7280;
+        }
+
+        .expense-amount {
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .expense-tag {
+            display: inline-block;
+            padding: 0 .3rem;
+            border: 1px solid #b2d8c8;
+            border-radius: .2rem;
+            color: #0a4f3c;
+            font-size: .6rem;
+            font-weight: 600;
+        }
+
+        .expense-tag.is-unapproved {
+            border-color: #e0b252;
+            color: #8a5300;
+        }
+
+        .expense-entry.is-unapproved .expense-entry-total,
+        .expense-entry.is-unapproved .expense-amount {
+            color: #6b7280;
+        }
+
+        .expense-totals {
+            margin: 0;
+            border-top: 2px solid #b2d8c8;
+        }
+
+        .expense-total-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: .5rem;
+            padding: .35rem .75rem;
+            background: #e8f5f0;
+            font-size: .76rem;
+        }
+
+        .expense-total-line dt {
+            color: #0a4f3c;
+            font-weight: 700;
+        }
+
+        .expense-total-line dd {
+            margin: 0;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .expense-total-line.is-unapproved {
+            background: #fff8e8;
+        }
+
+        .expense-total-line.is-unapproved dt {
+            color: #8a5300;
+        }
+
+        /* ── Summary ── */
+        .summary-col.is-advance {
+            border-top: 1px solid #eef0f2;
+        }
+
+        @media (min-width: 768px) {
+            .summary-col.is-advance {
+                border-top: 0;
+                border-left: 1px solid #eef0f2;
+            }
+        }
+
+        .totals-row {
+            display: flex;
+            align-items: center;
+            padding: .3rem .65rem;
+            border-bottom: 1px solid #eef0f2;
+            gap: .5rem;
+        }
+
+        .totals-row:last-child {
+            border-bottom: none;
+        }
+
+        .totals-label {
+            margin: 0;
+            font-weight: 600;
+            color: #374151;
+            font-size: .68rem;
+            letter-spacing: .03em;
+            white-space: nowrap;
+            width: 112px;
+            min-width: 112px;
+            text-transform: uppercase;
+        }
+
+        .totals-input {
+            flex: 1;
+            min-width: 0;
+            font-size: .72rem;
+            height: 26px;
+            padding: .15rem .45rem;
+            border-radius: .25rem;
+            background: #fff;
+            border: 1px solid #ced4da;
+        }
+
+        .totals-input[readonly] {
+            background: #e9ecef;
+            color: #6c757d;
+            border-color: #dee2e6;
+            cursor: not-allowed;
+            font-style: italic;
+        }
+
+        .totals-row-subtotal {
+            background: #f1f5f9;
+        }
+
+        .totals-row-total {
+            background: #e8f5f0;
+        }
+
+        .totals-row-net {
+            background: #d1ece3;
+        }
+
+        .due-row {
+            background: #fff0f0;
+        }
+
+        .due-row .totals-label {
+            color: #dc2626;
+            font-weight: 700;
+        }
+
+        .totals-divider {
+            border-top: 2px solid #dee2e6;
+            margin: 0;
+        }
+
+        /* ── Customer advance panel ── */
+        .advance-panel {
+            margin: .45rem .65rem;
+            border: 1px solid #b2d8c8;
+            border-radius: .35rem;
+            background: #f4faf7;
+        }
+
+        .advance-panel-head {
+            display: flex;
+            align-items: center;
+            gap: .4rem;
+            padding: .3rem .6rem;
+            color: #0a4f3c;
+            font-size: .68rem;
+            font-weight: 700;
+            letter-spacing: .03em;
+            text-transform: uppercase;
+            list-style: none;
+            cursor: pointer;
+        }
+
+        .advance-panel-head::-webkit-details-marker {
+            display: none;
+        }
+
+        .advance-panel[open] .advance-panel-head {
+            border-bottom: 1px solid #d6ebe2;
+        }
+
+        .advance-brief {
+            margin-left: auto;
+            font-variant-numeric: tabular-nums;
+            text-transform: none;
+        }
+
+        .advance-chevron {
+            transition: transform .2s ease;
+        }
+
+        .advance-panel[open] .advance-chevron {
+            transform: rotate(180deg);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .advance-chevron {
+                transition: none;
+            }
+        }
+
+        .advance-note {
+            padding: .55rem .6rem;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        .advance-note.is-error {
+            color: #b42318;
+        }
+
+        .advance-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: .5rem;
+            padding: .22rem .6rem;
+            font-size: .72rem;
+        }
+
+        .advance-line dt {
+            margin: 0;
+            font-weight: 600;
+            color: #374151;
+        }
+
+        .advance-line dd {
+            margin: 0;
+            text-align: right;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .advance-collections {
+            margin: .25rem .6rem .35rem;
+            border: 1px solid #d6ebe2;
+            border-radius: .3rem;
+            background: #fff;
+        }
+
+        .advance-collections-title {
+            padding: .25rem .5rem;
+            border-bottom: 1px solid #d6ebe2;
+            background: #eaf5f0;
+            color: #0a4f3c;
+            font-size: .66rem;
+            font-weight: 700;
+            letter-spacing: .03em;
+            text-transform: uppercase;
+        }
+
+        .advance-collections-scroll {
+            max-height: 8.5rem;
+            overflow: auto;
+        }
+
+        .advance-collections-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: .7rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .advance-collections-table th,
+        .advance-collections-table td {
+            padding: .2rem .5rem;
+            white-space: nowrap;
+        }
+
+        .advance-collections-table thead th {
+            position: sticky;
+            top: 0;
+            background: #fff;
+            border-bottom: 1px solid #e3efe9;
+            color: #4b5563;
+            font-weight: 600;
+        }
+
+        .advance-collections-table tbody tr+tr td {
+            border-top: 1px solid #f0f5f2;
+        }
+
+        .advance-collections-table tfoot th,
+        .advance-collections-table tfoot td {
+            border-top: 1px solid #d6ebe2;
+            background: #f4faf7;
+            font-weight: 700;
+        }
+
+        .advance-collections-table a {
+            color: #0a4f3c;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .advance-collections-table a:hover,
+        .advance-collections-table a:focus-visible {
+            text-decoration: underline;
+        }
+
+        .advance-line-max {
+            border-top: 1px solid #d6ebe2;
+            background: #e8f5f0;
+        }
+
+        .advance-line-max dt,
+        .advance-line-max dd {
+            color: #0a4f3c;
+            font-weight: 700;
+        }
+
+        .advance-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .35rem;
+            padding: .4rem .6rem .5rem;
+        }
+
+        .advance-feedback {
+            min-height: 1.35rem;
+            padding: .1rem .65rem .35rem;
+            color: #495057;
+            font-size: .68rem;
+        }
+
+        .advance-feedback.is-error {
+            color: #b42318;
+            font-weight: 600;
+        }
+
+        .advance-feedback.is-warning {
+            color: #8a5300;
+            font-weight: 600;
+        }
+
+        /* ── Action bar ── */
+        .bill-action-bar {
+            position: sticky;
+            bottom: 0;
+            z-index: 1020;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem 1rem;
+            min-height: var(--bill-bar-height);
+            padding: .5rem .75rem;
+            border: 1px solid #dee2e6;
+            border-radius: .35rem;
+            background: #fff;
+            box-shadow: 0 -2px 8px rgba(0, 0, 0, .08);
+        }
+
+        .bill-bar-totals {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .25rem 1.25rem;
+            margin: 0;
+        }
+
+        .bill-bar-totals>div {
+            display: flex;
+            align-items: baseline;
+            gap: .4rem;
+        }
+
+        .bill-bar-totals dt {
+            color: #374151;
+            font-size: .68rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .bill-bar-totals dd {
+            margin: 0;
+            font-size: .85rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .bill-bar-totals .is-due dt,
+        .bill-bar-totals .is-due dd {
+            color: #b42318;
+        }
+
+        .bill-bar-actions {
+            display: flex;
+            gap: .5rem;
+            margin-left: auto;
+        }
+
+        /* ── Two sides: the job stays in view while the bill is entered ── */
+        @media (min-width: 1200px) {
+
+            /* The 8.25rem leaves room for the action bar and the page footer, so the side never slides under the navbar */
+            .bill-pane {
+                position: sticky;
+                top: calc(var(--navbar-height) + .5rem);
+                max-height: calc(100vh - var(--navbar-height) - 8.25rem);
+                overflow-y: auto;
+            }
+
+            .bill-pane>.expense-card {
+                margin-bottom: 0;
+            }
+
+            /* The side scrolls as one, and the expense totals stay in view while it does */
+            .expense-totals {
+                position: sticky;
+                bottom: 0;
+            }
+        }
+
+        /* Stacked: a long expense list must not push the bill far down */
+        @media (max-width: 1199.98px) {
+            .expense-scroll {
+                max-height: 22rem;
+                overflow-y: auto;
+            }
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 575.98px) {
+
+            /* The bar wraps to two lines here */
+            :root {
+                --bill-bar-height: 5.75rem;
+            }
+
+            .advance-actions .btn {
+                min-height: 38px;
+            }
+
+            .bill-input {
+                height: 38px;
+                font-size: .8rem;
+                padding: .35rem .5rem;
+            }
+
+            .totals-input {
+                height: 36px;
+                font-size: .75rem;
+            }
+
+            .totals-label {
+                width: 95px;
+                min-width: 95px;
+                font-size: .62rem;
+            }
+
+            .form-header {
+                font-size: .75rem;
+            }
+
+            .page-header-top {
+                flex-wrap: wrap;
+                gap: .4rem;
+            }
+
+            .page-header-top .page-title {
+                order: -1;
+                width: 100%;
+                text-align: center;
+            }
+
+            .bill-bar-actions {
+                width: 100%;
+            }
+
+            .bill-bar-actions .btn {
+                flex: 1;
+            }
+        }
+
+        @media (min-width: 576px) and (max-width: 767.98px) {
+            .bill-input {
+                height: 34px;
+                font-size: .78rem;
+            }
+        }
+    </style>
+@endpush

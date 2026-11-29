@@ -4,6 +4,9 @@ namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccVoucher;
+use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronJobExpense;
+use App\Services\Accounting\Sources\Chevron\JobCostTransferSource;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -66,19 +69,27 @@ class ReportService
     public function entries(?int $companyId, string $from, string $to, ?string $partyType = null, ?int $partyId = null): array
     {
         $lines = $this->periodLines($this->ledgerScope(null, $companyId, $partyType, $partyId), $from, $to);
-        $accounts = AccAccount::whereIn('id', $lines->pluck('account_id')->unique()->all())->get(['id', 'code', 'name'])->keyBy('id');
+        $accounts = AccAccount::with('parent:id,code,name')
+            ->whereIn('id', $lines->pluck('account_id')->unique()->all())
+            ->get(['id', 'parent_id', 'code', 'name'])
+            ->keyBy('id');
         $counterNames = $this->counterAccounts($lines->pluck('voucher_id')->unique()->all());
+        $jobNumbers = $this->jobNumbers($lines->pluck('voucher_id')->unique()->all());
 
         $rows = $lines
             ->map(fn ($line) => [
                 'date'         => $line->voucher_date,
+                'job_no'       => $jobNumbers[$line->voucher_id] ?? null,
+                'source_no'    => $line->source_doc_no,
+                'source_type'  => $line->source_type,
                 'voucher_id'   => $line->voucher_id,
                 'voucher_no'   => $line->voucher_no,
                 'voucher_type' => $line->voucher_type,
                 'account_id'   => $line->account_id,
+                'parent_code'  => $accounts[$line->account_id]->parent?->code,
+                'parent_name'  => $accounts[$line->account_id]->parent?->name,
                 'code'         => $accounts[$line->account_id]->code,
                 'account'      => $accounts[$line->account_id]->name,
-                'narration'    => $line->narration ?: $line->voucher_narration,
                 'particulars'  => $this->otherAccounts($counterNames[$line->voucher_id] ?? [], $line->account_id),
                 'debit'        => (float) $line->debit,
                 'credit'       => (float) $line->credit,
@@ -341,6 +352,47 @@ class ReportService
     }
 
     /**
+     * @param  list<int>  $voucherIds
+     * @return array<int, string>
+     */
+    private function jobNumbers(array $voucherIds): array
+    {
+        if (! $voucherIds) {
+            return [];
+        }
+
+        $jobNumbers = [];
+
+        foreach (array_chunk($voucherIds, 5000) as $chunk) {
+            DB::table('acc_vouchers as v')
+                ->leftJoin('chevron_bills as b', function ($join) {
+                    $join->on('b.id', '=', 'v.source_id')
+                        ->where('v.source_type', '=', ChevronBill::ACCOUNTING_SOURCE);
+                })
+                ->leftJoin('chevron_jobs as bj', 'bj.id', '=', 'b.job_id')
+                ->leftJoin('chevron_job_expenses as e', function ($join) {
+                    $join->on('e.id', '=', 'v.source_id')
+                        ->whereIn('v.source_type', [ChevronJobExpense::WIP_SOURCE, ChevronJobExpense::POSTING_SOURCE]);
+                })
+                ->leftJoin('chevron_jobs as ej', 'ej.id', '=', 'e.job_id')
+                ->leftJoin('chevron_jobs as j', function ($join) {
+                    $join->on('j.id', '=', 'v.source_id')
+                        ->where('v.source_type', '=', JobCostTransferSource::KEY);
+                })
+                ->whereIn('v.id', $chunk)
+                ->orderBy('v.id')
+                ->selectRaw('v.id as voucher_id, COALESCE(b.job_no, bj.job_no, e.job_no, ej.job_no, j.job_no) as job_no')
+                ->each(function ($row) use (&$jobNumbers) {
+                    if ($row->job_no) {
+                        $jobNumbers[$row->voucher_id] = $row->job_no;
+                    }
+                });
+        }
+
+        return $jobNumbers;
+    }
+
+    /**
      * @param  array<int, string>  $names
      */
     private function otherAccounts(array $names, int $accountId): string
@@ -371,7 +423,8 @@ class ReportService
         return $this->lines()->tap($scope)
             ->whereBetween('v.voucher_date', [$from, $to])
             ->orderBy('v.voucher_date')->orderBy('v.id')->orderBy('l.sort_order')
-            ->get(['l.*', 'v.voucher_no', 'v.voucher_date', 'v.voucher_type', 'v.narration as voucher_narration', 'v.company_id']);
+            ->get(['l.*', 'v.voucher_no', 'v.voucher_date', 'v.voucher_type', 'v.source_type', 'v.source_doc_no',
+                'v.narration as voucher_narration', 'v.company_id']);
     }
 
     private function lines(): Builder

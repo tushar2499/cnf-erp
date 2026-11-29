@@ -109,6 +109,7 @@
                         <tr>
                             <th>#</th>
                             <th>Action</th>
+                            <th>Voucher</th>
                             <th>Bill No</th>
                             <th>Bill Type</th>
                             <th>Bill Date</th>
@@ -124,25 +125,9 @@
                             <th>Received</th>
                             <th>Balance</th>
                             <th>Delivery Date</th>
-                            <th>Voucher</th>
                             <th>Status</th>
                         </tr>
                         <tr>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
                             <th></th>
                             <th></th>
                             <th>
@@ -152,6 +137,21 @@
                                     <option value="posted">Posted</option>
                                 </select>
                             </th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
+                            <th></th>
                             <th></th>
                         </tr>
                     </thead>
@@ -191,6 +191,13 @@
                         orderable: false,
                         searchable: false,
                         width: '150px',
+                        className: 'text-center'
+                    },
+                    {
+                        data: 'voucher',
+                        name: 'voucher',
+                        orderable: false,
+                        searchable: true,
                         className: 'text-center'
                     },
                     {
@@ -268,13 +275,6 @@
                         data: 'delivery_date',
                         name: 'delivery_date',
                         searchable: false
-                    },
-                    {
-                        data: 'voucher',
-                        name: 'voucher',
-                        orderable: false,
-                        searchable: true,
-                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -368,4 +368,5 @@
         });
     </script>
     @include('shared.accounting.post-voucher-script')
+    @include('shared.accounting.view-voucher-script')
 @endpush

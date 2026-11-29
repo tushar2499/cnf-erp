@@ -437,6 +437,30 @@ class MoneyReceiptTest extends TestCase
         $this->assertStringContainsString('fa-lock', $rows['MR000002']['action']);
     }
 
+    public function test_receipt_list_places_voucher_after_action(): void
+    {
+        auth()->setUser($this->userWithAllPermissions());
+        $html = (new MoneyReceiptController)->index(IndexMoneyReceiptRequest::create('/', 'GET'))->render();
+
+        $actionHeader = strpos($html, '<th>Action</th>');
+        $voucherHeader = strpos($html, '<th>Voucher</th>');
+        $receiptNoHeader = strpos($html, '<th>Receipt No</th>');
+        $actionColumn = strpos($html, "data: 'action'");
+        $voucherColumn = strpos($html, "data: 'voucher'");
+        $receiptNoColumn = strpos($html, "data: 'receipt_no'");
+
+        $this->assertNotFalse($actionHeader);
+        $this->assertNotFalse($voucherHeader);
+        $this->assertNotFalse($receiptNoHeader);
+        $this->assertNotFalse($actionColumn);
+        $this->assertNotFalse($voucherColumn);
+        $this->assertNotFalse($receiptNoColumn);
+        $this->assertLessThan($voucherHeader, $actionHeader);
+        $this->assertLessThan($receiptNoHeader, $voucherHeader);
+        $this->assertLessThan($voucherColumn, $actionColumn);
+        $this->assertLessThan($receiptNoColumn, $voucherColumn);
+    }
+
     public function test_show_page_lists_bills_with_balance_and_settled_status(): void
     {
         $job = $this->makeJob('JOB-001');

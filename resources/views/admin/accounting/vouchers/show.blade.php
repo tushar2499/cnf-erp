@@ -18,33 +18,40 @@
 
 <div class="card report-card">
     <div class="card-body">
-        <div class="text-center mb-3">
-            <h5 class="mb-0 fw-bold">{{ $voucher->company->name }}</h5>
-            <div class="fs-6 text-uppercase fw-semibold mt-1">{{ \App\Models\Accounting\AccVoucher::TYPES[$voucher->voucher_type] }} Voucher</div>
+        <div class="report-title mb-4">
+            <h5>{{ $voucher->company->name }}</h5>
+            <div class="period text-uppercase fw-semibold mt-1">{{ \App\Models\Accounting\AccVoucher::TYPES[$voucher->voucher_type] }} Voucher</div>
             @unless($voucher->isPosted())
-                <div class="text-danger fw-bold mt-1">CANCELLED — {{ $voucher->cancel_reason }}</div>
+                <div class="text-danger fw-bold mt-2">CANCELLED — {{ $voucher->cancel_reason }}</div>
             @endunless
         </div>
 
-        <div class="row small mb-3">
+        <div class="row mb-4">
             <div class="col-6">
-                <div><b>Voucher No:</b> {{ $voucher->voucher_no }}</div>
-                <div><b>Date:</b> {{ $voucher->voucher_date->format('d-m-Y') }}</div>
+                <dl class="voucher-meta mb-0">
+                    <dt>Voucher No</dt>
+                    <dd>{{ $voucher->voucher_no }}</dd>
+                    <dt>Date</dt>
+                    <dd>{{ $voucher->voucher_date->format('d-m-Y') }}</dd>
+                </dl>
             </div>
-            <div class="col-6 text-end">
-                @if($voucher->is_auto)
-                    <div><b>Source:</b> {{ $sourceLabel ?? $voucher->source_type }}</div>
-                    <div><b>Document:</b> {{ $voucher->source_doc_no }}</div>
-                @else
-                    <div><b>Entry:</b> Manual</div>
-                @endif
+            <div class="col-6">
+                <dl class="voucher-meta mb-0">
+                    <dt>Source</dt>
+                    <dd>{{ $sourceLabel ?? ($voucher->is_auto ? $voucher->source_type : 'Manual') }}</dd>
+                    <dt>Document</dt>
+                    <dd>{{ $voucher->source_doc_no ?: '—' }}</dd>
+                    <dt>Job No</dt>
+                    <dd>{{ $jobNo ?? '—' }}</dd>
+                </dl>
             </div>
         </div>
 
         <table class="table table-bordered table-sm report-table">
             <thead class="table-light">
                 <tr>
-                    <th style="width:14%">Code</th>
+                    <th style="width:18%">Parent Code / Description</th>
+                    <th style="width:12%">Code</th>
                     <th>Account</th>
                     <th>Party</th>
                     <th class="text-end" style="width:15%">Debit</th>
@@ -54,6 +61,11 @@
             <tbody>
                 @foreach($voucher->lines as $line)
                     <tr>
+                        <td>
+                            @if($line->account->parent)
+                                {{ $line->account->parent->code }} – {{ $line->account->parent->name }}
+                            @endif
+                        </td>
                         <td>{{ $line->account->code }}</td>
                         <td>{{ $line->account->name }}@if($line->narration)<br><small class="text-muted">{{ $line->narration }}</small>@endif</td>
                         <td>{{ $line->party_name }}</td>
@@ -64,7 +76,7 @@
             </tbody>
             <tfoot>
                 <tr class="fw-bold">
-                    <td colspan="3" class="text-end">Total</td>
+                    <td colspan="4" class="text-end">Total</td>
                     <td class="text-end">{{ number_format($voucher->lines->sum('debit'), 2) }}</td>
                     <td class="text-end">{{ number_format($voucher->lines->sum('credit'), 2) }}</td>
                 </tr>

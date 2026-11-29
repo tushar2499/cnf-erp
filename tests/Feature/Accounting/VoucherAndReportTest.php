@@ -3,13 +3,42 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccVoucher;
+use App\Models\Chevron\ChevronBill;
 use App\Models\Company;
 use App\Services\Accounting\ReportService;
 use App\Services\Accounting\VoucherService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class VoucherAndReportTest extends AccountingTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no');
+            $table->timestamps();
+        });
+        Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->id();
+            $table->string('bill_no');
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->string('job_no')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('chevron_job_expenses', function (Blueprint $table) {
+            $table->id();
+            $table->string('expense_no');
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->string('job_no')->nullable();
+            $table->timestamps();
+        });
+    }
+
     private function voucher(string $type, string $date, array $lines, ?int $companyId = null): AccVoucher
     {
         return app(VoucherService::class)->create([
@@ -151,14 +180,42 @@ class VoucherAndReportTest extends AccountingTestCase
         $this->assertSame(72510.0, $entries['total_debit']);
         $this->assertSame(72510.0, $entries['total_credit']);
         $this->assertSame(
-            ['receipt', 'MBL Tejgaon', 'Test', 'Accounts Receivable'],
-            [$entries['rows'][2]['voucher_type'], $entries['rows'][2]['account'], $entries['rows'][2]['narration'], $entries['rows'][2]['particulars']],
+            ['receipt', 'MBL Tejgaon', null, null, 'Accounts Receivable'],
+            [$entries['rows'][2]['voucher_type'], $entries['rows'][2]['account'], $entries['rows'][2]['job_no'],
+                $entries['rows'][2]['source_no'], $entries['rows'][2]['particulars']],
         );
+        $this->assertSame('010202', $entries['rows'][2]['parent_code']);
+        $this->assertSame('Cash At Bank', $entries['rows'][2]['parent_name']);
+        $this->assertNull($entries['rows'][2]['source_type']);
+        $this->assertArrayNotHasKey('narration', $entries['rows'][2]);
 
         $customer = $reports->entries(null, '2026-10-01', '2026-10-31', 'customer', 7);
         $this->assertSame(['0102040000', '0102040000'], array_column($customer['rows'], 'code'));
         $this->assertSame([], $reports->entries($this->freights->id, '2026-11-01', '2026-11-25')['rows']);
         $this->assertSame(5, $reports->outsidePeriod(null, $this->freights->id, '2026-10-06', '2026-10-31')['before']['count']);
+    }
+
+    public function test_entries_expose_parent_account_and_source_job_number(): void
+    {
+        $billId = DB::table('chevron_bills')->insertGetId([
+            'bill_no'    => 'BIL-0001', 'job_no' => 'JOB-101',
+            'created_at' => '2026-10-16 10:00:00', 'updated_at' => '2026-10-16 10:00:00',
+        ]);
+        $voucher = app(VoucherService::class)->create([
+            'company_id'    => $this->freights->id, 'voucher_type' => 'journal', 'voucher_date' => '2026-10-16',
+            'narration'     => 'Test', 'source_type' => ChevronBill::ACCOUNTING_SOURCE, 'source_id' => $billId,
+            'source_doc_no' => 'BIL-0001',
+            'lines'         => [$this->line('bank', 100, 0), $this->line('capital', 0, 100)],
+        ], null);
+
+        $rows = app(ReportService::class)->entries($this->freights->id, '2026-10-01', '2026-10-31')['rows'];
+        $row = collect($rows)->firstWhere('voucher_id', $voucher->id);
+
+        $this->assertSame('JOB-101', $row['job_no']);
+        $this->assertSame('BIL-0001', $row['source_no']);
+        $this->assertSame(ChevronBill::ACCOUNTING_SOURCE, $row['source_type']);
+        $this->assertSame('010202', $row['parent_code']);
+        $this->assertSame('Cash At Bank', $row['parent_name']);
     }
 
     public function test_ledger_page_without_an_account_shows_one_list_with_totals_only(): void
@@ -178,20 +235,26 @@ class VoucherAndReportTest extends AccountingTestCase
             ->assertSee('name="to" id="to" class="form-control form-control-sm" value="2026-11-25"', false);
 
         $this->actingAs($user)->get($url($period))->assertOk()
-            ->assertSeeInOrder(['>SL</th>', '>Date</th>', '>Voucher Type</th>', '>Code</th>', '>Account</th>',
-                '>Narration</th>', '>Particulars</th>', '>Debit</th>', '>Credit</th>'], false)
+            ->assertSeeInOrder(['>SL</th>', '>Date</th>', '>Job No</th>', '>Source No</th>', '>Type</th>', '>Parent Code</th>',
+                '>Parent Name</th>', '>Code</th>', '>Account</th>', '>Particulars</th>', '>Debit</th>', '>Credit</th>',
+                '>Action</th>'], false)
             ->assertSeeInOrder([
                 '0102040000', '0401010001', '0201070001', // JV of 05-10
                 '0102020001', '0102040000',               // RV of 09-10
                 '0502030042', '0102020001',               // PV of 15-10
                 'Total', '125,000.00',
             ])
-            ->assertSee('aria-label="Receipt voucher RV-2026-00001"', false)
-            ->assertSee('href="'.e($url($drillDown)).'"', false)
+            ->assertSee('aria-label="View voucher RV-2026-00001"', false)
+            ->assertSee('<td class="text-nowrap">Cash At Bank</td>', false)
+            ->assertSee('<td class="text-nowrap">MBL Tejgaon</td>', false)
+            ->assertSee('class="text-center no-print"', false)
+            ->assertSee('<td colspan="10">Total</td>', false)
+            ->assertDontSee('href="'.e($url($drillDown)).'"', false)
             ->assertDontSee('Opening balance')
             ->assertDontSee('Closing balance')
             ->assertDontSee('>Balance</th>', false)
             ->assertDontSee('>Party</th>', false)
+            ->assertDontSee('>Narration</th>', false)
             ->assertDontSee('Show all entries');
 
         // A chosen account keeps its statement with balances.
@@ -201,13 +264,12 @@ class VoucherAndReportTest extends AccountingTestCase
 
         $this->actingAs($user)->get($url($period + ['party_type' => 'customer', 'party_id' => 7]))->assertOk()
             ->assertSee('<option value="7" selected>ABC Garments</option>', false)
-            ->assertSee('party_id=7&amp;account_id='.$this->acc['ar']->id, false)
             ->assertDontSee('0102020001 – MBL Tejgaon');
 
         $this->actingAs($user)->get($url(['company_id' => $this->freights->id, 'from' => '2026-11-01', 'to' => '2026-11-25']))->assertOk()
             ->assertSee('No entries in this period.')
             ->assertSee('not listed')
-            ->assertDontSee('<td colspan="7">Total</td>', false)
+            ->assertDontSee('<td colspan="10">Total</td>', false)
             ->assertSee('href="'.e($url(['company_id' => $this->freights->id, 'from' => '2026-09-30', 'to' => '2026-11-25'])).'"', false);
     }
 
@@ -325,7 +387,10 @@ class VoucherAndReportTest extends AccountingTestCase
         $this->actingAs($user)->get(route('admin.accounting.reports.balance-sheet', ['as_on' => '2026-10-31']))->assertOk()->assertSee('132,500.00');
         $this->actingAs($user)->get(route('admin.accounting.reports.day-book', $period))->assertOk()->assertSee('JV-2026-00002');
         $this->actingAs($user)->get(route('admin.accounting.reports.cash-book', $period))->assertOk()->assertSee('MBL Tejgaon');
-        $this->actingAs($user)->get(route('admin.accounting.vouchers.show', AccVoucher::first()))->assertOk()->assertSee('JV-2026-00001');
+        $this->actingAs($user)->get(route('admin.accounting.vouchers.show', AccVoucher::first()))
+            ->assertOk()->assertSee('JV-2026-00001')
+            ->assertSeeInOrder(['010202 – Cash At Bank', '0102020001'])
+            ->assertSee('Source')->assertSee('Manual')->assertSee('Document')->assertSee('Job No');
         $this->actingAs($user)->get(route('admin.accounting.vouchers.create'))->assertOk();
         $this->actingAs($user)->get(route('admin.accounting.vouchers.edit', AccVoucher::first()))->assertOk()->assertSee('Edit Voucher JV-2026-00001');
         $this->actingAs($user)->get(route('admin.accounting.vouchers.index'))->assertOk();

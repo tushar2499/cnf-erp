@@ -12,8 +12,12 @@ use App\Http\Requests\Admin\Accounting\Voucher\ShowVoucherRequest;
 use App\Http\Requests\Admin\Accounting\Voucher\StoreVoucherRequest;
 use App\Http\Requests\Admin\Accounting\Voucher\UpdateVoucherRequest;
 use App\Models\Accounting\AccVoucher;
+use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Company;
 use App\Services\Accounting\PartyDirectory;
+use App\Services\Accounting\Sources\Chevron\JobCostTransferSource;
 use App\Services\Accounting\Sources\SourceRegistry;
 use App\Services\Accounting\VoucherService;
 use Illuminate\Http\JsonResponse;
@@ -104,12 +108,14 @@ class VoucherController extends Controller
 
     public function show(ShowVoucherRequest $request, AccVoucher $voucher, SourceRegistry $registry)
     {
-        $voucher->load(['lines.account', 'company', 'creator', 'canceller']);
+        $voucher->load(['lines.account.parent', 'company', 'creator', 'canceller']);
         $sourceLabel = $voucher->source_type && $registry->has($voucher->source_type)
             ? $registry->get($voucher->source_type)->label()
             : (AccVoucher::LIST_SOURCE_LABELS[$voucher->source_type ?? ''] ?? null);
 
-        return view('admin.accounting.vouchers.show', compact('voucher', 'sourceLabel'));
+        $jobNo = $this->sourceJobNumber($voucher);
+
+        return view('admin.accounting.vouchers.show', compact('voucher', 'sourceLabel', 'jobNo'));
     }
 
     public function edit(EditVoucherRequest $request, AccVoucher $voucher, PartyDirectory $parties)
@@ -157,6 +163,22 @@ class VoucherController extends Controller
         $company = Company::findOrFail($request->integer('company_id'));
 
         return response()->json(['results' => $parties->search($company->slug, $request->type, trim((string) $request->q))]);
+    }
+
+    private function sourceJobNumber(AccVoucher $voucher): ?string
+    {
+        if (! $voucher->source_id) {
+            return null;
+        }
+
+        $jobNo = match ($voucher->source_type) {
+            ChevronBill::ACCOUNTING_SOURCE                                   => ChevronBill::query()->find($voucher->source_id)?->job_no,
+            ChevronJobExpense::WIP_SOURCE, ChevronJobExpense::POSTING_SOURCE => ChevronJobExpense::query()->find($voucher->source_id)?->job_no,
+            JobCostTransferSource::KEY                                       => ChevronJob::query()->find($voucher->source_id)?->job_no,
+            default                                                          => null,
+        };
+
+        return $jobNo ?: null;
     }
 
     /**

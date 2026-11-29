@@ -1,0 +1,48 @@
+<?php
+
+namespace Tests\Feature\Chevron;
+
+use App\Http\Controllers\Chevron\JobExpenseController;
+use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
+use App\Models\User;
+use Tests\TestCase;
+
+class JobExpenseListColumnOrderTest extends TestCase
+{
+    public function test_job_expense_list_places_voucher_after_action(): void
+    {
+        auth()->setUser(new User);
+        $html = (new JobExpenseController)->index(IndexJobExpenseRequest::create('/', 'GET'))->render();
+        $table = strstr($html, '<table id="expTable"');
+        $this->assertNotFalse($table);
+
+        $thead = substr($table, strpos($table, '<thead>'), strpos($table, '</thead>') - strpos($table, '<thead>'));
+        preg_match_all('/<tr>(.*?)<\/tr>/s', $thead, $headerRows);
+        $this->assertCount(2, $headerRows[1]);
+        $this->assertSame(15, substr_count($headerRows[1][0], '<th'));
+        $this->assertSame(15, substr_count($headerRows[1][1], '<th'));
+
+        $actionHeader = strpos($table, '<th>Action</th>');
+        $voucherHeader = strpos($table, '<th>Voucher</th>');
+        $expenseNoHeader = strpos($table, '<th>Expense No</th>');
+        $voucherFilter = strpos($table, 'aria-label="Filter by voucher"');
+        $firstSearch = strpos($table, 'placeholder="Search..."');
+        $actionColumn = strpos($table, "data: 'action'");
+        $voucherColumn = strpos($table, "data: 'voucher'");
+        $expenseNoColumn = strpos($table, "data: 'expense_no'");
+
+        $this->assertNotFalse($actionHeader);
+        $this->assertNotFalse($voucherHeader);
+        $this->assertNotFalse($expenseNoHeader);
+        $this->assertNotFalse($voucherFilter);
+        $this->assertNotFalse($firstSearch);
+        $this->assertNotFalse($actionColumn);
+        $this->assertNotFalse($voucherColumn);
+        $this->assertNotFalse($expenseNoColumn);
+        $this->assertLessThan($voucherHeader, $actionHeader);
+        $this->assertLessThan($expenseNoHeader, $voucherHeader);
+        $this->assertLessThan($firstSearch, $voucherFilter);
+        $this->assertLessThan($voucherColumn, $actionColumn);
+        $this->assertLessThan($expenseNoColumn, $voucherColumn);
+    }
+}

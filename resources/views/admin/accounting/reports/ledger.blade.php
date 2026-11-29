@@ -55,11 +55,7 @@
             @if($account)
                 @include('admin.accounting.reports._ledger-table', ['book' => $ledger])
             @else
-                @include('admin.accounting.reports._ledger-list', [
-                    'ledgerUrl' => fn ($id) => route('admin.accounting.reports.ledger', array_filter([
-                        'company_id' => $companyId, 'party_type' => request('party_type'), 'party_id' => request('party_id'),
-                    ]) + ['account_id' => $id, 'from' => $from, 'to' => $to]),
-                ])
+                @include('admin.accounting.reports._ledger-list')
             @endif
         </div>
     </div>

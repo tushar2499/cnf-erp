@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Chevron;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\JobExpense\PostJobExpenseVoucherRequest;
 use App\Http\Requests\Chevron\JobExpense\PreviewJobExpenseVoucherRequest;
+use App\Http\Requests\Chevron\JobExpense\ViewJobExpenseVoucherRequest;
 use App\Models\Chevron\ChevronJobExpense;
 use App\Services\Accounting\JobExpenseVoucherService;
+use App\Services\Accounting\VoucherViewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -14,6 +16,16 @@ use Illuminate\Support\Str;
 class JobExpenseVoucherController extends Controller
 {
     public function __construct(private JobExpenseVoucherService $vouchers) {}
+
+    public function view(ViewJobExpenseVoucherRequest $request, ChevronJobExpense $jobExpense, VoucherViewService $views): JsonResponse
+    {
+        $this->guardBranch($jobExpense);
+
+        $voucher = $jobExpense->wipVoucher();
+        abort_unless($voucher !== null, 404, 'No voucher is posted for this expense.');
+
+        return response()->json($views->payload($voucher, 'Job Expense', $jobExpense->expense_no, $jobExpense->job_no));
+    }
 
     /**
      * What posting the expense would create, for the confirm dialog.
