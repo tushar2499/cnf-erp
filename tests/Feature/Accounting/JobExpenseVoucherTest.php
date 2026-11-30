@@ -450,14 +450,113 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertSame('2026-11-25 12:00:00', $expense->fresh()->updated_at->toDateTimeString());
     }
 
+    public function test_the_one_amount_is_saved_as_both_the_expense_and_the_approved_amount(): void
+    {
+        $payload = $this->payload(750);
+        unset($payload['rows'][0]['approved_amount']);
+
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), $payload)->assertSessionHasNoErrors();
+
+        $expense = ChevronJobExpense::firstOrFail();
+        $this->assertSame([[750.0, 750.0]], $this->rowAmounts($expense));
+        $this->assertEquals([750, 750], [$expense->total_expense_amount, $expense->total_approved_amount]);
+        $this->assertSame('Approved', $expense->status);
+
+        // An approved amount sent by the browser is ignored.
+        $payload['rows'][0]['expense_amount'] = 400;
+        $payload['rows'][0]['approved_amount'] = 999;
+        $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $payload)->assertSessionHasNoErrors();
+
+        $expense = $expense->fresh();
+        $this->assertSame([[400.0, 400.0]], $this->rowAmounts($expense));
+        $this->assertEquals([400, 400], [$expense->total_expense_amount, $expense->total_approved_amount]);
+    }
+
+    public function test_the_form_has_one_amount_column(): void
+    {
+        $expense = $this->expense([[500, 500, 'Yes']]);
+
+        foreach ([route('chevron.cnf.job-expenses.create'), route('chevron.cnf.job-expenses.edit', $expense->id)] as $url) {
+            $this->asChevron()->get($url)->assertOk()
+                ->assertSee('>Amount</th>', false)
+                ->assertSee('Total Amount')
+                ->assertDontSee('Expense Amount')
+                ->assertDontSee('Approved Amount')
+                ->assertDontSee('[approved_amount]', false)
+                ->assertDontSee('Saving sets both');
+        }
+    }
+
+    public function test_the_edit_form_shows_the_approved_amount_and_says_when_the_claim_differs(): void
+    {
+        $expense = $this->expense([[600, 450, 'Yes'], [300, 0, 'No']]);
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()
+            ->assertSee('name="rows[0][expense_amount]" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="450.00"', false)
+            ->assertSee('name="rows[1][expense_amount]" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="300.00"', false)
+            ->assertSee('Claimed 600.00, approved 450.00. Saving sets both to this amount.')
+            ->assertSee('Claimed 300.00, approved 0.00. Saving sets both to this amount.');
+    }
+
+    public function test_a_refused_save_keeps_the_typed_rows(): void
+    {
+        $payload = $this->payload(750);
+        $payload['rows'][] = ['expense_head_id' => 1, 'receiptable' => 'Maybe', 'expense_amount' => 125, 'expense_date' => '2026-11-18', 'note' => str_repeat('n', 256)];
+
+        $this->asChevron()->from(route('chevron.cnf.job-expenses.create'))
+            ->post(route('chevron.cnf.job-expenses.store'), $payload)
+            ->assertSessionHasErrors(['rows.1.note', 'rows.1.receiptable']);
+
+        $this->get(route('chevron.cnf.job-expenses.create'))->assertOk()
+            ->assertSee('value="750"', false)
+            ->assertSee('value="125"', false)
+            ->assertSee('value="2026-11-18"', false)
+            ->assertSee(str_repeat('n', 256), false)
+            ->assertSee('<option value="10" selected>JOB-10</option>', false);
+
+        $this->assertSame(0, ChevronJobExpense::count());
+    }
+
+    public function test_the_migration_fills_missing_approved_amounts_and_updates_the_expense(): void
+    {
+        $draft = $this->expense([[100, 0, 'Yes'], [50, 0, 'No']], ['expense_no' => 'EXP000001']);
+        $part = $this->expense([[3000, 0, 'Yes'], [2000, 1500, 'No']], ['expense_no' => 'EXP000002']);
+        $nothing = $this->expense([[0, 0, 'Yes']], ['expense_no' => 'EXP000003']);
+        $posted = $this->expense([[100, 100, 'Yes'], [70, 0, 'No']], ['expense_no' => 'EXP000004']);
+        $this->postVoucher($posted)->assertOk();
+        $migration = require database_path('migrations/2026_11_30_131230_fill_missing_chevron_job_expense_approved_amounts.php');
+
+        $this->travelTo(Carbon::parse('2026-11-30 12:00:00'));
+        $migration->up();
+
+        $this->assertSame([[100.0, 100.0], [50.0, 50.0]], $this->rowAmounts($draft));
+        $this->assertSame([[3000.0, 3000.0], [2000.0, 1500.0]], $this->rowAmounts($part));
+        $this->assertSame([[0.0, 0.0]], $this->rowAmounts($nothing));
+        $this->assertSame([[100.0, 100.0], [70.0, 0.0]], $this->rowAmounts($posted));
+
+        $header = fn (ChevronJobExpense $expense) => [
+            (float) $expense->fresh()->total_expense_amount, (float) $expense->fresh()->total_approved_amount,
+            $expense->fresh()->status, $expense->fresh()->updated_at->toDateTimeString(),
+        ];
+        $this->assertSame([150.0, 150.0, 'Approved', '2026-11-30 12:00:00'], $header($draft));
+        $this->assertSame([5000.0, 4500.0, 'Approved', '2026-11-30 12:00:00'], $header($part));
+        $this->assertSame([0.0, 0.0, 'Draft', '2026-11-19 10:00:00'], $header($nothing));
+        $this->assertSame([170.0, 100.0, 'Approved', '2026-11-19 10:00:00'], $header($posted));
+
+        // Running it again changes nothing.
+        $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+        $migration->up();
+        $this->assertSame([150.0, 150.0, 'Approved', '2026-11-30 12:00:00'], $header($draft));
+    }
+
     public function test_negative_amounts_are_rejected_when_saving(): void
     {
         $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), $this->payload(-5))
-            ->assertSessionHasErrors(['rows.0.expense_amount', 'rows.0.approved_amount']);
+            ->assertSessionHasErrors(['rows.0.expense_amount']);
 
         $expense = $this->expense();
         $this->asChevron()->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(-5))
-            ->assertSessionHasErrors(['rows.0.expense_amount', 'rows.0.approved_amount']);
+            ->assertSessionHasErrors(['rows.0.expense_amount']);
 
         $this->assertSame(1, ChevronJobExpense::count());
         $this->assertEquals(5000, $expense->fresh()->total_approved_amount);
@@ -478,6 +577,16 @@ class JobExpenseVoucherTest extends AccountingTestCase
 
         $this->asChevron()->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))->assertOk();
         $this->assertLastActivity('chevron_job_expense', 'DELETE', "Deleted job expense: {$expense->expense_no}");
+    }
+
+    /**
+     * @return list<array{0: float, 1: float}> expense amount and approved amount of each row
+     */
+    private function rowAmounts(ChevronJobExpense $expense): array
+    {
+        return $expense->items()->orderBy('id')->get()
+            ->map(fn ($item) => [(float) $item->expense_amount, (float) $item->approved_amount])
+            ->all();
     }
 
     private function assertLastActivity(string $module, string $event, string $description): Activity

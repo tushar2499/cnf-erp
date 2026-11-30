@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\Accounting\Mapping\IndexMappingRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\LinkFundLedgerRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\SavePartyHeadsRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\StoreMappingRequest;
+use App\Http\Requests\Admin\Accounting\Mapping\SyncPartyLedgersRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\UpdateMappingRequest;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
@@ -61,6 +62,29 @@ class MappingController extends Controller
         );
 
         return response()->json(['message' => $message]);
+    }
+
+    /**
+     * Create the missing ledgers of one batch of customers. The page calls this until "done".
+     */
+    public function syncPartyLedgers(SyncPartyLedgersRequest $request, PartyLedgerService $partyLedgers): JsonResponse
+    {
+        $company = $this->partyCompany((string) $request->validated('company'));
+        abort_if($partyLedgers->heads($company, AccPartyControlHead::TYPE_CUSTOMER)->isEmpty(), 422, 'Save the customer ledger heads first.');
+
+        $batch = $partyLedgers->sync($company, AccPartyControlHead::TYPE_CUSTOMER, (int) $request->validated('after_id'));
+
+        if ($batch['created'] > 0) {
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
+                description: AccountMappingActivityEnum::CUSTOMER_LEDGERS->value.': '.$company->name,
+                additionalProperties: ['attributes' => ['ledgers_created' => $batch['created']]],
+                event: AccountMappingActivityEnum::CUSTOMER_LEDGERS->name,
+                companyId: $company->id,
+            );
+        }
+
+        return response()->json($batch);
     }
 
     /**

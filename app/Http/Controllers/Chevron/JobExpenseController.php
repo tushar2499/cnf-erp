@@ -97,7 +97,9 @@ class JobExpenseController extends Controller
             return back()->withInput()->withErrors(['employee_id' => 'Selected employee does not belong to the active branch.']);
         }
 
-        DB::transaction(function () use ($request) {
+        $rows = $this->rowsWithOneAmount($request->rows);
+
+        DB::transaction(function () use ($request, $rows) {
             $expense = ChevronJobExpense::create([
                 'expense_no'        => ChevronJobExpense::generateExpenseNo(),
                 'branch_id'         => session('active_branch_id'),
@@ -110,9 +112,9 @@ class JobExpenseController extends Controller
                 'bl_no'             => $request->bl_no,
                 'date'              => $request->date,
                 'remarks'           => $request->remarks,
-            ] + $this->totals($request->rows));
+            ] + $this->totals($rows));
 
-            $this->saveRows($expense, $request->rows);
+            $this->saveRows($expense, $rows);
 
             $this->logActivity($expense, JobExpenseActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($expense)]);
         });
@@ -183,7 +185,9 @@ class JobExpenseController extends Controller
             return back()->withInput()->withErrors(['employee_id' => 'Selected employee does not belong to the active branch.']);
         }
 
-        $lockReason = DB::transaction(function () use ($request, $jobExpense) {
+        $rows = $this->rowsWithOneAmount($request->rows);
+
+        $lockReason = DB::transaction(function () use ($request, $jobExpense, $rows) {
             // Voucher posting takes the same row lock.
             $expense = ChevronJobExpense::lockForUpdate()->findOrFail($jobExpense->id);
             if ($reason = $expense->lockReason()) {
@@ -202,10 +206,10 @@ class JobExpenseController extends Controller
                 'bl_no'             => $request->bl_no,
                 'date'              => $request->date,
                 'remarks'           => $request->remarks,
-            ] + $this->totals($request->rows));
+            ] + $this->totals($rows));
 
             $expense->items()->delete();
-            $this->saveRows($expense, $request->rows);
+            $this->saveRows($expense, $rows);
 
             // Rows alone can change (the receiptable flag), and accounting must still see the expense as changed.
             $expense->touch();
@@ -388,6 +392,22 @@ class JobExpenseController extends Controller
         }
 
         return $expense->lockReason() ?? "{$expense->expense_no} is {$expense->status}. Only a Draft expense can be approved.";
+    }
+
+    /**
+     * The form has one Amount per row. For now it is saved as both the expense amount and the approved amount, so an
+     * approved amount sent by the browser is ignored.
+     *
+     * @param  array<int|string, array<string, mixed>>  $rows
+     * @return array<int|string, array<string, mixed>>
+     */
+    private function rowsWithOneAmount(array $rows): array
+    {
+        return array_map(function (array $row) {
+            $amount = $row['expense_amount'] ?? 0;
+
+            return ['expense_amount' => $amount, 'approved_amount' => $amount] + $row;
+        }, $rows);
     }
 
     /**

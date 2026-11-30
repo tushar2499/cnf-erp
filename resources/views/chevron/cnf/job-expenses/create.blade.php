@@ -18,6 +18,35 @@
 
 @section('content')
 
+@php
+    // What was typed wins over what is saved, so a refused save keeps the rows.
+    $rows = collect(old('rows'))->values()->map(fn ($row) => (array) $row + ['hint' => null]);
+
+    if ($rows->isEmpty()) {
+        // One Amount per row. A saved row shows its approved amount, or the expense amount when nothing was approved.
+        $rows = collect($expense?->items ?? [])->map(function ($item) {
+            $claimed = (float) $item->expense_amount;
+            $approved = (float) $item->approved_amount;
+
+            return [
+                'expense_head_id' => $item->expense_head_id,
+                'receiptable'     => $item->receiptable,
+                'expense_amount'  => number_format($approved > 0 ? $approved : $claimed, 2, '.', ''),
+                'expense_date'    => $item->expense_date?->format('Y-m-d'),
+                'note'            => $item->note,
+                'hint'            => $claimed === $approved ? null
+                    : 'Claimed '.number_format($claimed, 2).', approved '.number_format($approved, 2).'. Saving sets both to this amount.',
+            ];
+        });
+    }
+
+    if ($rows->isEmpty()) {
+        $rows = collect([['hint' => null]]); // one empty row on create
+    }
+
+    $totalAmount = $rows->sum(fn ($row) => (float) ($row['expense_amount'] ?? 0));
+@endphp
+
 {{-- Top bar --}}
 <div class="exp-topbar">
     <div class="d-flex gap-2">
@@ -44,8 +73,6 @@
     {{-- Hidden fields --}}
     <input type="hidden" name="job_id"      id="jobId"      value="{{ old('job_id', $expense?->job_id) }}">
     <input type="hidden" name="employee_id" id="employeeId" value="{{ old('employee_id', $expense?->employee_id) }}">
-    <input type="hidden" name="total_expense_amount"  id="hidTotalExp"  value="{{ old('total_expense_amount', $expense?->total_expense_amount ?? 0) }}">
-    <input type="hidden" name="total_approved_amount" id="hidTotalApp"  value="{{ old('total_approved_amount', $expense?->total_approved_amount ?? 0) }}">
 
     {{-- Header fields --}}
     <div class="card mb-3">
@@ -57,8 +84,8 @@
                         <div class="col-12">
                             <label class="form-label">Job No <span class="req">*</span></label>
                             <select id="jobSelect" class="form-select form-select-sm w-100">
-                                @if($expense?->job_no)
-                                    <option value="{{ $expense->job_id }}" selected>{{ $expense->job_no }}</option>
+                                @if(old('job_no', $expense?->job_no))
+                                    <option value="{{ old('job_id', $expense?->job_id) }}" selected>{{ old('job_no', $expense?->job_no) }}</option>
                                 @endif
                             </select>
                             <input type="hidden" name="job_no" id="jobNo" value="{{ old('job_no', $expense?->job_no) }}">
@@ -72,8 +99,8 @@
                             <input type="text" name="invoice_no" id="invoiceNo" class="form-control form-control-sm ro-field" readonly value="{{ old('invoice_no', $expense?->invoice_no) }}" placeholder="Auto-filled from job">
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Total Expense Amount</label>
-                            <input type="text" id="totalExpDisplay" class="form-control form-control-sm ro-field" readonly value="{{ number_format($expense?->total_expense_amount ?? 0, 2) }}">
+                            <label class="form-label" for="totalAmountDisplay">Total Amount</label>
+                            <input type="text" id="totalAmountDisplay" class="form-control form-control-sm ro-field" readonly value="{{ number_format($totalAmount, 2) }}">
                         </div>
                         <div class="col-12">
                             <label class="form-label">Remarks</label>
@@ -105,10 +132,6 @@
                             <input type="text" name="invoice_value_usd" id="invoiceValueUsd" class="form-control form-control-sm ro-field" readonly value="{{ old('invoice_value_usd', $expense?->invoice_value_usd) }}" placeholder="Auto-filled from job">
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Total Approved Amount</label>
-                            <input type="text" id="totalAppDisplay" class="form-control form-control-sm ro-field" readonly value="{{ number_format($expense?->total_approved_amount ?? 0, 2) }}">
-                        </div>
-                        <div class="col-12">
                             <label class="form-label">B/L NO</label>
                             <input type="text" name="bl_no" id="blNo" class="form-control form-control-sm ro-field" readonly value="{{ old('bl_no', $expense?->bl_no) }}" placeholder="Auto-filled from job">
                         </div>
@@ -135,20 +158,13 @@
                             <th style="width:36px;"></th>
                             <th>Expense Head</th>
                             <th style="width:100px;">Receiptable</th>
-                            <th style="width:130px;">Expense Amount</th>
-                            <th style="width:130px;">Approved Amount</th>
+                            <th style="width:180px;">Amount</th>
                             <th style="width:130px;">Expense Date</th>
                             <th>Note</th>
                         </tr>
                     </thead>
                     <tbody id="rowsBody">
-                        @php
-                        $existingRows = $expense?->items ?? collect();
-                        if ($existingRows->isEmpty()) {
-                            $existingRows = collect([null]); // one empty row on create
-                        }
-                        @endphp
-                        @foreach($existingRows as $i => $row)
+                        @foreach($rows as $i => $row)
                         <tr class="expense-row">
                             <td class="text-center sl-num">{{ $i + 1 }}</td>
                             <td class="text-center">
@@ -158,20 +174,24 @@
                                 <select name="rows[{{ $i }}][expense_head_id]" class="form-select form-select-sm expense-head-select">
                                     <option value="">-- Select --</option>
                                     @foreach($expenseHeads as $head)
-                                        <option value="{{ $head->id }}" data-amount="{{ $head->amount ?? '' }}" {{ $row?->expense_head_id == $head->id ? 'selected' : '' }}>{{ $head->name }}</option>
+                                        <option value="{{ $head->id }}" data-amount="{{ $head->amount ?? '' }}" {{ ($row['expense_head_id'] ?? null) == $head->id ? 'selected' : '' }}>{{ $head->name }}</option>
                                     @endforeach
                                 </select>
                             </td>
                             <td>
                                 <select name="rows[{{ $i }}][receiptable]" class="form-select form-select-sm">
-                                    <option value="No"  {{ ($row?->receiptable ?? 'No') === 'No'  ? 'selected' : '' }}>No</option>
-                                    <option value="Yes" {{ ($row?->receiptable)         === 'Yes' ? 'selected' : '' }}>Yes</option>
+                                    <option value="No"  {{ ($row['receiptable'] ?? 'No') !== 'Yes' ? 'selected' : '' }}>No</option>
+                                    <option value="Yes" {{ ($row['receiptable'] ?? 'No') === 'Yes' ? 'selected' : '' }}>Yes</option>
                                 </select>
                             </td>
-                            <td><input type="number" name="rows[{{ $i }}][expense_amount]"  class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="{{ $row?->expense_amount ?? 0 }}"></td>
-                            <td><input type="number" name="rows[{{ $i }}][approved_amount]" class="form-control form-control-sm approved-amt text-end" step="0.01" min="0" value="{{ $row?->approved_amount ?? 0 }}"></td>
-                            <td><input type="date"   name="rows[{{ $i }}][expense_date]"    class="form-control form-control-sm" value="{{ $row?->expense_date?->format('Y-m-d') ?? $today }}"></td>
-                            <td><input type="text"   name="rows[{{ $i }}][note]"             class="form-control form-control-sm" value="{{ $row?->note }}" placeholder="Note"></td>
+                            <td>
+                                <input type="number" name="rows[{{ $i }}][expense_amount]" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="{{ $row['expense_amount'] ?? 0 }}" aria-label="Amount">
+                                @if($row['hint'])
+                                    <div class="small text-warning-emphasis mt-1">{{ $row['hint'] }}</div>
+                                @endif
+                            </td>
+                            <td><input type="date" name="rows[{{ $i }}][expense_date]" class="form-control form-control-sm" value="{{ $row['expense_date'] ?? $today }}"></td>
+                            <td><input type="text" name="rows[{{ $i }}][note]" class="form-control form-control-sm" value="{{ $row['note'] ?? '' }}" maxlength="255" placeholder="Note"></td>
                         </tr>
                         @endforeach
                     </tbody>
@@ -212,10 +232,9 @@
                 <option value="Yes">Yes</option>
             </select>
         </td>
-        <td><input type="number" name="" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="0"></td>
-        <td><input type="number" name="" class="form-control form-control-sm approved-amt text-end" step="0.01" min="0" value="0"></td>
+        <td><input type="number" name="" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="0" aria-label="Amount"></td>
         <td><input type="date" name="" class="form-control form-control-sm" value="{{ $today }}"></td>
-        <td><input type="text" name="" class="form-control form-control-sm" placeholder="Note"></td>
+        <td><input type="text" name="" class="form-control form-control-sm" maxlength="255" placeholder="Note"></td>
     </tr>
 </template>
 @endsection
@@ -292,9 +311,8 @@ $(function () {
         $tr.find('select').eq(0).attr('name', 'rows[' + idx + '][expense_head_id]');
         $tr.find('select').eq(1).attr('name', 'rows[' + idx + '][receiptable]');
         $tr.find('input').eq(0).attr('name', 'rows[' + idx + '][expense_amount]');
-        $tr.find('input').eq(1).attr('name', 'rows[' + idx + '][approved_amount]');
-        $tr.find('input').eq(2).attr('name', 'rows[' + idx + '][expense_date]');
-        $tr.find('input').eq(3).attr('name', 'rows[' + idx + '][note]');
+        $tr.find('input').eq(1).attr('name', 'rows[' + idx + '][expense_date]');
+        $tr.find('input').eq(2).attr('name', 'rows[' + idx + '][note]');
 
         $('#rowsBody').append($tr);
         reindex();
@@ -318,23 +336,18 @@ $(function () {
             $(this).find('select').eq(0).attr('name', 'rows[' + i + '][expense_head_id]');
             $(this).find('select').eq(1).attr('name', 'rows[' + i + '][receiptable]');
             $(this).find('input').eq(0).attr('name', 'rows[' + i + '][expense_amount]');
-            $(this).find('input').eq(1).attr('name', 'rows[' + i + '][approved_amount]');
-            $(this).find('input').eq(2).attr('name', 'rows[' + i + '][expense_date]');
-            $(this).find('input').eq(3).attr('name', 'rows[' + i + '][note]');
+            $(this).find('input').eq(1).attr('name', 'rows[' + i + '][expense_date]');
+            $(this).find('input').eq(2).attr('name', 'rows[' + i + '][note]');
         });
     }
 
     // ── Totals ──
     function recalcTotals() {
-        var exp = 0, app = 0;
-        $('#rowsBody .expense-row').each(function () {
-            exp += parseFloat($(this).find('.expense-amt').val())  || 0;
-            app += parseFloat($(this).find('.approved-amt').val()) || 0;
+        var total = 0;
+        $('#rowsBody .expense-amt').each(function () {
+            total += parseFloat($(this).val()) || 0;
         });
-        $('#totalExpDisplay').val(exp.toFixed(2));
-        $('#totalAppDisplay').val(app.toFixed(2));
-        $('#hidTotalExp').val(exp.toFixed(2));
-        $('#hidTotalApp').val(app.toFixed(2));
+        $('#totalAmountDisplay').val(total.toFixed(2));
     }
 
     // ── Auto-fill expense amount from head ──
@@ -347,7 +360,7 @@ $(function () {
         }
     });
 
-    $(document).on('input', '.expense-amt, .approved-amt', recalcTotals);
+    $(document).on('input', '.expense-amt', recalcTotals);
 
     reindex();
     recalcTotals();

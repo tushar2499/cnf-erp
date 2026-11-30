@@ -1,6 +1,6 @@
 # Job expense: approve a Draft
 
-Status: In progress. Option 1 (approve button, dialog, permission, status filter) is built and tested. Open: seed the permission, role permission, click-through with real data
+Status: In progress. Option 1 (approve button, dialog, permission, status filter) is built and tested. Local permission seeded. Open: seed the server, role permission, click-through with real data
 Date: 2026-11-30
 Module: Chevron
 
@@ -87,6 +87,16 @@ The create and edit form still lets anyone with create or edit permission type a
 - A "back to Draft" button: editing the approved amounts to 0 already does it.
 - Use of the `Submitted` status.
 
+## Later change: one Amount per row (2026-11-30)
+
+- The create and edit form has one **Amount** per row and one **Total Amount**. For now it is saved as both `expense_amount` and `approved_amount`; an approved amount sent by the browser is ignored (`JobExpenseController::rowsWithOneAmount()`).
+- An expense saved from the form with an amount above 0 is therefore `Approved` at once. The Approve button only appears on a Draft, that is an expense whose amounts are all 0. This replaces the open decision above: create or edit permission is enough to approve.
+- The edit form shows a saved row's approved amount, or its expense amount when nothing was approved, and says so when the two differ.
+- Also fixed: `note` length, `receiptable` validation, and typed rows lost after a refused save.
+- Migration `2026_11_30_131230_fill_missing_chevron_job_expense_approved_amounts` gives rows without an approved amount their expense amount, then updates the expense's totals and status. Expenses with a posted voucher are left alone. It cannot be undone. On the local database it would change 1,338 rows of 654 expenses, BDT 17,952,941.41.
+- Before running it, check EXP023061: its third row (DEMURAGE 3,000, approved 0) has the same head, note and amount as the second, so the 0 may be intended.
+- The list and view pages still show both amounts.
+
 ## Working tree
 
 The work of plan 015 was still uncommitted when this was built. Both plans change `JobExpenseController.php`, `ChevronJobExpense.php` and `job-expenses/show.blade.php`.
@@ -104,8 +114,13 @@ The work of plan 015 was still uncommitted when this was built. Both plans chang
 - [x] `tests/Feature/Chevron/JobExpenseApprovalTest.php`: approve at claim and with changed amounts, all zero, invalid amounts, already approved, changed rows, no permission, other branch, button visibility, status filter, approved expense can be posted
 - [x] `vendor/bin/pint --dirty --format agent` and the affected tests (40 passed)
 - [x] Headless Chrome check of the dialog with a made-up response, at 1440px and 500px
-- [ ] `php artisan db:seed --class=PermissionSeeder` (local, then server)
+- [x] `php artisan db:seed --class=PermissionSeeder` on the local database (2026-11-30)
+- [ ] The same seeder on the server
 - [ ] Click-through on the list and view page with real data
 - [ ] Role permission given
-- [ ] Optional: approve many at once
-- [ ] Optional: fix the review findings (note length and lost rows first)
+- [x] One Amount per row on the form, with tests and a headless Chrome check of the edit form
+- [x] Review findings fixed: note length, lost rows, `receiptable`
+- [x] Migration for missing approved amounts, tested; its SQL checked on MySQL with `EXPLAIN`
+- [ ] Check EXP023061, back up the two tables, run the migration (local, then server)
+- [ ] Optional: approve many at once (not needed once the migration has run)
+- [ ] Optional: the other review findings (`job_id` on update, `job_no` from the browser)

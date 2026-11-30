@@ -15,6 +15,7 @@ use App\Http\Requests\Admin\Accounting\Account\StoreAccountRequest;
 use App\Http\Requests\Admin\Accounting\Account\UpdateAccountRequest;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccPartyLedger;
 use App\Services\Accounting\ChartOfAccountImporter;
 use App\Services\Accounting\JobCostLedgerService;
 use App\Services\ActivityLogService;
@@ -361,6 +362,10 @@ class AccountController extends Controller
     {
         if ($account->children()->exists()) {
             return response()->json(['message' => 'Remove or move its child accounts first.'], 422);
+        }
+
+        if (AccPartyLedger::where('account_id', $account->id)->exists()) {
+            return response()->json(['message' => 'This ledger belongs to a ledger head setup, so it cannot be deleted.'], 422);
         }
 
         DB::transaction(function () use ($account) {

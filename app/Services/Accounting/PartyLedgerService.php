@@ -536,11 +536,12 @@ class PartyLedgerService
     }
 
     /**
-     * The group the role's ledgers are under now, read from the oldest one.
+     * The group the role's ledgers are under now, read from the oldest one. A link whose account no longer
+     * exists is skipped.
      */
     private function ledgerGroup(Company $company, string $partyType, string $role): ?AccAccount
     {
-        return $this->roleLinks($company, $partyType, $role)->with('account.parent')->orderBy('id')->first()?->account->parent;
+        return $this->roleLinks($company, $partyType, $role)->has('account')->with('account.parent')->orderBy('id')->first()?->account->parent;
     }
 
     private function roleLinks(Company $company, string $partyType, string $role): EloquentBuilder

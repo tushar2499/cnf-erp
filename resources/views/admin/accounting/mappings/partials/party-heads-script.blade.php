@@ -74,6 +74,67 @@ $(function () {
             renderPreview($role);
             renderSharedNote($role, id);
             if (id !== 'new') { loadNextSerial($role, id); }
+            lockApply($select.closest('.party-card'));
+        });
+    });
+
+    // Apply uses the saved groups, so it waits while a picked group is not saved yet.
+    function lockApply($card) {
+        const unsaved = $card.find('.party-group:not(:disabled)').toArray().some(function (el) {
+            return String($(el).val() || '') !== String($(el).attr('data-saved') || '');
+        });
+
+        $card.find('.btn-party-apply').prop('disabled', unsaved);
+        $card.find('.party-apply-status').text(unsaved ? 'Save the changed group first.' : '');
+    }
+
+    // Create the ledgers of existing customers, one batch per request.
+    $('.btn-party-apply').on('click', function () {
+        const $card = $(this).closest('.party-card');
+        const $buttons = $card.find('.btn-party-save, .btn-party-apply');
+        const $status = $card.find('.party-apply-status');
+        const missing = parseInt($(this).attr('data-missing'), 10) || 0;
+        const reload = function () { location.reload(); };
+        let created = 0;
+        let errors = [];
+
+        function step(afterId) {
+            $status.text('Creating ledgers… ' + created + ' of ' + missing);
+
+            $.post('{{ route('admin.accounting.mappings.party-heads.sync') }}', { _token: partyCsrf, company: $card.data('company'), after_id: afterId })
+                .done(function (r) {
+                    created += r.created;
+                    errors = errors.concat(r.errors);
+                    if (!r.done) { step(r.last_id); return; }
+
+                    $status.text('');
+                    Swal.fire({
+                        icon: errors.length ? 'warning' : 'success',
+                        title: created + (created === 1 ? ' ledger created.' : ' ledgers created.'),
+                        text: errors.slice(0, 5).join(' | '),
+                    }).then(reload);
+                })
+                .fail(function (xhr) {
+                    // Ledgers already created stay; running it again creates only the missing ones.
+                    Swal.fire({
+                        icon: 'error',
+                        title: xhr.responseJSON?.message || 'Something went wrong.',
+                        text: created + ' ledgers were created before this.',
+                    }).then(reload);
+                });
+        }
+
+        Swal.fire({
+            title: 'Create ' + missing + (missing === 1 ? ' ledger?' : ' ledgers?'),
+            text: 'Every customer without a ledger gets one under the saved groups.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, create',
+        }).then(function (res) {
+            if (!res.isConfirmed) { return; }
+
+            $buttons.prop('disabled', true);
+            step(0);
         });
     });
 

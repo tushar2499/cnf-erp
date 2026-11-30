@@ -4,6 +4,7 @@ namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
+use App\Models\Accounting\AccPartyLedger;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\Accounting\ChartOfAccountImporter;
@@ -297,6 +298,19 @@ class ChartOfAccountTest extends TestCase
             ->assertStatus(422);
         $this->actingAs($user)->deleteJson(route('admin.accounting.accounts.destroy', $ledger))->assertOk();
         $this->assertDatabaseMissing('acc_accounts', ['id' => $ledger->id]);
+    }
+
+    public function test_destroy_refuses_a_ledger_that_belongs_to_a_ledger_head_setup(): void
+    {
+        $company = Company::create(['name' => 'Chevron Lines', 'slug' => 'chevron-lines']);
+        $ledger = AccAccount::create(['code' => '0102010001', 'name' => 'Petty Cash', 'level' => 4, 'type' => 'asset', 'nature' => 'dr']);
+        AccPartyLedger::create(['company_id' => $company->id, 'party_type' => 'fund', 'party_id' => 1, 'role' => 'cash', 'account_id' => $ledger->id]);
+
+        $this->actingAs($this->superUser())->deleteJson(route('admin.accounting.accounts.destroy', $ledger))
+            ->assertStatus(422)
+            ->assertJson(['message' => 'This ledger belongs to a ledger head setup, so it cannot be deleted.']);
+
+        $this->assertDatabaseHas('acc_accounts', ['id' => $ledger->id]);
     }
 
     public function test_user_without_permission_is_forbidden(): void

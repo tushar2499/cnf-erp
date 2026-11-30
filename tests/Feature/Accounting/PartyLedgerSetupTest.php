@@ -222,10 +222,64 @@ class PartyLedgerSetupTest extends AccountingTestCase
             ->assertSee('/admin/accounting/party-ledgers?company=chevron-lines&amp;role=receivable', false)
             ->assertDontSee('partyLedgerModal', false)
             ->assertDontSee('btn-party-view', false)
-            ->assertDontSee('Create ledgers for existing customers')
-            ->assertDontSee('party-heads/sync', false)
+            ->assertSee('Apply to customers')
+            ->assertSee('data-missing="4"', false)
             ->assertDontSee('Start serial')
             ->assertDontSee('party-serial"', false);
+    }
+
+    public function test_apply_button_is_hidden_when_no_customer_ledger_is_missing(): void
+    {
+        $this->chevronAccountsTable();
+        $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
+        $this->partyHeads();
+        $this->chevronCustomer('One');
+
+        $this->actingAs($this->superUser())
+            ->get(route('admin.accounting.mappings.index'))
+            ->assertOk()
+            ->assertDontSee('Apply to customers');
+    }
+
+    public function test_apply_creates_the_missing_ledgers_of_existing_customers_only_once(): void
+    {
+        $this->chevronCustomerWithoutLedger('One');
+        $this->chevronCustomerWithoutLedger('Two');
+        $this->partyHeads();
+        $this->actingAs($this->superUser());
+
+        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])
+            ->assertOk()
+            ->assertJsonPath('processed', 2)
+            ->assertJsonPath('created', 4)
+            ->assertJsonPath('errors', [])
+            ->assertJsonPath('done', true);
+
+        $this->assertSame('One', AccAccount::where('code', '0102040001')->value('name'));
+        $this->assertSame('Two', AccAccount::where('code', '0201060002')->value('name'));
+
+        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])
+            ->assertOk()
+            ->assertJsonPath('created', 0);
+    }
+
+    public function test_apply_needs_saved_heads_an_enabled_company_and_edit_permission(): void
+    {
+        $this->chevronCustomerWithoutLedger('One');
+        $this->actingAs($this->superUser());
+
+        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Save the customer ledger heads first.');
+        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'nas-freights'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['company']);
+
+        $user = User::factory()->create();
+        $user->forceFill(['is_super' => false])->save();
+
+        $this->actingAs($user)->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])->assertForbidden();
+        $this->assertNull(AccAccount::where('code', '0102040001')->first());
     }
 
     /**
@@ -331,9 +385,8 @@ class PartyLedgerSetupTest extends AccountingTestCase
         $this->actingAs($user)->getJson(route('admin.accounting.party-ledgers.index', ['company' => 'chevron-lines', 'role' => 'receivable']))->assertForbidden();
     }
 
-    public function test_the_sync_route_and_the_old_list_route_no_longer_exist(): void
+    public function test_the_old_list_route_no_longer_exists(): void
     {
-        $this->assertFalse(Route::has('admin.accounting.mappings.party-heads.sync'));
         $this->assertFalse(Route::has('admin.accounting.mappings.party-ledgers'));
     }
 

@@ -15,6 +15,8 @@ use App\Services\Accounting\Sources\Chevron;
 use App\Services\Accounting\Sources\SourceEntry;
 use App\Services\Accounting\Sources\SourceRegistry;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Every Cash and Bank account also gets a ledger under Contra Assets (06 > 0601 > 060101).
@@ -60,6 +62,52 @@ class FundContraLedgerTest extends AccountingTestCase
     private function contraHeadPayload(string $code = '060101'): array
     {
         return ['company' => 'chevron-lines', 'party_type' => 'fund_contra', 'heads' => ['contra' => ['group_account_id' => $this->groupId($code)]]];
+    }
+
+    /** Delete an account behind the database's back, which leaves its party ledger link pointing at nothing. */
+    private function breakLedger(AccAccount $ledger): void
+    {
+        Schema::withoutForeignKeyConstraints(fn () => DB::table('acc_accounts')->where('id', $ledger->id)->delete());
+    }
+
+    private function brokenLinkMigration(): Migration
+    {
+        return require database_path('migrations/2026_11_30_141637_remove_broken_acc_party_ledger_links.php');
+    }
+
+    public function test_the_mapping_page_opens_when_a_ledger_link_has_no_account(): void
+    {
+        $fund = $this->chevronFund('Bank', 'Main');
+        $this->breakLedger($this->ledgerOf($fund));
+
+        $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk();
+    }
+
+    public function test_a_removed_broken_link_lets_the_ledger_be_created_again(): void
+    {
+        $fund = $this->chevronFund('Bank', 'Main');
+        $kept = $this->ledgerOf($fund, 'fund');
+        $this->breakLedger($this->ledgerOf($fund));
+
+        $this->brokenLinkMigration()->up();
+        $this->brokenLinkMigration()->up();
+
+        $this->assertNull(AccPartyLedger::where(['party_type' => 'fund_contra', 'party_id' => $fund->id])->first());
+        $this->assertSame($kept->id, $this->ledgerOf($fund, 'fund')->id);
+        $this->assertSame(1, $this->service()->createMissingFundLedgers($this->chevron(), 'fund_contra'));
+        $this->assertNotNull($this->ledgerOf($fund));
+    }
+
+    public function test_a_broken_link_with_voucher_entries_is_kept(): void
+    {
+        $fund = $this->chevronFund('Bank', 'Main');
+        $ledger = $this->ledgerOf($fund);
+        $this->postTo($ledger);
+        $this->breakLedger($ledger);
+
+        $this->brokenLinkMigration()->up();
+
+        $this->assertSame($ledger->id, AccPartyLedger::where(['party_type' => 'fund_contra', 'party_id' => $fund->id])->value('account_id'));
     }
 
     public function test_the_migration_adds_the_three_contra_groups_once(): void

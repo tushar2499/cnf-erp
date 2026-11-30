@@ -105,7 +105,7 @@
                             @endif
 
                             <label class="form-label small mb-1" for="{{ $groupId }}">Group <span class="text-danger">*</span></label>
-                            <select id="{{ $groupId }}" class="form-select form-select-sm party-group" data-type="{{ $meta['type'] }}" style="width:100%"
+                            <select id="{{ $groupId }}" class="form-select form-select-sm party-group" data-type="{{ $meta['type'] }}" data-saved="{{ $head?->group_account_id }}" style="width:100%"
                                 @if($creatable) data-new-code="{{ $creatable['code'] }}" data-new-text="New group: {{ $creatable['code'] }} – {{ $meta['label'] }}" @endif
                                 @disabled($info['locked'] || ! $canEdit)>
                                 @if($group)
@@ -174,9 +174,22 @@
             @endif
 
             {{-- A saved branch group can lack a ledger, even when locked; saving again creates it. --}}
-            @if($canEdit && (! $allLocked || ($isBranch && $missingTotal > 0)))
-                <div class="mt-3">
-                    <button type="button" class="btn btn-sm btn-success btn-party-save"><i class="fa fa-save me-1" aria-hidden="true"></i> {{ $isBranch && $mainHeadsSet && $missingTotal > 0 ? 'Create missing ledgers' : 'Save heads' }}</button>
+            @php
+                $canSave = $canEdit && (! $allLocked || ($isBranch && $missingTotal > 0));
+                // Funds and branches get their ledgers on save; existing customers get theirs from this button.
+                $canApply = $canEdit && $sectionType === AccPartyControlHead::TYPE_CUSTOMER && $mainHeadsSet && $missingTotal > 0;
+            @endphp
+            @if($canSave || $canApply)
+                <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
+                    @if($canSave)
+                        <button type="button" class="btn btn-sm btn-success btn-party-save"><i class="fa fa-save me-1" aria-hidden="true"></i> {{ $isBranch && $mainHeadsSet && $missingTotal > 0 ? 'Create missing ledgers' : 'Save heads' }}</button>
+                    @endif
+                    @if($canApply)
+                        <button type="button" class="btn btn-sm btn-primary btn-party-apply" data-missing="{{ $missingTotal }}">
+                            <i class="fa fa-users me-1" aria-hidden="true"></i> Apply to customers
+                        </button>
+                        <span class="small text-muted party-apply-status" role="status" aria-live="polite"></span>
+                    @endif
                 </div>
             @endif
         </div>

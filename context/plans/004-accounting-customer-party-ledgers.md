@@ -2,6 +2,8 @@
 
 Status: In progress. Code, tests, heads and the backfill are done; a new customer now always gets their ledgers (phase 10, 2026-11-24). Only a browser click-through of the card, the ledger page and the customer panel is open (see the checklist in section 9). Date: 2026-11-24. Module: Accounting (Chevron Lines first).
 
+Apply button (change request 2026-11-30): replaces decision 9 and the "removed" note in section 8. The customer card has an "Apply to customers" button that creates the missing ledgers of existing customers. It shows only to users with `admin.accounting.mapping.edit`, when both heads are saved and a ledger is missing; it is disabled while a picked group is unsaved. It asks for confirmation, then calls `POST mappings/party-heads/sync` (`SyncPartyLedgersRequest`, `PartyLedgerService::sync`, 100 customers per request) until done. Running it again creates only what is missing. Each batch that creates ledgers is written to the activity log.
+
 Group locks: since 2026-11-25 a head group is locked only after voucher entries; see [007-accounting-branch-wip-parking-ledgers.md](007-accounting-branch-wip-parking-ledgers.md) section 10, which replaces the lock rules below.
 
 Related: [003-chevron-accounting-flow.md](003-chevron-accounting-flow.md). This plan replaces plan 003's use of the single shared ledgers `0102040000` (A/R) and `0201060000` (Advance) with one ledger per customer. The source fixes in plan 003 section 6 items 1 and 2 (money receipt split, advance adjust part) are the same work as section 7 below. Do them once.

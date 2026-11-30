@@ -159,6 +159,24 @@ class AccountingActivityLogTest extends AccountingTestCase
         $this->assertSame($this->chevron()->id, (int) $activity->company_id);
     }
 
+    public function test_applying_ledgers_to_customers_is_logged_only_when_ledgers_are_created(): void
+    {
+        $this->chevronCustomerWithoutLedger('One');
+        $this->partyHeads();
+        $this->actingAs($this->superUser());
+        $apply = fn () => $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])->assertOk();
+
+        $apply();
+
+        $activity = $this->assertLogged('account_mapping', 'CUSTOMER_LEDGERS', 'Created customer ledgers: Chevron Lines');
+        $this->assertSame(2, $activity->properties['attributes']['ledgers_created']);
+        $this->assertSame($this->chevron()->id, (int) $activity->company_id);
+
+        $apply();
+
+        $this->assertSame($activity->id, $this->last()->id);
+    }
+
     public function test_saving_ledger_heads_shows_old_and_new_groups(): void
     {
         $this->actingAs($this->superUser());
