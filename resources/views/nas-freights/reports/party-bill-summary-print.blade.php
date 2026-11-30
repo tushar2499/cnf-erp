@@ -25,12 +25,13 @@ body { font-family: Arial, sans-serif; font-size:9px; color:#000; background:#ff
 .info-box td.left { width:50%; border-right:1px solid #000; line-height:1.8; }
 .info-box td.right { line-height:2; }
 table.items { width:100%; border-collapse:collapse; table-layout:fixed; }
-table.items th { background:none; color:#000; font-size:7pt; font-weight:bold; padding:3px 2px; text-align:center; border:1px solid #000; word-wrap:break-word; }
-table.items td { font-size:7.5pt; padding:2px 3px; border:1px solid #ccc; vertical-align:middle; word-wrap:break-word; line-height:1.4; }
-table.items td.r { text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-table.items td.c { text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+table.items th { background:none; color:#000; font-size:6.5pt; font-weight:bold; padding:3px 2px; text-align:center; border:1px solid #000; word-wrap:break-word; }
+table.items td { font-size:7pt; padding:2px; border:1px solid #ccc; vertical-align:middle; word-wrap:break-word; line-height:1.4; }
+/* Amounts must never be cut off: no overflow clipping on number cells */
+table.items td.r { text-align:right; white-space:nowrap; }
+table.items td.c { text-align:center; white-space:nowrap; }
 .even-row { background:#f5faf9; }
-table.items tfoot td, table.items tr.total-row td { background:none; color:#000; font-weight:bold; font-size:8pt; padding:3px; border:1px solid #000; border-top:2px solid #000; }
+table.items tfoot td, table.items tr.total-row td { background:none; color:#000; font-weight:bold; font-size:7pt; padding:3px 1px; border:1px solid #000; border-top:2px solid #000; }
 table.items tfoot td.r, table.items tr.total-row td.r { text-align:right; }
 .amount-words { margin-top:10px; font-size:9.5pt; }
 .sig-wrap { margin-top:22px; font-size:9.5pt; }
@@ -50,10 +51,11 @@ table.items tfoot td.r, table.items tr.total-row td.r { text-align:right; }
     <button class="btn-close" onclick="window.close()">Close</button>
 </div>
 @php
-$totalNet  = $bills->sum('sub_total');
+$totalNet  = $bills->sum('net_amount');
+$totalDem  = $bills->sum('demurrage_total');
 $totalTds  = $bills->sum('tds_amount');
 $totalVat  = $bills->sum('vat_amount');
-$totalAmt  = $bills->sum('total_amount');
+$totalAmt  = round($bills->sum('total_amount'), 2);
 $fromLabel = request('from_date') ? \Carbon\Carbon::parse(request('from_date'))->format('d M, Y') : '—';
 $toLabel   = request('to_date')   ? \Carbon\Carbon::parse(request('to_date'))->format('d M, Y')   : '—';
 $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
@@ -118,19 +120,20 @@ $amountInWords = $w.' Only';
     <table class="items">
         <thead>
             <tr>
-                <th style="width:3%">SL</th>
-                <th style="width:7%">Job No</th>
-                <th style="width:10%">Bill No</th>
-                <th style="width:8%">Bill Date</th>
-                <th style="width:9%">LC No</th>
-                <th style="width:11%">Invoice No</th>
+                <th style="width:2.5%">SL</th>
+                <th style="width:7.5%">Job No</th>
+                <th style="width:8.5%">Bill No</th>
+                <th style="width:6.5%">Bill Date</th>
+                <th style="width:9.5%">LC No</th>
+                <th style="width:8.5%">Invoice No</th>
                 <th style="width:9%">Net Amount</th>
-                <th style="width:4%">TDS %</th>
-                <th style="width:7%">TDS Amt</th>
-                <th style="width:5%">Vat %</th>
-                <th style="width:10%">Vat Amt</th>
-                <th style="width:10%">Total Amt</th>
-                <th style="width:7%">Remarks</th>
+                <th style="width:7.5%">Dem. Amt</th>
+                <th style="width:3.8%">TDS %</th>
+                <th style="width:7.5%">TDS Amt</th>
+                <th style="width:4.2%">Vat %</th>
+                <th style="width:9%">Vat Amt</th>
+                <th style="width:9.5%">Total Amt</th>
+                <th style="width:6.5%">Remarks</th>
             </tr>
         </thead>
         <tbody>
@@ -148,7 +151,8 @@ $amountInWords = $w.' Only';
                 <td class="c">{{ $bill->bill_date?->format('d M y') }}</td>
                 <td>{{ $lcNos ?: '—' }}</td>
                 <td>{{ $invNos ?: '—' }}</td>
-                <td class="r">{{ number_format($bill->sub_total, 2) }}</td>
+                <td class="r">{{ number_format($bill->net_amount, 2) }}</td>
+                <td class="r">{{ number_format($bill->demurrage_total, 2) }}</td>
                 <td class="c">{{ number_format($bill->tds_percent, 2) }}</td>
                 <td class="r">{{ number_format($bill->tds_amount, 2) }}</td>
                 <td class="c">{{ number_format($bill->vat_percent, 2) }}</td>
@@ -160,6 +164,7 @@ $amountInWords = $w.' Only';
             <tr class="total-row">
                 <td colspan="6" style="text-align:right">Total ({{ $bills->count() }} bills)</td>
                 <td class="r">{{ number_format($totalNet, 2) }}</td>
+                <td class="r">{{ number_format($totalDem, 2) }}</td>
                 <td></td>
                 <td class="r">{{ number_format($totalTds, 2) }}</td>
                 <td></td>

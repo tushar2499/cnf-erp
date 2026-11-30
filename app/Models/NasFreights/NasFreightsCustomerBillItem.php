@@ -29,6 +29,19 @@ class NasFreightsCustomerBillItem extends Model
         return round((float) $this->line_amount - (float) $this->vat_amount, 2);
     }
 
+    /**
+     * Row VAT, also for rows that do not store it
+     *
+     * Rows saved with per-row VAT hold it in `vat_amount`. Older and imported rows hold none,
+     * so it is worked out from the bill's VAT %.
+     */
+    public function vatAmountAt(float $billVatPercent): float
+    {
+        $rowVat = (float) $this->vat_amount;
+
+        return $rowVat > 0 ? $rowVat : round($this->net_amount * $billVatPercent / 100, 2);
+    }
+
     public function bill()
     {
         return $this->belongsTo(NasFreightsCustomerBill::class, 'bill_id');

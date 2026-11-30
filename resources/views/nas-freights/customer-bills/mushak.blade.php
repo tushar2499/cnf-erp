@@ -224,7 +224,7 @@
         $firstItem = $customerBill->items->first();
         $firstBooking = $firstItem?->booking;
 
-        $subTotal = $customerBill->items->sum('line_amount');
+        $subTotal = $customerBill->items->sum('net_amount');
         $totalDem = $customerBill->items->sum('demurrage_amount');
         $preTaxValue = $subTotal + $totalDem;
         $vatPct = (float) ($customerBill->vat_percent ?? 0);

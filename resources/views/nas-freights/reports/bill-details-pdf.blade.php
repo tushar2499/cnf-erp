@@ -92,10 +92,11 @@ $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
                 $cap      = $bItem?->capacity ?? '';
                 $dem      = (float)($item->demurrage_amount ?: 0);
                 $vatPct   = (float)($bill?->vat_percent ?? 0);
-                $vatAmt   = round($item->line_amount * $vatPct / 100, 2);
-                $rowTotal = $item->line_amount + $dem + $vatAmt;
+                $net      = $item->net_amount;
+                $vatAmt   = $item->vatAmountAt($vatPct);
+                $rowTotal = $net + $dem + $vatAmt;
                 $vanType  = $vehicles[$item->item_code] ?? '';
-                $totalNet += $item->line_amount; $totalDem += $dem; $totalVat += $vatAmt; $totalAmt += $rowTotal;
+                $totalNet += $net; $totalDem += $dem; $totalVat += $vatAmt; $totalAmt += $rowTotal;
                 $cls = ($i % 2 === 1) ? ' class="even-row"' : '';
             @endphp
             <tr{{ $cls }}>
@@ -107,7 +108,7 @@ $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
                 <td class="c">{{ $cap }}</td>
                 <td>{{ $src }}</td>
                 <td>{{ $dst }}</td>
-                <td class="r">{{ number_format($item->line_amount, 2) }}</td>
+                <td class="r">{{ number_format($net, 2) }}</td>
                 <td class="r">{{ number_format($dem, 2) }}</td>
                 <td class="c">{{ number_format($vatPct, 2) }}</td>
                 <td class="r">{{ number_format($vatAmt, 2) }}</td>

@@ -123,10 +123,11 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
             $cap      = $bItem?->capacity ?? '';
             $dem      = (float)($item->demurrage_amount ?: 0);
             $vatPct   = (float)($bill?->vat_percent ?? 0);
-            $vatAmt   = round($item->line_amount * $vatPct / 100, 2);
-            $rowTotal = $item->line_amount + $dem + $vatAmt;
+            $net      = $item->net_amount;
+            $vatAmt   = $item->vatAmountAt($vatPct);
+            $rowTotal = $net + $dem + $vatAmt;
             $vanType  = $vehicles[$item->item_code] ?? '';
-            $totalNet += $item->line_amount;
+            $totalNet += $net;
             $totalDem += $dem;
             $totalVat += $vatAmt;
             $totalAmt += $rowTotal;
@@ -140,7 +141,7 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
             <td>{{ $cap }}</td>
             <td>{{ $src }}</td>
             <td>{{ $dst }}</td>
-            <td class="text-end">{{ number_format($item->line_amount, 2) }}</td>
+            <td class="text-end">{{ number_format($net, 2) }}</td>
             <td class="text-end">{{ number_format($dem, 2) }}</td>
             <td class="text-end">{{ number_format($vatPct, 2) }}</td>
             <td class="text-end">{{ number_format($vatAmt, 2) }}</td>

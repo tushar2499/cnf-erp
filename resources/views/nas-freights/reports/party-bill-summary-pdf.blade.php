@@ -40,7 +40,8 @@ table.items tfoot td.r { text-align:right; }
     <button class="btn-close" onclick="window.close()">Close</button>
 </div>
 @php
-$totalNet  = $bills->sum('sub_total');
+$totalNet  = $bills->sum('net_amount');
+$totalDem  = $bills->sum('demurrage_total');
 $totalTds  = $bills->sum('tds_amount');
 $totalVat  = $bills->sum('vat_amount');
 $totalAmt  = $bills->sum('total_amount');
@@ -69,16 +70,17 @@ $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
         <thead>
             <tr>
                 <th style="width:3%">SL</th>
-                <th style="width:10%">Job No</th>
+                <th style="width:9%">Job No</th>
                 <th style="width:11%">Bill No</th>
                 <th style="width:7%">Bill Date</th>
-                <th style="width:13%">LC No</th>
-                <th style="width:14%">Invoice No</th>
-                <th style="width:9%">Net Amount</th>
-                <th style="width:5%">TDS %</th>
-                <th style="width:7%">TDS Amt</th>
-                <th style="width:5%">Vat %</th>
-                <th style="width:7%">Vat Amt</th>
+                <th style="width:11%">LC No</th>
+                <th style="width:13%">Invoice No</th>
+                <th style="width:8%">Net Amount</th>
+                <th style="width:7%">Dem. Amt</th>
+                <th style="width:4%">TDS %</th>
+                <th style="width:6%">TDS Amt</th>
+                <th style="width:4%">Vat %</th>
+                <th style="width:8%">Vat Amt</th>
                 <th style="width:9%">Total Amt</th>
             </tr>
         </thead>
@@ -97,7 +99,8 @@ $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
                 <td class="c">{{ $bill->bill_date?->format('d M Y') }}</td>
                 <td>{{ $lcNos ?: '—' }}</td>
                 <td>{{ $invNos ?: '—' }}</td>
-                <td class="r">{{ number_format($bill->sub_total, 2) }}</td>
+                <td class="r">{{ number_format($bill->net_amount, 2) }}</td>
+                <td class="r">{{ number_format($bill->demurrage_total, 2) }}</td>
                 <td class="c">{{ number_format($bill->tds_percent, 2) }}</td>
                 <td class="r">{{ number_format($bill->tds_amount, 2) }}</td>
                 <td class="c">{{ number_format($bill->vat_percent, 2) }}</td>
@@ -110,6 +113,7 @@ $coName    = $company?->name ?? 'NAS Freights And Logistics Ltd.';
             <tr>
                 <td colspan="6" style="text-align:right;font-weight:bold">Total ({{ $bills->count() }} bills)</td>
                 <td class="r">{{ number_format($totalNet, 2) }}</td>
+                <td class="r">{{ number_format($totalDem, 2) }}</td>
                 <td></td>
                 <td class="r">{{ number_format($totalTds, 2) }}</td>
                 <td></td>

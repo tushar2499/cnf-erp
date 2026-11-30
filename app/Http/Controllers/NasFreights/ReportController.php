@@ -172,12 +172,12 @@ class ReportController extends Controller
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet()->setTitle('Bill Summary');
 
-        $sheet->mergeCells('A1:M1');
+        $sheet->mergeCells('A1:N1');
         $sheet->setCellValue('A1', $coName);
         $sheet->getStyle('A1')->applyFromArray(['font' => ['bold' => true, 'size' => 14], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
         $sheet->getRowDimension(1)->setRowHeight(22);
 
-        $sheet->mergeCells('A2:M2');
+        $sheet->mergeCells('A2:N2');
         $sheet->setCellValue('A2', 'Transport Bill Summary');
         $sheet->getStyle('A2')->applyFromArray(['font' => ['bold' => true, 'size' => 12], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
 
@@ -188,12 +188,12 @@ class ReportController extends Controller
         if ($request->filled('to_date')) {
             $dateStr .= 'To: '.Carbon::parse($request->to_date)->format('d M, Y');
         }
-        $sheet->mergeCells('A3:M3');
+        $sheet->mergeCells('A3:N3');
         $sheet->setCellValue('A3', trim($dateStr));
         $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         if ($customer) {
-            $sheet->mergeCells('A4:M4');
+            $sheet->mergeCells('A4:N4');
             $sheet->setCellValue('A4', 'Customer: '.$customer->name);
             $sheet->getStyle('A4')->applyFromArray(['font' => ['bold' => true], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
             $headerRow = 5;
@@ -201,13 +201,13 @@ class ReportController extends Controller
             $headerRow = 4;
         }
 
-        $headers = ['SL', 'Job No', 'Bill No', 'Bill Date', 'LC No', 'Invoice No', 'Net Amount', 'TDS %', 'TDS Amt', 'Vat %', 'Vat Amt', 'Total Amt', 'Remarks'];
+        $headers = ['SL', 'Job No', 'Bill No', 'Bill Date', 'LC No', 'Invoice No', 'Net Amount', 'Dem. Amt', 'TDS %', 'TDS Amt', 'Vat %', 'Vat Amt', 'Total Amt', 'Remarks'];
         $col = 'A';
         foreach ($headers as $h) {
             $sheet->setCellValue($col.$headerRow, $h);
             $col++;
         }
-        $sheet->getStyle('A'.$headerRow.':M'.$headerRow)->applyFromArray([
+        $sheet->getStyle('A'.$headerRow.':N'.$headerRow)->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1A6B60']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -215,6 +215,7 @@ class ReportController extends Controller
 
         $row = $headerRow + 1;
         $tNet = 0;
+        $tDem = 0;
         $tTds = 0;
         $tVat = 0;
         $tTotal = 0;
@@ -222,36 +223,38 @@ class ReportController extends Controller
             $jobNos = $bill->items->pluck('booking.job_no')->filter()->unique()->implode(', ');
             $lcNos = $bill->items->pluck('booking.lc_no')->filter()->unique()->implode(', ');
             $invNos = $bill->items->pluck('booking.invoice_no')->filter()->unique()->implode(', ');
-            $tNet += $bill->sub_total;
+            $tNet += $bill->net_amount;
+            $tDem += $bill->demurrage_total;
             $tTds += $bill->tds_amount;
             $tVat += $bill->vat_amount;
             $tTotal += $bill->total_amount;
-            $sheet->fromArray([$i + 1, $jobNos, $bill->bill_no, $bill->bill_date?->format('d M Y'), $lcNos, $invNos, (float) $bill->sub_total, (float) $bill->tds_percent, (float) $bill->tds_amount, (float) $bill->vat_percent, (float) $bill->vat_amount, (float) $bill->total_amount, $bill->note], null, 'A'.$row);
-            foreach (['G', 'I', 'K', 'L'] as $c) {
+            $sheet->fromArray([$i + 1, $jobNos, $bill->bill_no, $bill->bill_date?->format('d M Y'), $lcNos, $invNos, $bill->net_amount, $bill->demurrage_total, (float) $bill->tds_percent, (float) $bill->tds_amount, (float) $bill->vat_percent, (float) $bill->vat_amount, (float) $bill->total_amount, $bill->note], null, 'A'.$row, true);
+            foreach (['G', 'H', 'J', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }
             if ($row % 2 === 0) {
-                $sheet->getStyle('A'.$row.':M'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
+                $sheet->getStyle('A'.$row.':N'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
             }
             $row++;
         }
         $sheet->mergeCells('A'.$row.':F'.$row);
         $sheet->setCellValue('A'.$row, 'Total ('.$bills->count().' bills)');
         $sheet->setCellValue('G'.$row, $tNet);
-        $sheet->setCellValue('I'.$row, $tTds);
-        $sheet->setCellValue('K'.$row, $tVat);
-        $sheet->setCellValue('L'.$row, $tTotal);
-        $sheet->getStyle('A'.$row.':M'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D4E8D4']]]);
+        $sheet->setCellValue('H'.$row, $tDem);
+        $sheet->setCellValue('J'.$row, $tTds);
+        $sheet->setCellValue('L'.$row, $tVat);
+        $sheet->setCellValue('M'.$row, $tTotal);
+        $sheet->getStyle('A'.$row.':N'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D4E8D4']]]);
         $sheet->getStyle('A'.$row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        foreach (['G', 'I', 'K', 'L'] as $c) {
+        foreach (['G', 'H', 'J', 'L', 'M'] as $c) {
             $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         }
 
-        foreach (['A' => 4, 'B' => 16, 'C' => 18, 'D' => 12, 'E' => 20, 'F' => 20, 'G' => 14, 'H' => 8, 'I' => 12, 'J' => 8, 'K' => 12, 'L' => 14, 'M' => 20] as $c => $w) {
+        foreach (['A' => 4, 'B' => 16, 'C' => 18, 'D' => 12, 'E' => 20, 'F' => 20, 'G' => 14, 'H' => 12, 'I' => 8, 'J' => 12, 'K' => 8, 'L' => 12, 'M' => 14, 'N' => 20] as $c => $w) {
             $sheet->getColumnDimension($c)->setWidth($w);
         }
         if ($row > $headerRow + 1) {
-            $sheet->getStyle('A'.$headerRow.':M'.$row)->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
+            $sheet->getStyle('A'.$headerRow.':N'.$row)->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
         }
 
         $writer = new Xlsx($spreadsheet);
@@ -353,14 +356,15 @@ class ReportController extends Controller
             $cap = $bItem?->capacity ?? '';
             $dem = (float) ($item->demurrage_amount ?: 0);
             $vatPct = (float) ($bill?->vat_percent ?? 0);
-            $vatAmt = round($item->line_amount * $vatPct / 100, 2);
-            $rowTotal = $item->line_amount + $dem + $vatAmt;
+            $net = $item->net_amount;
+            $vatAmt = $item->vatAmountAt($vatPct);
+            $rowTotal = $net + $dem + $vatAmt;
             $vanType = $vehicles[$item->item_code] ?? '';
-            $tNet += $item->line_amount;
+            $tNet += $net;
             $tDem += $dem;
             $tVat += $vatAmt;
             $tTotal += $rowTotal;
-            $sheet->fromArray([$i + 1, $bill?->bill_no, $bill?->bill_date?->format('d M Y'), $item->item_code, $vanType, $cap, $src, $dst, (float) $item->line_amount, $dem, $vatPct, $vatAmt, $rowTotal], null, 'A'.$row);
+            $sheet->fromArray([$i + 1, $bill?->bill_no, $bill?->bill_date?->format('d M Y'), $item->item_code, $vanType, $cap, $src, $dst, $net, $dem, $vatPct, $vatAmt, $rowTotal], null, 'A'.$row, true);
             foreach (['I', 'J', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }

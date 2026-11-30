@@ -61,7 +61,8 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
 @if($bills->isNotEmpty())
 @php
     $qs         = http_build_query(request()->except('_token'));
-    $totalNet   = $bills->sum('sub_total');
+    $totalNet   = $bills->sum('net_amount');
+    $totalDem   = $bills->sum('demurrage_total');
     $totalTds   = $bills->sum('tds_amount');
     $totalVat   = $bills->sum('vat_amount');
     $totalAmt   = $bills->sum('total_amount');
@@ -106,6 +107,7 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
             <th>LC No</th>
             <th>Invoice No</th>
             <th class="text-end">Net Amount</th>
+            <th class="text-end">Dem. Amt</th>
             <th class="text-end">TDS %</th>
             <th class="text-end">TDS Amt</th>
             <th class="text-end">Vat %</th>
@@ -128,7 +130,8 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
             <td>{{ $bill->bill_date?->format('d M Y') }}</td>
             <td>{{ $lcNos ?: '—' }}</td>
             <td>{{ $invNos ?: '—' }}</td>
-            <td class="text-end">{{ number_format($bill->sub_total, 2) }}</td>
+            <td class="text-end">{{ number_format($bill->net_amount, 2) }}</td>
+            <td class="text-end">{{ number_format($bill->demurrage_total, 2) }}</td>
             <td class="text-end">{{ number_format($bill->tds_percent, 2) }}</td>
             <td class="text-end">{{ number_format($bill->tds_amount, 2) }}</td>
             <td class="text-end">{{ number_format($bill->vat_percent, 2) }}</td>
@@ -142,6 +145,7 @@ table.report-table tfoot td { background:#e4ede4; font-weight:700; padding:6px 8
         <tr>
             <td colspan="6" class="text-end">Total ({{ $bills->count() }} bills)</td>
             <td class="text-end">{{ number_format($totalNet, 2) }}</td>
+            <td class="text-end">{{ number_format($totalDem, 2) }}</td>
             <td></td>
             <td class="text-end">{{ number_format($totalTds, 2) }}</td>
             <td></td>

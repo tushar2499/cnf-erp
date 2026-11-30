@@ -32,6 +32,26 @@ class NasFreightsCustomerBill extends Model
         return $this->hasMany(NasFreightsCustomerBillItem::class, 'bill_id')->orderBy('delivery_date', 'asc');
     }
 
+    /**
+     * Bill amount before VAT (price base + AIT), demurrage excluded
+     *
+     * Bills with per-row VAT hold it inside `sub_total`. Older and imported bills have no row VAT
+     * and already store `sub_total` before VAT, so only the row VAT is taken out here. Never take
+     * out the bill's own `vat_amount`: that would subtract VAT twice on those bills.
+     */
+    public function getNetAmountAttribute(): float
+    {
+        return round((float) $this->sub_total - (float) $this->items->sum('vat_amount'), 2);
+    }
+
+    /**
+     * Demurrage of all rows
+     */
+    public function getDemurrageTotalAttribute(): float
+    {
+        return round((float) $this->items->sum('demurrage_amount'), 2);
+    }
+
     public static function generateBillNo(int $branchId, string $deliveryType): string
     {
         $branch = NasFreightsBranch::find($branchId);

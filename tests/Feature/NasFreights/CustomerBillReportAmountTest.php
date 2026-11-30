@@ -1,0 +1,408 @@
+<?php
+
+namespace Tests\Feature\NasFreights;
+
+use App\Models\NasFreights\NasFreightsCustomerBill;
+use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use Tests\TestCase;
+
+class CustomerBillReportAmountTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->createActivityLogTable();
+        $this->createCompaniesTable();
+
+        $this->createSchema();
+        $this->actingAs($this->superUser());
+    }
+
+    private function createSchema(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('username')->nullable()->unique();
+            $table->string('email')->nullable()->unique();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password');
+            $table->boolean('is_active')->default(true);
+            $table->boolean('is_super')->default(false);
+            $table->unsignedBigInteger('employee_id')->nullable();
+            $table->unsignedBigInteger('role_id')->nullable();
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('code')->nullable();
+            $table->string('address')->nullable();
+            $table->string('phone')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('address')->nullable();
+            $table->string('tin_bin_nid')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_bookings', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no')->nullable();
+            $table->string('lc_no')->nullable();
+            $table->string('invoice_no')->nullable();
+            $table->date('delivery_date')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_booking_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('booking_id');
+            $table->string('cover_van_no')->nullable();
+            $table->string('challan_no')->nullable();
+            $table->string('capacity')->nullable();
+            $table->string('location_from')->nullable();
+            $table->string('location_to')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_vehicles', function (Blueprint $table) {
+            $table->id();
+            $table->string('vehicle_number')->nullable();
+            $table->string('vehicle_type')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_customer_bills', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->string('bill_no')->unique();
+            $table->date('from_date')->nullable();
+            $table->date('to_date')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->string('customer_name')->nullable();
+            $table->text('customer_address')->nullable();
+            $table->date('bill_date')->nullable();
+            $table->string('delivery_no')->nullable();
+            $table->string('delivery_type')->nullable();
+            $table->decimal('tds_percent', 8, 2)->default(0);
+            $table->decimal('tds_amount', 15, 2)->default(0);
+            $table->decimal('ait_percent', 8, 2)->default(0);
+            $table->decimal('ait_amount', 15, 2)->default(0);
+            $table->decimal('vat_percent', 8, 2)->default(0);
+            $table->decimal('vat_amount', 15, 2)->default(0);
+            $table->boolean('vat_on_ait')->default(false);
+            $table->string('bill_type')->nullable();
+            $table->string('bill_by')->nullable();
+            $table->string('print_format', 30)->default('general');
+            $table->text('note')->nullable();
+            $table->decimal('sub_total', 15, 2)->default(0);
+            $table->decimal('total_amount', 15, 2)->default(0);
+            $table->string('status')->default('Draft');
+            $table->string('entry_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_customer_bill_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('bill_id');
+            $table->unsignedBigInteger('booking_id')->nullable();
+            $table->unsignedBigInteger('booking_item_id')->nullable();
+            $table->date('booking_date')->nullable();
+            $table->date('delivery_date')->nullable();
+            $table->string('item_code')->nullable();
+            $table->string('item_name')->nullable();
+            $table->string('location')->nullable();
+            $table->decimal('b_qty', 15, 2)->default(0);
+            $table->decimal('d_qty', 15, 2)->default(0);
+            $table->decimal('due_qty', 15, 2)->default(0);
+            $table->decimal('demurrage_day', 15, 2)->default(0);
+            $table->decimal('demurrage_amount', 15, 2)->default(0);
+            $table->decimal('price', 15, 2)->default(0);
+            $table->decimal('disc_percent', 8, 2)->default(0);
+            $table->decimal('discount', 15, 2)->default(0);
+            $table->decimal('ait_percent', 8, 2)->default(0);
+            $table->decimal('ait_amount', 15, 2)->default(0);
+            $table->decimal('vat_amount', 15, 2)->default(0);
+            $table->decimal('tds_amount', 15, 2)->default(0);
+            $table->decimal('line_amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+    }
+
+    private function superUser(): User
+    {
+        $user = User::create([
+            'name'      => 'Super User',
+            'username'  => 'super',
+            'email'     => 'super@example.com',
+            'password'  => bcrypt('secret'),
+            'is_active' => true,
+        ]);
+        $user->forceFill(['is_super' => true])->save();
+
+        return $user;
+    }
+
+    private function withFreightSession(): static
+    {
+        return $this->withSession([
+            'active_company_id'        => 1,
+            'active_company_slug'      => 'nas-freights',
+            'active_company_name'      => 'NAS Freights',
+            'active_company_type'      => 'freight',
+            'nas_freights_branch_id'   => 1,
+            'nas_freights_branch_name' => 'Corporate',
+            'nas_freights_branch_code' => 'COR',
+        ]);
+    }
+
+    /**
+     * Store a bill through the bill form, so rows are saved exactly as users save them
+     *
+     * @param  array<string, mixed>  $rates
+     * @param  array<string, mixed>  $row
+     */
+    private function storeFormBill(array $rates, array $row = []): NasFreightsCustomerBill
+    {
+        $this->withFreightSession()->postJson(route('nas-freights.customer-bills.store'), array_merge([
+            'from_date'     => '2026-10-01',
+            'to_date'       => '2026-10-31',
+            'bill_date'     => '2026-10-31',
+            'delivery_type' => 'LOCAL',
+            'bill_type'     => 'TRUCK',
+            'items'         => json_encode([array_merge([
+                'booking_id'       => '',
+                'booking_item_id'  => '',
+                'booking_date'     => '2026-10-01',
+                'delivery_date'    => '2026-10-05',
+                'item_code'        => 'VAN1',
+                'item_name'        => 'VAN1',
+                'location'         => 'Dhaka - Ctg',
+                'b_qty'            => 1,
+                'd_qty'            => 1,
+                'due_qty'          => 0,
+                'price'            => 10200,
+                'demurrage_day'    => 0,
+                'demurrage_amount' => 0,
+            ], $row)]),
+        ], $rates))->assertOk();
+
+        return NasFreightsCustomerBill::latest('id')->firstOrFail();
+    }
+
+    /**
+     * A bill from before per-row VAT, or an imported one: `sub_total` excludes VAT and rows hold none
+     */
+    private function makeOlderBill(float $subTotal = 1000, float $vatAmount = 150, ?float $totalAmount = null): NasFreightsCustomerBill
+    {
+        $bill = NasFreightsCustomerBill::create([
+            'bill_no'      => 'OLD-'.(NasFreightsCustomerBill::count() + 1),
+            'branch_id'    => 1,
+            'bill_date'    => '2026-10-31',
+            'vat_percent'  => $vatAmount > 0 ? 15 : 0,
+            'vat_amount'   => $vatAmount,
+            'sub_total'    => $subTotal,
+            'total_amount' => $totalAmount ?? $subTotal + $vatAmount,
+        ]);
+
+        DB::table('nas_freights_customer_bill_items')->insert([
+            'bill_id'     => $bill->id,
+            'item_code'   => 'VAN1',
+            'b_qty'       => 1,
+            'd_qty'       => 1,
+            'price'       => $subTotal,
+            'line_amount' => $subTotal,
+        ]);
+
+        return $bill;
+    }
+
+    private function report(string $route): TestResponse
+    {
+        return $this->withFreightSession()
+            ->get(route('nas-freights.reports.'.$route, ['from_date' => '2026-10-01', 'to_date' => '2026-10-31']))
+            ->assertOk();
+    }
+
+    private function sheetFrom(TestResponse $response): Worksheet
+    {
+        $path = tempnam(sys_get_temp_dir(), 'report').'.xlsx';
+        file_put_contents($path, $response->streamedContent());
+        $sheet = IOFactory::load($path)->getActiveSheet();
+        unlink($path);
+
+        return $sheet;
+    }
+
+    /**
+     * Render the PDF report's Blade view with the same data the screen report uses
+     */
+    private function pdfHtml(string $report): string
+    {
+        $screen = $this->report($report);
+        $data = ['bills' => $screen->viewData('bills'), 'customer' => null, 'company' => null];
+
+        if ($report === 'bill-details') {
+            $data['items'] = $screen->viewData('items');
+        }
+
+        return view('nas-freights.reports.'.$report.'-pdf', $data)->render();
+    }
+
+    /**
+     * @param  array<int, string>  $values
+     */
+    private function assertRowValues(array $values, string $html): void
+    {
+        $text = preg_replace('/\s+/', ' ', strip_tags(str_replace('</td>', ' </td>', $html)));
+
+        $this->assertStringContainsString(implode(' ', $values), $text);
+    }
+
+    public function test_net_amount_excludes_row_vat_on_a_form_bill(): void
+    {
+        $bill = $this->storeFormBill(['vat_percent' => 15]);
+
+        $this->assertEquals(11730, $bill->sub_total);
+        $this->assertSame(10200.0, $bill->net_amount);
+        $this->assertSame(0.0, $bill->demurrage_total);
+    }
+
+    public function test_net_amount_keeps_sub_total_on_an_older_bill(): void
+    {
+        $this->assertSame(1000.0, $this->makeOlderBill()->net_amount);
+    }
+
+    public function test_party_bill_summary_shows_net_without_vat_on_screen_print_and_pdf(): void
+    {
+        $this->storeFormBill(['vat_percent' => 15]);
+
+        // Net, Dem, TDS %, TDS, VAT %, VAT, Total
+        $row = ['10,200.00', '0.00', '0.00', '0.00', '15.00', '1,530.00', '11,730.00'];
+        $totals = ['Total (1 bills)', '10,200.00', '0.00', '0.00', '1,530.00', '11,730.00'];
+
+        foreach ([$this->report('party-bill-summary')->getContent(), $this->report('party-bill-summary.print')->getContent(), $this->pdfHtml('party-bill-summary')] as $html) {
+            $this->assertStringContainsString('Dem. Amt', $html);
+            $this->assertRowValues($row, $html);
+            $this->assertRowValues($totals, $html);
+        }
+
+        $this->report('party-bill-summary.pdf')->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_party_bill_summary_columns_add_up_with_ait_tds_and_demurrage(): void
+    {
+        // base 180, AIT 9, VAT 18, TDS 3.60, demurrage 50, total 260.60
+        $this->storeFormBill(
+            ['ait_percent' => 5, 'vat_percent' => 10, 'tds_percent' => 2],
+            ['d_qty' => 2, 'price' => 100, 'disc_percent' => 10, 'demurrage_day' => 1, 'demurrage_amount' => 50],
+        );
+
+        $bill = $this->report('party-bill-summary')->viewData('bills')->first();
+
+        $this->assertSame(189.0, $bill->net_amount);
+        $this->assertSame(50.0, $bill->demurrage_total);
+        $this->assertEqualsWithDelta(
+            (float) $bill->total_amount,
+            $bill->net_amount + $bill->demurrage_total + (float) $bill->tds_amount + (float) $bill->vat_amount,
+            0.001,
+        );
+    }
+
+    public function test_party_bill_summary_excel_matches_the_screen_and_writes_zeros(): void
+    {
+        $this->storeFormBill(['vat_percent' => 15]);
+        $this->makeOlderBill();
+
+        $sheet = $this->sheetFrom($this->report('party-bill-summary.excel'));
+
+        // Row 4 = headers, 5 = form bill, 6 = older bill, 7 = totals
+        $this->assertSame(['Net Amount', 'Dem. Amt', 'TDS %', 'TDS Amt', 'Vat %', 'Vat Amt', 'Total Amt', 'Remarks'], $sheet->rangeToArray('G4:N4')[0]);
+        $this->assertEquals(10200, $sheet->getCell('G5')->getValue());
+        $this->assertSame(0.0, (float) $sheet->getCell('H5')->getValue());
+        $this->assertNotNull($sheet->getCell('H5')->getValue());
+        $this->assertNotNull($sheet->getCell('J5')->getValue());
+        $this->assertEquals(1530, $sheet->getCell('L5')->getValue());
+        $this->assertEquals(11730, $sheet->getCell('M5')->getValue());
+        $this->assertEquals(1000, $sheet->getCell('G6')->getValue());
+        $this->assertEquals(11200, $sheet->getCell('G7')->getValue());
+        $this->assertEquals(0, $sheet->getCell('H7')->getValue());
+        $this->assertEquals(1680, $sheet->getCell('L7')->getValue());
+        $this->assertEquals(12880, $sheet->getCell('M7')->getValue());
+    }
+
+    public function test_party_bill_summary_amount_in_words_survives_float_sums(): void
+    {
+        // 0.70 + 0.20 + 0.10 adds up to 0.9999999999999999 as floats
+        foreach ([0.70, 0.20, 0.10] as $amount) {
+            $this->makeOlderBill($amount, 0);
+        }
+
+        $this->report('party-bill-summary.print')
+            ->assertSee('BDT One Taka Only')
+            ->assertDontSee('Hundred Paisa');
+    }
+
+    public function test_bill_details_counts_vat_once_on_form_and_older_bills(): void
+    {
+        $this->storeFormBill(['vat_percent' => 15]);
+        $this->makeOlderBill();
+
+        // Net, Dem, VAT %, VAT, Total
+        $formRow = ['10,200.00', '0.00', '15.00', '1,530.00', '11,730.00'];
+        $olderRow = ['1,000.00', '0.00', '15.00', '150.00', '1,150.00'];
+        $totals = ['Total (2 items)', '11,200.00', '0.00', '1,680.00', '12,880.00'];
+
+        foreach ([$this->report('bill-details')->getContent(), $this->report('bill-details.print')->getContent(), $this->pdfHtml('bill-details')] as $html) {
+            $this->assertRowValues($formRow, $html);
+            $this->assertRowValues($olderRow, $html);
+            $this->assertRowValues($totals, $html);
+        }
+
+        $sheet = $this->sheetFrom($this->report('bill-details.excel'));
+
+        $this->assertEquals(10200, $sheet->getCell('I5')->getValue());
+        $this->assertNotNull($sheet->getCell('J5')->getValue());
+        $this->assertEquals(1530, $sheet->getCell('L5')->getValue());
+        $this->assertEquals(11730, $sheet->getCell('M5')->getValue());
+        $this->assertEquals(1000, $sheet->getCell('I6')->getValue());
+        $this->assertEquals(150, $sheet->getCell('L6')->getValue());
+        $this->assertEquals(12880, $sheet->getCell('M7')->getValue());
+    }
+
+    public function test_mushak_counts_vat_once_on_a_form_bill(): void
+    {
+        $bill = $this->storeFormBill(['vat_percent' => 15]);
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.mushak', $bill->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Tk. 10,200', '15%', 'Tk. 1,530', 'Tk. 11,730'])
+            ->assertDontSee('Tk. 13,260');
+    }
+
+    public function test_mushak_adds_vat_to_an_older_bill(): void
+    {
+        $bill = $this->makeOlderBill();
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.mushak', $bill->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Tk. 1,000', '15%', 'Tk. 150', 'Tk. 1,150']);
+    }
+}
