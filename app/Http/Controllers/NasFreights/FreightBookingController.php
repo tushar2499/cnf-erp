@@ -98,6 +98,8 @@ class FreightBookingController extends Controller
         DB::transaction(function () use ($request) {
             $freightBooking = NasFreightsFreightBooking::create(array_merge($this->prepareData($request), [
                 'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
+                'created_by'         => auth()->id(),
+                'updated_by'         => auth()->id(),
             ]));
             $this->saveItems($freightBooking, $request->input('items', []));
 
@@ -149,7 +151,9 @@ class FreightBookingController extends Controller
         DB::transaction(function () use ($request, $freightBooking) {
             $before = $this->activitySnapshot($freightBooking);
 
-            $freightBooking->update($this->prepareData($request));
+            $freightBooking->update($this->prepareData($request) + ['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $freightBooking->touch();
             $freightBooking->items()->delete();
             $this->saveItems($freightBooking, $request->input('items', []));
 

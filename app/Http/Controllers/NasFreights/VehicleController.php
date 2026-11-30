@@ -84,7 +84,7 @@ class VehicleController extends Controller
             $data['image'] = $request->file('image')->store('nas-freights/vehicles', 'public');
         }
 
-        $vehicle = NasFreightsVehicle::create($data);
+        $vehicle = NasFreightsVehicle::create($data + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE,
@@ -111,7 +111,7 @@ class VehicleController extends Controller
 
         $original = $vehicle->getRawOriginal();
 
-        $vehicle->update($data);
+        $vehicle->update($data + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_VEHICLE,

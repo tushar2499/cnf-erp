@@ -53,6 +53,8 @@ class PackageTypeController extends Controller
             'description' => $request->description,
             'sort_order'  => $request->sort_order ?? 0,
             'is_active'   => $request->boolean('is_active', true),
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -75,6 +77,7 @@ class PackageTypeController extends Controller
             'description' => $request->description,
             'sort_order'  => $request->sort_order ?? 0,
             'is_active'   => $request->boolean('is_active', true),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(

@@ -18,7 +18,10 @@ use App\Models\NasFreights\NasFreightsSupplierPayment;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -148,7 +151,7 @@ class ImportController extends Controller
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
-                NasFreightsSupplierPayment::updateOrCreate(['payment_no' => $row['payment_no']], $row);
+                NasFreightsSupplierPayment::updateOrCreateWithAudit(['payment_no' => $row['payment_no']], $row);
                 $count++;
             }
         });
@@ -222,7 +225,7 @@ class ImportController extends Controller
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
-                NasFreightsCustomerBill::updateOrCreate(['bill_no' => $row['bill_no']], $row);
+                NasFreightsCustomerBill::updateOrCreateWithAudit(['bill_no' => $row['bill_no']], $row);
                 $count++;
             }
         });
@@ -306,7 +309,7 @@ class ImportController extends Controller
         $count = 0;
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
-                NasFreightsVehicle::updateOrCreate(['vehicle_number' => $row['vehicle_number']], $row);
+                NasFreightsVehicle::updateOrCreateWithAudit(['vehicle_number' => $row['vehicle_number']], $row);
                 $count++;
             }
         });
@@ -389,7 +392,7 @@ class ImportController extends Controller
 
         DB::transaction(function () use ($rows, &$count) {
             foreach ($rows as $row) {
-                $bill = NasFreightsCustomerBill::updateOrCreate(
+                $bill = NasFreightsCustomerBill::updateOrCreateWithAudit(
                     ['bill_no' => $row['bill_no']],
                     [
                         'delivery_no'      => $row['bill_no'],
@@ -411,6 +414,7 @@ class ImportController extends Controller
                     ]
                 );
 
+                $previousRows = $this->rowsOf($bill->items());
                 $bill->items()->delete();
 
                 foreach ($row['_booking_matches'] as $jobNo => $bookingId) {
@@ -444,9 +448,10 @@ class ImportController extends Controller
                         ]);
                     }
                     if ($booking->status === 'Draft') {
-                        $booking->update(['status' => 'Submitted']);
+                        $booking->update(['status' => 'Submitted', 'updated_by' => auth()->id()]);
                     }
                 }
+                $this->stampWhenRowsChanged($bill, $previousRows, $this->rowsOf($bill->items()));
                 $count++;
             }
         });
@@ -649,8 +654,9 @@ class ImportController extends Controller
             foreach ($rows as $row) {
                 $jobNo = $row['job_no'];
                 unset($row['job_no']);
-                $affected = NasFreightsBooking::where('job_no', $jobNo)->update($row);
-                $affected ? $count++ : $skipped++;
+                $bookings = NasFreightsBooking::where('job_no', $jobNo)->get();
+                $bookings->each->saveWithAudit($row);
+                $bookings->isNotEmpty() ? $count++ : $skipped++;
             }
         });
         Storage::delete($path);
@@ -751,7 +757,7 @@ class ImportController extends Controller
                 $totalAmount = array_sum(array_column($jobRows, '_customer_rate'));
 
                 $jobDate = $first['job_date'] ?? now()->format('Y-m-d');
-                $booking = NasFreightsBooking::updateOrCreate(
+                $booking = NasFreightsBooking::updateOrCreateWithAudit(
                     ['job_no' => $jobNo],
                     [
                         'booking_prefix'    => 'CORPORATE_SALES',
@@ -772,6 +778,7 @@ class ImportController extends Controller
                 );
 
                 // Delete existing items so re-import always gets fresh supplier data
+                $previousRows = $this->rowsOf($booking->items());
                 NasFreightsBookingItem::where('booking_id', $booking->id)->delete();
 
                 foreach ($jobRows as $row) {
@@ -781,10 +788,10 @@ class ImportController extends Controller
                     if (! empty($item['cover_van_no'])) {
                         $vehicle = NasFreightsVehicle::firstOrCreate(
                             ['vehicle_number' => $item['cover_van_no']],
-                            ['vehicle_name' => $item['cover_van_no'], 'branch_id' => 1, 'status' => 'Active']
+                            ['vehicle_name' => $item['cover_van_no'], 'branch_id' => 1, 'status' => 'Active', 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
                         );
                         if (! empty($item['supplier_id']) || ! empty($item['supplier_name'])) {
-                            $vehicle->update([
+                            $vehicle->saveWithAudit([
                                 'supplier_id'   => $item['supplier_id'],
                                 'supplier_name' => $item['supplier_name'],
                             ]);
@@ -795,6 +802,7 @@ class ImportController extends Controller
                         array_merge($item, ['booking_id' => $booking->id])
                     );
                 }
+                $this->stampWhenRowsChanged($booking, $previousRows, $this->rowsOf($booking->items()));
                 $count++;
             }
         });
@@ -808,6 +816,32 @@ class ImportController extends Controller
     }
 
     public array $detectedHeaders = [];
+
+    /**
+     * A document's rows without their ids and times, to see whether a re-import changed them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function rowsOf(HasMany $rows): array
+    {
+        return $rows->orderBy('id')->get()
+            ->map(fn (Model $row) => Arr::except($row->getAttributes(), ['id', 'created_at', 'updated_at']))
+            ->all();
+    }
+
+    /**
+     * A re-import writes the rows again. Name the user on the document only when they differ.
+     *
+     * @param  list<array<string, mixed>>  $previousRows
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function stampWhenRowsChanged(Model $document, array $previousRows, array $rows): void
+    {
+        if ($previousRows != $rows) {
+            // touch(), not save(): the date must move even when the same user imported last.
+            $document->forceFill(['updated_by' => auth()->id()])->touch();
+        }
+    }
 
     private function parseBookingRows(array $rawRows): array
     {

@@ -156,6 +156,8 @@ class SupplierBillController extends Controller
                 'total_amount'       => $total,
                 'status'             => 'Draft',
                 'entry_by'           => Auth::user()?->name ?? 'System',
+                'created_by'         => auth()->id(),
+                'updated_by'         => auth()->id(),
             ]);
 
             foreach ($request->items as $item) {
@@ -231,7 +233,10 @@ class SupplierBillController extends Controller
                 'bill_by'            => $request->bill_by,
                 'note'               => $request->note,
                 'total_amount'       => $total,
+                'updated_by'         => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $supplierBill->touch();
 
             $supplierBill->items()->delete();
             foreach ($request->items as $item) {
@@ -265,7 +270,7 @@ class SupplierBillController extends Controller
     {
         $original = $supplierBill->getRawOriginal();
 
-        $supplierBill->update(['status' => 'Approved']);
+        $supplierBill->update(['status' => 'Approved', 'updated_by' => auth()->id()]);
 
         $this->logActivity($supplierBill, PaymentOrderActivityEnum::CONFIRM, $this->activityLogService->changes($supplierBill, $original));
 

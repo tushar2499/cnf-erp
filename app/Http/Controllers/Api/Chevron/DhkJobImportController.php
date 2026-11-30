@@ -274,7 +274,7 @@ class DhkJobImportController extends Controller
                 if ($portId === null && $rawPortName !== '') {
                     $port = ChevronPort::firstOrCreate(
                         ['name' => $rawPortName, 'code' => strtoupper($rawPortName)],
-                        ['branch_id' => self::HEAD_OFFICE_BRANCH_ID, 'is_active' => true]
+                        ['branch_id' => self::HEAD_OFFICE_BRANCH_ID, 'is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
                     );
                     $portId = $port->id;
                 }
@@ -282,12 +282,14 @@ class DhkJobImportController extends Controller
                 if ($jobTypeId === null && $rawJobTypeName !== '') {
                     $jobType = ChevronJobType::firstOrCreate(
                         ['name' => $rawJobTypeName],
-                        ['is_active' => true]
+                        ['is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
                     );
                     $jobTypeId = $jobType->id;
                 }
 
                 ChevronJob::create([
+                    'created_by'           => auth()->id(),
+                    'updated_by'           => auth()->id(),
                     'job_no'               => $jobNo,
                     'branch_id'            => self::HEAD_OFFICE_BRANCH_ID,
                     'service_id'           => $row['service_id'] ?? 1,

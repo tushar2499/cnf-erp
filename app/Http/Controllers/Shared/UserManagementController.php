@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Shared;
 use App\Http\Controllers\Controller;
 use App\Models\EmployeeBranchAccess;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
@@ -84,6 +85,8 @@ abstract class UserManagementController extends Controller
             'password'    => $request->password,
             'is_active'   => true,
             'employee_id' => $request->filled('employee_id') ? $request->employee_id : null,
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         return response()->json(['message' => 'User created successfully.']);
@@ -112,7 +115,7 @@ abstract class UserManagementController extends Controller
             $data['password'] = $request->password;
         }
 
-        $user->update($data);
+        $user->update($data + ['updated_by' => auth()->id()]);
 
         return response()->json(['message' => 'User updated successfully.']);
     }
@@ -123,7 +126,16 @@ abstract class UserManagementController extends Controller
             return response()->json(['message' => 'Cannot delete super admin.'], 403);
         }
 
-        $user->delete();
+        try {
+            $user->delete();
+        } catch (QueryException $exception) {
+            // SQLSTATE 23000: a created_by or updated_by key still points at this user.
+            if ($exception->getCode() !== '23000') {
+                throw $exception;
+            }
+
+            return response()->json(['message' => 'This user has records. Deactivate the user instead.'], 422);
+        }
 
         return response()->json(['message' => 'User deleted.']);
     }

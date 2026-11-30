@@ -28,6 +28,8 @@ abstract class ActivityLogTestCase extends TestCase
             $table->timestamps();
         });
 
+        $this->addAuditColumns();
+
         $this->createActivityLogTable();
     }
 

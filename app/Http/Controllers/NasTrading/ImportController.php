@@ -109,14 +109,14 @@ class ImportController extends Controller
             if ($emp['department']) {
                 $dept = NasTradingDepartment::firstOrCreate(
                     ['name' => $emp['department']],
-                    ['status' => 'Active']
+                    ['status' => 'Active', 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
                 );
                 if ($dept->wasRecentlyCreated) {
                     $deptCount++;
                 }
             }
 
-            NasTradingEmployee::updateOrCreate(
+            NasTradingEmployee::updateOrCreateWithAudit(
                 ['code' => $emp['code']],
                 [
                     'name'          => $emp['name'],
@@ -128,7 +128,7 @@ class ImportController extends Controller
             $empCount++;
 
             // --- NAS Freights ---
-            $result = NasFreightsEmployee::updateOrCreate(
+            $result = NasFreightsEmployee::updateOrCreateWithAudit(
                 ['code' => $emp['code']],
                 [
                     'name'        => $emp['name'],
@@ -145,12 +145,12 @@ class ImportController extends Controller
             if ($emp['designation']) {
                 $designationId = Designation::firstOrCreate(
                     ['name' => $emp['designation']],
-                    ['is_active' => true]
+                    ['is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
                 )->id;
             }
 
             $prefix = preg_replace('/\d+$/', '', $emp['code']) ?: $emp['code'];
-            $result = ChevronEmployee::updateOrCreate(
+            $result = ChevronEmployee::updateOrCreateWithAudit(
                 ['employee_id' => $emp['code']],
                 [
                     'employee_prefix' => $prefix,
@@ -166,12 +166,11 @@ class ImportController extends Controller
         }
 
         foreach ($expenseHeads as $head) {
-            $record = NasTradingExpenseHead::firstOrCreate(['name' => $head['name']]);
-            $record->fill([
+            NasTradingExpenseHead::updateOrCreateWithAudit(['name' => $head['name']], [
                 'type'     => $head['type'] ?: null,
                 'category' => $head['category'] ?: 'Other',
                 'status'   => 'Active',
-            ])->save();
+            ]);
             $expCount++;
         }
 

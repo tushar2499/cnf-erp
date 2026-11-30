@@ -62,7 +62,7 @@ class BankController extends Controller
 
     public function store(StoreBankRequest $request)
     {
-        $bank = NasFreightsBank::create($this->payload($request));
+        $bank = NasFreightsBank::create($this->payload($request) + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_BANK,
@@ -79,7 +79,7 @@ class BankController extends Controller
     {
         $original = $bank->getRawOriginal();
 
-        $bank->update($this->payload($request));
+        $bank->update($this->payload($request) + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_BANK,

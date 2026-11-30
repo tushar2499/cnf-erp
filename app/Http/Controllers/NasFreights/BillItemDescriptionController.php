@@ -51,6 +51,8 @@ class BillItemDescriptionController extends Controller
             'name'       => trim($request->name),
             'sort_order' => $request->sort_order ?? 0,
             'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -72,6 +74,7 @@ class BillItemDescriptionController extends Controller
             'name'       => trim($request->name),
             'sort_order' => $request->sort_order ?? 0,
             'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

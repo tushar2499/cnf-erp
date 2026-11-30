@@ -4,6 +4,7 @@ namespace App\Models\Accounting;
 
 use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Company;
+use App\Models\Concerns\HasAuditUsers;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AccVoucher extends Model
 {
+    use HasAuditUsers;
+
     public const TYPES = [
         'journal' => 'Journal',
         'payment' => 'Payment',

@@ -62,8 +62,10 @@ class DesignationController extends Controller
         $validated = $request->validated();
 
         $designation = Designation::create([
-            'name'      => $validated['name'],
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $validated['name'],
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -84,8 +86,9 @@ class DesignationController extends Controller
         $original = $designation->getRawOriginal();
 
         $designation->update([
-            'name'      => $validated['name'],
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $validated['name'],
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

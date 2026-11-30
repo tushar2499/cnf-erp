@@ -39,6 +39,8 @@ class LcExpenseController extends Controller
             'reference'         => $request->reference,
             'note'              => $request->note,
             'entry_by'          => auth()->id(),
+            'created_by'        => auth()->id(),
+            'updated_by'        => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -72,6 +74,7 @@ class LcExpenseController extends Controller
             'posting_sub_type'  => $request->posting_sub_type ?: null,
             'reference'         => $request->reference,
             'note'              => $request->note,
+            'updated_by'        => auth()->id(),
         ]);
 
         $this->activityLogService->log(

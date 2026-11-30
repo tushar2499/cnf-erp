@@ -2,11 +2,14 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class NasFreightsShippingCarrier extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_shipping_carriers';
 
     protected $fillable = ['carrier_code', 'name', 'scac_code', 'is_active'];

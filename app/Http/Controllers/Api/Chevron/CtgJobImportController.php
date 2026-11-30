@@ -672,6 +672,8 @@ class CtgJobImportController extends Controller
         }
 
         $job = (new ChevronJob)->forceFill([
+            'created_by'           => auth()->id(),
+            'updated_by'           => auth()->id(),
             'job_no'               => $row['job_no'],
             'parent_job_id'        => $parentId,
             'partial_seq'          => $partialSeq,
@@ -737,7 +739,7 @@ class CtgJobImportController extends Controller
 
         $port = ChevronPort::firstOrCreate(
             ['name' => $name, 'code' => mb_substr(strtoupper($name), 0, 10)],
-            ['branch_id' => self::CTG_BRANCH_ID, 'is_active' => true]
+            ['branch_id' => self::CTG_BRANCH_ID, 'is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
         );
 
         $lookups['ports'][$key] = $port->id;
@@ -761,7 +763,7 @@ class CtgJobImportController extends Controller
             return $lookups['jobTypes'][$key];
         }
 
-        $jobType = ChevronJobType::firstOrCreate(['name' => $name], ['is_active' => true]);
+        $jobType = ChevronJobType::firstOrCreate(['name' => $name], ['is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $lookups['jobTypes'][$key] = $jobType->id;
         $stats['new_job_types'] += $jobType->wasRecentlyCreated ? 1 : 0;

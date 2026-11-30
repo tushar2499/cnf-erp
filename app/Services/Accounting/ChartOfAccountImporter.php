@@ -138,6 +138,9 @@ class ChartOfAccountImporter
                     $account->is_active = true;
                 }
                 $account->exists ? $updated++ : $created++;
+                if (! $account->exists || $account->isDirty()) {
+                    $account->updated_by = $userId;
+                }
                 $account->save();
                 $ids[$data['code']] = $account->id;
             }

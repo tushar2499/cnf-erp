@@ -40,7 +40,7 @@ class ExpenseHeadController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255', 'category' => 'required']);
-        $expenseHead = NasTradingExpenseHead::create($request->only('name', 'category', 'status'));
+        $expenseHead = NasTradingExpenseHead::create($request->only('name', 'category', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_EXPENSE_HEAD,
@@ -58,7 +58,7 @@ class ExpenseHeadController extends Controller
         $request->validate(['name' => 'required|string|max:255', 'category' => 'required']);
         $original = $expenseHead->getRawOriginal();
 
-        $expenseHead->update($request->only('name', 'category', 'status'));
+        $expenseHead->update($request->only('name', 'category', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_EXPENSE_HEAD,

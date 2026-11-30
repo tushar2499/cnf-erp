@@ -523,6 +523,8 @@ class CtgJobExpenseStatementImportController extends Controller
                 $customer = ChevronCustomer::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $customer) {
                     $customer = ChevronCustomer::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'id_prefix'   => 'CUS-',
                         'customer_id' => ChevronCustomer::generateCustomerId('CUS-'),
                         'name'        => $name,
@@ -539,6 +541,8 @@ class CtgJobExpenseStatementImportController extends Controller
                 $job = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [$key])->first();
                 if (! $job) {
                     $job = ChevronJob::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'job_no'      => $data['job_no'],
                         'branch_id'   => self::BRANCH_ID,
                         'service_id'  => $this->serviceIdFor($data['job_no']),
@@ -559,6 +563,8 @@ class CtgJobExpenseStatementImportController extends Controller
                 }
 
                 $employee = Employee::create([
+                    'created_by'     => auth()->id(),
+                    'updated_by'     => auth()->id(),
                     'name'           => $displayName,
                     'type'           => 'prepare',
                     'current_status' => 'Active',
@@ -580,10 +586,12 @@ class CtgJobExpenseStatementImportController extends Controller
 
                     if (! isset($categoryIds[$categoryKey])) {
                         $category = ChevronExpenseCategory::whereRaw('LOWER(TRIM(name)) = ?', [$categoryKey])->first() ?? ChevronExpenseCategory::create([
-                            'name'      => $categoryName,
-                            'is_bill'   => false,
-                            'is_job'    => true,
-                            'is_active' => true,
+                            'created_by' => auth()->id(),
+                            'updated_by' => auth()->id(),
+                            'name'       => $categoryName,
+                            'is_bill'    => false,
+                            'is_job'     => true,
+                            'is_active'  => true,
                         ]);
 
                         if ($category->wasRecentlyCreated) {
@@ -594,6 +602,8 @@ class CtgJobExpenseStatementImportController extends Controller
                     }
 
                     $head = ChevronExpenseHead::create([
+                        'created_by'          => auth()->id(),
+                        'updated_by'          => auth()->id(),
                         'name'                => $data['name'],
                         'expense_category_id' => $categoryIds[$categoryKey],
                         'type'                => 'External',
@@ -685,6 +695,8 @@ class CtgJobExpenseStatementImportController extends Controller
                     $totalAmount = round(array_sum(array_column($group['items'], 'amount')), 2);
 
                     $expenseId = DB::table('chevron_job_expenses')->insertGetId([
+                        'created_by'            => auth()->id(),
+                        'updated_by'            => auth()->id(),
                         'expense_no'            => 'EXP'.str_pad((string) $expenseCounter++, 6, '0', STR_PAD_LEFT),
                         'branch_id'             => self::BRANCH_ID,
                         'job_id'                => $lookups['jobs'][strtolower($group['job_no'])] ?? null,

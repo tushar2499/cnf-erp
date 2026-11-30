@@ -477,13 +477,17 @@ class MoneyReceiptController extends Controller
             ];
 
             if ($receipt) {
-                $receipt->update($attributes);
+                $receipt->update($attributes + ['updated_by' => auth()->id()]);
+                // Rows or lists may be all that changed: the shown "last updated" date must still move.
+                $receipt->touch();
                 $receipt->items()->delete();
             } else {
                 $receipt = ChevronMoneyReceipt::create($attributes + [
                     'receipt_no' => ChevronMoneyReceipt::generateReceiptNo(),
                     'branch_id'  => session('active_branch_id'),
                     'status'     => 'Active',
+                    'created_by' => auth()->id(),
+                    'updated_by' => auth()->id(),
                 ]);
             }
 

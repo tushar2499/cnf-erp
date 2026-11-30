@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AddAuditInfoToTables;
 use App\Http\Middleware\AuthenticateImportRequest;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureBranchSelected;
@@ -26,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo(fn () => route('company.select'));
         $middleware->web(append: [
             SetActiveCompany::class,
+            AddAuditInfoToTables::class,
         ]);
         $middleware->alias([
             'company'         => EnsureCompanyAccess::class,

@@ -74,6 +74,7 @@ class CustomerBillController extends Controller
                 'status'           => 'Draft',
                 'note'             => $request->note,
                 'created_by'       => auth()->id(),
+                'updated_by'       => auth()->id(),
             ]);
 
             foreach ($request->items as $idx => $item) {
@@ -134,7 +135,10 @@ class CustomerBillController extends Controller
                 'vat_amount'       => $request->vat_amount ?? 0,
                 'total_amount'     => $request->total_amount ?? 0,
                 'note'             => $request->note,
+                'updated_by'       => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $customerBill->touch();
 
             $customerBill->items()->delete();
             foreach ($request->items as $idx => $item) {
@@ -161,7 +165,7 @@ class CustomerBillController extends Controller
     {
         $original = $customerBill->getRawOriginal();
 
-        $customerBill->update(['status' => 'Confirmed']);
+        $customerBill->update(['status' => 'Confirmed', 'updated_by' => auth()->id()]);
 
         $this->logActivity($customerBill, BillActivityEnum::CONFIRM, $this->activityLogService->changes($customerBill, $original));
 

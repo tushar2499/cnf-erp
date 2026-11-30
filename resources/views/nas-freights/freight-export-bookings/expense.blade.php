@@ -287,6 +287,12 @@
             </a>
         </div>
     </form>
+
+    @if ($expense)
+        <div class="mt-3">
+            @include('shared.audit._info', ['record' => $expense])
+        </div>
+    @endif
 @endsection
 
 @push('scripts')

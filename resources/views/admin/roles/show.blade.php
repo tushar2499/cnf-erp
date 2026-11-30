@@ -406,6 +406,8 @@
     </div>
 
 </div>
+
+@include('shared.audit._info', ['record' => $role])
 @endsection
 
 @push('scripts')

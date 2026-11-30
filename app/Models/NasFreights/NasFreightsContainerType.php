@@ -2,10 +2,13 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsContainerType extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_container_types';
 
     protected $fillable = ['name', 'description', 'sort_order', 'is_active'];

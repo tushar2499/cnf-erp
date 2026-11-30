@@ -82,6 +82,8 @@ class SupplierController extends Controller
             'supplier_group' => $request->supplier_group,
             'taxscope'       => $request->taxscope ?? 'Exempted',
             'is_active'      => $request->status === 'Active',
+            'created_by'     => auth()->id(),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -114,6 +116,7 @@ class SupplierController extends Controller
             'supplier_group' => $request->supplier_group,
             'taxscope'       => $request->taxscope,
             'is_active'      => $request->status === 'Active',
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(

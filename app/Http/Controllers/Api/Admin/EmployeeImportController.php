@@ -162,6 +162,8 @@ class EmployeeImportController extends Controller
                     'current_status' => 'Active',
                     'type'           => 'prepare',
                     'is_active'      => true,
+                    'created_by'     => auth()->id(),
+                    'updated_by'     => auth()->id(),
                 ]);
                 $inserted++;
 
@@ -308,7 +310,7 @@ class EmployeeImportController extends Controller
 
         return Designation::firstOrCreate(
             ['name' => $designation],
-            ['is_active' => true]
+            ['is_active' => true, 'created_by' => auth()->id(), 'updated_by' => auth()->id()]
         )->id;
     }
 
@@ -320,7 +322,7 @@ class EmployeeImportController extends Controller
 
             DB::table('users')
                 ->whereNotNull('employee_id')
-                ->update(['employee_id' => null, 'updated_at' => now()]);
+                ->update(['employee_id' => null, 'updated_by' => auth()->id(), 'updated_at' => now()]);
 
             foreach (['employee_branch_access', 'employees', 'designations'] as $table) {
                 DB::table($table)->truncate();

@@ -149,6 +149,8 @@ class FreightExportBookingBillController extends Controller
                 'status'            => 'Draft',
                 'total_amount'      => 0,
                 'total_bdt_amount'  => 0,
+                'created_by'        => auth()->id(),
+                'updated_by'        => auth()->id(),
             ]);
 
             $totalAmount = 0;
@@ -172,6 +174,7 @@ class FreightExportBookingBillController extends Controller
             $bill->update([
                 'total_amount'     => round($totalAmount, 2),
                 'total_bdt_amount' => round($totalBdt, 2),
+                'updated_by'       => auth()->id(),
             ]);
 
             $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
@@ -272,7 +275,10 @@ class FreightExportBookingBillController extends Controller
                 'total_amount'      => round($totalAmount, 2),
                 'total_bdt_amount'  => round($totalBdt, 2),
                 ...$prefixValues,
+                'updated_by' => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $bill->touch();
 
             $this->logActivity($bill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($bill)));
         });

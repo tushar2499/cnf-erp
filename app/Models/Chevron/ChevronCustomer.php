@@ -2,11 +2,14 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class ChevronCustomer extends Model
 {
+    use HasAuditUsers;
+
     protected $fillable = [
         'id_prefix', 'customer_id', 'name', 'branch_id', 'owner_name',
         'address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
@@ -42,7 +45,8 @@ class ChevronCustomer extends Model
 
         $balance = round($received - $adjusted - $appliedOnBills, 2);
 
-        static::whereKey($customerId)->update(['advance_balance' => $balance]);
+        // A recalculation is not an edit: updated_at and updated_by must keep naming the last one.
+        static::whereKey($customerId)->toBase()->update(['advance_balance' => $balance]);
 
         return $balance;
     }

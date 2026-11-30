@@ -143,6 +143,8 @@ class FreightExportBookingController extends Controller
                 'export_booking_no' => $request->filled('export_booking_no')
                     ? $request->input('export_booking_no')
                     : NasFreightsFreightExportBooking::generateExportBookingNo(),
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]));
             $this->saveItems($exportBooking, $request->input('items', []));
             $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
@@ -197,7 +199,10 @@ class FreightExportBookingController extends Controller
             $exportBooking->update(array_merge(
                 $this->prepareData($request),
                 $request->has('export_booking_no') ? ['export_booking_no' => $request->input('export_booking_no')] : [],
+                ['updated_by' => auth()->id()],
             ));
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $exportBooking->touch();
             $exportBooking->items()->delete();
             $this->saveItems($exportBooking, $request->input('items', []));
             $exportBooking->partyInvoices()->delete();
@@ -255,6 +260,8 @@ class FreightExportBookingController extends Controller
                 'name'        => $request->name,
                 'phone'       => $request->phone ?? '',
                 'status'      => 'Active',
+                'created_by'  => auth()->id(),
+                'updated_by'  => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -293,6 +300,8 @@ class FreightExportBookingController extends Controller
             'payment_terms'  => $request->payment_terms,
             'remarks'        => $request->remarks,
             'is_active'      => $request->boolean('is_active', true),
+            'created_by'     => auth()->id(),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(

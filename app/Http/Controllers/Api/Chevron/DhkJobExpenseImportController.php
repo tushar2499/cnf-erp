@@ -400,6 +400,8 @@ class DhkJobExpenseImportController extends Controller
                 $customer = ChevronCustomer::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $customer) {
                     $customer = ChevronCustomer::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'id_prefix'   => 'CUS-',
                         'customer_id' => ChevronCustomer::generateCustomerId('CUS-'),
                         'name'        => $name,
@@ -418,6 +420,8 @@ class DhkJobExpenseImportController extends Controller
                 $job = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [$key])->first();
                 if (! $job) {
                     $job = ChevronJob::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'job_no'      => $data['job_no'],
                         'branch_id'   => self::HEAD_OFFICE_BRANCH_ID,
                         'service_id'  => 1,
@@ -435,6 +439,8 @@ class DhkJobExpenseImportController extends Controller
                 $employee = Employee::whereRaw('LOWER(TRIM(code)) = ?', [$code])->first();
                 if (! $employee) {
                     $employee = Employee::create([
+                        'created_by'     => auth()->id(),
+                        'updated_by'     => auth()->id(),
                         'code'           => $group['employee_code'],
                         'name'           => $group['employee_name'],
                         'type'           => 'prepare',
@@ -455,6 +461,8 @@ class DhkJobExpenseImportController extends Controller
                 $employee = Employee::whereRaw('LOWER(TRIM(name)) = ?', [$nameKey])->first();
                 if (! $employee) {
                     $employee = Employee::create([
+                        'created_by'     => auth()->id(),
+                        'updated_by'     => auth()->id(),
                         'name'           => $group['employee_name'],
                         'type'           => 'prepare',
                         'current_status' => 'Active',
@@ -476,10 +484,12 @@ class DhkJobExpenseImportController extends Controller
                     if (! isset($categoryCache[$catKey])) {
                         $cat = ChevronExpenseCategory::whereRaw('LOWER(TRIM(name)) = ?', [$catKey])->first()
                             ?? ChevronExpenseCategory::create([
-                                'name'      => $catName,
-                                'is_bill'   => false,
-                                'is_job'    => true,
-                                'is_active' => true,
+                                'created_by' => auth()->id(),
+                                'updated_by' => auth()->id(),
+                                'name'       => $catName,
+                                'is_bill'    => false,
+                                'is_job'     => true,
+                                'is_active'  => true,
                             ]);
                         if ($cat->wasRecentlyCreated) {
                             $stats['new_categories']++;
@@ -488,6 +498,8 @@ class DhkJobExpenseImportController extends Controller
                     }
 
                     $head = ChevronExpenseHead::create([
+                        'created_by'          => auth()->id(),
+                        'updated_by'          => auth()->id(),
                         'name'                => $data['name'],
                         'expense_category_id' => $categoryCache[$catKey],
                         'type'                => 'External',
@@ -579,6 +591,8 @@ class DhkJobExpenseImportController extends Controller
                     $expenseNo = 'EXP'.str_pad($expenseCounter++, 6, '0', STR_PAD_LEFT);
 
                     $expenseId = DB::table('chevron_job_expenses')->insertGetId([
+                        'created_by'            => auth()->id(),
+                        'updated_by'            => auth()->id(),
                         'expense_no'            => $expenseNo,
                         'branch_id'             => self::HEAD_OFFICE_BRANCH_ID,
                         'job_id'                => $jobId,

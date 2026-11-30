@@ -40,7 +40,7 @@ class PsiCompanyController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        $psiCompany = NasTradingPsiCompany::create($request->only('name', 'country', 'status'));
+        $psiCompany = NasTradingPsiCompany::create($request->only('name', 'country', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_PSI_COMPANY,
@@ -58,7 +58,7 @@ class PsiCompanyController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         $original = $psiCompany->getRawOriginal();
 
-        $psiCompany->update($request->only('name', 'country', 'status'));
+        $psiCompany->update($request->only('name', 'country', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_PSI_COMPANY,

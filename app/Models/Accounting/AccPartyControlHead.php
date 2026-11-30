@@ -3,11 +3,14 @@
 namespace App\Models\Accounting;
 
 use App\Models\Company;
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AccPartyControlHead extends Model
 {
+    use HasAuditUsers;
+
     public const ROLE_RECEIVABLE = 'receivable';
 
     public const ROLE_ADVANCE = 'advance';

@@ -62,6 +62,8 @@ class ExpenseCategoryController extends Controller
             'name'        => $request->name,
             'description' => $request->description,
             'is_active'   => $request->boolean('is_active', true),
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -83,6 +85,7 @@ class ExpenseCategoryController extends Controller
             'name'        => $request->name,
             'description' => $request->description,
             'is_active'   => $request->boolean('is_active', true),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(

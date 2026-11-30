@@ -2,11 +2,14 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class NasFreightsFreightBookingExpense extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_freight_booking_expenses';
 
     protected $fillable = [

@@ -51,4 +51,6 @@
         </div>
     </div>
 </div>
+
+@include('shared.audit._info', ['record' => $moneyReceipt])
 @endsection

@@ -2,11 +2,14 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
 use Illuminate\Database\Eloquent\Model;
 
 class ChevronExpenseHead extends Model
 {
+    use HasAuditUsers;
+
     protected $fillable = ['name', 'expense_category_id', 'is_bill', 'is_job', 'type', 'amount', 'is_active'];
 
     protected function casts(): array

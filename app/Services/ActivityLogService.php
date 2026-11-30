@@ -22,6 +22,9 @@ class ActivityLogService
         'portal_password', 'remember_token', 'token', '_token', 'access_token', 'refresh_token', 'secret', 'api_key',
     ];
 
+    /** The log already says who did it, so these columns are not repeated as changed values. */
+    private const AUDIT_KEYS = ['created_by', 'updated_by'];
+
     /** First path segment of the company pages => session key of that company's branch. */
     private const BRANCH_SESSION_KEYS = [
         'chevron'      => 'active_branch_id',
@@ -132,7 +135,7 @@ class ActivityLogService
         $text = fn (mixed $value): ?string => $value === null ? null : (string) (is_bool($value) ? (int) $value : $value);
 
         $keys = array_filter(
-            array_keys(Arr::except($original, [$model->getUpdatedAtColumn()])),
+            array_keys(Arr::except($original, [$model->getUpdatedAtColumn(), ...self::AUDIT_KEYS])),
             fn (string $key) => $text($original[$key]) !== $text($current[$key] ?? null),
         );
 
@@ -148,7 +151,7 @@ class ActivityLogService
     {
         return Arr::except(
             array_filter($model->getAttributes(), fn (mixed $value) => $value !== null && $value !== ''),
-            [$model->getKeyName(), $model->getCreatedAtColumn(), $model->getUpdatedAtColumn()],
+            [$model->getKeyName(), $model->getCreatedAtColumn(), $model->getUpdatedAtColumn(), ...self::AUDIT_KEYS],
         );
     }
 

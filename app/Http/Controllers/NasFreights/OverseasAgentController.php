@@ -72,6 +72,8 @@ class OverseasAgentController extends Controller
             'payment_terms'  => $request->payment_terms,
             'remarks'        => $request->remarks,
             'is_active'      => $request->boolean('is_active', true),
+            'created_by'     => auth()->id(),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -102,6 +104,7 @@ class OverseasAgentController extends Controller
             'payment_terms'  => $request->payment_terms,
             'remarks'        => $request->remarks,
             'is_active'      => $request->boolean('is_active', true),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(

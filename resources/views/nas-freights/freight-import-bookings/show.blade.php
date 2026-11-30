@@ -430,4 +430,6 @@
     </div>
 </div>
 @endif
+
+@include('shared.audit._info', ['record' => $freightBooking])
 @endsection

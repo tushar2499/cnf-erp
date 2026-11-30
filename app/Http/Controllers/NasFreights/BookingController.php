@@ -107,7 +107,7 @@ class BookingController extends Controller
     {
         $original = $booking->getRawOriginal();
 
-        $booking->update(['status' => 'Approved']);
+        $booking->update(['status' => 'Approved', 'updated_by' => auth()->id()]);
 
         $this->logActivity($booking, BookingActivityEnum::CONFIRM, $this->activityLogService->changes($booking, $original));
 
@@ -118,7 +118,7 @@ class BookingController extends Controller
     {
         $original = $booking->getRawOriginal();
 
-        $booking->update(['status' => 'Rejected']);
+        $booking->update(['status' => 'Rejected', 'updated_by' => auth()->id()]);
 
         $this->logActivity($booking, BookingActivityEnum::REJECT, $this->activityLogService->changes($booking, $original));
 
@@ -167,6 +167,8 @@ class BookingController extends Controller
                 'delivery_status'   => 'Pending',
                 'entry_by'          => auth()->user()?->name ?? 'System',
                 'branch_id'         => session('nas_freights_branch_id'),
+                'created_by'        => auth()->id(),
+                'updated_by'        => auth()->id(),
             ]);
 
             foreach ($request->products ?? [] as $product) {
@@ -245,7 +247,10 @@ class BookingController extends Controller
                 'ait_percent'       => $request->ait_percent ?? 0,
                 'ait_amount'        => $request->ait_amount ?? 0,
                 'total_amount'      => $request->total_amount ?? 0,
+                'updated_by'        => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $booking->touch();
 
             $booking->products()->delete();
             foreach ($request->products ?? [] as $product) {

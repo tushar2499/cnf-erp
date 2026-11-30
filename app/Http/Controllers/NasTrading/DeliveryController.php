@@ -72,6 +72,8 @@ class DeliveryController extends Controller
                 'delivery_status'  => 'Pending',
                 'note'             => $request->note,
                 'entry_by'         => auth()->id(),
+                'created_by'       => auth()->id(),
+                'updated_by'       => auth()->id(),
             ]);
 
             if ($bill->lc?->items) {
@@ -111,7 +113,7 @@ class DeliveryController extends Controller
     {
         $original = $delivery->getRawOriginal();
 
-        $delivery->update($request->only('delivery_date', 'delivery_address', 'transport_co_id', 'vehicle_no', 'driver_name', 'driver_phone', 'note'));
+        $delivery->update($request->only('delivery_date', 'delivery_address', 'transport_co_id', 'vehicle_no', 'driver_name', 'driver_phone', 'note') + ['updated_by' => auth()->id()]);
 
         $this->logActivity($delivery, DeliveryActivityEnum::UPDATE, $this->activityLogService->changes($delivery, $original));
 
@@ -122,7 +124,7 @@ class DeliveryController extends Controller
     {
         $original = $delivery->getRawOriginal();
 
-        $delivery->update(['delivery_status' => 'Dispatched']);
+        $delivery->update(['delivery_status' => 'Dispatched', 'updated_by' => auth()->id()]);
 
         $this->logActivity($delivery, DeliveryActivityEnum::DISPATCH, $this->activityLogService->changes($delivery, $original));
 
@@ -133,7 +135,7 @@ class DeliveryController extends Controller
     {
         $original = $delivery->getRawOriginal();
 
-        $delivery->update(['delivery_status' => 'Delivered']);
+        $delivery->update(['delivery_status' => 'Delivered', 'updated_by' => auth()->id()]);
 
         $this->logActivity($delivery, DeliveryActivityEnum::DELIVER, $this->activityLogService->changes($delivery, $original));
 

@@ -60,8 +60,10 @@ class ServiceController extends Controller
     public function store(StoreServiceRequest $request)
     {
         $service = ChevronService::create([
-            'name'      => $request->name,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -80,8 +82,9 @@ class ServiceController extends Controller
         $original = $service->getRawOriginal();
 
         $service->update([
-            'name'      => $request->name,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

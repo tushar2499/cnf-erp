@@ -50,11 +50,13 @@ class BranchController extends Controller
     public function store(StoreBranchRequest $request)
     {
         $branch = NasFreightsBranch::create([
-            'name'      => $request->name,
-            'code'      => $request->code ? strtoupper($request->code) : null,
-            'address'   => $request->address,
-            'phone'     => $request->phone,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'code'       => $request->code ? strtoupper($request->code) : null,
+            'address'    => $request->address,
+            'phone'      => $request->phone,
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -73,11 +75,12 @@ class BranchController extends Controller
         $original = $branch->getRawOriginal();
 
         $branch->update([
-            'name'      => $request->name,
-            'code'      => $request->code ? strtoupper($request->code) : null,
-            'address'   => $request->address,
-            'phone'     => $request->phone,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'code'       => $request->code ? strtoupper($request->code) : null,
+            'address'    => $request->address,
+            'phone'      => $request->phone,
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

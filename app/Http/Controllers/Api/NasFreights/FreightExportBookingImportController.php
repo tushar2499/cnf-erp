@@ -635,6 +635,8 @@ class FreightExportBookingImportController extends Controller
                 $transportItems = $row['transport_items'] ?? [];
 
                 $booking = NasFreightsFreightExportBooking::create([
+                    'created_by'            => auth()->id(),
+                    'updated_by'            => auth()->id(),
                     'export_booking_no'     => $bookingNo,
                     'branch_id'             => $branchId,
                     'customer_id'           => $customerId,
@@ -727,6 +729,8 @@ class FreightExportBookingImportController extends Controller
         $customer = NasFreightsCustomer::where('name', $name)->first();
 
         return $customer?->id ?? NasFreightsCustomer::create([
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
             'branch_id'   => $branchId,
             'id_prefix'   => 'CUS-',
             'customer_id' => NasFreightsCustomer::generateCustomerId('CUS-'),
@@ -741,6 +745,8 @@ class FreightExportBookingImportController extends Controller
         $agent = NasFreightsOverseasAgent::where('name', $name)->first();
 
         return $agent?->id ?? NasFreightsOverseasAgent::create([
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
             'agent_code' => NasFreightsOverseasAgent::generateCode(),
             'name'       => $name,
             'country'    => $country ?: 'N/A',
@@ -753,6 +759,8 @@ class FreightExportBookingImportController extends Controller
         $carrier = NasFreightsShippingCarrier::where('name', $name)->first();
 
         return $carrier?->id ?? NasFreightsShippingCarrier::create([
+            'created_by'   => auth()->id(),
+            'updated_by'   => auth()->id(),
             'carrier_code' => NasFreightsShippingCarrier::generateCode(),
             'name'         => $name,
             'is_active'    => true,

@@ -79,6 +79,8 @@ class ExpenseCategoryController extends Controller
             'is_job'      => $request->boolean('is_job'),
             'description' => $request->description,
             'is_active'   => $request->boolean('is_active', true),
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -108,6 +110,7 @@ class ExpenseCategoryController extends Controller
             'is_job'      => $request->boolean('is_job'),
             'description' => $request->description,
             'is_active'   => $request->boolean('is_active', true),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -227,6 +230,8 @@ class ExpenseCategoryController extends Controller
                 'is_job'      => (bool) ($row['is_job'] ?? false),
                 'description' => $row['description'] ?? null,
                 'is_active'   => strtolower($row['status'] ?? 'active') === 'active',
+                'created_by'  => auth()->id(),
+                'updated_by'  => auth()->id(),
             ]);
             $inserted++;
         }

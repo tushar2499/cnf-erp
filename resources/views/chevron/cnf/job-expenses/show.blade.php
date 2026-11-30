@@ -246,6 +246,8 @@
         · Last updated {{ $expense->updated_at->format('d M Y h:i A') }}
     @endif
 </p>
+
+@include('shared.audit._info', ['record' => $expense])
 @endsection
 
 @if ($canApprove)

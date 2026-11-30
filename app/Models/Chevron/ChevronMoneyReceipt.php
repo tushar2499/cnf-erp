@@ -3,6 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 class ChevronMoneyReceipt extends Model
 {
+    use HasAuditUsers;
+
     public const TYPE_ADVANCE = 'Advance';
 
     public const TYPE_BILL = 'Bill';

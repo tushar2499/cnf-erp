@@ -91,6 +91,8 @@ class ItemController extends Controller
                 'availability_in_po' => $request->boolean('availability_in_po', true),
                 'availability_in_so' => $request->boolean('availability_in_so', true),
                 'image'              => $imagePath,
+                'created_by'         => auth()->id(),
+                'updated_by'         => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -132,6 +134,7 @@ class ItemController extends Controller
             'availability_in_po' => $request->boolean('availability_in_po', true),
             'availability_in_so' => $request->boolean('availability_in_so', true),
             'image'              => $imagePath,
+            'updated_by'         => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -178,6 +181,8 @@ class ItemController extends Controller
                 'status'             => 'Active',
                 'availability_in_po' => true,
                 'availability_in_so' => true,
+                'created_by'         => auth()->id(),
+                'updated_by'         => auth()->id(),
             ]);
 
             $this->activityLogService->log(

@@ -2,10 +2,13 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsEmployee extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_employees';
 
     protected $fillable = [

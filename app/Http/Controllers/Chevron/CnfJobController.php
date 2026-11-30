@@ -133,6 +133,7 @@ class CnfJobController extends Controller
 
         $job = DB::transaction(function () use ($data, $jobTypeId, $branchId) {
             $data['job_no'] = ChevronJob::generateJobNo($jobTypeId, $branchId);
+            $data['created_by'] = $data['updated_by'] = auth()->id();
 
             $job = ChevronJob::create($data);
 
@@ -251,7 +252,7 @@ class CnfJobController extends Controller
 
         $original = $job->getRawOriginal();
 
-        $job->update($this->prepareData($request));
+        $job->update($this->prepareData($request) + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::CHEVRON_JOB,
@@ -406,7 +407,7 @@ class CnfJobController extends Controller
 
     private function prepareData(Request $request): array
     {
-        $data = $request->except(['_token', '_method', 'job_no', 'parent_job_id', 'partial_seq']);
+        $data = $request->except(['_token', '_method', 'job_no', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by']);
 
         // Null-ify empty strings for date / numeric fields
         $nullable = [

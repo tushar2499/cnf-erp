@@ -63,11 +63,13 @@ class PortController extends Controller
     public function store(StorePortRequest $request)
     {
         $port = ChevronPort::create([
-            'branch_id' => session('active_branch_id'),
-            'name'      => $request->name,
-            'code'      => strtoupper($request->code),
-            'prefix'    => $request->prefix,
-            'is_active' => $request->boolean('is_active', true),
+            'branch_id'  => session('active_branch_id'),
+            'name'       => $request->name,
+            'code'       => strtoupper($request->code),
+            'prefix'     => $request->prefix,
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -86,10 +88,11 @@ class PortController extends Controller
         $original = $port->getRawOriginal();
 
         $port->update([
-            'name'      => $request->name,
-            'code'      => strtoupper($request->code),
-            'prefix'    => $request->prefix,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'code'       => strtoupper($request->code),
+            'prefix'     => $request->prefix,
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

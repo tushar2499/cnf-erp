@@ -157,6 +157,8 @@ class FreightBookingExpenseController extends Controller
                 'remarks'               => $request->remarks,
                 'status'                => ($totalApproved > 0) ? 'Approved' : 'Draft',
                 'entry_by'              => auth()->id(),
+                'created_by'            => auth()->id(),
+                'updated_by'            => auth()->id(),
             ]);
 
             foreach ($request->rows as $row) {
@@ -235,7 +237,10 @@ class FreightBookingExpenseController extends Controller
                 'total_approved_amount' => $totalApproved,
                 'remarks'               => $request->remarks,
                 'status'                => ($totalApproved > 0) ? 'Approved' : 'Draft',
+                'updated_by'            => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $freightBookingExpense->touch();
 
             $freightBookingExpense->items()->delete();
 

@@ -62,8 +62,8 @@ class ShipmentController extends Controller
 
         DB::transaction(function () use ($request) {
             $shipment = NasTradingShipment::create(array_merge(
-                ['shipment_no' => NasTradingShipment::generateShipmentNo(), 'created_by' => auth()->id()],
-                $request->except(['_token', 'items', 'costs'])
+                ['shipment_no' => NasTradingShipment::generateShipmentNo(), 'created_by' => auth()->id(), 'updated_by' => auth()->id()],
+                $request->except(['_token', 'items', 'costs', 'created_by', 'updated_by'])
             ));
 
             if ($request->items) {
@@ -114,7 +114,9 @@ class ShipmentController extends Controller
         DB::transaction(function () use ($request, $shipment) {
             $before = $this->activitySnapshot($shipment);
 
-            $shipment->update($request->except(['_token', '_method', 'items', 'costs']));
+            $shipment->update($request->except(['_token', '_method', 'items', 'costs', 'created_by', 'updated_by']) + ['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $shipment->touch();
             $shipment->items()->delete();
             $shipment->costs()->delete();
             if ($request->items) {

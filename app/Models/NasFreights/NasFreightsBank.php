@@ -2,12 +2,15 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Database\Factories\NasFreights\NasFreightsBankFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsBank extends Model
 {
+    use HasAuditUsers;
+
     /** @use HasFactory<NasFreightsBankFactory> */
     use HasFactory;
 

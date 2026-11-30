@@ -2,6 +2,7 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\DB;
 
 class NasFreightsFreightExportBooking extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_freight_export_bookings';
 
     protected $fillable = [

@@ -42,12 +42,14 @@ class ItemController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         DB::transaction(function () use ($request) {
             $item = NasTradingItem::create([
-                'code'     => NasTradingItem::generateCode(),
-                'name'     => $request->name,
-                'hs_code'  => $request->hs_code,
-                'unit'     => $request->unit,
-                'category' => $request->category,
-                'status'   => $request->status ?? 'Active',
+                'code'       => NasTradingItem::generateCode(),
+                'name'       => $request->name,
+                'hs_code'    => $request->hs_code,
+                'unit'       => $request->unit,
+                'category'   => $request->category,
+                'status'     => $request->status ?? 'Active',
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -68,11 +70,12 @@ class ItemController extends Controller
         $original = $item->getRawOriginal();
 
         $item->update([
-            'name'     => $request->name,
-            'hs_code'  => $request->hs_code,
-            'unit'     => $request->unit,
-            'category' => $request->category,
-            'status'   => $request->status ?? 'Active',
+            'name'       => $request->name,
+            'hs_code'    => $request->hs_code,
+            'unit'       => $request->unit,
+            'category'   => $request->category,
+            'status'     => $request->status ?? 'Active',
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

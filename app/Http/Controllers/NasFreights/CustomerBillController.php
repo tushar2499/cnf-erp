@@ -229,6 +229,8 @@ class CustomerBillController extends Controller
                 'branch_id'        => session('nas_freights_branch_id'),
                 'status'           => 'Draft',
                 'entry_by'         => Auth::user()?->name ?? 'System',
+                'created_by'       => auth()->id(),
+                'updated_by'       => auth()->id(),
             ]);
 
             $this->saveItems($bill, $calc['rows']);
@@ -300,7 +302,10 @@ class CustomerBillController extends Controller
                 'note'             => $request->note,
                 'sub_total'        => $calc['sub_total'],
                 'total_amount'     => $calc['total_amount'],
+                'updated_by'       => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $customerBill->touch();
 
             $customerBill->items()->delete();
             $this->saveItems($customerBill, $calc['rows']);
@@ -483,7 +488,7 @@ class CustomerBillController extends Controller
     {
         $original = $customerBill->getRawOriginal();
 
-        $customerBill->update(['status' => 'Approved']);
+        $customerBill->update(['status' => 'Approved', 'updated_by' => auth()->id()]);
 
         $this->logActivity($customerBill, BillActivityEnum::CONFIRM, $this->activityLogService->changes($customerBill, $original));
 

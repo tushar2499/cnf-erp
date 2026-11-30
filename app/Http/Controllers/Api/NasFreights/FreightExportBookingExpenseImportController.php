@@ -838,6 +838,8 @@ class FreightExportBookingExpenseImportController extends Controller
                 }
 
                 $expense = NasFreightsFreightExportBookingExpense::create([
+                    'created_by'            => auth()->id(),
+                    'updated_by'            => auth()->id(),
                     'expense_no'            => NasFreightsFreightExportBookingExpense::generateExpenseNo(),
                     'booking_id'            => $booking->id,
                     'booking_no'            => mb_substr($booking->export_booking_no, 0, 100),
@@ -885,7 +887,7 @@ class FreightExportBookingExpenseImportController extends Controller
         $key = $this->key($name);
 
         if (! isset($context['heads'][$key])) {
-            $context['heads'][$key] = NasFreightsExpenseHead::create(['name' => $name, 'type' => 'External', 'status' => 'Active'])->id;
+            $context['heads'][$key] = NasFreightsExpenseHead::create(['name' => $name, 'type' => 'External', 'status' => 'Active', 'created_by' => auth()->id(), 'updated_by' => auth()->id()])->id;
             $context['new_heads']++;
         }
 
@@ -909,6 +911,8 @@ class FreightExportBookingExpenseImportController extends Controller
         }
 
         $employee = NasFreightsEmployee::create([
+            'created_by'     => auth()->id(),
+            'updated_by'     => auth()->id(),
             'branch_id'      => $branchId,
             'designation_id' => $parsed['designation'] !== null ? ($context['designations'][$this->key($parsed['designation'])] ?? null) : null,
             'department_id'  => $parsed['department'] !== null ? ($context['departments'][$this->key($parsed['department'])] ?? null) : null,

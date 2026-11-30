@@ -16,6 +16,7 @@ use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ActivityLogService;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -211,6 +212,8 @@ class UserController extends Controller
             'is_active'   => $request->boolean('is_active', true),
             'role_id'     => $validated['role_id'] ?? null,
             'employee_id' => $validated['employee_id'] ?? null,
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -261,7 +264,7 @@ class UserController extends Controller
 
         $original = $user->getRawOriginal();
 
-        $user->update($userData);
+        $user->update($userData + ['updated_by' => auth()->id()]);
 
         $properties = $this->activityLogService->changes($user, $original);
 
@@ -284,17 +287,26 @@ class UserController extends Controller
 
     public function destroy(DestroyUserRequest $request, User $user)
     {
-        DB::transaction(function () use ($user) {
-            $this->activityLogService->log(
-                logName: ActivityLogNameEnum::USER,
-                description: UserActivityEnum::DELETE->value.': '.$user->name,
-                subject: $user,
-                additionalProperties: ['old' => $this->activityLogService->values($user) + ['role' => $user->role?->name]],
-                event: UserActivityEnum::DELETE->name,
-            );
+        try {
+            DB::transaction(function () use ($user) {
+                $this->activityLogService->log(
+                    logName: ActivityLogNameEnum::USER,
+                    description: UserActivityEnum::DELETE->value.': '.$user->name,
+                    subject: $user,
+                    additionalProperties: ['old' => $this->activityLogService->values($user) + ['role' => $user->role?->name]],
+                    event: UserActivityEnum::DELETE->name,
+                );
 
-            $user->delete();
-        });
+                $user->delete();
+            });
+        } catch (QueryException $exception) {
+            // SQLSTATE 23000: a created_by or updated_by key still points at this user.
+            if ($exception->getCode() !== '23000') {
+                throw $exception;
+            }
+
+            return response()->json(['message' => 'This user has records. Deactivate the user instead.'], 422);
+        }
 
         return response()->json(['message' => 'User deleted successfully.']);
     }

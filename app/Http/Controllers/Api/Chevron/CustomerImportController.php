@@ -232,6 +232,8 @@ class CustomerImportController extends Controller
                 $finalId = $customerId !== '' ? $customerId : ChevronCustomer::generateCustomerId($prefix);
 
                 ChevronCustomer::create([
+                    'created_by'  => auth()->id(),
+                    'updated_by'  => auth()->id(),
                     'id_prefix'   => $prefix,
                     'customer_id' => $finalId,
                     'name'        => $name,

@@ -101,7 +101,9 @@ class BillController extends Controller
             $data = $this->reserveAdvance($this->prepareData($request), $request);
 
             $bill = ChevronBill::create(array_merge($data, [
-                'bill_no' => ChevronBill::generateBillNo(),
+                'bill_no'    => ChevronBill::generateBillNo(),
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]));
             $this->saveItems($bill, $request->rows);
 
@@ -158,7 +160,9 @@ class BillController extends Controller
 
             $before = $this->activitySnapshot($bill);
 
-            $bill->update($data);
+            $bill->update($data + ['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $bill->touch();
             $bill->items()->delete();
             $this->saveItems($bill, $request->rows);
 

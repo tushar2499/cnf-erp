@@ -2,10 +2,13 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsBillItemDescription extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_bill_item_descriptions';
 
     protected $fillable = ['name', 'sort_order', 'is_active'];

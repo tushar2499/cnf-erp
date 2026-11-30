@@ -84,9 +84,17 @@ class FreightExportBookingExpenseController extends Controller
                 'remarks'               => $request->remarks,
                 'status'                => $totalApproved > 0 ? 'Approved' : 'Draft',
                 'entry_by'              => auth()->id(),
+                'updated_by'            => auth()->id(),
             ]);
 
+            // Not ??=: an older row without a creator must not get the editor as creator.
+            if (! $expense->exists) {
+                $expense->created_by = auth()->id();
+            }
+
             $expense->save();
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $expense->touch();
 
             $expense->items()->delete();
 

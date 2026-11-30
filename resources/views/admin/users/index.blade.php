@@ -149,7 +149,7 @@ $(function () {
                     Swal.fire({ icon: 'success', title: r.message, timer: 1800, showConfirmButton: false });
                     $('#usersTable').DataTable().ajax.reload();
                 })
-                .fail(() => Swal.fire({ icon: 'error', title: 'Delete failed.' }));
+                .fail(xhr => Swal.fire({ icon: 'error', title: xhr.responseJSON?.message ?? 'Delete failed.' }));
         });
     });
 });

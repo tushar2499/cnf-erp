@@ -51,6 +51,8 @@ class CustomerController extends Controller
                 'delivery_address' => $request->delivery_address,
                 'credit_limit'     => $request->credit_limit ?? 0,
                 'status'           => $request->status ?? 'Active',
+                'created_by'       => auth()->id(),
+                'updated_by'       => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -79,6 +81,7 @@ class CustomerController extends Controller
             'delivery_address' => $request->delivery_address,
             'credit_limit'     => $request->credit_limit ?? 0,
             'status'           => $request->status ?? 'Active',
+            'updated_by'       => auth()->id(),
         ]);
 
         $this->activityLogService->log(

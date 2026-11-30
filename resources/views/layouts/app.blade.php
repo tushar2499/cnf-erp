@@ -144,6 +144,7 @@
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
 <script src="{{ asset('assets/js/app.js') }}"></script>
 @stack('scripts')
+@include('shared.audit._modal-script')
 <script>
 document.addEventListener('wheel', function (e) {
     if (document.activeElement.type === 'number') {

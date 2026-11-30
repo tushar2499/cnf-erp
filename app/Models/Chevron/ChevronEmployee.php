@@ -2,10 +2,13 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class ChevronEmployee extends Model
 {
+    use HasAuditUsers;
+
     protected $fillable = [
         'employee_prefix',
         'employee_id',
@@ -68,9 +71,9 @@ class ChevronEmployee extends Model
     public static function generateEmployeeId(string $prefix): string
     {
         $last = static::where('employee_prefix', $prefix)->lockForUpdate()->max(
-            \DB::raw('CAST(SUBSTRING(employee_id, ' . (strlen($prefix) + 1) . ') AS UNSIGNED)')
+            \DB::raw('CAST(SUBSTRING(employee_id, '.(strlen($prefix) + 1).') AS UNSIGNED)')
         );
 
-        return $prefix . str_pad(($last ?? 0) + 1, 6, '0', STR_PAD_LEFT);
+        return $prefix.str_pad(($last ?? 0) + 1, 6, '0', STR_PAD_LEFT);
     }
 }

@@ -94,7 +94,7 @@ class CompanyController extends Controller
 
         $data['is_active'] = $request->boolean('is_active');
         $original = $company->getRawOriginal();
-        $company->update($data);
+        $company->update($data + ['updated_by' => auth()->id()]);
 
         $properties = $this->activityLogService->changes($company, $original);
 

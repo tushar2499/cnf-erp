@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Schema;
 
 abstract class TestCase extends BaseTestCase
 {
+    use ChecksAuditStamps;
+
     /**
      * The /api import routes need a super user. This one is not saved, so no users table is needed.
      */

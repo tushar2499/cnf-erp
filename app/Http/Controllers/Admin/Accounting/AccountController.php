@@ -320,6 +320,7 @@ class AccountController extends Controller
             'party_type'   => $isLedger ? ($validated['party_type'] ?? null) : null,
             'is_active'    => $request->boolean('is_active', true),
             'created_by'   => $request->user()->id,
+            'updated_by'   => $request->user()->id,
         ]);
 
         $this->activityLogService->log(
@@ -345,6 +346,7 @@ class AccountController extends Controller
             'is_cash_bank' => ! $account->is_group && $request->boolean('is_cash_bank'),
             'party_type'   => $account->is_group ? null : ($validated['party_type'] ?? null),
             'is_active'    => $request->boolean('is_active', true),
+            'updated_by'   => $request->user()->id,
         ]);
 
         $this->activityLogService->log(

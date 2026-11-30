@@ -313,10 +313,12 @@ class JobExpenseImportController extends Controller
                 $cat = ChevronExpenseCategory::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $cat) {
                     $cat = ChevronExpenseCategory::create([
-                        'name'      => $name,
-                        'is_bill'   => false,
-                        'is_job'    => true,
-                        'is_active' => true,
+                        'created_by' => auth()->id(),
+                        'updated_by' => auth()->id(),
+                        'name'       => $name,
+                        'is_bill'    => false,
+                        'is_job'     => true,
+                        'is_active'  => true,
                     ]);
                     $stats['new_categories']++;
                 }
@@ -328,6 +330,8 @@ class JobExpenseImportController extends Controller
                 $customer = ChevronCustomer::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $customer) {
                     $customer = ChevronCustomer::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'id_prefix'   => 'CUS-',
                         'customer_id' => ChevronCustomer::generateCustomerId('CUS-'),
                         'name'        => $name,
@@ -346,6 +350,8 @@ class JobExpenseImportController extends Controller
                 $job = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [$key])->first();
                 if (! $job) {
                     $job = ChevronJob::create([
+                        'created_by'  => auth()->id(),
+                        'updated_by'  => auth()->id(),
                         'job_no'      => $data['job_no'],
                         'branch_id'   => self::BRANCH_ID,
                         'service_id'  => 1,
@@ -368,10 +374,12 @@ class JobExpenseImportController extends Controller
                     if ($fallbackCatId === null) {
                         $fallback = ChevronExpenseCategory::whereRaw('LOWER(TRIM(name)) = ?', ['general'])->first()
                             ?? ChevronExpenseCategory::create([
-                                'name'      => 'General',
-                                'is_bill'   => false,
-                                'is_job'    => true,
-                                'is_active' => true,
+                                'created_by' => auth()->id(),
+                                'updated_by' => auth()->id(),
+                                'name'       => 'General',
+                                'is_bill'    => false,
+                                'is_job'     => true,
+                                'is_active'  => true,
                             ]);
                         $fallbackCatId = $fallback->id;
                         $lookups['categories']['general'] = $fallbackCatId;
@@ -382,6 +390,8 @@ class JobExpenseImportController extends Controller
                 $head = ChevronExpenseHead::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $head) {
                     $head = ChevronExpenseHead::create([
+                        'created_by'          => auth()->id(),
+                        'updated_by'          => auth()->id(),
                         'name'                => $data['name'],
                         'expense_category_id' => $catId,
                         'type'                => 'External',
@@ -397,6 +407,8 @@ class JobExpenseImportController extends Controller
                 $employee = ChevronEmployee::whereRaw('LOWER(TRIM(name)) = ?', [$key])->first();
                 if (! $employee) {
                     $employee = ChevronEmployee::create([
+                        'created_by'      => auth()->id(),
+                        'updated_by'      => auth()->id(),
                         'employee_prefix' => 'EMP-',
                         'employee_id'     => ChevronEmployee::generateEmployeeId('EMP-'),
                         'name'            => $name,
@@ -478,6 +490,8 @@ class JobExpenseImportController extends Controller
                     $expenseNo = 'EXP'.str_pad($expenseCounter++, 6, '0', STR_PAD_LEFT);
 
                     $expenseId = DB::table('chevron_job_expenses')->insertGetId([
+                        'created_by'            => auth()->id(),
+                        'updated_by'            => auth()->id(),
                         'expense_no'            => $expenseNo,
                         'branch_id'             => self::BRANCH_ID,
                         'job_id'                => $jobId,

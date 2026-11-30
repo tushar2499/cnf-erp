@@ -70,6 +70,8 @@ class AccountController extends Controller
             'branch_name'  => $request->branch_name,
             'account_type' => $request->account_type,
             'is_active'    => $request->boolean('is_active', true),
+            'created_by'   => auth()->id(),
+            'updated_by'   => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -94,6 +96,7 @@ class AccountController extends Controller
             'branch_name'  => $request->branch_name,
             'account_type' => $request->account_type,
             'is_active'    => $request->boolean('is_active', true),
+            'updated_by'   => auth()->id(),
         ]);
 
         $this->activityLogService->log(

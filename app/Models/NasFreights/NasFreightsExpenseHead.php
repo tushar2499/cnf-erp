@@ -2,10 +2,13 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsExpenseHead extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_freights_expense_heads';
 
     protected $fillable = ['name', 'type', 'expense_category_id', 'amount', 'status'];

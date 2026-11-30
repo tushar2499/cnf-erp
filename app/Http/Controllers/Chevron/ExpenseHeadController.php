@@ -136,6 +136,8 @@ class ExpenseHeadController extends Controller
             'type'                => $request->type,
             'amount'              => $request->amount,
             'is_active'           => $request->boolean('is_active', true),
+            'created_by'          => auth()->id(),
+            'updated_by'          => auth()->id(),
         ]);
 
         $head->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
@@ -169,7 +171,10 @@ class ExpenseHeadController extends Controller
             'type'                => $request->type,
             'amount'              => $request->amount,
             'is_active'           => $request->boolean('is_active', true),
+            'updated_by'          => auth()->id(),
         ]);
+        // Rows or lists may be all that changed: the shown "last updated" date must still move.
+        $expenseHead->touch();
 
         $expenseHead->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
 
@@ -242,6 +247,9 @@ class ExpenseHeadController extends Controller
         $employees = $this->employeeLabels($expenseHead);
 
         $expenseHead->employees()->sync($this->resolveRelevantEmployeeIds($request->input('employee_ids', [])));
+        $expenseHead->update(['updated_by' => auth()->id()]);
+        // Rows or lists may be all that changed: the shown "last updated" date must still move.
+        $expenseHead->touch();
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::CHEVRON_EXPENSE_HEAD,
@@ -419,6 +427,8 @@ class ExpenseHeadController extends Controller
                 'type'                => in_array($row['type'] ?? '', ['Internal', 'External']) ? $row['type'] : 'External',
                 'amount'              => is_numeric($row['amount'] ?? '') ? $row['amount'] : null,
                 'is_active'           => strtolower($row['status'] ?? 'active') === 'active',
+                'created_by'          => auth()->id(),
+                'updated_by'          => auth()->id(),
             ]);
             $inserted++;
         }

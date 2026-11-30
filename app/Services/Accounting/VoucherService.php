@@ -43,6 +43,7 @@ class VoucherService
                 'status'            => 'posted',
                 'total_amount'      => array_sum(array_column($lines, 'debit')),
                 'created_by'        => $userId,
+                'updated_by'        => $userId,
             ]);
 
             $this->saveLines($voucher, $lines);
@@ -79,7 +80,10 @@ class VoucherService
                 'narration'    => $data['narration'] ?? null,
                 'branch_id'    => $data['branch_id'] ?? $voucher->branch_id,
                 'total_amount' => array_sum(array_column($lines, 'debit')),
+                'updated_by'   => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $voucher->touch();
             $voucher->lines()->delete();
             $this->saveLines($voucher, $lines);
             $voucher->refresh();
@@ -106,6 +110,7 @@ class VoucherService
                 'cancelled_by'  => $userId,
                 'cancelled_at'  => now(),
                 'cancel_reason' => $reason,
+                'updated_by'    => $userId,
             ]);
 
             $this->record($voucher, VoucherActivityEnum::CANCEL, [

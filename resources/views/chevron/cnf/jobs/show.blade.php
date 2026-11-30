@@ -557,4 +557,6 @@
 </div>{{-- end col-md-4 --}}
 </div>{{-- end row --}}
 
+
+@include('shared.audit._info', ['record' => $job])
 @endsection

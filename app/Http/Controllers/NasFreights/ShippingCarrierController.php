@@ -54,6 +54,8 @@ class ShippingCarrierController extends Controller
             'name'         => $request->name,
             'scac_code'    => $request->scac_code ? strtoupper($request->scac_code) : null,
             'is_active'    => $request->boolean('is_active', true),
+            'created_by'   => auth()->id(),
+            'updated_by'   => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -72,9 +74,10 @@ class ShippingCarrierController extends Controller
         $original = $shippingCarrier->getRawOriginal();
 
         $shippingCarrier->update([
-            'name'      => $request->name,
-            'scac_code' => $request->scac_code ? strtoupper($request->scac_code) : null,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'scac_code'  => $request->scac_code ? strtoupper($request->scac_code) : null,
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

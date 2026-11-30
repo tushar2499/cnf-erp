@@ -90,7 +90,7 @@ class MappingPageData
     /** Saved rules, grouped by document type. */
     private function mappings(): Collection
     {
-        return AccTransactionMapping::with(['debitAccount', 'creditAccount'])
+        return AccTransactionMapping::with(['debitAccount', 'creditAccount', 'createdBy:id,name', 'updatedBy:id,name'])
             ->orderBy('source_type')->orderBy('component')->orderBy('match_key')
             ->get()
             ->groupBy('source_type');

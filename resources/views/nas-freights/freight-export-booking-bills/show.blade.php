@@ -196,4 +196,6 @@
         @include('nas-freights.freight-export-bookings._expense', ['exportBooking' => $bill->exportBooking, 'hideExpenseAction' => true])
     </div>
 </div>
+
+@include('shared.audit._info', ['record' => $bill])
 @endsection

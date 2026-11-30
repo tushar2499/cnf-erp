@@ -690,7 +690,16 @@
                         @foreach($lc->expenses as $exp)
                         <tr data-id="{{ $exp->id }}">
                             <td>{{ $exp->expense_head_name ?? '—' }}</td>
-                            <td><span class="badge badge-posting bg-secondary">{{ $exp->posting_type }}</span></td>
+                            <td>
+                                <span class="badge badge-posting bg-secondary">{{ $exp->posting_type }}</span>
+                                {{-- width 0 + min-width 100%: wraps inside the column without widening this narrow table --}}
+                                <span class="d-block text-body-secondary text-wrap d-print-none" style="width:0; min-width:100%; font-size:.72rem">
+                                    Added by {{ $exp->createdBy?->name ?? 'Not recorded' }}
+                                    @if ($exp->updated_by && $exp->updated_by !== $exp->created_by)
+                                        · updated by {{ $exp->updatedBy?->name ?? 'Not recorded' }}
+                                    @endif
+                                </span>
+                            </td>
                             <td>{{ number_format((float)$exp->amount, 2) }}</td>
                             <td>{{ $exp->expense_date?->format('d-M-Y') }}</td>
                             <td>
@@ -859,6 +868,8 @@
         </div>
     </div>
 </div>
+
+@include('shared.audit._info', ['record' => $lc])
 @endsection
 
 @push('scripts')

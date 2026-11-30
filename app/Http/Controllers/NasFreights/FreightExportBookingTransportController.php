@@ -81,7 +81,9 @@ class FreightExportBookingTransportController extends Controller
                 ]);
             }
 
-            $exportBooking->update(['transport_amount' => $totalTransportAmount]);
+            $exportBooking->update(['transport_amount' => $totalTransportAmount, 'updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $exportBooking->touch();
 
             $this->activityLogService->log(
                 logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_TRANSPORT,

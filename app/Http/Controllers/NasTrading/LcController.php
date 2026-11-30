@@ -62,8 +62,8 @@ class LcController extends Controller
     {
         DB::transaction(function () use ($request) {
             $lc = NasTradingLc::create(array_merge(
-                ['lc_no_system' => NasTradingLc::generateLcNo(), 'created_by' => auth()->user()?->id],
-                $request->except(['_token', 'items', 'payments', 'other_charge_items', 'invoices', 'bill_of_entries', 'rt_values', 'bill_paid'])
+                ['lc_no_system' => NasTradingLc::generateLcNo(), 'created_by' => auth()->id(), 'updated_by' => auth()->id()],
+                $request->except(['_token', 'items', 'payments', 'other_charge_items', 'invoices', 'bill_of_entries', 'rt_values', 'bill_paid', 'created_by', 'updated_by'])
             ));
 
             foreach ($request->input('rt_values', []) as $rtv) {
@@ -147,7 +147,7 @@ class LcController extends Controller
 
     public function show(NasTradingLc $lc)
     {
-        $lc->load('items', 'payments', 'otherChargeItems', 'invoiceValues', 'expenses.expenseHead', 'billOfEntries.dutyAdvances', 'rtValues', 'billPaids');
+        $lc->load('items', 'payments', 'otherChargeItems', 'invoiceValues', 'expenses.expenseHead', 'expenses.createdBy:id,name', 'expenses.updatedBy:id,name', 'billOfEntries.dutyAdvances', 'rtValues', 'billPaids');
         $banks = NasTradingBank::where('status', 'Active')->get();
         $importers = NasTradingImporter::where('status', 'Active')->get();
         $psiCompanies = NasTradingPsiCompany::where('status', 'Active')->get();
@@ -173,7 +173,9 @@ class LcController extends Controller
         DB::transaction(function () use ($request, $lc) {
             $before = $this->activitySnapshot($lc);
 
-            $lc->update($request->except(['_token', '_method', 'items', 'payments', 'other_charge_items', 'invoices', 'bill_of_entries', 'rt_values', 'bill_paid']));
+            $lc->update($request->except(['_token', '_method', 'items', 'payments', 'other_charge_items', 'invoices', 'bill_of_entries', 'rt_values', 'bill_paid', 'created_by', 'updated_by']) + ['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $lc->touch();
 
             $lc->rtValues()->delete();
             foreach ($request->input('rt_values', []) as $rtv) {

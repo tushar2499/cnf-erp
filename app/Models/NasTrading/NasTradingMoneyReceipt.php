@@ -2,11 +2,14 @@
 
 namespace App\Models\NasTrading;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class NasTradingMoneyReceipt extends Model
 {
+    use HasAuditUsers;
+
     protected $table = 'nas_trading_money_receipts';
 
     protected $fillable = [

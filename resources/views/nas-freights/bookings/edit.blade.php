@@ -243,6 +243,8 @@
 </div>
 
 </form>
+
+@include('shared.audit._info', ['record' => $booking])
 @endsection
 
 @push('scripts')

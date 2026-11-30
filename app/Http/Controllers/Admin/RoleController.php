@@ -118,7 +118,7 @@ class RoleController extends Controller
     {
         $data = $request->validated();
 
-        $role = Role::create(['name' => $data['name'], 'guard_name' => 'web']);
+        $role = Role::create(['name' => $data['name'], 'guard_name' => 'web', 'created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $permissionIds = $data['permission_ids'] ?? [];
         if ($permissionIds) {
@@ -163,7 +163,9 @@ class RoleController extends Controller
         $original = $role->getRawOriginal();
         $before = $this->access($role);
 
-        $role->update(['name' => $data['name']]);
+        $role->update(['name' => $data['name'], 'updated_by' => auth()->id()]);
+        // Rows or lists may be all that changed: the shown "last updated" date must still move.
+        $role->touch();
 
         $permissionIds = $data['permission_ids'] ?? [];
         $role->permissions()->sync($permissionIds);

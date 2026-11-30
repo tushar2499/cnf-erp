@@ -54,9 +54,10 @@ class ProfileController extends Controller
         $original = $user->getRawOriginal();
 
         $user->update([
-            'name'     => $validated['name'],
-            'username' => $validated['username'],
-            'email'    => filled($validated['email'] ?? null) ? $validated['email'] : null,
+            'name'       => $validated['name'],
+            'username'   => $validated['username'],
+            'email'      => filled($validated['email'] ?? null) ? $validated['email'] : null,
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -78,7 +79,7 @@ class ProfileController extends Controller
         ]);
 
         $user = Auth::user();
-        $user->update(['password' => $request->password]);
+        $user->update(['password' => $request->password, 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::PROFILE,

@@ -130,6 +130,11 @@ class EmployeeController extends Controller
                 EmployeeBranchAccess::insert($rows);
             }
 
+            // The access rows have no audit columns, so the employee records who changed them.
+            $employee->update(['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $employee->touch();
+
             $this->activityLogService->log(
                 logName: ActivityLogNameEnum::EMPLOYEE,
                 description: EmployeeActivityEnum::BRANCH_ACCESS->value.': '.$employee->name,
@@ -328,6 +333,7 @@ class EmployeeController extends Controller
             'current_status' => $request->current_status ?? $employee->current_status,
             'team_leader_id' => $type === 'prepare' ? $request->team_leader_id : null,
             'is_active'      => $request->boolean('is_active', true),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -379,6 +385,8 @@ class EmployeeController extends Controller
             'current_status' => $request->current_status ?? 'Active',
             'team_leader_id' => $type === 'prepare' ? $request->team_leader_id : null,
             'is_active'      => $request->boolean('is_active', true),
+            'created_by'     => auth()->id(),
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -471,6 +479,8 @@ class EmployeeController extends Controller
                 'is_active'       => $request->boolean('is_active', true),
                 'type'            => $request->type,
                 'team_leader_id'  => $request->type === 'prepare' ? $request->team_leader_id : null,
+                'created_by'      => auth()->id(),
+                'updated_by'      => auth()->id(),
             ]);
 
             if ($request->type === 'team_leader') {
@@ -502,7 +512,10 @@ class EmployeeController extends Controller
                 'is_active'      => $request->boolean('is_active', true),
                 'type'           => $request->type,
                 'team_leader_id' => $request->type === 'prepare' ? $request->team_leader_id : null,
+                'updated_by'     => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $employee->touch();
 
             if ($request->type === 'team_leader') {
                 $employee->customers()->sync($request->input('customer_ids', []));
@@ -717,6 +730,8 @@ class EmployeeController extends Controller
                     'status'          => $row['status'] ?? 'Active',
                     'branch_id'       => $row['branch_id'] ?? null,
                     'is_active'       => strtolower($row['status'] ?? 'active') === 'active',
+                    'created_by'      => auth()->id(),
+                    'updated_by'      => auth()->id(),
                 ]);
                 $inserted++;
             }
@@ -784,6 +799,8 @@ class EmployeeController extends Controller
             'phone'       => $request->phone,
             'email'       => $request->email,
             'status'      => $request->status ?? 'Active',
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -811,6 +828,7 @@ class EmployeeController extends Controller
             'phone'       => $request->phone,
             'email'       => $request->email,
             'status'      => $request->status ?? 'Active',
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -896,6 +914,8 @@ class EmployeeController extends Controller
             'address'      => $request->address,
             'joining_date' => $request->joining_date ?: null,
             'status'       => $request->status ?? 'Active',
+            'created_by'   => auth()->id(),
+            'updated_by'   => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -925,6 +945,7 @@ class EmployeeController extends Controller
             'address'      => $request->address,
             'joining_date' => $request->joining_date ?: null,
             'status'       => $request->status ?? 'Active',
+            'updated_by'   => auth()->id(),
         ]);
 
         $this->activityLogService->log(

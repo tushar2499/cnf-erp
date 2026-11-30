@@ -105,7 +105,9 @@ class RfqController extends Controller
 
         DB::transaction(function () use ($request) {
             $rfq = NasFreightsRfq::create(array_merge($this->prepareData($request), [
-                'rfq_no' => NasFreightsRfq::generateRfqNo(),
+                'rfq_no'     => NasFreightsRfq::generateRfqNo(),
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]));
             $this->saveItems($rfq, $request->input('items', []));
 
@@ -156,7 +158,9 @@ class RfqController extends Controller
         DB::transaction(function () use ($request, $rfq) {
             $before = $this->activitySnapshot($rfq);
 
-            $rfq->update($this->prepareData($request));
+            $rfq->update($this->prepareData($request) + ['updated_by' => auth()->id()]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $rfq->touch();
             $rfq->items()->delete();
             $this->saveItems($rfq, $request->input('items', []));
 
@@ -175,6 +179,7 @@ class RfqController extends Controller
         $rfq->update([
             'status'      => $request->status,
             'lost_reason' => $request->status === 'Lose' ? $request->lost_reason : null,
+            'updated_by'  => auth()->id(),
         ]);
 
         $this->logActivity($rfq, RfqActivityEnum::STATUS_CHANGE, $this->activityLogService->changes($rfq, $original));
@@ -226,6 +231,8 @@ class RfqController extends Controller
                     ->all() ?: null,
                 'remarks'               => $rfq->remarks,
                 'status'                => 'Draft',
+                'created_by'            => auth()->id(),
+                'updated_by'            => auth()->id(),
             ]);
 
             foreach ($rfq->items as $item) {
@@ -244,7 +251,7 @@ class RfqController extends Controller
                 ]);
             }
 
-            $rfq->update(['converted_freight_booking_id' => $freightBooking->id]);
+            $rfq->update(['converted_freight_booking_id' => $freightBooking->id, 'updated_by' => auth()->id()]);
 
             $this->logActivity($rfq, RfqActivityEnum::CONVERT, ['attributes' => ['freight_booking' => $freightBooking->freight_booking_no]]);
 

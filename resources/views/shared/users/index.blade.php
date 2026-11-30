@@ -78,7 +78,7 @@ $(function () {
                 if (res.isConfirmed) {
                     $.ajax({ url, method: 'DELETE', data: { _token: $('meta[name="csrf-token"]').attr('content') } })
                         .done(r => { Swal.fire({ icon: 'success', title: r.message, timer: 1500, showConfirmButton: false }); usersTable.ajax.reload(); })
-                        .fail(() => Swal.fire({ icon: 'error', title: 'Failed.' }));
+                        .fail(xhr => Swal.fire({ icon: 'error', title: xhr.responseJSON?.message ?? 'Failed.' }));
                 }
             });
     });

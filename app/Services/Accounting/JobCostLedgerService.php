@@ -129,7 +129,10 @@ class JobCostLedgerService
 
             foreach ($attach as $role => $ledger) {
                 $this->head($company, $role, $ledger->parent_id, $userId);
-                AccPartyLedger::create($this->scope($company) + ['party_id' => $company->id, 'role' => $role, 'account_id' => $ledger->id]);
+                AccPartyLedger::create($this->scope($company) + [
+                    'party_id'   => $company->id, 'role' => $role, 'account_id' => $ledger->id,
+                    'created_by' => $userId, 'updated_by' => $userId,
+                ]);
             }
 
             foreach ($create as $role => $group) {
@@ -250,9 +253,15 @@ class JobCostLedgerService
         $head = AccPartyControlHead::firstOrNew($this->scope($company) + ['role' => $role]);
 
         if (! $head->exists || (int) $head->group_account_id !== $groupId) {
-            $head->fill(['group_account_id' => $groupId, 'next_serial' => 1, 'created_by' => $userId]);
+            $head->fill(['group_account_id' => $groupId, 'next_serial' => 1]);
+        }
+        if (! $head->exists) {
+            $head->created_by = $userId;
         }
         $head->is_active = true;
+        if (! $head->exists || $head->isDirty()) {
+            $head->updated_by = $userId;
+        }
         $head->save();
 
         return $head;

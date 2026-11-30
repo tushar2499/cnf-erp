@@ -128,6 +128,9 @@ abstract class AccountingTestCase extends TestCase
             NasFreights\MoneyReceiptSource::class,
         ]));
 
+        // The services write while setting a test up, so the columns are needed before then.
+        $this->addAuditColumns();
+
         $this->freights = Company::create(['name' => 'NAS Freights', 'slug' => 'nas-freights', 'type' => 'freight']);
         Company::create(['name' => 'Chevron Lines', 'slug' => 'chevron-lines', 'type' => 'cnf']);
 

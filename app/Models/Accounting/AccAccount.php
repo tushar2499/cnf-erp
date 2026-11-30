@@ -2,12 +2,15 @@
 
 namespace App\Models\Accounting;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AccAccount extends Model
 {
+    use HasAuditUsers;
+
     public const LEVEL_MASTER = 1;
 
     public const LEVEL_LEDGER = 4;

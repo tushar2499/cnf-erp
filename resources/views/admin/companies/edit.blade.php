@@ -110,6 +110,8 @@
 
     </div>
 </form>
+
+@include('shared.audit._info', ['record' => $company])
 @endsection
 
 @push('scripts')

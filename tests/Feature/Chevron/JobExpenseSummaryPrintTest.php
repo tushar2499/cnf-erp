@@ -82,6 +82,36 @@ class JobExpenseSummaryPrintTest extends TestCase
     }
 
     #[Test]
+    public function assessable_value_is_shown_as_stored_and_not_converted_again(): void
+    {
+        $job = $this->createJob('CF_IMCTG-2026-002497');
+        $job->update([
+            'currency_type'        => 'USD',
+            'currency_rate'        => 123.5533,
+            'invoice_value_1'      => 3500,
+            'assessable_value'     => 441128.52,
+            'assessable_value_bdt' => 54502884.37,
+        ]);
+
+        $html = $this->expenseSummary($job)->render();
+
+        $this->assertInfoRow('Assessable Value', '441,128.52', $html);
+        $this->assertInfoRow('Invoice Value', '3,500.00', $html);
+        $this->assertStringNotContainsString('54,502,884.37', $html);
+    }
+
+    #[Test]
+    public function information_box_shows_only_bill_of_lading_assessable_value_and_invoice_value(): void
+    {
+        $html = $this->expenseSummary($this->createJob('CF_IMCTG-2026-000050'))->render();
+
+        preg_match('#<div class="right">(.*?)</table>#s', $html, $box);
+        preg_match_all('#<td class="lbl">(.*?)</td>#', $box[1], $labels);
+
+        $this->assertSame(['B/L', 'Assessable Value', 'Invoice Value'], $labels[1]);
+    }
+
+    #[Test]
     public function summary_table_lists_type_quantity_and_amount_with_a_single_total(): void
     {
         $job = $this->createJob('CF_IMCTG-2026-000005');
@@ -209,6 +239,14 @@ class JobExpenseSummaryPrintTest extends TestCase
         $this->assertFalse($authorize(null));
     }
 
+    private function assertInfoRow(string $label, string $value, string $html): void
+    {
+        $this->assertMatchesRegularExpression(
+            '#<td class="lbl">'.preg_quote($label, '#').'</td><td class="num">'.preg_quote($value, '#').'</td>#u',
+            $html
+        );
+    }
+
     private function expenseSummary(ChevronJob $job)
     {
         $request = ExpenseSummaryJobRequest::create('/', 'GET');
@@ -228,7 +266,7 @@ class JobExpenseSummaryPrintTest extends TestCase
             'pack_quantity'        => 35,
             'pack_unit'            => 'PKGS',
             'hbi_hawb_no'          => 'SITGHBGQ602140',
-            'assessable_value_bdt' => 32689941.14,
+            'assessable_value'     => 32689941.14,
             'invoice_value_1'      => 80000,
         ]);
     }
@@ -295,6 +333,8 @@ class JobExpenseSummaryPrintTest extends TestCase
             $table->string('hbi_hawb_no')->nullable();
             $table->string('bl_no')->nullable();
             $table->decimal('assessable_value', 15, 2)->nullable();
+            $table->string('currency_type')->nullable();
+            $table->decimal('currency_rate', 15, 4)->nullable();
             $table->decimal('assessable_value_bdt', 15, 2)->nullable();
             $table->decimal('invoice_value_1', 15, 2)->nullable();
             $table->timestamps();

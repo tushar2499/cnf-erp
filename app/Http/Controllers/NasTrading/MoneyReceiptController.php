@@ -65,9 +65,10 @@ class MoneyReceiptController extends Controller
                 'reference_no'    => $request->reference_no,
                 'note'            => $request->note,
                 'created_by'      => auth()->id(),
+                'updated_by'      => auth()->id(),
             ]);
 
-            $bill->update(['status' => 'Paid']);
+            $bill->update(['status' => 'Paid', 'updated_by' => auth()->id()]);
 
             $this->activityLogService->log(
                 logName: ActivityLogNameEnum::NAS_TRADING_MONEY_RECEIPT,

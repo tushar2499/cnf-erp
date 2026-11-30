@@ -40,7 +40,7 @@ class CnfAgentController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        $cnfAgent = NasTradingCnfAgent::create($request->only('name', 'phone', 'address', 'status'));
+        $cnfAgent = NasTradingCnfAgent::create($request->only('name', 'phone', 'address', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_CNF_AGENT,
@@ -58,7 +58,7 @@ class CnfAgentController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         $original = $cnfAgent->getRawOriginal();
 
-        $cnfAgent->update($request->only('name', 'phone', 'address', 'status'));
+        $cnfAgent->update($request->only('name', 'phone', 'address', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_CNF_AGENT,

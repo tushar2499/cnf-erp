@@ -144,7 +144,8 @@
                                                         data-id="{{ $rule->id }}" data-source="{{ $rule->source_type }}" data-component="{{ $rule->component }}"
                                                         data-match="{{ $rule->match_key }}" data-active="{{ (int) $rule->is_active }}"
                                                         data-debit-id="{{ $headValue($rule->debitAccount, $rule->debit_head_type) }}" data-debit-text="{{ $headText($rule->debitAccount, $rule->debit_head_type) }}"
-                                                        data-credit-id="{{ $headValue($rule->creditAccount, $rule->credit_head_type) }}" data-credit-text="{{ $headText($rule->creditAccount, $rule->credit_head_type) }}">
+                                                        data-credit-id="{{ $headValue($rule->creditAccount, $rule->credit_head_type) }}" data-credit-text="{{ $headText($rule->creditAccount, $rule->credit_head_type) }}"
+                                                        data-audit-info="{{ json_encode($rule->auditInfo()) }}">
                                                         <i class="fa fa-edit"></i>
                                                     </button>
                                                 @endif

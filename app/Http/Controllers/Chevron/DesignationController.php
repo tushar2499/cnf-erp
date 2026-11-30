@@ -40,8 +40,10 @@ class DesignationController extends Controller
     {
         $request->validate(['name' => ['required', 'string', 'max:255']]);
         ChevronDesignation::create([
-            'name'      => $request->name,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         return response()->json(['message' => 'Designation created successfully.']);
@@ -51,8 +53,9 @@ class DesignationController extends Controller
     {
         $request->validate(['name' => ['required', 'string', 'max:255']]);
         $designation->update([
-            'name'      => $request->name,
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         return response()->json(['message' => 'Designation updated successfully.']);

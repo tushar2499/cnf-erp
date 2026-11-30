@@ -548,6 +548,8 @@
             </div>
         </div>
     </div>
+
+@include('shared.audit._info', ['record' => $customerBill])
 @endsection
 
 @push('scripts')

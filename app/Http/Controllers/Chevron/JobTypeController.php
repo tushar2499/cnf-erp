@@ -60,9 +60,11 @@ class JobTypeController extends Controller
     public function store(StoreJobTypeRequest $request)
     {
         $jobType = ChevronJobType::create([
-            'name'      => $request->name,
-            'code'      => strtoupper($request->code),
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'code'       => strtoupper($request->code),
+            'is_active'  => $request->boolean('is_active', true),
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -81,9 +83,10 @@ class JobTypeController extends Controller
         $original = $jobType->getRawOriginal();
 
         $jobType->update([
-            'name'      => $request->name,
-            'code'      => strtoupper($request->code),
-            'is_active' => $request->boolean('is_active', true),
+            'name'       => $request->name,
+            'code'       => strtoupper($request->code),
+            'is_active'  => $request->boolean('is_active', true),
+            'updated_by' => auth()->id(),
         ]);
 
         $this->activityLogService->log(

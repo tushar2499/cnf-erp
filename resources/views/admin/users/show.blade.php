@@ -492,6 +492,8 @@
     </div>
 
 </div>
+
+@include('shared.audit._info', ['record' => $user])
 @endsection
 
 @push('scripts')

@@ -162,6 +162,7 @@ class MappingController extends Controller
         $mapping = AccTransactionMapping::create($data + [
             'is_active'  => $request->boolean('is_active', true),
             'created_by' => $request->user()->id,
+            'updated_by' => $request->user()->id,
         ]);
 
         $this->logRule($mapping, AccountMappingActivityEnum::CREATE, ['attributes' => $this->ruleSnapshot($mapping)]);
@@ -175,7 +176,7 @@ class MappingController extends Controller
 
         $before = $this->ruleSnapshot($mapping);
 
-        $mapping->update($data + ['is_active' => $request->boolean('is_active', true)]);
+        $mapping->update($data + ['is_active' => $request->boolean('is_active', true), 'updated_by' => $request->user()->id]);
 
         $this->logRule($mapping, AccountMappingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->ruleSnapshot($mapping->fresh())));
 

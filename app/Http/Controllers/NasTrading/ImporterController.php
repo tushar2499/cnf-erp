@@ -40,7 +40,7 @@ class ImporterController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        $importer = NasTradingImporter::create($request->only('name', 'bin_no', 'address', 'status'));
+        $importer = NasTradingImporter::create($request->only('name', 'bin_no', 'address', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_IMPORTER,
@@ -58,7 +58,7 @@ class ImporterController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         $original = $importer->getRawOriginal();
 
-        $importer->update($request->only('name', 'bin_no', 'address', 'status'));
+        $importer->update($request->only('name', 'bin_no', 'address', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_IMPORTER,

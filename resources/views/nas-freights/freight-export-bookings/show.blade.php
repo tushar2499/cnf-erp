@@ -323,4 +323,6 @@
 @include('nas-freights.freight-export-bookings._expense', ['exportBooking' => $exportBooking])
 
 @include('nas-freights.freight-export-bookings._transport', ['exportBooking' => $exportBooking])
+
+@include('shared.audit._info', ['record' => $exportBooking])
 @endsection

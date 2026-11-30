@@ -278,6 +278,8 @@
     </div>
 </div>
 {{-- ======== END SCREEN LAYOUT ======== --}}
+
+@include('shared.audit._info', ['record' => $lcBillStatement])
 @endsection
 
 @push('scripts')

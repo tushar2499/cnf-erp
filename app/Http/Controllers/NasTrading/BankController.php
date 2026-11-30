@@ -40,7 +40,7 @@ class BankController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        $bank = NasTradingBank::create($request->only('name', 'branch', 'swift_code', 'account_no', 'status'));
+        $bank = NasTradingBank::create($request->only('name', 'branch', 'swift_code', 'account_no', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_BANK,
@@ -58,7 +58,7 @@ class BankController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         $original = $bank->getRawOriginal();
 
-        $bank->update($request->only('name', 'branch', 'swift_code', 'account_no', 'status'));
+        $bank->update($request->only('name', 'branch', 'swift_code', 'account_no', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_BANK,

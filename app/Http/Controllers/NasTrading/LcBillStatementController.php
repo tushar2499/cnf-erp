@@ -68,6 +68,7 @@ class LcBillStatementController extends Controller
                 'note'        => $request->note,
                 'enclosed'    => $request->enclosed,
                 'created_by'  => auth()->id(),
+                'updated_by'  => auth()->id(),
             ]);
 
             foreach ($request->lc_ids as $index => $lcId) {
@@ -127,7 +128,10 @@ class LcBillStatementController extends Controller
                 'bill_date'   => $request->bill_date,
                 'note'        => $request->note,
                 'enclosed'    => $request->enclosed,
+                'updated_by'  => auth()->id(),
             ]);
+            // Rows or lists may be all that changed: the shown "last updated" date must still move.
+            $lcBillStatement->touch();
 
             $lcBillStatement->items()->delete();
 
@@ -150,7 +154,7 @@ class LcBillStatementController extends Controller
     {
         $original = $lcBillStatement->getRawOriginal();
 
-        $lcBillStatement->update(['status' => 'Confirmed']);
+        $lcBillStatement->update(['status' => 'Confirmed', 'updated_by' => auth()->id()]);
 
         $this->logActivity($lcBillStatement, LcBillStatementActivityEnum::CONFIRM, $this->activityLogService->changes($lcBillStatement, $original));
 

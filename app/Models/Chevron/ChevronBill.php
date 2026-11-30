@@ -3,6 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\DB;
 
 class ChevronBill extends Model
 {
+    use HasAuditUsers;
+
     /** Billing money that is not earned yet, so it has no revenue voucher. */
     public const TYPE_ADVANCE = 'Advance';
 

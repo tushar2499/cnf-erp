@@ -3,6 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
+use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 class ChevronJobExpense extends Model
 {
+    use HasAuditUsers;
+
     public const STATUS_DRAFT = 'Draft';
 
     public const STATUS_APPROVED = 'Approved';

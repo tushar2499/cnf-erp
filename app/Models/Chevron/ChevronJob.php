@@ -2,11 +2,14 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class ChevronJob extends Model
 {
+    use HasAuditUsers;
+
     protected $fillable = [
         'job_no', 'branch_id', 'service_id', 'job_type_id', 'port_id', 'country_of_origin', 'job_date',
         'customer_id', 'party_name', 'party_address',
@@ -177,11 +180,13 @@ class ChevronJob extends Model
 
         $seq = $parent->nextPartialSeq();
 
-        $partial = $parent->replicate(['job_no', 'parent_job_id', 'partial_seq']);
+        $partial = $parent->replicate(['job_no', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by']);
         $partial->forceFill([
             'job_no'        => $parent->partialJobNo($seq),
             'parent_job_id' => $parent->id,
             'partial_seq'   => $seq,
+            'created_by'    => auth()->id(),
+            'updated_by'    => auth()->id(),
         ]);
         $partial->save();
 

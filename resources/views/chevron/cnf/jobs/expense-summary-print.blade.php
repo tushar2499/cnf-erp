@@ -4,7 +4,7 @@
         $packQty ? trim($packQty.' '.($job->pack_unit ?? '')) : null,
         $job->no_of_container ? $job->no_of_container.' Container(s)' : null,
     ])->filter()->implode(' - ');
-    $assessable = $job->assessable_value_bdt ?: $job->assessable_value;
+    $assessable = $job->assessable_value;
     $blNo = $job->hbi_hawb_no ?: $job->bl_no;
 @endphp
 <!DOCTYPE html>

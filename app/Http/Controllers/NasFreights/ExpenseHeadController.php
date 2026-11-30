@@ -71,7 +71,7 @@ class ExpenseHeadController extends Controller
 
     public function store(StoreExpenseHeadRequest $request)
     {
-        $expenseHead = NasFreightsExpenseHead::create($request->only('name', 'type', 'expense_category_id', 'amount', 'status'));
+        $expenseHead = NasFreightsExpenseHead::create($request->only('name', 'type', 'expense_category_id', 'amount', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPENSE_HEAD,
@@ -88,7 +88,7 @@ class ExpenseHeadController extends Controller
     {
         $original = $expenseHead->getRawOriginal();
 
-        $expenseHead->update($request->only('name', 'type', 'expense_category_id', 'amount', 'status'));
+        $expenseHead->update($request->only('name', 'type', 'expense_category_id', 'amount', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_FREIGHTS_EXPENSE_HEAD,

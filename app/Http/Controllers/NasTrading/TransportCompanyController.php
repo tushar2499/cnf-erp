@@ -40,7 +40,7 @@ class TransportCompanyController extends Controller
     public function store(Request $request)
     {
         $request->validate(['name' => 'required|string|max:255']);
-        $transportCompany = NasTradingTransportCompany::create($request->only('name', 'phone', 'address', 'status'));
+        $transportCompany = NasTradingTransportCompany::create($request->only('name', 'phone', 'address', 'status') + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_TRANSPORT_COMPANY,
@@ -58,7 +58,7 @@ class TransportCompanyController extends Controller
         $request->validate(['name' => 'required|string|max:255']);
         $original = $transportCompany->getRawOriginal();
 
-        $transportCompany->update($request->only('name', 'phone', 'address', 'status'));
+        $transportCompany->update($request->only('name', 'phone', 'address', 'status') + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::NAS_TRADING_TRANSPORT_COMPANY,

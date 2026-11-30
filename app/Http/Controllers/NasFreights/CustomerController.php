@@ -99,6 +99,8 @@ class CustomerController extends Controller
                 'security_deposit'       => $request->security_deposit ?? 0,
                 'maturity_days'          => $request->maturity_days ?? 0,
                 'prefix'                 => $request->prefix,
+                'created_by'             => auth()->id(),
+                'updated_by'             => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -150,6 +152,7 @@ class CustomerController extends Controller
             'security_deposit'       => $request->security_deposit ?? 0,
             'maturity_days'          => $request->maturity_days ?? 0,
             'prefix'                 => $request->prefix,
+            'updated_by'             => auth()->id(),
         ]);
 
         $this->activityLogService->log(

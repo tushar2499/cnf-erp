@@ -230,6 +230,10 @@
     </div>
 </form>
 
+
+@if ($user)
+    @include('shared.audit._info', ['record' => $user])
+@endif
 @endsection
 
 @push('scripts')

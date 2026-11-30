@@ -492,6 +492,8 @@
         · Last updated {{ $bill->updated_at->format('d-M-Y h:i A') }}
     @endif
 </p>
+
+@include('shared.audit._info', ['record' => $bill])
 @endsection
 
 @if ($canPostVoucher)

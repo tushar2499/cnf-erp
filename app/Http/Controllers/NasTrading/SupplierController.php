@@ -50,6 +50,8 @@ class SupplierController extends Controller
                 'email'          => $request->email,
                 'currency'       => $request->currency ?? 'USD',
                 'status'         => $request->status ?? 'Active',
+                'created_by'     => auth()->id(),
+                'updated_by'     => auth()->id(),
             ]);
 
             $this->activityLogService->log(
@@ -77,6 +79,7 @@ class SupplierController extends Controller
             'email'          => $request->email,
             'currency'       => $request->currency ?? 'USD',
             'status'         => $request->status ?? 'Active',
+            'updated_by'     => auth()->id(),
         ]);
 
         $this->activityLogService->log(

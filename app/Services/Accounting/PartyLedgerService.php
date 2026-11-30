@@ -121,10 +121,15 @@ class PartyLedgerService
             $before = $this->heads($company, $partyType);
 
             foreach ($plans as $role => $values) {
-                AccPartyControlHead::updateOrCreate(
-                    ['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role],
-                    $values + ['is_active' => true, 'created_by' => $userId],
-                );
+                $head = AccPartyControlHead::firstOrNew(['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role]);
+                $head->fill($values + ['is_active' => true]);
+                if (! $head->exists) {
+                    $head->created_by = $userId;
+                }
+                if (! $head->exists || $head->isDirty()) {
+                    $head->updated_by = $userId;
+                }
+                $head->save();
             }
 
             return $this->moveLedgers($company, $partyType, $before);
@@ -230,6 +235,8 @@ class PartyLedgerService
                 'is_cash_bank' => $locked->party_type === AccPartyControlHead::TYPE_FUND,
                 'party_type'   => AccPartyControlHead::isFundType($locked->party_type) || $isBranch || $isJobCost ? null : $locked->party_type,
                 'is_active'    => true,
+                'created_by'   => auth()->id(),
+                'updated_by'   => auth()->id(),
             ]);
 
             AccPartyLedger::create([
@@ -238,6 +245,8 @@ class PartyLedgerService
                 'party_id'   => $partyId,
                 'role'       => $locked->role,
                 'account_id' => $account->id,
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]);
 
             $locked->update(['next_serial' => $nextSerial]);
@@ -250,7 +259,7 @@ class PartyLedgerService
     {
         foreach ($this->links($company, $partyType, $partyId) as $link) {
             $prefix = $partyType === AccPartyControlHead::TYPE_BRANCH ? AccPartyControlHead::BRANCH_ROLES[$link->role]['label'] : null;
-            $link->account->update(['name' => $this->ledgerName($partyName, $partyId, $prefix)]);
+            $link->account->saveWithAudit(['name' => $this->ledgerName($partyName, $partyId, $prefix)]);
         }
     }
 
@@ -264,7 +273,7 @@ class PartyLedgerService
                 $account = $link->account;
 
                 if ($this->ledgerInUse($account->id)) {
-                    $account->update(['is_active' => false]);
+                    $account->saveWithAudit(['is_active' => false]);
 
                     return;
                 }
@@ -438,6 +447,7 @@ class PartyLedgerService
             'is_group'   => true,
             'is_active'  => true,
             'created_by' => $userId,
+            'updated_by' => $userId,
         ]);
     }
 
@@ -474,7 +484,7 @@ class PartyLedgerService
 
             foreach ($moving as $account) {
                 [$code, $nextSerial] = $this->nextCode($head, $head->next_serial);
-                $account->update(['parent_id' => $groupId, 'code' => $code, 'type' => $head->group->type, 'nature' => $head->group->nature]);
+                $account->saveWithAudit(['parent_id' => $groupId, 'code' => $code, 'type' => $head->group->type, 'nature' => $head->group->nature]);
                 $head->update(['next_serial' => $nextSerial]);
             }
 
@@ -506,7 +516,7 @@ class PartyLedgerService
             foreach (['debit', 'credit'] as $side) {
                 AccTransactionMapping::where("{$side}_account_id", $oldGroupId)
                     ->where("{$side}_head_type", $partyType)
-                    ->update(["{$side}_account_id" => $newGroupId]);
+                    ->update(["{$side}_account_id" => $newGroupId, 'updated_by' => auth()->id()]);
             }
         }
     }
@@ -602,7 +612,10 @@ class PartyLedgerService
             return null;
         }
 
-        return AccPartyControlHead::create($scope + ['role' => $role, 'group_account_id' => $group->id, 'next_serial' => 1, 'is_active' => true]);
+        return AccPartyControlHead::create($scope + [
+            'role'       => $role, 'group_account_id' => $group->id, 'next_serial' => 1, 'is_active' => true,
+            'created_by' => auth()->id(), 'updated_by' => auth()->id(),
+        ]);
     }
 
     /**
@@ -762,8 +775,10 @@ class PartyLedgerService
                 'party_id'   => $fund->id,
                 'role'       => $head->role,
                 'account_id' => $ledger->id,
+                'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]);
-            $ledger->update(['is_cash_bank' => true]);
+            $ledger->saveWithAudit(['is_cash_bank' => true]);
 
             return $ledger;
         });
@@ -779,7 +794,7 @@ class PartyLedgerService
             $link->delete();
 
             if ($this->ledgerInUse($account->id)) {
-                $account->update(['is_active' => false]);
+                $account->saveWithAudit(['is_active' => false]);
 
                 return;
             }

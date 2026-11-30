@@ -2,11 +2,14 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class ChevronItem extends Model
 {
+    use HasAuditUsers;
+
     protected $fillable = [
         'item_code', 'item_name', 'supplier', 'purchase_unit',
         'description', 'remarks', 'status', 'item_price',

@@ -112,6 +112,8 @@ class JobExpenseController extends Controller
                 'bl_no'             => $request->bl_no,
                 'date'              => $request->date,
                 'remarks'           => $request->remarks,
+                'created_by'        => auth()->id(),
+                'updated_by'        => auth()->id(),
             ] + $this->totals($rows));
 
             $this->saveRows($expense, $rows);
@@ -206,6 +208,7 @@ class JobExpenseController extends Controller
                 'bl_no'             => $request->bl_no,
                 'date'              => $request->date,
                 'remarks'           => $request->remarks,
+                'updated_by'        => auth()->id(),
             ] + $this->totals($rows));
 
             $expense->items()->delete();
@@ -278,7 +281,7 @@ class JobExpenseController extends Controller
             $before = $this->activitySnapshot($expense);
 
             $items->each(fn (ChevronJobExpenseItem $item) => $item->update(['approved_amount' => $amounts[$item->id]]));
-            $expense->update($this->totals($items->toArray()));
+            $expense->update($this->totals($items->toArray()) + ['updated_by' => auth()->id()]);
 
             $this->logActivity($expense, JobExpenseActivityEnum::APPROVE, $this->activityLogService->difference($before, $this->activitySnapshot($expense)));
         });
