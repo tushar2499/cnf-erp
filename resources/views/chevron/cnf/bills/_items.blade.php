@@ -7,6 +7,11 @@
         </button>
     </div>
     <div class="section-body p-0">
+        {{-- Above the table, so it stays in view with the Add Row button --}}
+        <div class="rows-error {{ $errors->has('rows') ? '' : 'd-none' }}" id="rowsError" role="alert">
+            <i class="fa fa-exclamation-circle me-1" aria-hidden="true"></i>
+            <span id="rowsErrorText">{{ $errors->first('rows') ?: 'Add at least one bill item before saving.' }}</span>
+        </div>
         <div class="table-responsive">
             <table class="table table-bordered mb-0" id="rowsTable">
                 <thead>
@@ -22,6 +27,7 @@
                 <tbody id="rowsBody"></tbody>
             </table>
         </div>
+        <div class="rows-empty d-none" id="rowsEmpty">No bill items. Use Add Row, or add from Job Expenses.</div>
     </div>
 </div>
 

@@ -4,6 +4,8 @@
 @endphp
 
 @push('scripts')
+    {{-- The Voucher buttons of the job expenses --}}
+    @include('shared.accounting.view-voucher-script')
     <script>
         var allHeads = @json($expenseHeadsJson);
         var allExpenseHeads = @json($allExpenseHeadsJson);
@@ -16,6 +18,7 @@
         var advanceState = emptyAdvance('idle');
         var advancePanelState = null;
         var expenseSeq = 0;
+        var receiptableRows = []; // approved job expense rows with a head and a receiptable amount
 
         function emptyAdvance(status) {
             return {
@@ -107,6 +110,9 @@
             $('#expenseList').addClass('d-none').empty();
             $('#expenseTotals').addClass('d-none');
             $('#expenseCount').text('');
+            receiptableRows = [];
+            $('#expenseToolbar').addClass('d-none');
+            showExpenseAddMessage('');
         }
 
         function loadJobExpenses(jobId) {
@@ -135,6 +141,7 @@
                 });
         }
 
+        // Each expense number opens its view page. A posted expense also shows its voucher in a popup.
         function expenseRefs(group) {
             var $refs = $('<span class="expense-refs">').append('(');
 
@@ -149,17 +156,35 @@
                         href: ref.url,
                         target: '_blank',
                         rel: 'noopener',
-                        title: 'Open job expense ' + ref.expense_no + ' in a new tab',
+                        title: 'View job expense ' + ref.expense_no + ' in a new tab',
                         text: ref.expense_no
-                    }) :
+                    }).prepend($('<i class="fa fa-eye me-1" aria-hidden="true">')) :
                     $('<span>', {
                         'class': 'expense-ref',
                         text: ref.expense_no
                     })
                 );
+
+                if (ref.branch) {
+                    $refs.append($('<span class="expense-ref-branch">').text(' · ' + ref.branch));
+                }
+
+                if (ref.voucher_url) {
+                    $refs.append(' ', $('<button>', {
+                        'type': 'button',
+                        'class': 'btn btn-outline-success expense-voucher-btn btn-view-voucher',
+                        'data-url': ref.voucher_url,
+                        'title': 'View voucher ' + ref.voucher_no,
+                        'aria-label': 'View voucher ' + ref.voucher_no + ' of ' + ref.expense_no
+                    }).append($('<i class="fa fa-book me-1" aria-hidden="true">'), 'Voucher'));
+                }
             });
 
             return $refs.append(')');
+        }
+
+        function expenseNoteText(notes) {
+            return joined(notes, ' · ').slice(0, 255);
         }
 
         function expenseAddButton(group) {
@@ -171,7 +196,7 @@
                 'data-category-id': group.expense_category_id || '',
                 'data-head-id': group.expense_head_id || '',
                 'data-amount': group.amount,
-                'data-note': joined(group.notes, ' · ').slice(0, 255),
+                'data-note': expenseNoteText(group.notes),
                 'data-add-label': label,
                 'title': label,
                 'aria-label': label
@@ -189,7 +214,11 @@
             var $head = $('<span class="expense-head">').text(group.head);
 
             if (group.receiptable) {
-                $head.append(' ', $('<span class="expense-tag">').text('Receipt'));
+                // A partly receiptable row says how much of it is
+                var isPartly = group.amount - group.receiptable_amount > 0.004;
+
+                $head.append(' ', $('<span class="expense-tag">').text(isPartly ?
+                    'Receipt ' + money(group.receiptable_amount) : 'Receipt'));
             }
             if (!group.is_approved) {
                 $head.append(' ', $('<span class="expense-tag is-unapproved">').text(group.status));
@@ -227,6 +256,11 @@
                 category.rows.forEach(function(row) {
                     $group.append(expenseEntry(row));
                     rowCount++;
+
+                    // A row without a head is left out: it could not be told apart from one already added
+                    if (row.is_approved && row.receiptable_amount > 0 && row.expense_head_id) {
+                        receiptableRows.push(row);
+                    }
                 });
 
                 $('#expenseList').append($group);
@@ -237,6 +271,11 @@
             $('#expenseTotal').text(money(data.total_approved));
             $('#expenseUnapproved').text(money(data.total_unapproved));
             $('#expenseUnapprovedLine').toggleClass('d-none', !(data.total_unapproved > 0));
+            $('#expenseOtherBranch').text(money(data.total_other_branch));
+            $('#expenseOtherBranchLine').toggleClass('d-none', !(data.total_other_branch > 0));
+            $('#expenseReceiptableTotal').text(money(receiptableRows.reduce(function(sum, row) {
+                return sum + row.receiptable_amount;
+            }, 0)));
             refreshExpenseAddButtons();
         }
 
@@ -468,13 +507,7 @@
                     return;
                 }
 
-                var $rows = $('#rowsBody tr');
-
-                if ($rows.length === 1 && isBlankBillRow($rows.first())) {
-                    $rows.first().remove();
-                }
-
-                addRow({
+                var $row = addExpenseToBill({
                     expense_category_id: $button.attr('data-category-id') || '',
                     expense_head_id: headId,
                     amount: $button.attr('data-amount'),
@@ -483,17 +516,17 @@
                 showExpenseAddMessage('');
                 refreshExpenseAddButtons();
                 recalcAll();
-                $('#rowsBody tr:last .row-amount').trigger('focus');
+                $row.find('.row-amount').trigger('focus');
             });
 
-            // Load existing rows or start with 1 blank
-            if (existingRows.length > 0) {
-                existingRows.forEach(function(r) {
-                    addRow(r);
-                });
-            } else {
-                addRow();
-            }
+            $('#addReceiptable').on('click', addAllReceiptable);
+
+            // A new bill starts without a row
+            existingRows.forEach(function(r) {
+                addRow(r);
+            });
+            refreshItemsState();
+            $(document).on('input change', '#rowsBody :input', refreshItemsState);
 
             // Add row button
             $('#addRow').on('click', function() {
@@ -501,13 +534,18 @@
                 refreshExpenseAddButtons();
             });
 
-            // Remove row
+            // Remove row, the last one too
             $(document).on('click', '.remove-row', function() {
-                if ($('#rowsBody tr').length <= 1) return;
-                $(this).closest('tr').remove();
+                var $row = $(this).closest('tr');
+                var $neighbour = $row.next('tr').length ? $row.next('tr') : $row.prev('tr');
+
+                $row.remove();
                 reindex();
+                showExpenseAddMessage('');
                 refreshExpenseAddButtons();
                 recalcAll();
+                // The clicked button is gone, so the focus moves to the next row, or to Add Row
+                ($neighbour.length ? $neighbour.find('.remove-row') : $('#addRow')).trigger('focus');
             });
 
             // Amount typed → recalc; it is no longer a head's default
@@ -552,7 +590,12 @@
                 }
             });
             $('#billForm').on('submit', function(e) {
-                if (!validateAdvance()) {
+                if (!hasBillItem()) {
+                    e.preventDefault();
+                    $('#rowsError').removeClass('d-none');
+                    $('#rowsErrorText').text('Add at least one bill item before saving.');
+                    $('#addRow').trigger('focus');
+                } else if (!validateAdvance()) {
                     e.preventDefault();
                     $('#advanceAmount').trigger('focus');
                 }
@@ -565,7 +608,7 @@
 
             // Head select → fill default amount
             $(document).on('change', '.head-select', function() {
-                applyHeadAmount($(this));
+                applyHeadAmount($(this).closest('tr'));
                 refreshExpenseAddButtons();
             });
 
@@ -581,6 +624,22 @@
                 !$row.find('.head-select').val() &&
                 (parseFloat($row.find('.row-amount').val()) || 0) === 0 &&
                 !String($row.find('.row-note').val() || '').trim();
+        }
+
+        // Saving needs one row that is not blank, the same rule as the server
+        function hasBillItem() {
+            return $('#rowsBody tr').toArray().some(function(row) {
+                return !isBlankBillRow($(row));
+            });
+        }
+
+        // An empty table says how to add a row, and the save error goes once there is an item
+        function refreshItemsState() {
+            $('#rowsEmpty').toggleClass('d-none', $('#rowsBody tr').length > 0);
+
+            if (hasBillItem()) {
+                $('#rowsError').addClass('d-none');
+            }
         }
 
         function findById(items, id) {
@@ -639,6 +698,64 @@
 
                 $button.prop('disabled', duplicate).attr('title', text).attr('aria-label', text);
             });
+
+            refreshReceiptableToolbar();
+        }
+
+        // Receiptable rows whose head is not in the bill items yet
+        function pendingReceiptableRows() {
+            return receiptableRows.filter(function(row) {
+                return !findBillRowByHead(row.expense_head_id);
+            });
+        }
+
+        function refreshReceiptableToolbar() {
+            var pending = pendingReceiptableRows().length;
+
+            $('#expenseToolbar').toggleClass('d-none', receiptableRows.length === 0);
+            $('#addReceiptable').prop('disabled', pending === 0);
+            $('#addReceiptableLabel').text(pending ? 'Add all receiptable (' + pending + ')' : 'All receiptable added');
+        }
+
+        // Puts a job expense on a new bill row. A lone blank row is used up, not left empty above it.
+        function addExpenseToBill(data) {
+            var $rows = $('#rowsBody tr');
+
+            if ($rows.length === 1 && isBlankBillRow($rows.first())) {
+                $rows.first().remove();
+            }
+
+            addRow(data);
+
+            return $('#rowsBody tr:last');
+        }
+
+        // Adds the receiptable part of every pending row. A head already in the bill keeps its typed amount.
+        function addAllReceiptable() {
+            var pending = pendingReceiptableRows();
+            var skipped = receiptableRows.length - pending.length;
+
+            if (!pending.length) return;
+
+            var $added = pending.map(function(row) {
+                return addExpenseToBill({
+                    expense_category_id: row.expense_category_id || '',
+                    expense_head_id: row.expense_head_id,
+                    amount: row.receiptable_amount,
+                    note: expenseNoteText(row.receiptable_notes) || null
+                });
+            });
+            var message = 'Added ' + pending.length + ' receiptable ' + (pending.length === 1 ? 'item' : 'items') + '.';
+
+            if (skipped) {
+                message += ' ' + skipped + ' skipped, already in bill items.';
+            }
+
+            showExpenseAddMessage(message);
+            refreshExpenseAddButtons();
+            recalcAll();
+            // The clicked button is disabled now, so the focus moves to the first new amount
+            $added[0].find('.row-amount').trigger('focus');
         }
 
         function addRow(data) {
@@ -673,6 +790,8 @@
                     $(this).attr('name', $(this).attr('name').replace(/rows\[\d+\]/, 'rows[' + i + ']'));
                 });
             });
+            // Every added or removed row passes through here
+            refreshItemsState();
         }
 
         function filterHeads($row) {

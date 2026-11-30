@@ -62,6 +62,21 @@
             vertical-align: middle;
         }
 
+        .rows-empty {
+            padding: .75rem;
+            color: #495057;
+            font-size: .72rem;
+            text-align: center;
+        }
+
+        .rows-error {
+            padding: .35rem .75rem;
+            background: #fff1f0;
+            color: #b42318;
+            font-size: .72rem;
+            font-weight: 600;
+        }
+
         /* ── Job information ── */
         .job-info-note,
         .expense-note {
@@ -181,6 +196,39 @@
             padding: .1rem .35rem;
         }
 
+        .expense-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: .35rem .5rem;
+            padding: .4rem .75rem;
+            border-bottom: 1px solid #b2d8c8;
+            font-size: .72rem;
+        }
+
+        .expense-toolbar strong {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .expense-toolbar .btn {
+            margin-left: auto;
+            font-size: .72rem;
+            font-weight: 600;
+        }
+
+        .expense-ref-branch {
+            color: #374151;
+            font-weight: 600;
+        }
+
+        .expense-voucher-btn {
+            min-height: 24px;
+            padding: 0 .35rem;
+            font-size: .64rem;
+            font-weight: 600;
+        }
+
         .expense-refs {
             color: #6b7280;
             font-size: .66rem;
@@ -191,6 +239,7 @@
             color: #0a4f3c;
             font-weight: 700;
             text-decoration: none;
+            white-space: nowrap;
         }
 
         .expense-ref:hover,
@@ -256,6 +305,15 @@
             margin: 0;
             font-weight: 700;
             font-variant-numeric: tabular-nums;
+        }
+
+        .expense-total-line small {
+            font-weight: 400;
+        }
+
+        .expense-total-line.is-other-branch {
+            background: #fff;
+            font-size: .72rem;
         }
 
         .expense-total-line.is-unapproved {
@@ -627,6 +685,8 @@
             }
 
             .advance-actions .btn,
+            .expense-toolbar .btn,
+            .expense-voucher-btn,
             .expense-add-btn {
                 min-height: 44px;
             }

@@ -282,32 +282,37 @@ class BillController extends Controller
     }
 
     /**
-     * The selected job's expenses for the bill form, grouped by expense category, then head.
+     * The selected job's expenses of every branch for the bill form, grouped by expense category, then head.
      * Categories and heads follow first expense order. Repeated heads are merged and carry the expense numbers
-     * they came from. Only approved expenses count towards the total, the same as the job cost posted with the bill.
+     * they came from. Only approved expenses count towards the total. The bill voucher posts only the cost of the
+     * bill's branch, so the approved amount of other branches is also given on its own.
      */
     public function jobExpenses(IndexBillRequest $request): JsonResponse
     {
         $expenses = $request->filled('job_id')
         ? ChevronJobExpense::with([
             'employee:id,name',
+            'branch:id,name',
+            'postedVouchers:id,source_id,source_type,voucher_no',
             'items' => fn ($query) => $query->orderBy('id'),
             'items.expenseHead:id,name,expense_category_id',
             'items.expenseHead.expenseCategory:id,name',
         ])
-            ->where('branch_id', session('active_branch_id'))
             ->where('job_id', $request->integer('job_id'))
             ->orderBy('date')
             ->orderBy('id')
             ->get()
         : collect();
         $canOpen = (bool) $request->user()?->hasPermission('cnf.job-expense.list');
-        $entries = $expenses->map(fn (ChevronJobExpense $expense) => $this->jobExpenseEntry($expense, $canOpen));
+        $branchId = (int) session('active_branch_id');
+        $entries = $expenses->map(fn (ChevronJobExpense $expense) => $this->jobExpenseEntry($expense, $canOpen, $branchId));
+        $approved = $entries->where('is_approved', true);
 
         return response()->json([
-            'expenses'         => $this->groupJobExpensesByCategory($entries),
-            'total_approved'   => round((float) $entries->where('is_approved', true)->sum('total'), 2),
-            'total_unapproved' => round((float) $entries->where('is_approved', false)->sum('total'), 2),
+            'expenses'           => $this->groupJobExpensesByCategory($entries),
+            'total_approved'     => round((float) $approved->sum('total'), 2),
+            'total_unapproved'   => round((float) $entries->where('is_approved', false)->sum('total'), 2),
+            'total_other_branch' => round((float) $approved->where('is_other_branch', true)->sum('total'), 2),
         ]);
     }
 
@@ -365,11 +370,15 @@ class BillController extends Controller
     /**
      * One job expense with its lines. An approved expense shows approved amounts; any other shows what was claimed.
      *
-     * @return array{expense_no: string, date: ?string, employee: ?string, status: string, is_approved: bool, url: ?string, total: float, items: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, expense_category: string, amount: float, receiptable: bool, note: ?string}>}
+     * The links open the expense and its posted voucher, view only for another branch.
+     *
+     * @return array{expense_no: string, date: ?string, employee: ?string, branch: string, is_other_branch: bool, status: string, is_approved: bool, url: ?string, voucher_no: ?string, voucher_url: ?string, total: float, items: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, expense_category: string, amount: float, receiptable: bool, note: ?string}>}
      */
-    private function jobExpenseEntry(ChevronJobExpense $expense, bool $canOpen): array
+    private function jobExpenseEntry(ChevronJobExpense $expense, bool $canOpen, int $branchId): array
     {
         $isApproved = $expense->status === ChevronJobExpense::STATUS_APPROVED;
+        $isOtherBranch = (int) $expense->branch_id !== $branchId;
+        $voucher = $expense->wipVoucher();
         $amountColumn = $isApproved ? 'approved_amount' : 'expense_amount';
         $items = $expense->items->map(fn (ChevronJobExpenseItem $item) => [
             'head'                => $item->expenseHead?->name ?? '—',
@@ -382,23 +391,29 @@ class BillController extends Controller
         ]);
 
         return [
-            'expense_no'  => (string) $expense->expense_no,
-            'date'        => $expense->date?->format('d M Y'),
-            'employee'    => $expense->employee?->name,
-            'status'      => (string) $expense->status,
-            'is_approved' => $isApproved,
-            'url'         => $canOpen ? route('chevron.cnf.job-expenses.show', $expense->id) : null,
-            'total'       => round((float) $items->sum('amount'), 2),
-            'items'       => $items->values()->all(),
+            'expense_no'      => (string) $expense->expense_no,
+            'date'            => $expense->date?->format('d M Y'),
+            'employee'        => $expense->employee?->name,
+            'branch'          => $expense->branch?->name ?? 'Branch '.$expense->branch_id,
+            'is_other_branch' => $isOtherBranch,
+            'status'          => (string) $expense->status,
+            'is_approved'     => $isApproved,
+            'url'             => $canOpen ? route('chevron.cnf.job-expenses.show', $expense->id) : null,
+            'voucher_no'      => $voucher?->voucher_no,
+            'voucher_url'     => $canOpen && $voucher ? route('chevron.cnf.job-expenses.voucher.view', $expense->id) : null,
+            'total'           => round((float) $items->sum('amount'), 2),
+            'items'           => $items->values()->all(),
         ];
     }
 
     /**
      * Merge job expense items into categories, then rows keyed by head and approval state.
-     * Categories and rows keep first expense order, and every row keeps its expense numbers.
+     * Categories and rows keep first expense order, and every row keeps its expense numbers. A row can mix
+     * receiptable and other lines, so the receiptable amount and notes are also given on their own. An expense
+     * number carries its branch name only when it belongs to another branch.
      *
      * @param  Collection<int, array<string, mixed>>  $entries
-     * @return list<array{category: string, category_id: ?int, rows: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, is_approved: bool, status: string, amount: float, receiptable: bool, notes: list<string>, expenses: list<array{expense_no: string, url: ?string}>}>}>
+     * @return list<array{category: string, category_id: ?int, rows: list<array{head: string, expense_head_id: ?int, expense_category_id: ?int, is_approved: bool, status: string, amount: float, receiptable: bool, receiptable_amount: float, notes: list<string>, receiptable_notes: list<string>, expenses: list<array{expense_no: string, url: ?string, branch: ?string, voucher_no: ?string, voucher_url: ?string}>}>}>
      */
     private function groupJobExpensesByCategory(Collection $entries): array
     {
@@ -415,14 +430,19 @@ class BillController extends Controller
             'receiptable'         => (bool) $item['receiptable'],
             'note'                => $item['note'],
             'expense'             => [
-                'expense_no' => (string) $entry['expense_no'],
-                'url'        => $entry['url'],
+                'expense_no'  => (string) $entry['expense_no'],
+                'url'         => $entry['url'],
+                'branch'      => $entry['is_other_branch'] ? $entry['branch'] : null,
+                'voucher_no'  => $entry['voucher_no'],
+                'voucher_url' => $entry['voucher_url'],
             ],
         ]));
+        $distinctNotes = fn (Collection $lines): array => $lines->pluck('note')->filter(fn ($note) => filled($note))->unique()->values()->all();
 
         $headGroups = $rows->groupBy(fn (array $row) => json_encode([$row['category_key'], $row['head_key'], $row['is_approved']]))
-            ->map(function (Collection $group) {
+            ->map(function (Collection $group) use ($distinctNotes) {
                 $first = $group->first();
+                $receiptableLines = $group->where('receiptable', true);
 
                 return [
                     'category_key'        => $first['category_key'],
@@ -433,8 +453,10 @@ class BillController extends Controller
                     'is_approved'         => $first['is_approved'],
                     'status'              => $group->pluck('status')->unique()->implode(' / '),
                     'amount'              => round((float) $group->sum('amount'), 2),
-                    'receiptable'         => $group->contains('receiptable', true),
-                    'notes'               => $group->pluck('note')->filter(fn ($note) => filled($note))->unique()->values()->all(),
+                    'receiptable'         => $receiptableLines->isNotEmpty(),
+                    'receiptable_amount'  => round((float) $receiptableLines->sum('amount'), 2),
+                    'notes'               => $distinctNotes($group),
+                    'receiptable_notes'   => $distinctNotes($receiptableLines),
                     'expenses'            => $group->pluck('expense')->unique('expense_no')->values()->all(),
                 ];
             })

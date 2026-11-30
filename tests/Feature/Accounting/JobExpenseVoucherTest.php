@@ -277,6 +277,39 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertSame(0, AccVoucher::count());
     }
 
+    public function test_a_bill_user_can_view_another_branchs_expense_but_not_change_it(): void
+    {
+        $expense = $this->expense([[100, 100, 'Yes']], ['branch_id' => $this->port->id]);
+        $permissions = [...self::PERMISSIONS, 'cnf.bill.list'];
+        $show = route('chevron.cnf.job-expenses.show', $expense->id);
+        $voucherView = route('chevron.cnf.job-expenses.voucher.view', $expense->id);
+        $edit = route('chevron.cnf.job-expenses.edit', $expense->id);
+
+        $this->asChevron($permissions)->get($show)->assertOk()
+            ->assertSee('View only: this expense belongs to the '.$this->port->name.' branch.')
+            ->assertDontSee('btn-post-voucher', false)
+            ->assertDontSee($edit, false);
+
+        $this->asChevron($permissions)->get($edit)->assertNotFound();
+        $this->asChevron($permissions)->put(route('chevron.cnf.job-expenses.update', $expense->id), $this->payload(999))->assertNotFound();
+        $this->asChevron($permissions)->deleteJson(route('chevron.cnf.job-expenses.destroy', $expense->id))->assertNotFound();
+        $this->previewVoucher($expense, $permissions)->assertNotFound();
+        $this->postVoucher($expense, $permissions)->assertNotFound();
+        $this->assertSame(0, AccVoucher::count());
+
+        // Posted from its own branch, the voucher can be read from the other one.
+        $this->postVoucher($expense, $permissions, $this->port)->assertOk();
+
+        $this->asChevron($permissions)->get($show)->assertOk()
+            ->assertSee('Accounting Voucher')
+            ->assertSee('JV-2026-00001');
+        $this->asChevron($permissions)->getJson($voucherView)->assertOk()->assertJsonPath('voucher_no', 'JV-2026-00001');
+
+        // Without the bill list permission nothing changes: another branch's expense stays hidden.
+        $this->asChevron()->get($show)->assertNotFound();
+        $this->asChevron()->getJson($voucherView)->assertNotFound();
+    }
+
     public function test_posting_needs_its_own_permission(): void
     {
         $expense = $this->expense();

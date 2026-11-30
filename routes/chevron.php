@@ -52,6 +52,8 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/', [JobExpenseController::class, 'index'])->name('index');
         Route::post('/', [JobExpenseController::class, 'store'])->name('store');
         Route::get('/{jobExpense}/edit', [JobExpenseController::class, 'edit'])->name('edit');
+        Route::get('/{jobExpense}/approval', [JobExpenseController::class, 'approvalPreview'])->name('approval.show');
+        Route::post('/{jobExpense}/approval', [JobExpenseController::class, 'approve'])->name('approval.store');
         Route::get('/{jobExpense}/voucher/view', [JobExpenseVoucherController::class, 'view'])->name('voucher.view');
         Route::get('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'preview'])->name('voucher.preview');
         Route::post('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'store'])->name('voucher.store');

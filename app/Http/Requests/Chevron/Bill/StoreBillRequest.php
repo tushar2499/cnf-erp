@@ -51,12 +51,27 @@ class StoreBillRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return [
+            'rows.required' => 'Add at least one bill item.',
+        ];
+    }
+
     /**
      * @return list<callable(Validator): void>
      */
     public function after(): array
     {
         return [
+            function (Validator $validator): void {
+                $hasItem = collect((array) $this->input('rows', []))
+                    ->contains(fn ($row) => is_array($row) && $this->isBillItem($row));
+
+                if (! $hasItem && ! $validator->errors()->has('rows')) {
+                    $validator->errors()->add('rows', 'Add at least one bill item.');
+                }
+            },
             function (Validator $validator): void {
                 $seen = [];
 
@@ -91,5 +106,18 @@ class StoreBillRequest extends FormRequest
     protected function failedAuthorization(): void
     {
         abort(403, 'You do not have permission to create bills.');
+    }
+
+    /**
+     * A row is a bill item once it has a category, a head, an amount or a note. The bill form uses the same rule.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function isBillItem(array $row): bool
+    {
+        return filled($row['expense_category_id'] ?? null)
+            || filled($row['expense_head_id'] ?? null)
+            || filled($row['note'] ?? null)
+            || (float) ($row['amount'] ?? 0) !== 0.0;
     }
 }

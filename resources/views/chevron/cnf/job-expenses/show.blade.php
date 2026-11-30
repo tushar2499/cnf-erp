@@ -39,6 +39,11 @@
                 <i class="fa fa-edit me-1" aria-hidden="true"></i> Edit
             </a>
         @endif
+        @if ($canApprove)
+            <button type="button" class="btn btn-sm btn-success btn-approve-expense" data-url="{{ route('chevron.cnf.job-expenses.approval.show', $expense->id) }}">
+                <i class="fa fa-circle-check me-1" aria-hidden="true"></i> Approve
+            </button>
+        @endif
         @if ($canPostVoucher)
             <button type="button" class="btn btn-sm btn-success btn-post-voucher" data-url="{{ route('chevron.cnf.job-expenses.voucher.preview', $expense->id) }}">
                 <i class="fa fa-book me-1" aria-hidden="true"></i> Post voucher
@@ -47,7 +52,13 @@
     </div>
 </div>
 
-@if ($lockReason)
+@if ($isOtherBranch)
+    {{-- Says why there is no Edit or Post voucher button --}}
+    <div class="alert alert-info d-flex align-items-start gap-2 py-2" role="note">
+        <i class="fa fa-eye mt-1" aria-hidden="true"></i>
+        <div>View only: this expense belongs to the {{ $expense->branch?->name ?? 'another' }} branch.</div>
+    </div>
+@elseif ($lockReason)
     <div class="alert alert-secondary d-flex align-items-start gap-2 py-2" role="note">
         <i class="fa fa-lock mt-1" aria-hidden="true"></i>
         <div>{{ $lockReason }}</div>
@@ -236,6 +247,16 @@
     @endif
 </p>
 @endsection
+
+@if ($canApprove)
+    @push('scripts')
+        @include('chevron.cnf.job-expenses._approve-script')
+        <script>
+            // Show the success message before reloading the page with the new status.
+            $(document).on('expense:approved', () => setTimeout(() => window.location.reload(), 1500));
+        </script>
+    @endpush
+@endif
 
 @if ($canPostVoucher)
     @push('scripts')

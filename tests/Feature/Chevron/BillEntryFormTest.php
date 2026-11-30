@@ -28,6 +28,7 @@ class BillEntryFormTest extends TestCase
     private const TABLES = [
         'chevron_job_expense_items', 'chevron_job_expenses', 'employees', 'chevron_bill_items', 'chevron_bills',
         'chevron_jobs', 'chevron_expense_heads', 'chevron_expense_categories', 'chevron_customers', 'acc_vouchers',
+        'chevron_branches',
     ];
 
     protected function setUp(): void
@@ -71,17 +72,92 @@ class BillEntryFormTest extends TestCase
         $this->assertSame('Wharf rent', $first['head']);
         $this->assertEquals(1, $first['expense_head_id']);
         $this->assertEquals(1, $first['expense_category_id']);
-        $this->assertEquals(5000, $first['amount']);
-        $this->assertSame(['EXP000001'], array_column($first['expenses'], 'expense_no'));
+        $this->assertEquals(5900, $first['amount']);
+        $this->assertSame(['EXP000001', 'EXP000004'], array_column($first['expenses'], 'expense_no'));
         $this->assertTrue($first['receiptable']);
+        $this->assertEquals(5000, $first['receiptable_amount']);
         $this->assertSame(['Gate 2'], $first['notes']);
 
         $second = $category['rows'][1];
         $this->assertSame('Labour', $second['head']);
         $this->assertEquals(7000, $second['amount']);
         $this->assertSame(['EXP000001', 'EXP000002'], array_column($second['expenses'], 'expense_no'));
-        $this->assertEquals(12000, $data['total_approved']);
+        $this->assertFalse($second['receiptable']);
+        $this->assertEquals(0, $second['receiptable_amount']);
+        $this->assertEquals(12900, $data['total_approved']);
         $this->assertEquals(0, $data['total_unapproved']);
+        $this->assertEquals(900, $data['total_other_branch']);
+    }
+
+    public function test_job_expenses_of_other_branches_are_named_and_linked_for_viewing(): void
+    {
+        $this->expense('EXP000001', '2026-11-12', 'Approved', [[1, 100, 100]]);
+        $this->expense('EXP000002', '2026-11-13', 'Approved', [[2, 250, 250]], ['branch_id' => self::BRANCH + 1]);
+        $this->expense('EXP000003', '2026-11-14', 'Draft', [[3, 40, 0]], ['branch_id' => self::BRANCH + 2]);
+
+        $data = $this->jobExpenses(['job_id' => 10]);
+        $references = collect($this->expenseRows($data))->flatMap(fn (array $row) => $row['expenses'])->keyBy('expense_no');
+
+        $this->assertNull($references['EXP000001']['branch']);
+        $this->assertNotNull($references['EXP000001']['url']);
+        $this->assertSame('Dhaka', $references['EXP000002']['branch']);
+        $this->assertNotNull($references['EXP000002']['url']);
+        // A branch that is no longer on file is still told apart from the active one.
+        $this->assertSame('Branch '.(self::BRANCH + 2), $references['EXP000003']['branch']);
+        $this->assertNotNull($references['EXP000003']['url']);
+        $this->assertEquals(350, $data['total_approved']);
+        $this->assertEquals(250, $data['total_other_branch']);
+        $this->assertEquals(40, $data['total_unapproved']);
+    }
+
+    public function test_a_posted_job_expense_offers_its_voucher_in_every_branch(): void
+    {
+        $this->expense('EXP000001', '2026-11-12', 'Approved', [[1, 100, 100]]);
+        $this->expense('EXP000002', '2026-11-13', 'Approved', [[2, 200, 200]], ['branch_id' => self::BRANCH + 1]);
+        $this->expense('EXP000003', '2026-11-14', 'Approved', [[3, 300, 300]]);
+        $ids = ChevronJobExpense::pluck('id', 'expense_no');
+        $voucher = fn (string $number, string $expenseNo, string $source, string $status = 'posted') => DB::table('acc_vouchers')
+            ->insert(['voucher_no' => $number, 'source_type' => $source, 'source_id' => $ids[$expenseNo], 'status' => $status]);
+        $voucher('JV-1', 'EXP000001', ChevronJobExpense::WIP_SOURCE);
+        $voucher('JV-2', 'EXP000002', ChevronJobExpense::WIP_SOURCE);
+        // A cancelled voucher, and one from the Posting screen, have no popup of their own.
+        $voucher('JV-3', 'EXP000003', ChevronJobExpense::WIP_SOURCE, 'cancelled');
+        $voucher('JV-4', 'EXP000003', ChevronJobExpense::POSTING_SOURCE);
+
+        $references = fn (array $data) => collect($this->expenseRows($data))->flatMap(fn (array $row) => $row['expenses'])->keyBy('expense_no');
+        $allowed = $references($this->jobExpenses(['job_id' => 10]));
+        $denied = $references($this->jobExpenses(['job_id' => 10], ['cnf.bill.list']));
+
+        $this->assertSame('JV-1', $allowed['EXP000001']['voucher_no']);
+        $this->assertSame(route('chevron.cnf.job-expenses.voucher.view', $ids['EXP000001']), $allowed['EXP000001']['voucher_url']);
+        $this->assertSame(route('chevron.cnf.job-expenses.voucher.view', $ids['EXP000002']), $allowed['EXP000002']['voucher_url']);
+        $this->assertNull($allowed['EXP000003']['voucher_url']);
+        $this->assertNull($denied['EXP000001']['voucher_url']);
+    }
+
+    public function test_the_bill_form_can_open_a_job_expense_voucher(): void
+    {
+        $html = $this->renderCreate();
+
+        $this->assertStringContainsString('expense-voucher-btn btn-view-voucher', $html);
+        $this->assertStringContainsString('Loading voucher…', $html);
+    }
+
+    public function test_a_partly_receiptable_row_gives_its_receiptable_part_on_its_own(): void
+    {
+        $this->expense('EXP000001', '2026-11-12', 'Approved', [[2, 500, 500, 'Yes', 'Crane'], [2, 300, 300, 'No', 'Tips']]);
+        $this->expense('EXP000002', '2026-11-13', 'Draft', [[1, 70, 0, 'Yes']]);
+
+        [$mixed, $unapproved] = $this->expenseRows($this->jobExpenses(['job_id' => 10]));
+
+        $this->assertEquals(800, $mixed['amount']);
+        $this->assertEquals(500, $mixed['receiptable_amount']);
+        $this->assertSame(['Crane', 'Tips'], $mixed['notes']);
+        $this->assertSame(['Crane'], $mixed['receiptable_notes']);
+        $this->assertTrue($mixed['is_approved']);
+        // The form's bulk add leaves this one out, because it is not approved.
+        $this->assertFalse($unapproved['is_approved']);
+        $this->assertEquals(70, $unapproved['receiptable_amount']);
     }
 
     public function test_job_expenses_are_grouped_by_category_with_category_name_first(): void
@@ -143,6 +219,7 @@ class BillEntryFormTest extends TestCase
             $this->assertSame([], $data['expenses']);
             $this->assertEquals(0, $data['total_approved']);
             $this->assertEquals(0, $data['total_unapproved']);
+            $this->assertEquals(0, $data['total_other_branch']);
         }
     }
 
@@ -177,6 +254,24 @@ class BillEntryFormTest extends TestCase
         // Job and expenses come before the summary, and the summary before the items.
         $this->assertLessThan(strpos($html, 'id="subTotal"'), strpos($html, 'id="expenseList"'));
         $this->assertLessThan(strpos($html, 'id="rowsTable"'), strpos($html, 'id="subTotal"'));
+    }
+
+    public function test_the_bill_form_has_the_add_all_receiptable_button_above_the_job_expenses(): void
+    {
+        $html = $this->renderCreate();
+
+        $this->assertStringContainsString('id="addReceiptable"', $html);
+        $this->assertStringContainsString('Add all receiptable', $html);
+        $this->assertStringContainsString('function addAllReceiptable', $html);
+        $this->assertStringContainsString('function addExpenseToBill', $html);
+        $this->assertStringContainsString('id="expenseOtherBranchLine"', $html);
+        $this->assertLessThan(strpos($html, 'id="expenseList"'), strpos($html, 'id="addReceiptable"'));
+    }
+
+    public function test_choosing_a_head_applies_its_default_amount_to_the_whole_row(): void
+    {
+        // The default is looked up from the row; handing over the select itself finds no amount field.
+        $this->assertStringContainsString("applyHeadAmount(\$(this).closest('tr'));", $this->renderCreate());
     }
 
     public function test_the_bill_form_shows_job_number_and_critical_job_information(): void
@@ -314,6 +409,49 @@ class BillEntryFormTest extends TestCase
         }
     }
 
+    public function test_saving_a_bill_needs_at_least_one_item(): void
+    {
+        $blank = ['expense_category_id' => null, 'expense_head_id' => null, 'amount' => '0', 'note' => null];
+        $withoutRows = $this->payload([]);
+        unset($withoutRows['rows']);
+        $payloads = [
+            'no rows sent'      => $withoutRows,
+            'an empty list'     => $this->payload([]),
+            'only blank rows'   => $this->payload([$blank, ['amount' => '0.00', 'note' => ''] + $blank]),
+        ];
+
+        foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
+            foreach ($payloads as $case => $payload) {
+                $errors = $this->validationErrors($class, $payload);
+
+                $this->assertSame(['rows' => ['Add at least one bill item.']], $errors, $case);
+            }
+        }
+    }
+
+    public function test_one_row_with_anything_filled_in_is_a_bill_item(): void
+    {
+        $blank = ['expense_category_id' => null, 'expense_head_id' => null, 'amount' => '0', 'note' => null];
+
+        foreach ([['expense_category_id' => 1], ['expense_head_id' => 1], ['amount' => '5.50'], ['note' => 'Port']] as $value) {
+            foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
+                $this->assertSame([], $this->validationErrors($class, $this->payload([$value + $blank])), json_encode($value));
+            }
+        }
+    }
+
+    public function test_the_bill_form_starts_empty_and_every_row_can_be_removed(): void
+    {
+        $html = $this->renderCreate();
+
+        // The only bare addRow() left is the Add Row button: none runs when the page loads.
+        $this->assertSame(1, substr_count($html, 'addRow();'));
+        $this->assertStringNotContainsString("\$('#rowsBody tr').length <= 1", $html);
+        $this->assertStringContainsString('id="rowsEmpty"', $html);
+        $this->assertStringContainsString('class="rows-error d-none" id="rowsError" role="alert"', $html);
+        $this->assertStringContainsString('if (!hasBillItem()) {', $html);
+    }
+
     public function test_the_bill_rules_reject_unknown_jobs_and_categories_and_long_notes(): void
     {
         $row = ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 10];
@@ -346,6 +484,27 @@ class BillEntryFormTest extends TestCase
         $this->assertEquals(3, $item->expense_head_id);
         $this->assertEquals(725.50, $item->amount);
         $this->assertSame('job only', $item->note);
+    }
+
+    /**
+     * @param  class-string<StoreBillRequest>  $class
+     * @param  array<string, mixed>  $payload
+     * @return array<string, list<string>>
+     */
+    private function validationErrors(string $class, array $payload): array
+    {
+        $request = $class::create('/', 'POST', $payload);
+        $request->setContainer(app());
+        $request->setRedirector(app('redirect'));
+        $request->setUserResolver(fn () => $this->userWith(['cnf.bill.create', 'cnf.bill.edit']));
+
+        try {
+            $request->validateResolved();
+        } catch (ValidationException $exception) {
+            return $exception->errors();
+        }
+
+        return [];
     }
 
     /**
@@ -528,6 +687,11 @@ class BillEntryFormTest extends TestCase
             $table->string('name');
         });
 
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
             $table->id();
             $table->string('expense_no');
@@ -552,6 +716,10 @@ class BillEntryFormTest extends TestCase
         });
 
         DB::table('employees')->insert(['id' => 1, 'name' => 'Karim']);
+        DB::table('chevron_branches')->insert([
+            ['id' => self::BRANCH, 'name' => 'Chattogram'],
+            ['id' => self::BRANCH + 1, 'name' => 'Dhaka'],
+        ]);
         DB::table('chevron_expense_categories')->insert(['id' => 1, 'name' => 'Charges']);
         DB::table('chevron_expense_categories')->insert(['id' => 2, 'name' => 'Job Charges', 'is_active' => false, 'is_bill' => false]);
         DB::table('chevron_expense_heads')->insert([

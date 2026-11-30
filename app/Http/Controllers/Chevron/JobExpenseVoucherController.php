@@ -19,7 +19,7 @@ class JobExpenseVoucherController extends Controller
 
     public function view(ViewJobExpenseVoucherRequest $request, ChevronJobExpense $jobExpense, VoucherViewService $views): JsonResponse
     {
-        $this->guardBranch($jobExpense);
+        abort_unless($jobExpense->isViewableBy($request->user(), (int) session('active_branch_id')), 404);
 
         $voucher = $jobExpense->wipVoucher();
         abort_unless($voucher !== null, 404, 'No voucher is posted for this expense.');

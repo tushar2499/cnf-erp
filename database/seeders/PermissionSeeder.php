@@ -88,6 +88,7 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.edit', 'sorting_order' => 22],
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.delete', 'sorting_order' => 23],
             ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.post-voucher', 'sorting_order' => 24],
+            ['company_id' => 1, 'module' => 'Job Expenses', 'name' => 'cnf.job-expense.approve', 'sorting_order' => 25],
 
             // Bills
             ['company_id' => 1, 'module' => 'Bills', 'name' => 'cnf.bill.list', 'sorting_order' => 30],

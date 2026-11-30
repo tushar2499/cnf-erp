@@ -145,7 +145,13 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
+                            <th>
+                                <select class="form-select form-select-sm" aria-label="Filter by status">
+                                    <option value="">All</option>
+                                    <option value="Draft">Draft</option>
+                                    <option value="Approved">Approved</option>
+                                </select>
+                            </th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -254,7 +260,7 @@
                         data: 'status_badge',
                         name: 'status',
                         orderable: false,
-                        searchable: false
+                        searchable: true
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
@@ -304,7 +310,7 @@
                 },
             });
 
-            $(document).on('voucher:posted', () => table.ajax.reload(null, false));
+            $(document).on('voucher:posted expense:approved', () => table.ajax.reload(null, false));
 
             table.on('draw', function() {
                 var info = table.page.info();
@@ -363,4 +369,5 @@
     </script>
     @include('shared.accounting.post-voucher-script')
     @include('shared.accounting.view-voucher-script')
+    @include('chevron.cnf.job-expenses._approve-script')
 @endpush

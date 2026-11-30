@@ -87,13 +87,27 @@
         <div class="expense-retry d-none" id="expenseRetryWrap">
             <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="expenseRetry">Try again</button>
         </div>
-        <div class="expense-scroll d-none" id="expenseList" tabindex="0" role="region" aria-label="Job expenses by category">
+        {{-- Shown only when the job has an approved receiptable expense --}}
+        <div class="expense-toolbar d-none" id="expenseToolbar">
+            <span>
+                Receiptable <small>(approved)</small>
+                <strong class="ms-1" id="expenseReceiptableTotal">0.00</strong>
+            </span>
+            <button type="button" class="btn btn-sm btn-outline-success" id="addReceiptable">
+                <i class="fa fa-plus me-1" aria-hidden="true"></i><span id="addReceiptableLabel">Add all receiptable</span>
+            </button>
         </div>
         <div class="expense-add-message d-none" id="expenseAddMessage" role="status" aria-live="polite"></div>
+        <div class="expense-scroll d-none" id="expenseList" tabindex="0" role="region" aria-label="Job expenses by category">
+        </div>
         <dl class="expense-totals d-none" id="expenseTotals">
             <div class="expense-total-line">
                 <dt>Total expense <small>(approved)</small></dt>
                 <dd id="expenseTotal">0.00</dd>
+            </div>
+            <div class="expense-total-line is-other-branch d-none" id="expenseOtherBranchLine">
+                <dt>Of which other branches <small>(not in this bill's cost voucher)</small></dt>
+                <dd id="expenseOtherBranch">0.00</dd>
             </div>
             <div class="expense-total-line is-unapproved d-none" id="expenseUnapprovedLine">
                 <dt>Not yet approved</dt>

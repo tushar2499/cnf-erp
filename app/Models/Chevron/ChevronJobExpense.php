@@ -4,6 +4,7 @@ namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
 use App\Models\Employee;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -84,6 +85,24 @@ class ChevronJobExpense extends Model
     public function isEditable(): bool
     {
         return $this->lockReason() === null;
+    }
+
+    /**
+     * Whether the user may look at this expense while working in the branch. The bill form lists a job's expenses
+     * of every branch, so a user who may list bills can view another branch's expense. Changing and posting stay
+     * with the expense's own branch.
+     */
+    public function isViewableBy(User $user, int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId || $user->hasPermission('cnf.bill.list');
+    }
+
+    /**
+     * Only a draft expense without a posted voucher can be approved.
+     */
+    public function canBeApproved(): bool
+    {
+        return $this->status === self::STATUS_DRAFT && $this->isEditable();
     }
 
     /**

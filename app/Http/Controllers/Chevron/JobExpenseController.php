@@ -5,21 +5,25 @@ namespace App\Http\Controllers\Chevron;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\JobExpenseActivityEnum;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Chevron\JobExpense\ApproveJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\CreateJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\DestroyJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\EditJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
+use App\Http\Requests\Chevron\JobExpense\PreviewJobExpenseApprovalRequest;
 use App\Http\Requests\Chevron\JobExpense\ShowJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\StoreJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseRequest;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -51,6 +55,7 @@ class JobExpenseController extends Controller
                 ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user()))
                 ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
                 ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
+                ->filterColumn('status', fn (Builder $builder, string $keyword) => $builder->where('status', $keyword))
                 ->rawColumns(['status_badge', 'voucher', 'action'])
                 ->make(true);
         }
@@ -117,22 +122,27 @@ class JobExpenseController extends Controller
     }
 
     /**
-     * Read-only view. A posted expense cannot be opened through Edit.
+     * Read-only view. A posted expense cannot be opened through Edit. Another branch's expense opens without
+     * Edit and Post voucher.
      */
     public function show(ShowJobExpenseRequest $request, ChevronJobExpense $jobExpense): View
     {
-        $this->guardBranch($jobExpense);
+        $user = $request->user();
+        $branchId = (int) session('active_branch_id');
+        abort_unless($jobExpense->isViewableBy($user, $branchId), 404);
+        $isOwnBranch = (int) $jobExpense->branch_id === $branchId;
 
         $jobExpense->load([
             'employee', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
             'postedVouchers.lines.account', 'postedVouchers.creator',
         ]);
-        $user = $request->user();
 
         return view('chevron.cnf.job-expenses.show', [
             'expense'        => $jobExpense,
-            'canEdit'        => $jobExpense->isEditable() && (bool) $user->hasPermission('cnf.job-expense.edit'),
-            'canPostVoucher' => $jobExpense->canBePosted() && (bool) $user->hasPermission('cnf.job-expense.post-voucher'),
+            'isOtherBranch'  => ! $isOwnBranch,
+            'canEdit'        => $isOwnBranch && $jobExpense->isEditable() && (bool) $user->hasPermission('cnf.job-expense.edit'),
+            'canApprove'     => $isOwnBranch && $jobExpense->canBeApproved() && (bool) $user->hasPermission('cnf.job-expense.approve'),
+            'canPostVoucher' => $isOwnBranch && $jobExpense->canBePosted() && (bool) $user->hasPermission('cnf.job-expense.post-voucher'),
             'canViewVoucher' => (bool) $user->hasPermission('admin.accounting.voucher.view'),
         ]);
     }
@@ -210,6 +220,66 @@ class JobExpenseController extends Controller
         }
 
         return back()->with('success', 'Job expense updated successfully.');
+    }
+
+    /**
+     * The rows for the approve dialog. "problem" is null only when the expense can be approved. Changes nothing.
+     */
+    public function approvalPreview(PreviewJobExpenseApprovalRequest $request, ChevronJobExpense $jobExpense): JsonResponse
+    {
+        $this->guardBranch($jobExpense);
+        $jobExpense->load(['employee', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead']);
+
+        return response()->json([
+            'expense_no' => $jobExpense->expense_no,
+            'job_no'     => $jobExpense->job_no,
+            'employee'   => $jobExpense->employee?->name,
+            'date'       => $jobExpense->date?->format('d M Y'),
+            'problem'    => $this->approvalProblem($jobExpense),
+            'items'      => $jobExpense->items->map(fn (ChevronJobExpenseItem $item) => [
+                'id'          => $item->id,
+                'head'        => $item->expenseHead?->name ?? '—',
+                'receiptable' => $item->receiptable,
+                'claimed'     => (float) $item->expense_amount,
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Save the approved amount of every row, which makes a draft expense Approved. No voucher is posted.
+     */
+    public function approve(ApproveJobExpenseRequest $request, ChevronJobExpense $jobExpense): JsonResponse
+    {
+        $this->guardBranch($jobExpense);
+        $amounts = collect($request->validated('items'))->pluck('approved_amount', 'id');
+
+        DB::transaction(function () use ($jobExpense, $amounts) {
+            // Edit, delete and voucher posting take the same row lock.
+            $expense = ChevronJobExpense::lockForUpdate()->findOrFail($jobExpense->id);
+            if ($problem = $this->approvalProblem($expense)) {
+                throw ValidationException::withMessages(['expense' => $problem]);
+            }
+
+            // An edit recreates the rows, so other row ids mean the dialog shows old data.
+            $items = $expense->items()->get();
+            $sent = $amounts->keys()->map(fn ($id) => (int) $id)->sort()->values()->all();
+            if ($items->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all() !== $sent) {
+                throw ValidationException::withMessages(['expense' => 'This expense was changed after you opened it. Close this and approve again.']);
+            }
+
+            if (round((float) $amounts->sum(), 2) <= 0) {
+                throw ValidationException::withMessages(['expense' => 'Enter an approved amount on at least one row.']);
+            }
+
+            $before = $this->activitySnapshot($expense);
+
+            $items->each(fn (ChevronJobExpenseItem $item) => $item->update(['approved_amount' => $amounts[$item->id]]));
+            $expense->update($this->totals($items->toArray()));
+
+            $this->logActivity($expense, JobExpenseActivityEnum::APPROVE, $this->activityLogService->difference($before, $this->activitySnapshot($expense)));
+        });
+
+        return response()->json(['message' => $jobExpense->expense_no.' approved.']);
     }
 
     public function destroy(DestroyJobExpenseRequest $request, ChevronJobExpense $jobExpense)
@@ -309,6 +379,18 @@ class JobExpenseController extends Controller
     }
 
     /**
+     * Why the expense cannot be approved, or null when it can.
+     */
+    private function approvalProblem(ChevronJobExpense $expense): ?string
+    {
+        if ($expense->canBeApproved()) {
+            return null;
+        }
+
+        return $expense->lockReason() ?? "{$expense->expense_no} is {$expense->status}. Only a Draft expense can be approved.";
+    }
+
+    /**
      * The header totals and status, worked out from the rows. The browser's totals are not trusted.
      *
      * @param  array<int|string, array<string, mixed>>  $rows
@@ -379,6 +461,10 @@ class JobExpenseController extends Controller
     {
         $number = e($expense->expense_no);
         $html = '<a href="'.route('chevron.cnf.job-expenses.show', $expense->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View expense '.$number.'"><i class="fa fa-eye" aria-hidden="true"></i></a> ';
+
+        if ($expense->canBeApproved() && $user->hasPermission('cnf.job-expense.approve')) {
+            $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-approve-expense" data-url="'.route('chevron.cnf.job-expenses.approval.show', $expense->id).'" title="Approve" aria-label="Approve expense '.$number.'"><i class="fa fa-circle-check" aria-hidden="true"></i></button> ';
+        }
 
         if ($expense->canBePosted() && $user->hasPermission('cnf.job-expense.post-voucher')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.job-expenses.voucher.preview', $expense->id).'" title="Post voucher" aria-label="Post voucher for expense '.$number.'"><i class="fa fa-book" aria-hidden="true"></i></button> ';

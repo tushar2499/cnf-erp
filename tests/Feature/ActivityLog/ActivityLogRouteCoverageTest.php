@@ -83,6 +83,7 @@ class ActivityLogRouteCoverageTest extends TestCase
         'Chevron\ItemController@quickStore',
         'Chevron\ItemController@store',
         'Chevron\ItemController@update',
+        'Chevron\JobExpenseController@approve',
         'Chevron\JobExpenseController@destroy',
         'Chevron\JobExpenseController@store',
         'Chevron\JobExpenseController@update',
