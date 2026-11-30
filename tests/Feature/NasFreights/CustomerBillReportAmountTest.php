@@ -5,6 +5,7 @@ namespace Tests\Feature\NasFreights;
 use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -387,22 +388,73 @@ class CustomerBillReportAmountTest extends TestCase
 
     public function test_mushak_counts_vat_once_on_a_form_bill(): void
     {
-        $bill = $this->storeFormBill(['vat_percent' => 15]);
-
-        $this->withFreightSession()
-            ->get(route('nas-freights.customer-bills.mushak', $bill->id))
-            ->assertOk()
-            ->assertSeeInOrder(['Tk. 10,200', '15%', 'Tk. 1,530', 'Tk. 11,730'])
-            ->assertDontSee('Tk. 13,260');
+        $this->mushak($this->storeFormBill(['vat_percent' => 15]))
+            ->assertSeeInOrder(['10,200.00', '15%', '1,530.00', '11,730.00'])
+            ->assertDontSee('13,260.00')
+            ->assertDontSee('Tk.');
     }
 
     public function test_mushak_adds_vat_to_an_older_bill(): void
     {
-        $bill = $this->makeOlderBill();
+        $this->mushak($this->makeOlderBill())
+            ->assertSeeInOrder(['1,000.00', '15%', '150.00', '1,150.00']);
+    }
 
-        $this->withFreightSession()
+    public function test_mushak_follows_the_workbook_layout(): void
+    {
+        $bill = $this->storeFormBill(['vat_percent' => 15]);
+        $this->travelTo(Carbon::parse('2026-11-01 16:00'));
+
+        $this->mushak($bill)
+            ->assertSeeInOrder([
+                'গণপ্রজাতন্ত্রী বাংলাদেশ সরকার, জাতীয় রাজস্ব বোর্ড, ঢাকা।', 'প্রথম কপি',
+                'কর চালানপত্র', 'মূসক-৬.৩',
+                'NAS Freights and Logistics Ltd.', '007485303-0203',
+                '(১)', '(৬)', '(১১)',
+                'VAT on Transport<br>Bill No:<br>'.$bill->bill_no.'<br>DT:31.10.2026',
+                'সর্বমোট', 'Pinto Ranjan Das.', 'Deputy Manager',
+            ], false)
+            ->assertSee('data-field="challan-no"></td>', false)
+            ->assertSee('data-field="issue-date">31.10.2026</td>', false)
+            ->assertSee('data-field="issue-time">04:00.PM</td>', false);
+    }
+
+    public function test_mushak_names_the_destination_only_when_all_rows_share_it(): void
+    {
+        $bill = $this->makeOlderBill();
+        $bill->items()->update(['location' => 'Chittagong Port - Mirpur Site']);
+
+        $this->mushak($bill)->assertSee('data-field="destination">Mirpur Site</td>', false);
+
+        $bill->items()->create(['item_code' => 'VAN2', 'location' => 'Dhaka - Mirpur Site']);
+
+        $this->mushak($bill)->assertSee('data-field="destination">Mirpur Site</td>', false);
+
+        $bill->items()->create(['item_code' => 'VAN3', 'location' => 'Dhaka - Bhaluka Site']);
+
+        $this->mushak($bill)->assertSee('data-field="destination"></td>', false);
+    }
+
+    public function test_mushak_prints_the_vehicle_type_without_the_van_number(): void
+    {
+        $this->mushak($this->storeFormBill(['bill_type' => 'SE COVERED VAN']))
+            ->assertSee('>SE Covered Van</td>', false)
+            ->assertDontSee('VAN1');
+
+        // Imported bills have no bill type
+        $this->mushak($this->makeOlderBill())->assertSee('>Cover Van</td>', false);
+    }
+
+    public function test_mushak_keeps_the_decimals_of_the_vat_rate(): void
+    {
+        $this->mushak($this->storeFormBill(['vat_percent' => 7.5]))->assertSee('7.5%');
+        $this->mushak($this->storeFormBill(['vat_percent' => 10]))->assertSee('10%');
+    }
+
+    private function mushak(NasFreightsCustomerBill $bill): TestResponse
+    {
+        return $this->withFreightSession()
             ->get(route('nas-freights.customer-bills.mushak', $bill->id))
-            ->assertOk()
-            ->assertSeeInOrder(['Tk. 1,000', '15%', 'Tk. 150', 'Tk. 1,150']);
+            ->assertOk();
     }
 }

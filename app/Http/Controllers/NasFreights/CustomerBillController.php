@@ -473,7 +473,7 @@ class CustomerBillController extends Controller
 
     public function mushakView(PrintCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
-        $customerBill->load(['items.booking', 'items.bookingItem']);
+        $customerBill->load('items');
         $customer = NasFreightsCustomer::find($customerBill->customer_id);
 
         return view('nas-freights.customer-bills.mushak', compact('customerBill', 'customer'));
