@@ -46,12 +46,6 @@
     <h4><i class="fa fa-shuffle me-2 text-success"></i> Transaction Mapping</h4>
 </div>
 
-<div class="alert alert-light border small">
-    Set the <b>Debit</b> and <b>Credit</b> head for each amount part of every document. A rule with a specific value
-    (expense head, payment mode, bank account…) overrides the part's <b>Any (default)</b> rule. Parts without a rule
-    show as <span class="badge bg-danger">Unmapped</span> on the posting screen.
-</div>
-
 <ul class="nav nav-tabs" role="tablist">
     @foreach($companies as $i => $company)
         <li class="nav-item" role="presentation">
@@ -65,10 +59,15 @@
 <div class="tab-content border border-top-0 rounded-bottom bg-white p-3">
     @foreach($companies as $i => $company)
         <div class="tab-pane fade {{ $i === 0 ? 'show active' : '' }}" id="tab-{{ $company->slug }}" role="tabpanel">
+            @php
+                // A tab without a posting rule section has no second step, and its cards say nothing about rules.
+                $companyRuleSources = $ruleSources->where('company', $company->slug);
+                $hasRules = $companyRuleSources->isNotEmpty();
+            @endphp
             @if(isset($partyOverview[$company->slug]))
                 <div class="map-group">
-                    <h5><i class="fa fa-sitemap me-1" aria-hidden="true"></i> Step 1: Ledger heads</h5>
-                    <p>Where each kind of ledger lives in the chart of accounts. Set these first.</p>
+                    <h5><i class="fa fa-sitemap me-1" aria-hidden="true"></i> {{ $hasRules ? 'Step 1: Ledger heads' : 'Ledger heads' }}</h5>
+                    <p>Where each kind of ledger lives in the chart of accounts.{{ $hasRules ? ' Set these first.' : '' }}</p>
                 </div>
             @endif
             @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
@@ -84,11 +83,18 @@
             ], 'branchRows' => $branchRows[$company->slug] ?? collect()])
             @include('admin.accounting.mappings.partials.job-cost-heads', ['company' => $company, 'rows' => $jobCostRows[$company->slug] ?? null, 'canEdit' => $canEdit])
 
-            <div class="map-group {{ isset($partyOverview[$company->slug]) ? 'mt-4' : '' }}">
-                <h5><i class="fa fa-shuffle me-1" aria-hidden="true"></i> {{ isset($partyOverview[$company->slug]) ? 'Step 2: Posting rules' : 'Posting rules' }}</h5>
-                <p>The Debit and Credit head of every amount, one section for each document.</p>
-            </div>
-            @foreach($sources->where('company', $company->slug) as $source)
+            @if($hasRules)
+                <div class="map-group {{ isset($partyOverview[$company->slug]) ? 'mt-4' : '' }}">
+                    <h5><i class="fa fa-shuffle me-1" aria-hidden="true"></i> {{ isset($partyOverview[$company->slug]) ? 'Step 2: Posting rules' : 'Posting rules' }}</h5>
+                    <p>The Debit and Credit head of every amount, one section for each document.</p>
+                </div>
+                <div class="alert alert-light border small">
+                    Set the <b>Debit</b> and <b>Credit</b> head for each amount part of every document. A rule with a specific value
+                    (expense head, payment mode, bank account…) overrides the part's <b>Any (default)</b> rule. Parts without a rule
+                    show as <span class="badge bg-danger">Unmapped</span> on the posting screen.
+                </div>
+            @endif
+            @foreach($companyRuleSources as $source)
                 @php $rules = $mappings[$source['key']] ?? collect(); @endphp
                 <div class="card map-section map-section--rules">
                     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">

@@ -325,7 +325,7 @@ class JobCostLedgerHeadTest extends AccountingTestCase
             ->getContent();
 
         $companyCard = substr($html, strpos($html, 'class="card job-cost-card'));
-        $companyCard = substr($companyCard, 0, strpos($companyCard, 'Posting rules'));
+        $companyCard = substr($companyCard, 0, strpos($companyCard, 'id="mappingModal"'));
 
         $this->assertStringContainsString('Sales Accounts', $companyCard);
         $this->assertStringNotContainsString('Advance Receipts Against Sales', $companyCard);

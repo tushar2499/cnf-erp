@@ -228,7 +228,7 @@ $(function () {
 
             if (value && isCurrent && state === 'saved') {
                 status = $role.attr('data-inactive-ledger') === '1'
-                    ? warn('This ledger is inactive, so rules cannot post to it.')
+                    ? warn('This ledger is inactive, so nothing can be posted to it.')
                     : ['fa-circle-check', 'text-success-emphasis', 'Saved ledger.'];
             } else if (value && isCurrent) {
                 status[2] = 'Found in the chart of accounts. Saving attaches it.';

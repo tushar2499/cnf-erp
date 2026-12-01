@@ -5,8 +5,12 @@ namespace App\Services\Accounting;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Company;
 use App\Services\Accounting\Sources\AccountingSource;
+use App\Services\Accounting\Sources\Chevron\JobCostTransferSource;
 use App\Services\Accounting\Sources\MatchOptions;
 use App\Services\Accounting\Sources\SourceRegistry;
 use Closure;
@@ -26,6 +30,17 @@ class MappingPageData
         AccPartyControlHead::TYPE_JOB_COST    => 'Company ledgers',
     ];
 
+    /**
+     * Documents whose posting rules are not used for now, so the page leaves out their section. A section still shows
+     * while it has a saved rule, because that rule keeps working on the Posting screen and must stay editable.
+     */
+    private const PARKED_RULE_SOURCES = [
+        ChevronBill::ACCOUNTING_SOURCE,
+        ChevronJobExpense::POSTING_SOURCE,
+        JobCostTransferSource::KEY,
+        ChevronMoneyReceipt::ACCOUNTING_SOURCE,
+    ];
+
     public function __construct(
         private SourceRegistry $registry,
         private PartyLedgerService $partyLedgers,
@@ -41,6 +56,7 @@ class MappingPageData
     {
         $companies = $this->companies();
         $sources = $this->sources();
+        $mappings = $this->mappings();
         $parkingGroup = $this->partyLedgers->parkingGroup();
         $headsByGroup = AccPartyControlHead::where('is_active', true)->get()->groupBy('group_account_id');
 
@@ -48,7 +64,8 @@ class MappingPageData
             // Posting rules.
             'companies'    => $companies,
             'sources'      => $sources,
-            'mappings'     => $this->mappings(),
+            'ruleSources'  => $this->ruleSources($sources, $mappings),
+            'mappings'     => $mappings,
             'matchOptions' => $this->matchOptions($sources),
 
             // Ledger head cards, each keyed by company slug.
@@ -85,6 +102,14 @@ class MappingPageData
             'company'    => $source->companySlug(),
             'components' => $source->components(),
         ]);
+    }
+
+    /** The documents that get a posting rule section: all but the parked ones without a saved rule. */
+    private function ruleSources(Collection $sources, Collection $mappings): Collection
+    {
+        return $sources->reject(
+            fn (array $source) => in_array($source['key'], self::PARKED_RULE_SOURCES, true) && ! $mappings->has($source['key'])
+        );
     }
 
     /** Saved rules, grouped by document type. */

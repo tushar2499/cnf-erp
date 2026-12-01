@@ -37,16 +37,23 @@
                 @if($isFundSection)
                     Each Cash and Bank account gets its own ledger under the Cash or Bank group, and a second one under the contra group.
                     Mobile Banking and Others are not posted. An Advance money receipt posted from the receipt list debits the account's
-                    ledger directly and needs no posting rule. In a rule, use <b>Per fund (auto)</b> as the Debit head.
+                    ledger directly{{ $hasRules ? ' and needs no posting rule' : '' }}.
+                    @if($hasRules)
+                        In a rule, use <b>Per fund (auto)</b> as the Debit head.
+                    @endif
                 @elseif($isBranch)
                     Each branch gets its own parking ledger under this group. A job expense posted from the expense list credits
-                    the ledger of its branch and needs no posting rule. To record the cash given for job costs, use
-                    <b>Per branch (auto)</b> as the Debit head in a Job Expense rule.
+                    the ledger of its branch{{ $hasRules ? ' and needs no posting rule' : '' }}.
+                    @if($hasRules)
+                        To record the cash given for job costs, use <b>Per branch (auto)</b> as the Debit head in a Job Expense rule.
+                    @endif
                 @else
                     Each customer gets their own ledger under these groups. A new customer gets both ledgers automatically.
                     An Advance money receipt posted from the receipt list credits the customer's advance ledger, and a bill posted
-                    from the bill list debits the receivable ledger and the advance it uses. Neither needs a posting rule.
-                    In a rule, use <b>Per customer (auto)</b> as the Debit or Credit head.
+                    from the bill list debits the receivable ledger and the advance it uses.
+                    @if($hasRules)
+                        Neither needs a posting rule. In a rule, use <b>Per customer (auto)</b> as the Debit or Credit head.
+                    @endif
                 @endif
                 A group can be changed until its ledgers have voucher entries; the ledgers move with it.
             </p>

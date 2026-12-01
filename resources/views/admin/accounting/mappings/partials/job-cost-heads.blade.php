@@ -15,9 +15,14 @@
         <div class="card-body">
             <p class="small text-muted mb-3">
                 Saving attaches the ledger when the chart of accounts has it, and creates it under the group when it does not.
-                The saved ledgers appear at the top of the Debit and Credit lists in a rule.
+                @if($hasRules)
+                    The saved ledgers appear at the top of the Debit and Credit lists in a rule.
+                @endif
                 A job expense posted from the expense list debits Work in Process. A bill posted from the bill list credits Sales
-                and moves the job's cost from Work in Process to Cost of Service. Neither needs a posting rule.
+                and moves the job's cost from Work in Process to Cost of Service.
+                @if($hasRules)
+                    Neither needs a posting rule.
+                @endif
             </p>
 
             @foreach($sections as $section => $heading)
