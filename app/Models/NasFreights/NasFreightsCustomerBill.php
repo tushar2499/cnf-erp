@@ -15,7 +15,7 @@ class NasFreightsCustomerBill extends Model
     protected $fillable = [
         'bill_no', 'from_date', 'to_date',
         'customer_id', 'customer_name', 'customer_address',
-        'bill_date', 'delivery_no', 'delivery_type',
+        'bill_date', 'delivery_no', 'challan_no', 'delivery_type',
         'tds_percent', 'tds_amount',
         'ait_percent', 'ait_amount',
         'vat_percent', 'vat_amount', 'vat_on_ait',

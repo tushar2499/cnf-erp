@@ -14,7 +14,7 @@ class NasFreightsCustomer extends Model
 
     protected $fillable = [
         'branch_id', 'id_prefix', 'customer_group', 'customer_id', 'name', 'owner_name',
-        'address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
+        'address', 'mushak_address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
         'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid',
         'contact_person_details', 'country', 'division', 'district',
         'city', 'region', 'customer_id_reference', 'postal_code',

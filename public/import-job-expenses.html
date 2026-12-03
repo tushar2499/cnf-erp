@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job expense import</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #fff; --text: #1b2733; --muted: #52606d; --line: #d5dce3;
+    --brand: #0b5cad; --brand-dark: #084a8a; --ok: #0f6b3a; --ok-bg: #e5f5ec;
+    --err: #a4262c; --err-bg: #fdecec; --warn: #7a4b00; --warn-bg: #fff4dd;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  label, .lbl { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: .875rem; margin: 4px 0 0; }
+  select, input[type=text], input[type=password] {
+    width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #8a97a4; border-radius: 8px;
+    font: inherit; background: #fff; color: var(--text);
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  .field { margin-bottom: 16px; }
+  .drop { display: block; border: 2px dashed #8a97a4; border-radius: 10px; padding: 28px 16px; text-align: center;
+          cursor: pointer; background: #fafbfc; font-weight: 400; margin: 0; }
+  .drop:hover, .drop.over { border-color: var(--brand); background: #eef5fc; }
+  .drop strong { color: var(--brand); }
+  .drop .name { display: block; margin-top: 6px; font-weight: 600; word-break: break-all; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  input[type=file]:focus-visible + .drop, select:focus-visible, input:focus-visible, button:focus-visible {
+    outline: 3px solid #f2a900; outline-offset: 2px;
+  }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  button { min-height: 44px; padding: 8px 20px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
+           border: 1px solid var(--brand); background: #fff; color: var(--brand); }
+  button.primary { background: var(--brand); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--brand-dark); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+          border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+  .msg { padding: 12px 14px; border-radius: 8px; margin-top: 16px; border: 1px solid; }
+  .msg.err { background: var(--err-bg); color: var(--err); border-color: #e9b4b7; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); border-color: #a9d9bd; }
+  .msg.warn { background: var(--warn-bg); color: var(--warn); border-color: #ecd199; }
+  .err-text { color: var(--err); font-size: .875rem; margin: 6px 0 0; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+  .stats li { background: #f1f4f7; border-radius: 8px; padding: 10px 12px; }
+  .stats b { display: block; font-size: 1.25rem; }
+  .stats span { color: var(--muted); font-size: .8125rem; }
+  .tbl { overflow-x: auto; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { background: #f1f4f7; position: sticky; top: 0; }
+  td.num, th.num { text-align: right; }
+  .tag { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); margin-left: 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Job expense import</h1>
+  <p class="sub">Choose a file, run Preview to check it, then Import to save. Re-uploading the same file skips duplicates.</p>
+
+  <form id="form" class="card" novalidate>
+    <div class="field">
+      <label for="target">Import type</label>
+      <select id="target">
+        <option value="/api/chevron/job-expenses/ctg/sheet/import">Chittagong jobs, single-sheet file (e.g. DHK_JOB_EXP_FOR_CTG_JOB)</option>
+        <option value="/api/chevron/job-expenses/dhk/import">Dhaka job expenses (single sheet, Job NO in column C)</option>
+        <option value="/api/chevron/job-expenses/ctg/import">Chittagong job expenses (sheet "EXP" + sheet "EXP HEAD")</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <span class="lbl" id="file-lbl">Excel file</span>
+      <input type="file" id="file" accept=".xlsx,.xls" aria-labelledby="file-lbl" aria-describedby="file-hint file-err">
+      <label class="drop" for="file" id="drop">
+        <span><strong>Click to choose</strong> or drop an .xlsx / .xls file here</span>
+        <span class="name" id="fname" aria-live="polite">No file selected</span>
+      </label>
+      <p class="hint" id="file-hint">Up to 50 MB.</p>
+      <p class="err-text" id="file-err" role="alert" hidden></p>
+    </div>
+
+    <details class="field">
+      <summary>Login (only needed if the server asks for it)</summary>
+      <div class="row" style="margin-top:12px">
+        <div><label for="user">Username</label><input type="text" id="user" autocomplete="username"></div>
+        <div><label for="pass">Password</label><input type="password" id="pass" autocomplete="current-password"></div>
+      </div>
+      <p class="hint">Sent as HTTP Basic login. Must be an active super user.</p>
+    </details>
+
+    <div class="actions">
+      <button type="button" id="btn-preview">Preview</button>
+      <button type="button" id="btn-import" class="primary" disabled>Import</button>
+    </div>
+    <p class="hint" id="import-hint">Import unlocks after a successful preview of the chosen file.</p>
+
+    <div id="status" role="status" aria-live="polite"></div>
+  </form>
+
+  <section id="result" class="card" hidden aria-live="polite"></section>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fileInput = $('file'), fileErr = $('file-err'), status = $('status'), result = $('result');
+  const btnPreview = $('btn-preview'), btnImport = $('btn-import');
+  let previewed = false;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const label = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const fmt = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+  function setFile(f) {
+    $('fname').textContent = f ? `${f.name} (${(f.size / 1024).toFixed(0)} KB)` : 'No file selected';
+    previewed = false; btnImport.disabled = true; result.hidden = true; status.innerHTML = '';
+    fileErr.hidden = true;
+  }
+  fileInput.addEventListener('change', () => setFile(fileInput.files[0]));
+  $('target').addEventListener('change', () => setFile(fileInput.files[0]));
+
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (ev) => {
+    if (ev.dataTransfer.files.length) { fileInput.files = ev.dataTransfer.files; setFile(fileInput.files[0]); }
+  });
+
+  function busy(on, btn, text) {
+    btnPreview.disabled = on; btnImport.disabled = on || !previewed;
+    btn.innerHTML = on ? `<span class="spin" aria-hidden="true"></span>${text}` : btn === btnPreview ? 'Preview' : 'Import';
+  }
+
+  async function send(path, btn, busyText) {
+    const file = fileInput.files[0];
+    fileErr.hidden = true; status.innerHTML = '';
+    if (!file) { fileErr.textContent = 'Please choose an Excel file first.'; fileErr.hidden = false; fileInput.focus(); return null; }
+
+    const body = new FormData(); body.append('file', file);
+    const headers = { Accept: 'application/json' };
+    if ($('user').value) headers.Authorization = 'Basic ' + btoa(unescape(encodeURIComponent($('user').value + ':' + $('pass').value)));
+
+    busy(true, btn, busyText);
+    try {
+      const res = await fetch(path, { method: 'POST', body, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const fe = data.errors && data.errors.file && data.errors.file[0];
+        if (fe) { fileErr.textContent = fe; fileErr.hidden = false; }
+        const msg = res.status === 401 ? 'Login required or wrong. Open "Login" and enter a super user.'
+                  : res.status === 403 ? (data.message || 'This user is not allowed to import.')
+                  : res.status === 429 ? 'Too many requests. Wait a minute and try again.'
+                  : (data.message || 'Request failed (' + res.status + ').');
+        status.innerHTML = `<div class="msg err">${esc(fe ? 'Fix the file and try again.' : msg)}</div>`;
+        return null;
+      }
+      return data;
+    } catch (e) {
+      status.innerHTML = '<div class="msg err">Could not reach the server. Check your connection and try again.</div>';
+      return null;
+    } finally { busy(false, btn); }
+  }
+
+  function stats(obj) {
+    const items = Object.entries(obj).filter(([, v]) => typeof v === 'number');
+    return `<ul class="stats">${items.map(([k, v]) => `<li><b>${fmt(v)}</b><span>${esc(label(k))}</span></li>`).join('')}</ul>`;
+  }
+
+  btnPreview.addEventListener('click', async () => {
+    const data = await send($('target').value + '/preview', btnPreview, 'Checking file...');
+    if (!data) return;
+    previewed = true; btnImport.disabled = false;
+    const groups = data.preview || [];
+    const total = data.summary ? data.summary.total_groups : groups.length;
+    result.hidden = false;
+    result.innerHTML = `<h2 style="margin:0 0 4px;font-size:1.1rem">Preview</h2>` +
+      (total === 0 ? '<div class="msg warn">No valid expense rows found. Check you picked the right import type.</div>' : stats(data.summary || {}) +
+      `<div class="tbl"><table><thead><tr><th>Job NO</th><th>Importer</th><th>Date</th><th>Employee</th><th class="num">Items</th><th class="num">Amount</th></tr></thead><tbody>` +
+      groups.map((g) => `<tr><td>${esc(g.job_no)}${g.new_job ? '<span class="tag">new job</span>' : ''}${g.exists ? '<span class="tag">already imported, will skip</span>' : ''}</td><td>${esc(g.importer_name)}</td><td>${esc(g.date)}</td>` +
+        `<td>${esc(g.employee_name)}${g.new_employee ? '<span class="tag">new</span>' : ''}</td><td class="num">${(g.items || []).length}</td><td class="num">${fmt(g.total_amount)}</td></tr>`).join('') +
+      `</tbody></table></div><p class="hint">Showing first ${groups.length} of ${fmt(total)} expense(s).</p>`);
+    if (total === 0) { previewed = false; btnImport.disabled = true; }
+    result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+
+  btnImport.addEventListener('click', async () => {
+    if (!confirm('Import this file into the database now?')) return;
+    const data = await send($('target').value, btnImport, 'Importing...');
+    if (!data) return;
+    previewed = false; btnImport.disabled = true;
+    result.hidden = false;
+    result.innerHTML = `<div class="msg ok"><strong>${esc(data.message || 'Import finished.')}</strong></div>` + stats(data);
+    result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+})();
+</script>
+</body>
+</html>

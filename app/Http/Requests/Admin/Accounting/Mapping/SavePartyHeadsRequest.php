@@ -84,8 +84,7 @@ class SavePartyHeadsRequest extends FormRequest
             'heads.coss_non_receiptable.account_id'        => 'COSS Non_Receiptable ledger',
             'heads.coss_non_receiptable.group_account_id'  => 'COSS Non_Receiptable group',
             'heads.sales.account_id'                       => 'Sales Accounts ledger',
-            'heads.sales.group_account_id'                 => 'Sales Accounts group',
-        ];
+            'heads.sales.group_account_id'                 => 'Sales Accounts group',        ];
     }
 
     protected function failedAuthorization(): void

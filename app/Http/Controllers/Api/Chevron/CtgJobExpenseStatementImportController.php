@@ -230,16 +230,13 @@ class CtgJobExpenseStatementImportController extends Controller
      *
      * @return array<int, array<int, mixed>>
      */
-    private function loadRows(string $path): array
+    protected function loadRows(string $path): array
     {
         $reader = IOFactory::createReaderForFile($path);
-
-        if (! in_array(self::SHEET_NAME, $reader->listWorksheetNames($path), true)) {
-            throw new \RuntimeException('Sheet "'.self::SHEET_NAME.'" was not found in the workbook.');
-        }
+        $sheetName = $this->resolveSheetName($reader->listWorksheetNames($path));
 
         $reader->setReadDataOnly(true);
-        $reader->setLoadSheetsOnly([self::SHEET_NAME]);
+        $reader->setLoadSheetsOnly([$sheetName]);
         $reader->setReadFilter(new class implements IReadFilter
         {
             /** @var array<int, string> */
@@ -273,6 +270,20 @@ class CtgJobExpenseStatementImportController extends Controller
         $spreadsheet->disconnectWorksheets();
 
         return $rows;
+    }
+
+    /**
+     * Name of the sheet to read. Subclasses override this to accept other workbook layouts.
+     *
+     * @param  array<int, string>  $sheetNames
+     */
+    protected function resolveSheetName(array $sheetNames): string
+    {
+        if (! in_array(self::SHEET_NAME, $sheetNames, true)) {
+            throw new \RuntimeException('Sheet "'.self::SHEET_NAME.'" was not found in the workbook.');
+        }
+
+        return self::SHEET_NAME;
     }
 
     // ─── Parsing ─────────────────────────────────────────────────────────────

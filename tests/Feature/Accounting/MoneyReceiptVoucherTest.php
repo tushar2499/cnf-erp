@@ -243,6 +243,38 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
         $this->assertSame(0, AccVoucher::count());
     }
 
+    public function test_the_receipt_migration_turns_cash_saved_against_a_bank_account_into_a_bank_transfer(): void
+    {
+        $inBank = $this->receipt([['Cash', $this->bank->id, 500]]);
+        $mixed = $this->receipt([['Cash', $this->bank->id, 200], ['Cash', $this->cash->id, 300]], ['receipt_no' => 'MR000002']);
+        $inCash = $this->receipt([['Cash', $this->cash->id, 100]], ['receipt_no' => 'MR000003']);
+        $cheque = $this->receipt([['Cheque', $this->bank->id, 50, '2026-11-19']], ['receipt_no' => 'MR000004', 'pay_type' => 'Cheque']);
+        $posted = $this->receipt([['Cash', $this->bank->id, 400]], ['receipt_no' => 'MR000005']);
+        DB::table('acc_vouchers')->insert([
+            'company_id'   => $this->chevron()->id, 'voucher_no' => 'JV-OLD', 'voucher_type' => 'journal', 'voucher_date' => '2026-11-19',
+            'source_type'  => ChevronMoneyReceipt::ACCOUNTING_SOURCE, 'source_id' => $posted->id, 'status' => 'posted',
+            'created_at'   => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
+        ]);
+        $this->postVoucher($inBank)->assertUnprocessable();
+
+        $migration = require database_path('migrations/2026_12_02_120428_fix_cash_receipts_saved_against_bank_accounts.php');
+        $migration->up();
+        $migration->up();
+
+        $types = fn (ChevronMoneyReceipt $receipt) => [
+            $receipt->fresh()->pay_type,
+            DB::table('chevron_money_receipt_items')->where('receipt_id', $receipt->id)->orderBy('id')->pluck('payment_type')->all(),
+        ];
+        $this->assertSame(['Bank Transfer', ['Bank Transfer']], $types($inBank));
+        $this->assertSame(['Cash', ['Bank Transfer', 'Cash']], $types($mixed), 'A receipt that still has a Cash payment keeps its type.');
+        $this->assertSame(['Cash', ['Cash']], $types($inCash));
+        $this->assertSame(['Cheque', ['Cheque']], $types($cheque));
+        $this->assertSame(['Cash', ['Cash']], $types($posted), 'A receipt with a posted voucher is not changed.');
+
+        $this->postVoucher($inBank->fresh())->assertOk();
+        $this->postVoucher($mixed->fresh())->assertOk();
+    }
+
     public function test_a_post_dated_cheque_can_only_be_posted_from_its_date(): void
     {
         $receipt = $this->receipt([['Cheque', $this->bank->id, 500, '2026-11-25']]);

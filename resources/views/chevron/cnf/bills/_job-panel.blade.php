@@ -106,7 +106,7 @@
                 <dd id="expenseTotal">0.00</dd>
             </div>
             <div class="expense-total-line is-other-branch d-none" id="expenseOtherBranchLine">
-                <dt>Of which other branches <small>(not in this bill's cost voucher)</small></dt>
+                <dt>Of which other branches</dt>
                 <dd id="expenseOtherBranch">0.00</dd>
             </div>
             <div class="expense-total-line is-unapproved d-none" id="expenseUnapprovedLine">

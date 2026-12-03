@@ -158,14 +158,13 @@ class BillVoucherTest extends AccountingTestCase
     public function test_a_bill_that_cannot_be_posted_is_refused(): void
     {
         $cases = [
-            'A bill of type Advance cannot be posted, because it is not earned revenue yet.'                                                      => $this->bill([100], ['bill_type' => 'Advance']),
-            'A bill with a customs duty and tax or income tax deduction cannot be posted yet. The accounts for these deductions are not decided.' => $this->bill([100], ['income_tax_cnf_com' => 5]),
-            'No customer is linked to this bill. Link a customer to the job, then save the bill again.'                                           => $this->bill([100], ['customer_id' => null, 'job_id' => null]),
-            'This bill has no amount to post.'                                                                                                    => $this->bill([0]),
-            'Row 1: the amount is negative. Correct it before posting.'                                                                           => $this->bill([-50, 100]),
-            'The advance applied (200.00) is more than the bill amount (100.00).'                                                                 => $this->bill([100], ['advance_amount' => 200]),
-            'The charge rows add up to 100.00 but the sub total is 900.00. Open the bill, check the rows and save it again.'                      => $this->bill([100], ['sub_total' => 900]),
-            'The advance on this bill is not linked to a customer. Open the bill and save it again.'                                              => $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]),
+            'A bill of type Advance cannot be posted, because it is not earned revenue yet.'                                                         => $this->bill([100], ['bill_type' => 'Advance']),
+            'No customer is linked to this bill. Link a customer to the job, then save the bill again.'                                              => $this->bill([100], ['customer_id' => null, 'job_id' => null]),
+            'This bill has no amount to post.'                                                                                                       => $this->bill([0]),
+            'Row 1: the amount is negative. Correct it before posting.'                                                                              => $this->bill([-50, 100]),
+            'The advance applied (200.00) is more than the bill amount (100.00).'                                                                    => $this->bill([100], ['advance_amount' => 200]),
+            'The charge rows add up to 100.00 but the sub total is 900.00. Open the bill, check the rows and save it again.'                         => $this->bill([100], ['sub_total' => 900]),
+            'The advance on this bill is not linked to a customer. Open the bill and save it again.'                                                 => $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]),
         ];
 
         foreach ($cases as $message => $bill) {
@@ -173,6 +172,78 @@ class BillVoucherTest extends AccountingTestCase
         }
 
         $this->assertSame(0, AccVoucher::count());
+    }
+
+    public function test_the_bill_migration_links_every_bill_that_has_no_customer(): void
+    {
+        DB::table('chevron_jobs')->insert(['id' => 14, 'job_no' => 'JOB-14', 'party_name' => 'ABC Traders', 'customer_id' => null]);
+        $byJobNo = $this->bill([100], ['job_id' => null, 'customer_id' => null]);
+        $byJobId = $this->bill([100], ['customer_id' => null]);
+        $byJobParty = $this->bill([100], ['job_id' => 14, 'job_no' => 'JOB-14', 'customer_id' => null, 'party_name' => 'Old copy']);
+        $byOwnParty = $this->bill([100], ['job_id' => null, 'job_no' => null, 'customer_id' => null]);
+        $gone = $this->bill([100], ['customer_id' => 9999]);
+        $withAdvance = $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]);
+        $this->postVoucher($byJobNo)->assertUnprocessable()->assertJsonPath(
+            'message',
+            'No customer is linked to this bill. Link a customer to the job, then save the bill again.',
+        );
+
+        $migration = require database_path('migrations/2026_12_02_113516_link_legacy_bill_to_job_and_customer.php');
+        $migration->up();
+        $migration->up();
+
+        $expected = [[$byJobNo, 10], [$byJobId, 10], [$byJobParty, 14], [$byOwnParty, null], [$gone, 10], [$withAdvance, 10]];
+        foreach ($expected as $index => [$bill, $jobId]) {
+            $this->assertEquals($jobId, $bill->fresh()->job_id, "bill {$index} job");
+            $this->assertSame($this->customer->id, (int) $bill->fresh()->customer_id, "bill {$index} customer");
+        }
+        $this->assertEquals(-10, $this->customer->fresh()->advance_balance);
+        $this->postVoucher($byJobNo->fresh())->assertOk();
+        $this->assertSame(1, AccVoucher::count());
+    }
+
+    public function test_the_bill_migration_leaves_bills_alone_when_a_guess_would_be_needed(): void
+    {
+        DB::table('chevron_jobs')->insert([
+            ['id' => 11, 'job_no' => 'JOB-TWICE', 'party_name' => 'Nobody', 'customer_id' => null],
+            ['id' => 12, 'job_no' => 'JOB-TWICE', 'party_name' => 'Nobody', 'customer_id' => null],
+            ['id' => 13, 'job_no' => 'JOB-NO-CUSTOMER', 'party_name' => 'Nobody', 'customer_id' => null],
+        ]);
+        $this->chevronCustomer('Twin');
+        $this->chevronCustomer('Twin');
+        $other = $this->chevronCustomer('Other Ltd');
+        $unlinked = ['job_id' => null, 'customer_id' => null, 'party_name' => 'Nobody'];
+
+        $cases = [
+            'job number matches no job'              => [$this->bill([100], ['job_no' => 'JOB-MISSING'] + $unlinked), null, null],
+            'job number matches two jobs'            => [$this->bill([100], ['job_no' => 'JOB-TWICE'] + $unlinked), null, null],
+            'job has no customer, name matches none' => [$this->bill([100], ['job_id' => 13, 'job_no' => 'JOB-NO-CUSTOMER', 'customer_id' => null, 'party_name' => 'ABC Traders']), 13, null],
+            'party name shared by two customers'     => [$this->bill([100], ['job_no' => null, 'party_name' => 'Twin'] + $unlinked), null, null],
+            'bill already has another customer'      => [$this->bill([100], ['customer_id' => $other->id]), 10, $other->id],
+        ];
+
+        $migration = require database_path('migrations/2026_12_02_113516_link_legacy_bill_to_job_and_customer.php');
+        $migration->up();
+
+        foreach ($cases as $label => [$bill, $jobId, $customerId]) {
+            $this->assertEquals($jobId, $bill->fresh()->job_id, "{$label}: job");
+            $this->assertEquals($customerId, $bill->fresh()->customer_id, "{$label}: customer");
+        }
+    }
+
+    public function test_deductions_do_not_stop_posting_and_the_voucher_carries_only_receivable_and_sales(): void
+    {
+        // No cost ledgers at all: a job without expense cost needs neither Work in Process nor Cost of Service.
+        AccPartyLedger::where('party_type', 'job_cost')->whereIn('role', ['wip', 'coss_receiptable', 'coss_non_receiptable'])->delete();
+        $bill = $this->bill([1000], ['commission_amount' => 200, 'less_customs_duty_tax' => 150, 'income_tax_cnf_com' => 60]);
+
+        $this->previewVoucher($bill)->assertOk()->assertJsonPath('problems', []);
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([
+            [$this->receivableCode(), 1200.0, 0.0], [$this->salesCode(), 0.0, 1200.0],
+        ], $this->postedLines());
+        $this->assertEquals(1200, AccVoucher::firstOrFail()->total_amount);
     }
 
     public function test_a_missing_sales_ledger_blocks_posting_and_creates_nothing(): void
@@ -347,7 +418,7 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertStringNotContainsString('EXP000011', $note);
     }
 
-    public function test_expenses_that_are_not_approved_or_belong_to_another_branch_are_left_out_with_a_note(): void
+    public function test_expenses_of_every_branch_are_counted_and_only_unapproved_ones_are_left_out_with_a_note(): void
     {
         $this->expense(100);
         $this->expense(999, overrides: ['status' => 'Draft'], posted: false);
@@ -358,11 +429,47 @@ class BillVoucherTest extends AccountingTestCase
         $response = $this->previewVoucher($this->bill([1000]))->assertOk()
             ->assertJsonPath('problems', [])
             ->assertJsonPath('notes', [
+                'Posting this bill will also post approved expenses of job JOB-10: EXP000004.',
                 'Not counted, because not approved: 1 expense of this job.',
-                'Not counted, because of another branch: 2 approved expenses of this job.',
             ]);
 
-        $this->assertEquals([1000, 0, 100, 0], array_column($response->json('lines'), 'debit'));
+        $this->assertEquals([1000, 0, 1200, 0], array_column($response->json('lines'), 'debit'));
+    }
+
+    public function test_the_job_cost_of_another_branch_is_posted_with_the_bill_through_that_branchs_parking_ledger(): void
+    {
+        $portExpense = $this->expense(600, 30, overrides: ['branch_id' => $this->port->id], posted: false);
+        $bill = $this->bill([1000]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $expenseVoucher = AccVoucher::posted()->with('lines.account')
+            ->where('source_type', ChevronJobExpense::WIP_SOURCE)->where('source_id', $portExpense)->firstOrFail();
+        $credited = $expenseVoucher->lines->filter(fn ($line) => (float) $line->credit > 0)->map(fn ($line) => $line->account->code)->values()->all();
+
+        $this->assertSame($this->port->id, (int) $expenseVoucher->branch_id);
+        $this->assertSame([$this->parkingCode($this->port)], $credited);
+        $this->assertSame(-630.0, $this->balance($this->parkingCode($this->port)));
+        $this->assertSame(0.0, $this->balance($this->parkingCode($this->office)));
+        $this->assertSame(600.0, $this->balance($this->cossCode()));
+        $this->assertSame(30.0, $this->balance($this->cossNonCode()));
+        $this->assertSame(0.0, $this->balance($this->wipCode()));
+        $this->assertSame($this->office->id, (int) $bill->postedVoucher()->firstOrFail()->branch_id);
+    }
+
+    public function test_an_expense_of_a_branch_without_a_parking_ledger_blocks_the_bill(): void
+    {
+        $this->expense(100, overrides: ['branch_id' => $this->port->id], posted: false);
+        $this->expense(50, overrides: ['branch_id' => $this->port->id], posted: false);
+        AccPartyLedger::where(['party_type' => 'branch', 'party_id' => $this->port->id, 'role' => 'parking'])->delete();
+        $bill = $this->bill([1000]);
+
+        $this->previewVoucher($bill)->assertJsonPath('problems', [
+            'Expenses EXP000001, EXP000002 cannot be posted with this bill: Branch Chittagong has no Job In Work in Process Parking ledger. Set it up under Transaction Mapping → Branch parking ledger head.',
+        ]);
+
+        $this->postVoucher($bill)->assertUnprocessable();
+        $this->assertSame(0, AccVoucher::count());
     }
 
     public function test_a_bill_with_no_job_or_no_cost_posts_the_sale_only(): void
@@ -456,11 +563,11 @@ class BillVoucherTest extends AccountingTestCase
             ->entries($this->chevron(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30')))
             ->pluck('amount', 'ref')->all();
 
-        $this->assertSame(["chevron.job_cost_transfer:10-{$this->port->id}" => 500.0], $entries());
+        $this->assertSame([], $entries(), 'The bill voucher moved the cost of both branches.');
 
-        $this->expense(40);
+        $this->expense(40, overrides: ['branch_id' => $this->port->id]);
 
-        $this->assertSame(40.0, $entries()["chevron.job_cost_transfer:10-{$this->office->id}"]);
+        $this->assertSame(["chevron.job_cost_transfer:10-{$this->office->id}" => 40.0], $entries());
     }
 
     public function test_a_bill_cannot_be_posted_twice(): void
@@ -886,6 +993,11 @@ class BillVoucherTest extends AccountingTestCase
     private function salesCode(): string
     {
         return $this->ledgerCode('job_cost', 'sales') ?? $this->acc['sales']->code;
+    }
+
+    private function parkingCode(ChevronBranch $branch): string
+    {
+        return AccPartyLedger::with('account')->where(['party_type' => 'branch', 'party_id' => $branch->id, 'role' => 'parking'])->firstOrFail()->account->code;
     }
 
     private function ledgerCode(string $partyType, string $role): ?string

@@ -20,7 +20,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Posts one bill from the bill list, in one voucher: debit the customer's Accounts Receivable and credit Sales; debit
  * the two Cost of Service ledgers and credit Work in Process with the job's expense cost; and, when the bill used
- * advance, debit the customer's advance and credit the receivable by that amount. Approved job expenses and Advance
+ * advance, debit the customer's advance and credit the receivable by that amount. A job without approved expense cost
+ * gets only the receivable and Sales lines. The customs duty and tax and income tax deductions are not posted: the
+ * receivable and Sales carry the whole bill amount. Approved job expenses and Advance
  * receipts needed by the bill are posted with it. The heads come from the ledger head cards. The bill amount is the sum
  * of the charge rows plus the commission. The posted voucher locks the bill.
  */
@@ -77,6 +79,7 @@ class BillVoucherService extends LedgerHeadVoucherService
         $receiptableLedger = $receiptable > 0 ? $this->companyLedger($company, AccPartyControlHead::ROLE_COSS_RECEIPTABLE, $problems) : null;
         $nonReceiptableLedger = $nonReceiptable > 0 ? $this->companyLedger($company, AccPartyControlHead::ROLE_COSS_NON_RECEIPTABLE, $problems) : null;
         $workInProcess = $totalCost > 0 ? $this->companyLedger($company, AccPartyControlHead::ROLE_WIP, $problems) : null;
+        $this->unpostedExpenseProblems($expenseIds, $problems);
 
         $receiptIds = [];
         $receiptNotes = [];
@@ -221,9 +224,9 @@ class BillVoucherService extends LedgerHeadVoucherService
     }
 
     /**
-     * The job cost this voucher moves to Cost of Service: what the approved expenses of the bill's job and branch put
-     * into Work in Process, less what earlier vouchers already moved. An approved expense that is not posted yet is
-     * posted with the bill, so its cost is included here.
+     * The job cost this voucher moves to Cost of Service: what the approved expenses of the bill's job, of every
+     * branch, put into Work in Process, less what earlier vouchers already moved. An approved expense that is not
+     * posted yet is posted with the bill, to the Parking ledger of its own branch, so its cost is included here.
      *
      * @param  list<string>  $problems
      * @param  list<string>  $notes
@@ -239,17 +242,14 @@ class BillVoucherService extends LedgerHeadVoucherService
 
         $job = $bill->job_no ?: "#{$bill->job_id}";
         $jobIds = collect([(int) $bill->job_id]);
-        [$own, $elsewhere] = $this->jobCosts->expenseRows($jobIds)
-            ->get($bill->job_id, collect())
-            ->partition(fn (object $row) => (int) $row->branch_id === (int) $bill->branch_id);
+        $rows = $this->jobCosts->expenseRows($jobIds)->get($bill->job_id, collect());
 
-        $unposted = $this->unpostedExpenses($own);
+        $unposted = $this->unpostedExpenses($rows);
         $this->unpostedExpenseNotes($unposted, $job, $notes);
-        array_push($notes, ...$this->uncountedExpenseNotes($own, $elsewhere));
+        array_push($notes, ...$this->notApprovedNotes($rows));
 
-        $moved = $this->jobCosts->moved($jobIds, withTransfers: true)
-            ->get(JobCostService::key((int) $bill->job_id, (int) $bill->branch_id));
-        $approved = $own->where('status', ChevronJobExpense::STATUS_APPROVED)
+        $moved = $this->jobCosts->moved($jobIds, withTransfers: true)->get((int) $bill->job_id);
+        $approved = $rows->where('status', ChevronJobExpense::STATUS_APPROVED)
             ->map(function (object $row) {
                 $ready = clone $row;
                 $ready->in_wip = true;
@@ -312,25 +312,45 @@ class BillVoucherService extends LedgerHeadVoucherService
     /**
      * Expenses of the job whose cost this voucher leaves out.
      *
-     * @param  Collection<int, object>  $own  rows of the bill's branch
-     * @param  Collection<int, object>  $elsewhere  rows of other branches
+     * @param  Collection<int, object>  $rows  expense item rows of the job, every branch
      * @return list<string>
      */
-    private function uncountedExpenseNotes(Collection $own, Collection $elsewhere): array
+    private function notApprovedNotes(Collection $rows): array
     {
-        $notes = [];
+        $notApproved = $rows->where('status', '!=', ChevronJobExpense::STATUS_APPROVED)->unique('id')->count();
 
-        $notApproved = $own->where('status', '!=', ChevronJobExpense::STATUS_APPROVED)->unique('id')->count();
-        if ($notApproved > 0) {
-            $notes[] = "Not counted, because not approved: {$notApproved} ".Str::plural('expense', $notApproved).' of this job.';
+        return $notApproved > 0
+            ? ["Not counted, because not approved: {$notApproved} ".Str::plural('expense', $notApproved).' of this job.']
+            : [];
+    }
+
+    /**
+     * What stops an expense posted with this bill, for example a branch with no Parking ledger. Problems the bill
+     * already reports itself, such as a missing Work in Process ledger, are not repeated.
+     *
+     * @param  list<int>  $expenseIds
+     * @param  list<string>  $problems
+     */
+    private function unpostedExpenseProblems(array $expenseIds, array &$problems): void
+    {
+        if ($expenseIds === []) {
+            return;
         }
 
-        $otherBranch = $elsewhere->where('status', ChevronJobExpense::STATUS_APPROVED)->unique('id')->count();
-        if ($otherBranch > 0) {
-            $notes[] = "Not counted, because of another branch: {$otherBranch} approved ".Str::plural('expense', $otherBranch).' of this job.';
+        $blocked = [];
+        foreach (ChevronJobExpense::with('branch')->whereKey($expenseIds)->orderBy('id')->get() as $expense) {
+            foreach ($this->expenses->preview($expense)['problems'] as $problem) {
+                if (! in_array($problem, $problems, true)) {
+                    $blocked[$problem][] = (string) $expense->expense_no;
+                }
+            }
         }
 
-        return $notes;
+        foreach ($blocked as $problem => $numbers) {
+            $more = count($numbers) - self::LISTED_EXPENSES;
+            $label = implode(', ', array_slice($numbers, 0, self::LISTED_EXPENSES)).($more > 0 ? " and {$more} more" : '');
+            $problems[] = Str::plural('Expense', count($numbers))." {$label} cannot be posted with this bill: {$problem}";
+        }
     }
 
     /**
@@ -359,10 +379,6 @@ class BillVoucherService extends LedgerHeadVoucherService
 
         if ((float) $bill->commission_amount < 0) {
             $problems[] = 'The commission is negative. Correct it before posting.';
-        }
-
-        if (abs((float) $bill->less_customs_duty_tax) > 0.004 || abs((float) $bill->income_tax_cnf_com) > 0.004) {
-            $problems[] = 'A bill with a customs duty and tax or income tax deduction cannot be posted yet. The accounts for these deductions are not decided.';
         }
 
         $total = round($rows + (float) $bill->commission_amount, 2);

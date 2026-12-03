@@ -38,11 +38,12 @@ Files: `resources/views/nas-freights/customer-bills/mushak.blade.php`, `Customer
 | Field | Value |
 |---|---|
 | নিবন্ধিত ব্যক্তির নাম, বিআইএন, ঠিকানা | Fixed text, as in the workbook |
-| ক্রেতার নাম, ঠিকানা | Bill |
+| ক্রেতার নাম | Bill |
+| ক্রেতার ঠিকানা | Customer Mushak address, else customer address, else the bill's address |
 | ক্রেতার বিআইএন | Customer `tin_bin_nid` |
 | চালানপত্রের নম্বর | Blank (see decision 1) |
 | ইস্যুর তারিখ | Bill date, `d.m.Y` |
-| ইস্যুর সময় | Print time, `h:i.A` |
+| ইস্যুর সময় | Fixed `04:00 PM`, not the print time |
 | সরবরাহের গন্তব্যস্থল | Destination (text after ` - ` in the row location) when all rows share one, otherwise blank |
 | যানবাহনের প্রকৃতি ও নম্বর | Bill type (`Cover Van`); no van number |
 | Description | `VAT on Transport Bill No:{bill_no} DT:{d.m.Y}` |

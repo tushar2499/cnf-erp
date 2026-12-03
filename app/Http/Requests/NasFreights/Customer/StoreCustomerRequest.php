@@ -16,8 +16,9 @@ class StoreCustomerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'id_prefix' => ['required', 'string', 'max:20'],
-            'name'      => ['required', 'string', 'max:255'],
+            'id_prefix'      => ['required', 'string', 'max:20'],
+            'name'           => ['required', 'string', 'max:255'],
+            'mushak_address' => ['nullable', 'string', 'max:1000'],
         ];
     }
 

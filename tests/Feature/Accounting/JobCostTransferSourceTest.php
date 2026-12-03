@@ -210,7 +210,7 @@ class JobCostTransferSourceTest extends AccountingTestCase
         $this->assertSame([], $this->entries());
     }
 
-    public function test_each_expense_branch_gets_its_own_transfer(): void
+    public function test_the_cost_of_every_expense_branch_goes_into_one_transfer_in_the_bill_branch(): void
     {
         $office = $this->branch('Head Office');
         $port = $this->branch('Chittagong');
@@ -220,13 +220,11 @@ class JobCostTransferSourceTest extends AccountingTestCase
 
         $entries = $this->entries();
 
-        $this->assertCount(2, $entries);
-        foreach ([[$office, 100.0], [$port, 700.0]] as [$branch, $amount]) {
-            $this->assertSame(
-                [[$this->acc['coss']->code, $amount, 0.0], [$this->acc['wip']->code, 0.0, $amount]],
-                $this->lines($entries[self::SOURCE.":10-{$branch->id}"]),
-            );
-        }
+        $this->assertSame([self::SOURCE.":10-{$office->id}"], array_keys($entries));
+        $this->assertSame(
+            [[$this->acc['coss']->code, 800.0, 0.0], [$this->acc['wip']->code, 0.0, 800.0]],
+            $this->lines($entries[self::SOURCE.":10-{$office->id}"]),
+        );
     }
 
     public function test_the_cost_is_dated_by_the_first_posted_bill_of_the_job_only(): void
@@ -388,18 +386,22 @@ class JobCostTransferSourceTest extends AccountingTestCase
         $this->assertEquals(40, $this->transfers()->value('total_amount'));
     }
 
-    public function test_a_bill_voucher_moves_only_the_cost_of_its_own_branch(): void
+    public function test_a_bill_voucher_moves_the_cost_of_every_branch(): void
     {
         $office = $this->branch('Head Office');
         $port = $this->branch('Chittagong');
         $this->expense($office->id, 100);
         $this->expense($port->id, 700);
-        $this->movedByBillVoucher($this->bill(['branch_id' => $office->id]), $office->id, 100);
+        $this->movedByBillVoucher($this->bill(['branch_id' => $office->id]), $office->id, 800);
+
+        $this->assertSame([], $this->entries(), 'The bill voucher carried the cost of both branches.');
+
+        $this->expense($port->id, 40, overrides: ['updated_at' => '2026-11-22 09:00:00']);
 
         $entries = $this->entries();
 
-        $this->assertSame([self::SOURCE.":10-{$port->id}"], array_keys($entries));
-        $this->assertSame(700.0, $entries[self::SOURCE.":10-{$port->id}"]['amount']);
+        $this->assertSame([self::SOURCE.":10-{$office->id}"], array_keys($entries));
+        $this->assertSame(40.0, $entries[self::SOURCE.":10-{$office->id}"]['amount']);
     }
 
     public function test_cost_moved_beyond_work_in_process_is_not_offered_as_a_negative_amount(): void

@@ -189,6 +189,11 @@
                                 <textarea id="cusAddress" class="form-control form-control-sm" rows="2" placeholder="Full address..."></textarea>
                             </div>
 
+                            <div class="col-12">
+                                <label class="form-label">Mushak Address <small class="text-muted">(optional, used on Mushak-6.3)</small></label>
+                                <textarea id="cusMushakAddress" class="form-control form-control-sm" rows="2" placeholder="Leave blank to use the bill address"></textarea>
+                            </div>
+
                             <div class="col-md-4">
                                 <label class="form-label">BIN No</label>
                                 <input type="text" id="cusBin" class="form-control form-control-sm"
@@ -338,6 +343,7 @@
                 $('#cusGroup').val('');
                 $('#cusName').val('').removeClass('is-invalid');
                 $('#cusAddress').val('');
+                $('#cusMushakAddress').val('');
                 $('#cusBin').val('');
                 $('#cusMobile').val('');
                 $('#cusEmail').val('');
@@ -359,6 +365,7 @@
                     $('#cusGroup').val(r.customer_group || '');
                     $('#cusName').val(r.name);
                     $('#cusAddress').val(r.address || '');
+                    $('#cusMushakAddress').val(r.mushak_address || '');
                     $('#cusBin').val(r.tin_bin_nid || '');
                     $('#cusMobile').val(r.mobile || '');
                     $('#cusEmail').val(r.email || '');
@@ -436,6 +443,7 @@
                             customer_group: $('#cusGroup').val(),
                             name: $('#cusName').val(),
                             address: $('#cusAddress').val(),
+                            mushak_address: $('#cusMushakAddress').val(),
                             tin_bin_nid: $('#cusBin').val(),
                             mobile: $('#cusMobile').val(),
                             email: $('#cusEmail').val(),

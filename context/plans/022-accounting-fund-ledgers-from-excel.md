@@ -72,8 +72,11 @@ Local database:
 
 Full database:
 
-- [ ] Full database received
-- [ ] Applied and verified. `fix_funds.php` (in `storage/app/021-ledger-fix/`) works from codes and account numbers, not database ids, but stops if one of its account numbers already exists
+- [x] Copy of the live data received (2026-12-01)
+- [x] Applied and verified with `fix_funds.php` (in `storage/app/021-ledger-fix/`), same defaults; see plan 021 section 10
+- [ ] Fixed data on the live server
+
+`fix_funds.php` works from codes and account numbers, not database ids, but stops if one of its account numbers already exists.
 
 ## 7. Defaults used, to confirm
 

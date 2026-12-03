@@ -57,6 +57,7 @@ class CustomerBillReportAmountTest extends TestCase
             $table->id();
             $table->string('name')->nullable();
             $table->string('address')->nullable();
+            $table->text('mushak_address')->nullable();
             $table->string('tin_bin_nid')->nullable();
             $table->timestamps();
         });
@@ -99,6 +100,7 @@ class CustomerBillReportAmountTest extends TestCase
             $table->text('customer_address')->nullable();
             $table->date('bill_date')->nullable();
             $table->string('delivery_no')->nullable();
+            $table->string('challan_no', 50)->nullable();
             $table->string('delivery_type')->nullable();
             $table->decimal('tds_percent', 8, 2)->default(0);
             $table->decimal('tds_amount', 15, 2)->default(0);
@@ -204,6 +206,27 @@ class CustomerBillReportAmountTest extends TestCase
         ], $rates))->assertOk();
 
         return NasFreightsCustomerBill::latest('id')->firstOrFail();
+    }
+
+    /**
+     * Save a bill through the bill edit form, keeping its single row
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    private function updateFormBill(NasFreightsCustomerBill $bill, array $fields): void
+    {
+        $this->withFreightSession()->putJson(route('nas-freights.customer-bills.update', $bill->id), array_merge([
+            'from_date'     => '2026-10-01',
+            'to_date'       => '2026-10-31',
+            'bill_date'     => '2026-10-31',
+            'delivery_type' => 'LOCAL',
+            'bill_type'     => 'TRUCK',
+            'items'         => json_encode([[
+                'booking_id' => '', 'booking_item_id' => '', 'booking_date' => '2026-10-01', 'delivery_date' => '2026-10-05',
+                'item_code'  => 'VAN1', 'item_name' => 'VAN1', 'location' => 'Dhaka - Ctg',
+                'b_qty'      => 1, 'd_qty' => 1, 'due_qty' => 0, 'price' => 10200, 'demurrage_day' => 0, 'demurrage_amount' => 0,
+            ]]),
+        ], $fields))->assertOk();
     }
 
     /**
@@ -403,7 +426,7 @@ class CustomerBillReportAmountTest extends TestCase
     public function test_mushak_follows_the_workbook_layout(): void
     {
         $bill = $this->storeFormBill(['vat_percent' => 15]);
-        $this->travelTo(Carbon::parse('2026-11-01 16:00'));
+        $this->travelTo(Carbon::parse('2026-11-01 09:15'));
 
         $this->mushak($bill)
             ->assertSeeInOrder([
@@ -416,7 +439,90 @@ class CustomerBillReportAmountTest extends TestCase
             ], false)
             ->assertSee('data-field="challan-no"></td>', false)
             ->assertSee('data-field="issue-date">31.10.2026</td>', false)
-            ->assertSee('data-field="issue-time">04:00.PM</td>', false);
+            ->assertSee('data-field="issue-time">04:00 PM</td>', false);
+    }
+
+    public function test_mushak_prints_the_challan_no_typed_on_the_bill_form(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => 'CH-0012345']);
+
+        $this->assertSame('CH-0012345', $bill->challan_no);
+
+        $this->mushak($bill)->assertSee('data-field="challan-no">CH-0012345</td>', false);
+    }
+
+    public function test_mushak_leaves_the_challan_cell_blank_without_a_challan_no(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => '']);
+
+        $this->assertNull($bill->challan_no);
+
+        $this->mushak($bill)->assertSee('data-field="challan-no"></td>', false);
+    }
+
+    public function test_challan_no_is_escaped_on_the_mushak(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => '<b>1</b>']);
+
+        $this->mushak($bill)
+            ->assertSee('data-field="challan-no">&lt;b&gt;1&lt;/b&gt;</td>', false)
+            ->assertDontSee('<b>1</b>', false);
+    }
+
+    public function test_challan_no_stays_off_the_other_prints(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => 'CH-0012345']);
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.print', $bill->id))
+            ->assertOk()
+            ->assertDontSee('CH-0012345');
+    }
+
+    public function test_update_changes_and_clears_the_challan_no(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => 'CH-1']);
+
+        $this->updateFormBill($bill, ['challan_no' => 'CH-2']);
+        $this->assertSame('CH-2', $bill->refresh()->challan_no);
+
+        $this->updateFormBill($bill, ['challan_no' => '']);
+        $this->assertNull($bill->refresh()->challan_no);
+    }
+
+    public function test_challan_no_is_limited_to_fifty_characters(): void
+    {
+        $this->withFreightSession()
+            ->postJson(route('nas-freights.customer-bills.store'), [
+                'from_date'     => '2026-10-01',
+                'to_date'       => '2026-10-31',
+                'bill_date'     => '2026-10-31',
+                'delivery_type' => 'LOCAL',
+                'bill_type'     => 'TRUCK',
+                'challan_no'    => str_repeat('1', 51),
+                'items'         => json_encode([['item_code' => 'VAN1', 'd_qty' => 1, 'price' => 100]]),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('challan_no');
+
+        $this->assertSame(0, NasFreightsCustomerBill::count());
+    }
+
+    public function test_bill_form_pages_offer_a_challan_no_field(): void
+    {
+        $bill = $this->storeFormBill(['challan_no' => 'CH-0012345']);
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.create'))
+            ->assertOk()
+            ->assertSee('name="challan_no"', false)
+            ->assertDontSee('Auto Entry');
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.edit', $bill->id))
+            ->assertOk()
+            ->assertSee('name="challan_no"', false)
+            ->assertSee('value="CH-0012345"', false);
     }
 
     public function test_mushak_names_the_destination_only_when_all_rows_share_it(): void
@@ -449,6 +555,100 @@ class CustomerBillReportAmountTest extends TestCase
     {
         $this->mushak($this->storeFormBill(['vat_percent' => 7.5]))->assertSee('7.5%');
         $this->mushak($this->storeFormBill(['vat_percent' => 10]))->assertSee('10%');
+    }
+
+    public function test_mushak_prints_the_customer_mushak_address_when_set(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId([
+            'name'           => 'Acme Ltd',
+            'address'        => 'Gulshan Office',
+            'mushak_address' => 'Mushak Registered Address, Dhaka',
+        ]);
+        $bill->forceFill(['customer_id' => $customerId, 'customer_address' => 'Bill Address'])->save();
+
+        $this->mushak($bill)
+            ->assertSee('Mushak Registered Address, Dhaka')
+            ->assertDontSee('Bill Address');
+    }
+
+    public function test_mushak_falls_back_to_the_bill_address_when_customer_mushak_address_is_null(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId([
+            'name'           => 'Acme Ltd',
+            'mushak_address' => null,
+        ]);
+        $bill->forceFill(['customer_id' => $customerId, 'customer_address' => 'Bill Address'])->save();
+
+        $this->mushak($bill)->assertSee('Bill Address');
+    }
+
+    public function test_mushak_issue_time_is_fixed_whatever_the_print_time(): void
+    {
+        $bill = $this->makeOlderBill();
+
+        foreach (['2026-11-01 00:05', '2026-11-01 09:15', '2026-11-01 16:00', '2026-11-01 23:59'] as $printedAt) {
+            $this->travelTo(Carbon::parse($printedAt));
+
+            $this->mushak($bill)->assertSee('data-field="issue-time">04:00 PM</td>', false);
+        }
+    }
+
+    public function test_mushak_aligns_the_issue_time_label_like_the_other_labels(): void
+    {
+        $this->mushak($this->makeOlderBill())
+            ->assertSee('<td colspan="2" class="label">ইস্যুর তারিখ</td>', false)
+            ->assertSee('<td colspan="2" class="label">ইস্যুর সময়</td>', false)
+            ->assertDontSee('class="label right"', false);
+    }
+
+    public function test_mushak_falls_back_to_the_customer_address_when_there_is_no_mushak_address(): void
+    {
+        foreach ([null, '', '   '] as $mushakAddress) {
+            $bill = $this->makeOlderBill();
+            $customerId = DB::table('nas_freights_customers')->insertGetId([
+                'name'           => 'Acme Ltd',
+                'address'        => 'Gulshan Office',
+                'mushak_address' => $mushakAddress,
+            ]);
+            $bill->forceFill(['customer_id' => $customerId, 'customer_address' => 'Bill Address'])->save();
+
+            $this->mushak($bill)
+                ->assertSee('Gulshan Office')
+                ->assertDontSee('Bill Address');
+        }
+    }
+
+    public function test_mushak_uses_the_bill_address_when_the_customer_has_no_address_at_all(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId(['name' => 'Acme Ltd', 'address' => '  ']);
+        $bill->forceFill(['customer_id' => $customerId, 'customer_address' => 'Bill Address'])->save();
+
+        $this->mushak($bill)->assertSee('Bill Address');
+    }
+
+    public function test_mushak_uses_the_bill_address_when_no_customer_is_linked(): void
+    {
+        $bill = $this->makeOlderBill();
+        $bill->forceFill(['customer_id' => null, 'customer_address' => 'Bill Address'])->save();
+
+        $this->mushak($bill)->assertSee('Bill Address');
+    }
+
+    public function test_mushak_keeps_address_line_breaks_and_escapes_markup(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId([
+            'name'           => 'Acme Ltd',
+            'mushak_address' => "House 1\nRoad <b>2</b>",
+        ]);
+        $bill->forceFill(['customer_id' => $customerId])->save();
+
+        $this->mushak($bill)
+            ->assertSee('House 1<br />', false)
+            ->assertSee('Road &lt;b&gt;2&lt;/b&gt;', false);
     }
 
     private function mushak(NasFreightsCustomerBill $bill): TestResponse

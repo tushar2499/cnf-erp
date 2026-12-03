@@ -23,6 +23,7 @@ class StoreCustomerBillRequest extends FormRequest
             'bill_date'     => ['required', 'date'],
             'delivery_type' => ['required'],
             'bill_type'     => ['required'],
+            'challan_no'    => ['nullable', 'string', 'max:50'],
             'print_format'  => ['nullable', Rule::in(array_keys(NasFreightsCustomerBill::printFormats()))],
             'tds_percent'   => ['nullable', 'numeric', 'min:0'],
             'ait_percent'   => ['nullable', 'numeric', 'min:0'],

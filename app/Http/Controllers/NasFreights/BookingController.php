@@ -41,18 +41,26 @@ class BookingController extends Controller
 
             $branchMap = NasFreightsBranch::pluck('name', 'id')->all();
 
-            $query = NasFreightsBooking::with(['items', 'products'])
+            $query = NasFreightsBooking::with('items')
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($fromDate, fn ($q) => $q->whereDate('job_date', '>=', $fromDate))
                 ->when($toDate, fn ($q) => $q->whereDate('job_date', '<=', $toDate))
                 ->orderBy('job_no', 'desc');
 
             return DataTables::of($query)
+                ->setRowId(fn ($r) => 'booking-'.$r->id)
                 ->addIndexColumn()
+                ->removeColumn('items')
                 ->addColumn('branch_name', fn ($r) => e($branchMap[$r->branch_id] ?? '—'))
-                ->addColumn('item_details', fn ($r) => e($r->items->pluck('cover_van_no')->filter()->join(', ')))
+                ->addColumn('item_rows', fn ($r) => $this->itemRowsJson($r))
                 ->filterColumn('item_details', function ($q, $keyword) {
                     $q->whereHas('items', fn ($qi) => $qi->where('cover_van_no', 'like', "%{$keyword}%"));
+                })
+                ->filterColumn('capacity_details', function ($q, $keyword) {
+                    $q->whereHas('items', fn ($qi) => $qi->where('capacity', 'like', "%{$keyword}%"));
+                })
+                ->filterColumn('supplier_details', function ($q, $keyword) {
+                    $q->whereHas('items', fn ($qi) => $qi->where('supplier_name', 'like', "%{$keyword}%"));
                 })
                 ->addColumn('location_from', fn ($r) => e($r->items->pluck('location_from')->filter()->unique()->join(', ')))
                 ->filterColumn('location_from', function ($q, $keyword) {
@@ -96,7 +104,7 @@ class BookingController extends Controller
 
                     return $html;
                 })
-                ->rawColumns(['item_details', 'status_badge', 'billed_badge', 'action'])
+                ->rawColumns(['item_rows', 'status_badge', 'billed_badge', 'action'])
                 ->make(true);
         }
 
@@ -350,6 +358,31 @@ class BookingController extends Controller
                 ->limit(15)->get(['id', 'vehicle_number', 'vehicle_name', 'vehicle_type'])
                 ->map(fn ($v) => ['id' => $v->vehicle_number, 'text' => $v->vehicle_number.($v->vehicle_name ? ' — '.$v->vehicle_name : ''), 'vehicle_type' => $v->vehicle_type])
         );
+    }
+
+    /**
+     * The booking rows shown in the list's cover van summary and detail panel, as one JSON string.
+     *
+     * A string in a raw column, because Yajra escapes every string inside an array and the browser
+     * escapes each value itself. Rates and challan no are left out on purpose.
+     */
+    private function itemRowsJson(NasFreightsBooking $booking): string
+    {
+        $rows = $booking->items
+            ->sortBy('id')
+            ->values()
+            ->map(fn (NasFreightsBookingItem $item) => [
+                'cover_van_no'  => $item->cover_van_no,
+                'capacity'      => $item->capacity,
+                'supplier_name' => $item->supplier_name,
+                'location_from' => $item->location_from,
+                'location_to'   => $item->location_to,
+                'qty'           => number_format((float) $item->qty, 2),
+                'amount'        => number_format((float) $item->amount, 2),
+            ])
+            ->all();
+
+        return json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
     }
 
     private function formData(): array

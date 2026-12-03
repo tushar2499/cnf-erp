@@ -58,6 +58,7 @@ class CustomerBillTaxCalculationTest extends TestCase
             $table->text('customer_address')->nullable();
             $table->date('bill_date')->nullable();
             $table->string('delivery_no')->nullable();
+            $table->string('challan_no', 50)->nullable();
             $table->string('delivery_type')->nullable();
             $table->decimal('tds_percent', 8, 2)->default(0);
             $table->decimal('tds_amount', 15, 2)->default(0);

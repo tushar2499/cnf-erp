@@ -25,14 +25,6 @@ class JobCostService
     public const NON_RECEIPTABLE = 'non_receiptable';
 
     /**
-     * One key per job and branch, because the cost of each branch is moved on its own.
-     */
-    public static function key(int $jobId, int $branchId): string
-    {
-        return "{$jobId}-{$branchId}";
-    }
-
-    /**
      * @return array{receiptable: float, non_receiptable: float}
      */
     public static function none(): array
@@ -90,10 +82,11 @@ class JobCostService
 
     /**
      * What posted vouchers have already moved from the jobs into Cost of Service. Bill vouchers always count;
-     * transfer vouchers only when asked for.
+     * transfer vouchers only when asked for. A job's cost is one pool: it does not matter which branch spent it or
+     * which branch's voucher moved it.
      *
      * @param  Collection<int, int>  $jobIds
-     * @return Collection<string, array{receiptable: float, non_receiptable: float, vouchers: list<string>}> keyed by key()
+     * @return Collection<int, array{receiptable: float, non_receiptable: float, vouchers: list<string>}> keyed by job id
      */
     public function moved(Collection $jobIds, bool $withTransfers): Collection
     {
@@ -106,7 +99,7 @@ class JobCostService
             ->join('acc_voucher_lines as l', 'l.voucher_id', '=', 'v.id')
             ->where('v.status', 'posted')
             ->whereIn('l.account_id', $kinds->keys());
-        $columns = ['v.branch_id', 'v.voucher_no', 'l.account_id', 'l.debit', 'l.credit'];
+        $columns = ['v.voucher_no', 'l.account_id', 'l.debit', 'l.credit'];
 
         $lines = $posted()
             ->join('chevron_bills as b', 'b.id', '=', 'v.source_id')
@@ -123,7 +116,7 @@ class JobCostService
         }
 
         return $lines
-            ->groupBy(fn (object $line) => self::key((int) $line->job_id, (int) $line->branch_id))
+            ->groupBy(fn (object $line) => (int) $line->job_id)
             ->map(function (Collection $group) use ($kinds) {
                 $amount = fn (string $kind) => round((float) $group
                     ->filter(fn (object $line) => $kinds[$line->account_id] === $kind)

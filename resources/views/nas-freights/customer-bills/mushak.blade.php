@@ -234,6 +234,15 @@
         $companyBin = '007485303-0203';
         $companyAddress = '339/B (8th Floor) Impulse Hospital Road, Tejgaon I/A, Dhaka-1208.';
 
+        // Every Mushak shows this issue time; it is not the time of printing.
+        $issueTime = '04:00 PM';
+
+        // Buyer address: the customer's Mushak address, else the customer's own address,
+        // else the address saved on the bill (no customer linked, or both left blank).
+        $buyerAddress = collect([$customer?->mushak_address, $customer?->address, $customerBill->customer_address])
+            ->map(fn ($address) => trim((string) $address))
+            ->first(fn ($address) => $address !== '', '');
+
         $preTaxValue = (float) $customerBill->items->sum('net_amount') + (float) $customerBill->items->sum('demurrage_amount');
         $vatAmt = (float) ($customerBill->vat_amount ?? 0);
         $totalInclVat = $preTaxValue + $vatAmt;
@@ -300,8 +309,8 @@
                     <td colspan="2" class="label">ক্রেতার নাম</td>
                     <td colspan="4" class="value">{{ $customerBill->customer_name }}</td>
                     <td colspan="2" class="label">চালানপত্রের নম্বর</td>
-                    {{-- The challan number has its own series that is not stored; written by hand. --}}
-                    <td colspan="3" class="value" data-field="challan-no"></td>
+                    {{-- Typed on the bill form; left blank when none was entered, so it can still be written by hand. --}}
+                    <td colspan="3" class="value" data-field="challan-no">{{ $customerBill->challan_no }}</td>
                 </tr>
                 <tr>
                     <td colspan="2" class="label">ক্রেতার বিআইএন</td>
@@ -310,7 +319,7 @@
                 </tr>
                 <tr>
                     <td colspan="2" class="label">ক্রেতার ঠিকানা</td>
-                    <td colspan="4" class="value">{!! nl2br(e($customerBill->customer_address)) !!}</td>
+                    <td colspan="4" class="value">{!! nl2br(e($buyerAddress)) !!}</td>
                     <td colspan="2" class="label">ইস্যুর তারিখ</td>
                     <td colspan="3" class="value" data-field="issue-date">{{ $customerBill->bill_date?->format('d.m.Y') }}</td>
                 </tr>
@@ -321,8 +330,8 @@
                 <tr>
                     <td colspan="2" class="label">যানবাহনের প্রকৃতি ও নম্বর</td>
                     <td colspan="4" class="value" data-field="vehicle" style="padding-left:3mm">{{ $vehicleType }}</td>
-                    <td colspan="2" class="label right">ইস্যুর সময়</td>
-                    <td colspan="3" class="value" data-field="issue-time">{{ now()->format('h:i.A') }}</td>
+                    <td colspan="2" class="label">ইস্যুর সময়</td>
+                    <td colspan="3" class="value" data-field="issue-time">{{ $issueTime }}</td>
                 </tr>
             </table>
 

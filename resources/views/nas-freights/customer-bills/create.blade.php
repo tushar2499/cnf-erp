@@ -90,8 +90,10 @@
                             </select>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label">Delivery No</label>
-                            <input type="text" class="form-control form-control-sm bg-light" value="Auto Entry" readonly>
+                            <label class="form-label" for="fldChallanNo">Challan No</label>
+                            <input type="text" id="fldChallanNo" name="challan_no" class="form-control form-control-sm" maxlength="50"
+                                   autocomplete="off" aria-describedby="challanNoHelp" placeholder="e.g. 0012345">
+                            <div id="challanNoHelp" class="form-text" style="font-size:.7rem; margin-top:.1rem">Printed on Mushak-6.3 only. Optional.</div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Bill Type <span class="req">*</span></label>
@@ -559,6 +561,7 @@ $('#billForm').on('submit', function (e) {
             customer_name:    $('#fldCustomerName').val(),
             customer_address: $('#fldBillAddress').val(),
             bill_date:        $('#fldBillDate').val(),
+            challan_no:       $('#fldChallanNo').val(),
             delivery_type:    $('#fldDeliveryType').val(),
             tds_percent:      $('#fldTdsPct').val(),
             tds_amount:       $('#fldTdsAmt').val(),

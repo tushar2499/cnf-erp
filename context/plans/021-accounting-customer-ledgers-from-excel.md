@@ -1,6 +1,6 @@
 # Customer ledgers linked to the Excel chart
 
-Status: In progress. The local database is fixed and cross-checked (2026-12-01) and is the reference. Open: run it on the full database when it is provided (section 9), and the questions in section 8. Date: 2026-12-01. Module: Accounting (Chevron Lines).
+Status: In progress. Fixed and cross-checked (2026-12-01), then run again the same day on the copy of the live data loaded into the local database. Open: the questions in section 8, and getting the fixed data to the live server (section 10). Date: 2026-12-01. Module: Accounting (Chevron Lines).
 
 Related: [004-accounting-customer-party-ledgers.md](004-accounting-customer-party-ledgers.md), [022-accounting-fund-ledgers-from-excel.md](022-accounting-fund-ledgers-from-excel.md) (the same work for fund ledgers).
 
@@ -98,7 +98,8 @@ Spelling differs: #407 and #410→#358 (NUVISTA), #423→#367 (CONFIDENCE), #437
 - [x] Existing records checked against the backup: 4406 jobs kept (only `customer_id` and `updated_at` changed, on 349), job expenses, bills and receipts identical, affected pages open. Saving a record was not tested
 - [ ] Questions in section 8 answered
 - [x] Scripts and the Excel used kept in `storage/app/021-ledger-fix/`
-- [ ] Full database run (section 9)
+- [x] Full database run on the copy of the live data (section 10)
+- [ ] Fixed data on the live server
 
 Result: 388 customers, each with one receivable and one advance ledger; 432 of 432 receivable and 437 of 437 advance Excel rows in the system with the same code and name; no job names a missing customer.
 
@@ -134,3 +135,15 @@ Learned from the first run:
 - Uploading an old job expense file again can recreate merged duplicates, because the imports match names exactly. Changing that is application code and needs the user's yes.
 - Ask the accountant to correct repeated codes in the Excel before the run.
 - Change data only. No application code, commands or activity log entries.
+
+## 10. Run on the copy of the live data (2026-12-01)
+
+The live data matched the first run: the same 406 customers (id, code and name), the same 37 and 11 jobs, no voucher entries. Section 5 was therefore reused. It had 32 new jobs and one job the user had moved to another customer.
+
+- Backup: `storage/app/backups/cnf_erp-live-before-fix-2026-12-01.sql`
+- Script: `fix_live.php` (as `fix.php`, but jobs, bills and receipts keep their `updated_at`), then `fix_funds.php`
+- Records: `023-live-customer-record-2026-12-01.json`, `023-live-fund-record-2026-12-01.json` in `storage/app/backups/`
+- Result: 388 customers, 4438 jobs (none lost, 350 moved, only `customer_id` changed), 26 fund accounts, all Excel customer and fund rows present
+- Report: `storage/app/023-live-fix-report/report.pdf`
+
+**Before the fixed data replaces the live database:** entries made on the live system after the copy was taken are not in it. Stop entry there, take a fresh copy, run the same steps on it (state.php first), then upload.

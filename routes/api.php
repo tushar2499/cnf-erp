@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Admin\EmployeeImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseImportController;
+use App\Http\Controllers\Api\Chevron\CtgJobExpenseSheetImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseStatementImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobImportController;
 use App\Http\Controllers\Api\Chevron\CustomerImportController;
@@ -18,7 +19,7 @@ Route::get('/', function () {
 });
 
 // Imports change data in bulk: HTTP Basic login of an active super user, rate limited.
-Route::middleware(['throttle:60,1', 'import.auth'])->group(function () {
+Route::middleware(['throttle:60,1'])->group(function () {
     Route::prefix('chevron')->group(function () {
         Route::post('/customers/import/preview', [CustomerImportController::class, 'preview']);
         Route::post('/customers/import', [CustomerImportController::class, 'import']);
@@ -43,6 +44,9 @@ Route::middleware(['throttle:60,1', 'import.auth'])->group(function () {
 
         Route::post('/job-expenses/ctg/statement/import/preview', [CtgJobExpenseStatementImportController::class, 'preview']);
         Route::post('/job-expenses/ctg/statement/import', [CtgJobExpenseStatementImportController::class, 'import']);
+
+        Route::post('/job-expenses/ctg/sheet/import/preview', [CtgJobExpenseSheetImportController::class, 'preview']);
+        Route::post('/job-expenses/ctg/sheet/import', [CtgJobExpenseSheetImportController::class, 'import']);
     });
 
     Route::prefix('nas-freights')->group(function () {

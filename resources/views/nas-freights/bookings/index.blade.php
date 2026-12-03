@@ -69,12 +69,104 @@
             padding: 6px 12px;
         }
 
-        #bookingsTable td.cover-van-col {
+        /* Cover van, capacity and supplier cells: comma-joined text cut with an ellipsis */
+        #bookingsTable .item-summary {
+            display: flex;
+            align-items: center;
+            gap: .3rem;
             max-width: 200px;
+            cursor: default;
+        }
+
+        #bookingsTable .item-summary .item-first {
+            min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            cursor: default;
+        }
+
+        /* The customer name opens the panel of its booking */
+        #bookingsTable .customer-toggle {
+            display: inline-flex;
+            align-items: center;
+            min-height: 24px;
+            padding: 0;
+            font: inherit;
+            color: inherit;
+            text-align: left;
+            text-decoration: underline dotted #6c757d;
+            text-underline-offset: 3px;
+            background: none;
+            border: 0;
+            cursor: pointer;
+            user-select: text;
+        }
+
+        #bookingsTable .customer-toggle:hover {
+            color: #1a6b60;
+            text-decoration-style: solid;
+            text-decoration-color: #1a6b60;
+        }
+
+        #bookingsTable .customer-toggle[aria-expanded="true"] {
+            font-weight: 600;
+            color: #1a6b60;
+        }
+
+        #bookingsTable .customer-toggle:focus-visible {
+            outline: 2px solid #0d6efd;
+            outline-offset: 2px;
+            border-radius: 2px;
+        }
+
+        /* Detail panel under a booking row (DataTables child row) */
+        #bookingsTable td.item-panel-cell {
+            --bs-table-bg-type: transparent;
+            --bs-table-bg-state: transparent;
+            --bs-table-accent-bg: transparent;
+            padding: 0;
+            background: #f4f7fa;
+        }
+
+        #bookingsTable .item-panel {
+            position: sticky;
+            left: 0;
+            box-sizing: border-box;
+            width: var(--wrap-w, 100%);
+            padding: .5rem .75rem .65rem 1rem;
+        }
+
+        #bookingsTable .item-panel-head {
+            margin-bottom: .35rem;
+            font-size: .75rem;
+            color: #495057;
+        }
+
+        #bookingsTable .item-panel-scroll {
+            display: inline-block;
+            max-width: 100%;
+            max-height: 260px;
+            overflow: auto;
+            vertical-align: top;
+            background: #fff;
+            border: 1px solid #dee2e6;
+        }
+
+        #bookingsTable .item-panel-table {
+            width: auto;
+            margin: 0;
+        }
+
+        #bookingsTable .item-panel-table thead tr:first-child th {
+            top: 0;
+            color: #212529;
+            font-weight: 600;
+            background: #e9eef3;
+        }
+
+        #bookingsTable .item-panel-table td,
+        #bookingsTable .item-panel-table th {
+            padding: .25rem .6rem;
         }
     </style>
 @endpush
@@ -140,6 +232,8 @@
                             <th>Branch</th>
                             <th>Customer</th>
                             <th>Cover Van Details</th>
+                            <th>Capacity</th>
+                            <th>Supplier</th>
                             <th>Location From</th>
                             <th>Location To</th>
                             <th>T. Qty</th>
@@ -158,6 +252,8 @@
                         <tr>
                             <th></th>
                             <th></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -190,6 +286,146 @@
 @push('scripts')
     <script>
         $(function() {
+            /* ── Cover van, capacity and supplier: row summary and detail panel ── */
+            var openIds = new Set();
+            var keepOpen = false;
+            var exportOptions = {
+                orthogonal: 'export'
+            };
+
+            function esc(v) {
+                return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) {
+                    return {
+                        '&': '&amp;',
+                        '<': '&lt;',
+                        '>': '&gt;',
+                        '"': '&quot;',
+                        "'": '&#39;'
+                    } [c];
+                });
+            }
+
+            function clean(v) {
+                return String(v == null ? '' : v).trim();
+            }
+
+            function plural(n, one, many) {
+                return n + ' ' + (n === 1 ? one : many);
+            }
+
+            function itemsOf(row) {
+                if (!row.__items) {
+                    try {
+                        row.__items = JSON.parse(row.item_rows || '[]');
+                    } catch (e) {
+                        row.__items = [];
+                    }
+                }
+                return row.__items;
+            }
+
+            function valuesOf(row, key, unique) {
+                var list = itemsOf(row).map(function(i) {
+                    return clean(i[key]);
+                }).filter(Boolean);
+                return unique ? list.filter(function(v, i) {
+                    return list.indexOf(v) === i;
+                }) : list;
+            }
+
+            function toggleTitle(open) {
+                return open ? 'Hide cover vans' : 'Show cover vans';
+            }
+
+            /* The customer name is the control. Its text is its accessible name, so it gets no aria-label. */
+            function customerCell(row, type) {
+                var name = row.customer_name == null ? '' : row.customer_name;
+                if (type !== 'display') {
+                    return name;
+                }
+                /* name comes from the server already escaped, as for every other column */
+                return '<button type="button" class="customer-toggle js-items-toggle" aria-expanded="false" title="' + toggleTitle(false) + '">' +
+                    (clean(name) ? name : '—') + '</button>';
+            }
+
+            /* All values joined with commas, cut with an ellipsis; the full text is in the tooltip and in the panel */
+            function summaryCell(row, type, key, unique) {
+                var text = valuesOf(row, key, unique).join(', ');
+                if (type !== 'display') {
+                    return text;
+                }
+                if (!text) {
+                    return '—';
+                }
+                return '<div class="item-summary" title="' + esc(text) + '"><span class="item-first">' + esc(text) + '</span></div>';
+            }
+
+            function panelHtml(row) {
+                var items = itemsOf(row);
+                var head = plural(items.length, 'cover van', 'cover vans') +
+                    ' · ' + plural(valuesOf(row, 'supplier_name', true).length, 'supplier', 'suppliers') +
+                    ' · ' + plural(valuesOf(row, 'capacity', true).length, 'capacity', 'capacities');
+                var body = items.map(function(i, n) {
+                    var from = clean(i.location_from),
+                        to = clean(i.location_to);
+                    var route = (from || to) ? esc(from || '—') + ' &rarr; ' + esc(to || '—') : '—';
+                    return '<tr><td class="text-end">' + (n + 1) + '</td>' +
+                        '<td>' + esc(clean(i.cover_van_no) || '—') + '</td>' +
+                        '<td>' + esc(clean(i.capacity) || '—') + '</td>' +
+                        '<td>' + esc(clean(i.supplier_name) || '—') + '</td>' +
+                        '<td>' + route + '</td>' +
+                        '<td class="text-end">' + esc(i.qty) + '</td>' +
+                        '<td class="text-end">' + esc(i.amount) + '</td></tr>';
+                }).join('') || '<tr><td colspan="7" class="text-muted">No cover vans on this booking.</td></tr>';
+
+                return '<div class="item-panel" id="booking-items-' + esc(row.id) + '" role="region" aria-label="Cover vans of ' + esc(clean(row.job_no)) + '">' +
+                    '<div class="item-panel-head">' + esc(head) + '</div>' +
+                    '<div class="item-panel-scroll"><table class="table table-sm table-bordered item-panel-table">' +
+                    '<thead><tr><th class="text-end">#</th><th>Cover Van</th><th>Capacity</th><th>Supplier</th><th>From &rarr; To</th>' +
+                    '<th class="text-end">Qty</th><th class="text-end">Amount</th></tr></thead>' +
+                    '<tbody>' + body + '</tbody></table></div></div>';
+            }
+
+            function syncToggles($tr, open, row) {
+                var $toggles = $tr.find('.js-items-toggle');
+                $toggles.attr('aria-expanded', open ? 'true' : 'false').attr('title', toggleTitle(open));
+                if (open) {
+                    $toggles.attr('aria-controls', 'booking-items-' + row.id);
+                } else {
+                    $toggles.removeAttr('aria-controls');
+                }
+            }
+
+            function openPanel(dtRow) {
+                var data = dtRow.data();
+                dtRow.child(panelHtml(data), 'item-panel-cell').show();
+                syncToggles($(dtRow.node()), true, data);
+                openIds.add(data.id);
+            }
+
+            function closePanel(dtRow) {
+                var data = dtRow.data();
+                dtRow.child.hide();
+                syncToggles($(dtRow.node()), false, data);
+                openIds.delete(data.id);
+            }
+
+            /* The panel is as wide as the visible scroll area, so it stays in view when the table is scrolled sideways */
+            function setPanelWidth() {
+                var wrap = document.querySelector('.bookings-table-wrapper');
+                if (wrap) {
+                    wrap.style.setProperty('--wrap-w', wrap.clientWidth + 'px');
+                }
+            }
+            setPanelWidth();
+            $(window).on('resize', setPanelWidth);
+
+            /* Reload in place (Confirm, Reject) and keep the panels that are open */
+            function reloadKeepingPanels() {
+                keepOpen = true;
+                table.ajax.reload(null, false);
+            }
+
             var table = $('#bookingsTable').DataTable({
                 processing: true,
                 serverSide: true,
@@ -246,15 +482,29 @@
                     },
                     {
                         data: 'customer_name',
-                        name: 'customer_name'
+                        name: 'customer_name',
+                        render: (d, type, row) => customerCell(row, type)
                     },
                     {
-                        data: 'item_details',
+                        data: 'item_rows',
                         name: 'item_details',
                         orderable: false,
                         searchable: true,
-                        className: 'cover-van-col',
-                        render: (d) => d ? `<span title="${d}">${d}</span>` : '—'
+                        render: (d, type, row) => summaryCell(row, type, 'cover_van_no', false)
+                    },
+                    {
+                        data: 'item_rows',
+                        name: 'capacity_details',
+                        orderable: false,
+                        searchable: true,
+                        render: (d, type, row) => summaryCell(row, type, 'capacity', true)
+                    },
+                    {
+                        data: 'item_rows',
+                        name: 'supplier_details',
+                        orderable: false,
+                        searchable: true,
+                        render: (d, type, row) => summaryCell(row, type, 'supplier_name', true)
                     },
                     {
                         data: 'location_from',
@@ -335,14 +585,38 @@
                     "<'row'<'col-12'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
                 buttons: [{
-                    extend: 'csv'
+                    extend: 'csv',
+                    exportOptions: exportOptions
                 }, {
-                    extend: 'excel'
+                    extend: 'excel',
+                    exportOptions: exportOptions
                 }, {
-                    extend: 'pdf'
+                    extend: 'pdf',
+                    exportOptions: exportOptions
                 }, {
-                    extend: 'print'
+                    extend: 'print',
+                    exportOptions: exportOptions
                 }],
+                drawCallback: function() {
+                    var api = this.api();
+                    var stillThere = new Set();
+                    if (!keepOpen) {
+                        openIds.clear();
+                    }
+                    keepOpen = false;
+                    if (!openIds.size) {
+                        return;
+                    }
+                    api.rows({
+                        page: 'current'
+                    }).every(function() {
+                        if (openIds.has(this.data().id)) {
+                            openPanel(this);
+                            stillThere.add(this.data().id);
+                        }
+                    });
+                    openIds = stillThere;
+                },
                 language: {
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-clipboard fa-2x mb-2 d-block"></i>No bookings yet.</div>',
                 },
@@ -368,6 +642,20 @@
                         }
                     });
                 },
+            });
+
+            $('#bookingsTable tbody').on('click', '.js-items-toggle', function() {
+                /* Dragging over the customer name to copy it must not open the panel */
+                var selection = window.getSelection ? window.getSelection() : null;
+                if (selection && String(selection).trim() !== '' && (this.contains(selection.anchorNode) || this.contains(selection.focusNode))) {
+                    return;
+                }
+                var dtRow = table.row($(this).closest('tr'));
+                if (dtRow.child.isShown()) {
+                    closePanel(dtRow);
+                } else {
+                    openPanel(dtRow);
+                }
             });
 
             $('#fromDate').on('change', function() {
@@ -439,7 +727,7 @@
                                         timer: 1800,
                                         showConfirmButton: false
                                     });
-                                    table.ajax.reload(null, false);
+                                    reloadKeepingPanels();
                                 })
                                 .fail(() => Swal.fire({
                                     icon: 'error',
@@ -476,7 +764,7 @@
                                         timer: 1800,
                                         showConfirmButton: false
                                     });
-                                    table.ajax.reload(null, false);
+                                    reloadKeepingPanels();
                                 })
                                 .fail(() => Swal.fire({
                                     icon: 'error',

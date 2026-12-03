@@ -288,8 +288,8 @@ class BillController extends Controller
     /**
      * The selected job's expenses of every branch for the bill form, grouped by expense category, then head.
      * Categories and heads follow first expense order. Repeated heads are merged and carry the expense numbers
-     * they came from. Only approved expenses count towards the total. The bill voucher posts only the cost of the
-     * bill's branch, so the approved amount of other branches is also given on its own.
+     * they came from. Only approved expenses count towards the total, whichever branch made them. The approved
+     * amount of other branches is also given on its own.
      */
     public function jobExpenses(IndexBillRequest $request): JsonResponse
     {
