@@ -14,6 +14,10 @@
         var billId = @json($bill?->id);
         var advanceInfoUrl = @json(route('chevron.cnf.bills.advance-info'));
         var jobExpensesUrl = @json(route('chevron.cnf.bills.job-expenses'));
+        var billRulesUrl = @json(route('chevron.cnf.bills.customer-rules'));
+        var rulesSeq = 0;
+        var billRules = []; // rules of the selected job's customer, kept for the filter box
+        var rulesFilterFrom = 8; // the filter box shows when the customer has more rules than this
         var advanceSeq = 0;
         var advanceState = emptyAdvance('idle');
         var advancePanelState = null;
@@ -100,6 +104,148 @@
         }
 
         // ── Job expenses ──
+
+        // The customer's bill rules are a guide for the biller: nothing here fills in, checks or blocks a bill.
+        function showRulesNote(note, options) {
+            var settings = options || {};
+
+            // The card is only there for a customer with rules. A failed load still shows it, so a missing guide is not mistaken for no rules.
+            // It starts closed every time; a failed load opens it so the message and "Try again" are seen.
+            $('#rulesCard').toggleClass('d-none', !settings.error);
+            setRulesOpen(!!settings.error);
+            $('#rulesNote').text(note).removeClass('d-none visually-hidden').toggleClass('is-error', !!settings.error);
+            $('#rulesSpinner').toggleClass('d-none', !settings.loading);
+            $('#rulesRetryWrap').toggleClass('d-none', !settings.error);
+            $('#rulesFilterWrap, #rulesList').addClass('d-none');
+            $('#rulesList').empty();
+            setRulesCount(0);
+            billRules = [];
+        }
+
+        // Opens or closes the card body. The header button carries the state for screen readers.
+        function setRulesOpen(open) {
+            $('#rulesToggle').attr('aria-expanded', open ? 'true' : 'false');
+            $('#rulesBody').prop('hidden', !open);
+            $('#rulesToggleText').text(open ? 'Hide' : 'Show');
+        }
+
+        // The number beside the title, read out as "2 rules"
+        function setRulesCount(count) {
+            var $count = $('#rulesCount').empty();
+
+            if (count) {
+                $count.append(document.createTextNode(count), $('<span class="visually-hidden">').text(count === 1 ? ' rule' : ' rules'));
+            }
+        }
+
+        function loadBillRules(jobId) {
+            var seq = ++rulesSeq;
+
+            if (!jobId) {
+                showRulesNote(fieldValue('jobNo') ?
+                    'This bill is not linked to a job. Select the job to see the bill rules of its customer.' :
+                    'Select a job to see the bill rules of its customer.');
+                return;
+            }
+
+            showRulesNote('Loading bill rules…', {
+                loading: true
+            });
+
+            $.getJSON(billRulesUrl, { job_id: jobId })
+                .done(function(data) {
+                    if (seq === rulesSeq) renderBillRules(data);
+                })
+                .fail(function() {
+                    if (seq !== rulesSeq) return;
+                    showRulesNote('Could not load the bill rules.', {
+                        error: true
+                    });
+                });
+        }
+
+        function renderBillRules(data) {
+            var rules = data.rules || [];
+
+            if (!data.customer_id) {
+                showRulesNote('No customer is linked to this job, so there are no bill rules to show.');
+                return;
+            }
+
+            if (!rules.length) {
+                showRulesNote(data.customer_name + ' has no bill rules. They are added in the customer form.');
+                return;
+            }
+
+            // The list speaks for itself: the note is kept for screen readers only
+            showRulesNote('Bill rules of ' + data.customer_name + ': ' + rules.length + (rules.length === 1 ? ' rule.' : ' rules.'));
+            $('#rulesCard').removeClass('d-none');
+            $('#rulesNote').addClass('visually-hidden');
+            $('#rulesList').attr('aria-label', 'Bill rules of ' + data.customer_name);
+            billRules = rules;
+            setRulesCount(rules.length);
+            $('#rulesFilter').val('');
+            $('#rulesFilterWrap').toggleClass('d-none', rules.length <= rulesFilterFrom);
+            $('#rulesList').removeClass('d-none');
+            renderRuleGroups('');
+        }
+
+        // One block per charge, in the order the customer's rules were written. Rules without a charge come first.
+        function renderRuleGroups(filter) {
+            var term = String(filter || '').trim().toLowerCase();
+            var $list = $('#rulesList').empty();
+            var groups = [];
+            var byCharge = {};
+
+            billRules.filter(function(rule) {
+                return !term || [rule.charge, rule.applies_when, rule.instruction].join(' ').toLowerCase().indexOf(term) !== -1;
+            }).forEach(function(rule) {
+                var charge = String(rule.charge || '').trim();
+
+                if (!byCharge.hasOwnProperty(charge)) {
+                    byCharge[charge] = {
+                        charge: charge,
+                        rules: []
+                    };
+                    groups.push(byCharge[charge]);
+                }
+
+                byCharge[charge].rules.push(rule);
+            });
+
+            if (!groups.length) {
+                $list.append($('<p class="rules-none">').text('No rule matches "' + $('#rulesFilter').val().trim() + '".'));
+                return;
+            }
+
+            groups.sort(function(a, b) {
+                return (a.charge === '' ? 0 : 1) - (b.charge === '' ? 0 : 1);
+            });
+
+            groups.forEach(function(group) {
+                var $items = $('<ul class="rule-list">');
+
+                group.rules.forEach(function(rule) {
+                    var when = String(rule.applies_when || '').trim();
+
+                    $items.append($('<li class="rule-item">').append(
+                        $('<span class="rule-when">').toggleClass('is-always', when === '').append(
+                            $('<span class="visually-hidden">').text('When '),
+                            document.createTextNode(when || 'Always')
+                        ),
+                        $('<span class="rule-then">').append(
+                            $('<span class="visually-hidden">').text('Then '),
+                            document.createTextNode(rule.instruction)
+                        )
+                    ));
+                });
+
+                $list.append($('<section class="rule-group">').append(
+                    $('<h4 class="rule-group-title">').text(group.charge || 'General'),
+                    $items
+                ));
+            });
+        }
 
         function showExpenseNote(note, options) {
             var settings = options || {};
@@ -487,6 +633,7 @@
                 $('#currencyRate').val(d.currency_rate || '');
                 $('#advanceAmount').val('0.00'); // advance belongs to the previous job's customer
                 renderJobInfo();
+                loadBillRules(d.id);
                 loadJobExpenses(d.id);
                 loadAdvance(d.id);
                 recalcAll();
@@ -494,6 +641,23 @@
 
             $('#expenseRetry').on('click', function() {
                 loadJobExpenses($('#jobSelect').val());
+            });
+
+            $('#rulesToggle').on('click', function() {
+                setRulesOpen($(this).attr('aria-expanded') !== 'true');
+            });
+
+            $('#rulesRetry').on('click', function() {
+                loadBillRules($('#jobSelect').val());
+            });
+
+            $('#rulesFilter').on('input', function() {
+                renderRuleGroups($(this).val());
+            }).on('keydown', function(e) {
+                // Enter in the filter must not save the bill
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                }
             });
 
             $(document).on('click', '.expense-add-btn', function() {
@@ -615,6 +779,7 @@
             refreshExpenseAddButtons();
             renderJobInfo();
             recalcAll();
+            loadBillRules($('#jobSelect').val());
             loadJobExpenses($('#jobSelect').val());
             loadAdvance($('#jobSelect').val());
         });

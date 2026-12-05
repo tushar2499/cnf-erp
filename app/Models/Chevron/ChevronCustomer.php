@@ -4,6 +4,7 @@ namespace App\Models\Chevron;
 
 use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 class ChevronCustomer extends Model
@@ -24,6 +25,55 @@ class ChevronCustomer extends Model
     public function branch()
     {
         return $this->belongsTo(ChevronBranch::class, 'branch_id');
+    }
+
+    /**
+     * The customer's billing notes in the order the user set. They are a guide on the bill page, nothing is enforced.
+     *
+     * @return HasMany<ChevronCustomerBillRule, $this>
+     */
+    public function billRules(): HasMany
+    {
+        return $this->hasMany(ChevronCustomerBillRule::class, 'customer_id')->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * Make the saved rules match the posted list, in its order. A row with an id is that rule, a row without one is new,
+     * and a saved rule that is not posted is deleted. A rule whose text did not change is not written, so its
+     * "updated by" keeps naming the last real edit. Call inside the transaction that saves the customer.
+     *
+     * @param  list<array{id?: int|string|null, charge?: ?string, applies_when?: ?string, instruction?: ?string}>  $rows
+     * @return bool Whether any rule was added, changed, moved or deleted.
+     */
+    public function syncBillRules(array $rows): bool
+    {
+        $saved = $this->billRules()->get()->keyBy('id');
+        $kept = [];
+        $changed = false;
+
+        foreach (array_values($rows) as $position => $row) {
+            $rule = $saved->get((int) ($row['id'] ?? 0)) ?? new ChevronCustomerBillRule(['customer_id' => $this->id]);
+            $isNew = ! $rule->exists;
+
+            $rule->saveWithAudit([
+                'sort_order'   => $position,
+                'charge'       => filled($row['charge'] ?? null) ? trim($row['charge']) : null,
+                'applies_when' => filled($row['applies_when'] ?? null) ? trim($row['applies_when']) : null,
+                'instruction'  => trim((string) ($row['instruction'] ?? '')),
+            ]);
+
+            $changed = $changed || $isNew || $rule->wasChanged();
+            $kept[] = $rule->id;
+        }
+
+        $removed = $saved->keys()->diff($kept);
+
+        if ($removed->isNotEmpty()) {
+            $this->billRules()->whereIn('id', $removed->all())->delete();
+            $changed = true;
+        }
+
+        return $changed;
     }
 
     /**

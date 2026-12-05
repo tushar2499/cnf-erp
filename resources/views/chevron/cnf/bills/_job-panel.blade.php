@@ -73,6 +73,8 @@
         </div>
     </section>
 
+    @include('chevron.cnf.bills._rules-card')
+
     <section class="section-card expense-card" aria-labelledby="expensePanelTitle">
         <div class="form-header d-flex align-items-center gap-2">
             <span id="expensePanelTitle">

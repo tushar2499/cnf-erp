@@ -13,7 +13,9 @@ use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
+use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -24,10 +26,14 @@ class CustomerController extends Controller
     public function index(IndexCustomerRequest $request)
     {
         if ($request->ajax()) {
-            return DataTables::of(ChevronCustomer::with('branch'))
+            return DataTables::of(ChevronCustomer::with('branch')->withCount('billRules'))
                 ->addIndexColumn()
                 ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '-')
                 ->editColumn('advance_balance', fn ($r) => number_format((float) $r->advance_balance, 2))
+                ->addColumn('bill_rules', fn ($r) => $r->bill_rules_count > 0
+                    ? '<span class="badge cus-rules-badge" title="'.$r->bill_rules_count.' bill '.($r->bill_rules_count === 1 ? 'rule' : 'rules').'">'.$r->bill_rules_count.'</span>'
+                    : '<span class="text-muted">0</span>')
+                ->orderColumn('bill_rules', 'bill_rules_count $1')
                 ->addColumn('status_badge', fn ($r) => $r->status === 'Active'
                     ? '<span class="badge bg-success">Active</span>'
                     : '<span class="badge bg-danger">Inactive</span>')
@@ -50,13 +56,57 @@ class CustomerController extends Controller
 
                     return $html;
                 })
-                ->rawColumns(['status_badge', 'action'])
+                ->rawColumns(['status_badge', 'action', 'bill_rules'])
                 ->make(true);
         }
 
         $branches = ChevronBranch::where('is_active', true)->orderBy('name')->get();
+        $chargeSuggestions = ChevronExpenseHead::where('is_active', true)
+            ->where('is_bill', true)
+            ->orderBy('name')
+            ->pluck('name')
+            ->prepend('Agency commission')
+            ->unique()
+            ->values();
 
-        return view('chevron.stakeholders.customers.index', compact('branches'));
+        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions'));
+    }
+
+    /**
+     * Customers that have bill rules, for the "copy from customer" box of the bill rules tab. The customer being edited is left out.
+     */
+    public function billRuleSources(IndexCustomerRequest $request): JsonResponse
+    {
+        $term = trim((string) $request->query('q', ''));
+
+        $customers = ChevronCustomer::whereHas('billRules')
+            ->withCount('billRules')
+            ->when($request->filled('exclude'), fn ($query) => $query->whereKeyNot($request->integer('exclude')))
+            ->when($term !== '', fn ($query) => $query->where('name', 'like', '%'.addcslashes($term, '%_\\').'%'))
+            ->orderBy('name')
+            ->limit(20)
+            ->get(['id', 'name']);
+
+        return response()->json([
+            'results' => $customers->map(fn (ChevronCustomer $customer) => [
+                'id'   => $customer->id,
+                'text' => $customer->name.' ('.$customer->bill_rules_count.')',
+            ])->all(),
+        ]);
+    }
+
+    /**
+     * The rules of one customer without their ids, so the form adds them to another customer as new rows.
+     */
+    public function billRulesOf(IndexCustomerRequest $request, ChevronCustomer $customer): JsonResponse
+    {
+        return response()->json([
+            'rules' => $customer->billRules->map(fn ($rule) => [
+                'charge'       => $rule->charge,
+                'applies_when' => $rule->applies_when,
+                'instruction'  => $rule->instruction,
+            ])->all(),
+        ]);
     }
 
     public function nextId(NextIdCustomerRequest $request)
@@ -68,7 +118,7 @@ class CustomerController extends Controller
 
     public function show(ShowCustomerRequest $request, ChevronCustomer $customer)
     {
-        return response()->json($customer->load('branch'));
+        return response()->json($customer->load('branch', 'billRules'));
     }
 
     public function store(StoreCustomerRequest $request)
@@ -120,12 +170,27 @@ class CustomerController extends Controller
                 additionalProperties: ['attributes' => $this->activityLogService->values($customer)],
                 event: CustomerActivityEnum::CREATE->name,
             );
+
+            $this->saveBillRules($request, $customer);
         });
 
         return response()->json(['message' => 'Customer created successfully.']);
     }
 
     public function update(UpdateCustomerRequest $request, ChevronCustomer $customer)
+    {
+        DB::transaction(function () use ($request, $customer) {
+            $this->updateCustomer($request, $customer);
+        });
+
+        return response()->json(['message' => 'Customer updated successfully.']);
+    }
+
+    /**
+     * Saves the customer, its bill rules and their log entries. Runs inside one transaction, so a bill rule that
+     * fails to save does not leave the customer half updated.
+     */
+    private function updateCustomer(UpdateCustomerRequest $request, ChevronCustomer $customer): void
     {
         $original = $customer->getRawOriginal();
 
@@ -173,7 +238,36 @@ class CustomerController extends Controller
             event: CustomerActivityEnum::UPDATE->name,
         );
 
-        return response()->json(['message' => 'Customer updated successfully.']);
+        $this->saveBillRules($request, $customer);
+    }
+
+    /**
+     * Makes the customer's bill rules match the form, and logs the old and new rule text when they differ. A request
+     * that does not send `bill_rules_present` leaves the rules as they are.
+     */
+    private function saveBillRules(StoreCustomerRequest|UpdateCustomerRequest $request, ChevronCustomer $customer): void
+    {
+        if (! $request->boolean('bill_rules_present')) {
+            return;
+        }
+
+        $fields = ['charge' => 'Charge', 'applies_when' => 'When', 'instruction' => 'Then'];
+        $before = $this->activityLogService->lines($customer->billRules()->get(), $fields);
+
+        if (! $customer->syncBillRules($request->validated('bill_rules', []))) {
+            return;
+        }
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_CUSTOMER,
+            description: CustomerActivityEnum::BILL_RULES->value.': '.$customer->name,
+            subject: $customer,
+            additionalProperties: [
+                'attributes' => ['bill_rules' => $this->activityLogService->lines($customer->billRules()->get(), $fields)],
+                'old'        => ['bill_rules' => $before],
+            ],
+            event: CustomerActivityEnum::BILL_RULES->name,
+        );
     }
 
     public function destroy(DestroyCustomerRequest $request, ChevronCustomer $customer)

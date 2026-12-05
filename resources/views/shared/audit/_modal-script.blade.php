@@ -1,6 +1,7 @@
 {{--
     Shows "Created by" and "Last updated by" at the bottom of an edit or view dialog. The values come from
     the clicked row of a server-side table (see AddAuditInfoToTables), or from the button's data-audit-info.
+    A dialog that carries the data-no-audit attribute does not show it.
 --}}
 <script>
     (function () {
@@ -61,7 +62,7 @@
         document.addEventListener('show.bs.modal', function (event) {
             const body = event.target.querySelector('.modal-body');
             event.target.querySelector('[data-audit-block]')?.remove();
-            if (!body || !info) {
+            if (!body || !info || event.target.hasAttribute('data-no-audit')) {
                 return;
             }
 

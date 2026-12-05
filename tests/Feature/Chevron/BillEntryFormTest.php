@@ -354,6 +354,31 @@ class BillEntryFormTest extends TestCase
         $this->assertStringContainsString("Line one\nLine two</textarea>", $html);
     }
 
+    public function test_the_create_and_edit_forms_show_the_bill_rules_card_between_the_job_and_its_expenses(): void
+    {
+        $bill = ChevronBill::create(['bill_no' => 'BIL000002', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10']);
+
+        $pages = [
+            'create' => $this->renderCreate(),
+            'edit'   => $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill)),
+        ];
+
+        foreach ($pages as $name => $html) {
+            $job = strpos($html, 'id="jobPanelTitle"');
+            $rules = strpos($html, 'id="rulesPanelTitle"');
+            $expenses = strpos($html, 'id="expensePanelTitle"');
+
+            $this->assertNotFalse($rules, "The {$name} page has no bill rules card.");
+            $this->assertTrue($job < $rules && $rules < $expenses, "The {$name} page shows the rules card out of place.");
+            $this->assertStringContainsString('class="section-card rules-card d-none" id="rulesCard"', $html, "The {$name} page must hide the card until the customer has rules.");
+            $this->assertStringContainsString('id="rulesList"', $html);
+            $this->assertMatchesRegularExpression('/<button type="button" class="rules-header rules-toggle" id="rulesToggle" aria-expanded="false" aria-controls="rulesBody">/', $html, "The {$name} page must start with the rules card closed.");
+            $this->assertMatchesRegularExpression('/<div class="rules-body" id="rulesBody" hidden>/', $html, "The {$name} page must hide the rules body until it is opened.");
+            $this->assertStringContainsString('var billRulesUrl = "'.str_replace('/', '\/', route('chevron.cnf.bills.customer-rules')).'";', $html);
+            $this->assertStringNotContainsString('A guide only.', $html, 'The card shows the rules and nothing else.');
+        }
+    }
+
     public function test_saving_adds_up_the_amounts_and_ignores_rate_and_quantity(): void
     {
         app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([

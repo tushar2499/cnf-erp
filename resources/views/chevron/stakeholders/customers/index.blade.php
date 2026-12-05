@@ -106,6 +106,55 @@
             margin: 0;
             padding: 6px 12px;
         }
+
+        /* The number of bill rules in the list: the same amber as the Bill Rules card on the bill page */
+        .cus-rules-badge {
+            min-width: 1.75rem;
+            background: #fde68a;
+            color: #78350f;
+            font-size: .73rem;
+            font-weight: 700;
+        }
+
+        .bill-rules-table {
+            min-width: 640px;
+        }
+
+        .bill-rules-table thead th {
+            font-size: .75rem;
+            font-weight: 600;
+            color: #374151;
+            background: #f8f9fa;
+            white-space: nowrap;
+        }
+
+        .bill-rules-table td {
+            padding: .3rem .25rem;
+            vertical-align: top;
+        }
+
+        .bill-rules-table .rule-col-charge {
+            width: 24%;
+        }
+
+        .bill-rules-table .rule-col-when {
+            width: 26%;
+        }
+
+        .bill-rules-table .rule-col-actions {
+            width: 7.5rem;
+        }
+
+        .bill-rules-table textarea {
+            resize: vertical;
+            min-height: 2.1rem;
+        }
+
+        .bill-rules-table .rule-error {
+            font-size: .75rem;
+            color: #dc3545;
+            margin-top: .15rem;
+        }
     </style>
 @endpush
 
@@ -159,6 +208,7 @@
                             <th>Branch</th>
                             <th>Pay Type</th>
                             <th class="text-end">Advance Balance</th>
+                            <th class="text-center">Bill Rules</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -170,6 +220,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th></th>
+                            <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         </tr>
                     </thead>
@@ -180,7 +231,7 @@
     </div>
 
     {{-- Modal --}}
-    <div class="modal fade" id="customerModal" tabindex="-1">
+    <div class="modal fade" id="customerModal" tabindex="-1" data-no-audit>
         <div class="modal-dialog modal-xl">
             <div class="modal-content" style="border:none; border-radius:.75rem; overflow:hidden;">
                 <div class="modal-header text-white border-0"
@@ -211,6 +262,12 @@
                             <li class="nav-item">
                                 <a class="nav-link cus-tab" data-bs-toggle="tab" href="#tabFinancial">
                                     <i class="fa fa-dollar-sign me-1"></i> Financial
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link cus-tab" data-bs-toggle="tab" href="#tabBillRules">
+                                    <i class="fa fa-clipboard-list me-1"></i> Bill Rules<span id="billRulesCount"
+                                        class="ms-1"></span>
                                 </a>
                             </li>
                         </ul>
@@ -507,6 +564,67 @@
                                     </div>
                                 </div>
                             </div>
+
+                            {{-- ══ Bill Rules ══ --}}
+                            <div class="tab-pane fade" id="tabBillRules">
+                                <div class="cus-section">
+                                    <div class="cus-section-header"
+                                        style="background:#e6faf7; border-left:4px solid #14b8a6;">
+                                        <i class="fa fa-clipboard-list me-2 text-teal"></i><span>Bill Rules</span>
+                                    </div>
+                                    <div class="px-3 pb-3 pt-2">
+                                        <p class="small text-muted mb-3">
+                                            Notes for the person who bills this customer. Each rule says <strong>which
+                                                charge</strong>, <strong>when</strong> it applies and <strong>what to
+                                                do</strong>. They appear on the bill create and edit page as a guide.
+                                            Nothing is filled in, checked or blocked from them.
+                                        </p>
+
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="billRulesCopyFrom">Copy rules from another
+                                                    customer</label>
+                                                <select id="billRulesCopyFrom" class="form-select form-select-sm">
+                                                    <option></option>
+                                                </select>
+                                                <div id="billRulesNote" class="small mt-1" role="status"
+                                                    aria-live="polite"></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="table-responsive">
+                                            <table class="table table-sm align-middle bill-rules-table mb-2 d-none"
+                                                id="billRulesTable">
+                                                <thead>
+                                                    <tr>
+                                                        <th scope="col" class="rule-col-charge">Charge</th>
+                                                        <th scope="col" class="rule-col-when">When</th>
+                                                        <th scope="col">Then</th>
+                                                        <th scope="col" class="rule-col-actions"><span
+                                                                class="visually-hidden">Move or remove</span></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="billRulesBody"></tbody>
+                                            </table>
+                                        </div>
+
+                                        <div id="billRulesEmpty" class="text-center text-muted small py-3 mb-2 border rounded">
+                                            No rules yet. Add one, for example: Charge <em>Transport</em>, When
+                                            <em>LCL</em>, Then <em>1,500 per M/T</em>.
+                                        </div>
+
+                                        <button type="button" class="btn btn-sm btn-outline-success" id="btnAddRule">
+                                            <i class="fa fa-plus me-1" aria-hidden="true"></i> Add rule
+                                        </button>
+
+                                        <datalist id="billRuleCharges">
+                                            @foreach ($chargeSuggestions as $chargeName)
+                                                <option value="{{ $chargeName }}"></option>
+                                            @endforeach
+                                        </datalist>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-top" style="background:#f8fffe;">
@@ -539,6 +657,263 @@
                     dropdownParent: $('#customerModal'),
                 });
             }
+
+            let ruleRowCounter = 0;
+            let ruleRowsSent = [];
+
+            function ruleNote(text, isError) {
+                $('#billRulesNote').toggleClass('text-danger', !!isError).toggleClass('text-muted', !isError).text(text || '');
+            }
+
+            function reindexRules() {
+                const $rows = $('#billRulesBody .bill-rule-row');
+
+                $rows.each(function(i) {
+                    const n = i + 1;
+                    const $row = $(this);
+
+                    $row.find('.rule-charge').attr('aria-label', 'Charge, rule ' + n);
+                    $row.find('.rule-when').attr('aria-label', 'When, rule ' + n);
+                    $row.find('.rule-then').attr('aria-label', 'Then, rule ' + n);
+                    $row.find('.rule-up').attr({
+                        'aria-label': 'Move rule ' + n + ' up',
+                        title: 'Move up'
+                    }).prop('disabled', i === 0);
+                    $row.find('.rule-down').attr({
+                        'aria-label': 'Move rule ' + n + ' down',
+                        title: 'Move down'
+                    }).prop('disabled', i === $rows.length - 1);
+                    $row.find('.rule-remove').attr({
+                        'aria-label': 'Remove rule ' + n,
+                        title: 'Remove'
+                    });
+                });
+
+                $('#billRulesTable').toggleClass('d-none', $rows.length === 0);
+                $('#billRulesEmpty').toggleClass('d-none', $rows.length > 0);
+                $('#billRulesCount').text($rows.length ? '(' + $rows.length + ')' : '');
+            }
+
+            function addRuleRow(rule) {
+                rule = rule || {};
+                const errorId = 'billRuleError' + (++ruleRowCounter);
+                const $row = $(
+                    '<tr class="bill-rule-row">' +
+                    '<td><input type="text" class="form-control form-control-sm rule-charge" list="billRuleCharges" maxlength="150" autocomplete="off"></td>' +
+                    '<td><input type="text" class="form-control form-control-sm rule-when" maxlength="255" autocomplete="off" placeholder="Blank means always"></td>' +
+                    '<td><textarea class="form-control form-control-sm rule-then" rows="2" maxlength="500"></textarea>' +
+                    '<div class="rule-error d-none" role="alert" id="' + errorId + '"></div></td>' +
+                    '<td class="text-end text-nowrap">' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary rule-up"><i class="fa fa-arrow-up" aria-hidden="true"></i></button> ' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary rule-down"><i class="fa fa-arrow-down" aria-hidden="true"></i></button> ' +
+                    '<button type="button" class="btn btn-sm btn-outline-danger rule-remove"><i class="fa fa-times" aria-hidden="true"></i></button>' +
+                    '</td></tr>'
+                );
+
+                $row.attr('data-rule-id', rule.id || '');
+                $row.find('.rule-charge').val(rule.charge || '');
+                $row.find('.rule-when').val(rule.applies_when || '');
+                $row.find('.rule-then').val(rule.instruction || '');
+                $row.data('error-id', errorId);
+                $('#billRulesBody').append($row);
+
+                return $row;
+            }
+
+            function setRules(rules) {
+                $('#billRulesBody').empty();
+                (rules || []).forEach(addRuleRow);
+                reindexRules();
+                ruleNote('');
+            }
+
+            function ruleRowHasText($row) {
+                return ['.rule-charge', '.rule-when', '.rule-then'].some(function(selector) {
+                    return $row.find(selector).val().trim() !== '';
+                });
+            }
+
+            function collectRules() {
+                ruleRowsSent = [];
+
+                return $('#billRulesBody .bill-rule-row').toArray().filter(function(row) {
+                    return ruleRowHasText($(row));
+                }).map(function(row) {
+                    const $row = $(row);
+                    const rule = {
+                        charge: $row.find('.rule-charge').val(),
+                        applies_when: $row.find('.rule-when').val(),
+                        instruction: $row.find('.rule-then').val(),
+                    };
+
+                    if ($row.attr('data-rule-id')) {
+                        rule.id = $row.attr('data-rule-id');
+                    }
+
+                    ruleRowsSent.push($row);
+
+                    return rule;
+                });
+            }
+
+            function clearRuleErrors() {
+                $('#billRulesBody .rule-error').addClass('d-none').text('');
+                $('#billRulesBody [aria-invalid]').removeAttr('aria-invalid').removeAttr('aria-describedby');
+                ruleNote('');
+            }
+
+            function showRuleError($row, fieldClass, message) {
+                const errorId = $row.data('error-id');
+                const $field = $row.find(fieldClass);
+
+                $field.addClass('is-invalid').attr({
+                    'aria-invalid': 'true',
+                    'aria-describedby': errorId
+                });
+                $row.find('.rule-error').removeClass('d-none').text(message);
+            }
+
+            function appendRules(rules) {
+                rules.forEach(addRuleRow);
+                reindexRules();
+            }
+
+            $('#btnAddRule').on('click', function() {
+                const $row = addRuleRow({});
+                reindexRules();
+                $row.find('.rule-charge').trigger('focus');
+            });
+
+            $('#billRulesBody').on('click', '.rule-remove', function() {
+                const $row = $(this).closest('.bill-rule-row');
+                const $next = $row.next('.bill-rule-row').length ? $row.next('.bill-rule-row') : $row.prev('.bill-rule-row');
+
+                $row.remove();
+                reindexRules();
+
+                if ($next.length) {
+                    $next.find('.rule-charge').trigger('focus');
+                } else {
+                    $('#btnAddRule').trigger('focus');
+                }
+            });
+
+            $('#billRulesBody').on('click', '.rule-up, .rule-down', function() {
+                const $button = $(this);
+                const $row = $button.closest('.bill-rule-row');
+                const movesUp = $button.hasClass('rule-up');
+
+                if (movesUp) {
+                    $row.insertBefore($row.prev('.bill-rule-row'));
+                } else {
+                    $row.insertAfter($row.next('.bill-rule-row'));
+                }
+
+                reindexRules();
+                const $same = $row.find(movesUp ? '.rule-up' : '.rule-down');
+                ($same.prop('disabled') ? $row.find(movesUp ? '.rule-down' : '.rule-up') : $same).trigger('focus');
+            });
+
+            $('#billRulesBody').on('keydown', '.rule-charge, .rule-when', function(e) {
+                if (e.key !== 'Enter') {
+                    return;
+                }
+
+                e.preventDefault();
+                $(this).closest('td').next('td').find('input, textarea').first().trigger('focus');
+            });
+
+            function initRuleSources() {
+                const $source = $('#billRulesCopyFrom');
+
+                if ($source.hasClass('select2-hidden-accessible')) {
+                    $source.select2('destroy');
+                }
+
+                $source.empty().append('<option></option>').select2({
+                    theme: 'bootstrap-5',
+                    placeholder: 'Search a customer that has rules',
+                    allowClear: true,
+                    width: '100%',
+                    dropdownParent: $('#customerModal'),
+                    ajax: {
+                        url: '{{ route('chevron.stakeholders.customers.bill-rules.search') }}',
+                        dataType: 'json',
+                        delay: 250,
+                        data: function(params) {
+                            return {
+                                q: params.term || '',
+                                exclude: $('#cusId').val() || ''
+                            };
+                        },
+                        processResults: function(data) {
+                            return {
+                                results: data.results
+                            };
+                        },
+                    },
+                    language: {
+                        noResults: function() {
+                            return 'No customer with bill rules found';
+                        },
+                    },
+                });
+            }
+
+            $('#billRulesCopyFrom').on('select2:select', function(e) {
+                const sourceId = e.params.data.id;
+                const sourceName = e.params.data.text.replace(/\s*\(\d+\)$/, '');
+
+                $(this).val(null).trigger('change');
+                ruleNote('Loading rules...');
+
+                $.getJSON('{{ route('chevron.stakeholders.customers.bill-rules', '__ID__') }}'.replace('__ID__', sourceId))
+                    .done(function(r) {
+                        const rules = r.rules || [];
+                        const hasText = $('#billRulesBody .bill-rule-row').toArray().some(function(row) {
+                            return ruleRowHasText($(row));
+                        });
+                        const finish = function(replace) {
+                            if (replace) {
+                                $('#billRulesBody').empty();
+                            }
+                            appendRules(rules);
+                            ruleNote('Copied ' + rules.length + (rules.length === 1 ? ' rule' : ' rules') +
+                                ' from ' + sourceName + '. Review them, then save.');
+                        };
+
+                        if (!hasText) {
+                            finish(true);
+                            return;
+                        }
+
+                        Swal.fire({
+                            title: 'This customer already has rules',
+                            text: 'Add the ' + rules.length + ' copied ' + (rules.length === 1 ? 'rule' : 'rules') +
+                                ' below the current ones, or replace the current ones?',
+                            icon: 'question',
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonText: 'Add below',
+                            denyButtonText: 'Replace all',
+                            confirmButtonColor: '#14b8a6',
+                        }).then(function(res) {
+                            if (res.isConfirmed) {
+                                finish(false);
+                            } else if (res.isDenied) {
+                                finish(true);
+                            } else {
+                                ruleNote('');
+                            }
+                        });
+                    })
+                    .fail(function() {
+                        ruleNote('Could not load the rules of ' + sourceName + '. Try again.', true);
+                    });
+            });
+
+            // Its own handler: the branch box setup below must not decide whether this one runs.
+            $('#customerModal').on('shown.bs.modal', initRuleSources);
 
             $('#customerModal').on('shown.bs.modal', function() {
                 initSelect2();
@@ -602,6 +977,12 @@
                         name: 'advance_balance',
                         searchable: false,
                         className: 'text-end'
+                    },
+                    {
+                        data: 'bill_rules',
+                        name: 'bill_rules',
+                        searchable: false,
+                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -681,6 +1062,8 @@
                 $('#cusAdvanceLink').addClass('d-none').attr('href', '#');
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
+                clearRuleErrors();
+                setRules([]);
                 $('#customerTabs a:first').tab('show');
                 generateCusId();
             }
@@ -736,6 +1119,8 @@
                     $('#cusPassword, #cusPasswordConfirm').val('');
                     $('.is-invalid').removeClass('is-invalid');
                     $('.invalid-feedback').remove();
+                    clearRuleErrors();
+                    setRules(r.bill_rules);
                     $('#customerTabs a:first').tab('show');
                     $('#customerModal').modal('show');
                 });
@@ -781,6 +1166,7 @@
                 e.preventDefault();
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
+                clearRuleErrors();
 
                 let valid = true;
                 if (!$('#cusName').val().trim()) {
@@ -843,6 +1229,8 @@
                             maturity_days: $('#cusMaturityDays').val(),
                             portal_password: $('#cusPassword').val(),
                             portal_password_confirm: $('#cusPasswordConfirm').val(),
+                            bill_rules: collectRules(),
+                            bill_rules_present: 1,
                         },
                     })
                     .done(function(r) {
@@ -857,11 +1245,46 @@
                     })
                     .fail(function(xhr) {
                         if (xhr.status === 422) {
-                            const errors = xhr.responseJSON.errors;
-                            if (errors.name) {
-                                $('#cusName').addClass('is-invalid').after(
-                                    '<div class="invalid-feedback">' + errors.name[0] + '</div>');
-                                $('#customerTabs a[href="#tabBasic"]').tab('show');
+                            const errors = xhr.responseJSON.errors || {};
+                            const fieldClasses = {
+                                charge: '.rule-charge',
+                                applies_when: '.rule-when',
+                                instruction: '.rule-then'
+                            };
+                            let shownInline = false;
+                            let ruleErrorShown = false;
+                            let otherMessage = null;
+
+                            Object.keys(errors).forEach(function(key) {
+                                const rowError = key.match(/^bill_rules\.(\d+)\.(\w+)$/);
+
+                                if (key === 'name') {
+                                    $('#cusName').addClass('is-invalid').after(
+                                        $('<div class="invalid-feedback"></div>').text(errors.name[0]));
+                                    $('#customerTabs a[href="#tabBasic"]').tab('show');
+                                    shownInline = true;
+                                } else if (rowError && ruleRowsSent[rowError[1]] && fieldClasses[rowError[2]]) {
+                                    showRuleError(ruleRowsSent[rowError[1]], fieldClasses[rowError[2]], errors[key][0]);
+                                    ruleErrorShown = true;
+                                } else if (key === 'bill_rules') {
+                                    ruleNote(errors[key][0], true);
+                                    ruleErrorShown = true;
+                                } else if (otherMessage === null) {
+                                    otherMessage = errors[key][0];
+                                }
+                            });
+
+                            if (ruleErrorShown && !shownInline) {
+                                $('#customerTabs a[href="#tabBillRules"]').tab('show');
+                                $('#billRulesBody .is-invalid').first().trigger('focus');
+                            }
+
+                            if (otherMessage !== null) {
+                                Swal.fire({
+                                    icon: 'error',
+                                    title: 'Could not save',
+                                    text: otherMessage
+                                });
                             }
                         } else {
                             Swal.fire({

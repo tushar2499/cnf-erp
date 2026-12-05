@@ -123,6 +123,204 @@
             font-weight: 700;
         }
 
+        /* ── Customer bill rules: an amber advisory card, apart from the green job cards ── */
+        .rules-card {
+            border: 1px solid #f1d9a8;
+            border-left: 4px solid #d97706;
+            background: #fffdf7;
+            overflow: hidden;
+        }
+
+        .rules-header {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            padding: .45rem .75rem;
+            background: #fff4d6;
+            border-bottom: 1px solid #f1d9a8;
+            color: #78350f;
+            font-size: .78rem;
+            font-weight: 700;
+        }
+
+        /* The header is the open/close button of the card: it keeps the header look and adds a pointer, hover and focus ring */
+        .rules-toggle {
+            width: 100%;
+            border: 0;
+            border-bottom: 1px solid #f1d9a8;
+            text-align: left;
+            cursor: pointer;
+            transition: background-color .15s ease;
+        }
+
+        .rules-toggle:hover {
+            background: #ffedb8;
+        }
+
+        .rules-toggle:focus-visible {
+            outline: 2px solid #b45309;
+            outline-offset: -2px;
+        }
+
+        /* Closed: the card is just the header, so the divider under it goes */
+        .rules-toggle[aria-expanded="false"] {
+            border-bottom-color: transparent;
+        }
+
+        .rules-toggle-end {
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            margin-left: auto;
+            font-weight: 600;
+        }
+
+        .rules-toggle-text {
+            font-size: .68rem;
+        }
+
+        .rules-chevron {
+            font-size: .68rem;
+            transition: transform .2s ease;
+        }
+
+        .rules-toggle[aria-expanded="true"] .rules-chevron {
+            transform: rotate(180deg);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            .rules-toggle,
+            .rules-chevron {
+                transition: none;
+            }
+        }
+
+        .rules-header-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.35rem;
+            height: 1.35rem;
+            border-radius: .3rem;
+            background: #b45309;
+            color: #fff;
+            font-size: .68rem;
+        }
+
+        .rules-count {
+            min-width: 1.35rem;
+            padding: .05rem .4rem;
+            border-radius: 999px;
+            background: #fde68a;
+            color: #78350f;
+            font-size: .68rem;
+            font-weight: 700;
+            line-height: 1.3;
+            text-align: center;
+        }
+
+        .rules-count:empty {
+            display: none;
+        }
+
+        .rules-note {
+            padding: .5rem .75rem;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        .rules-note.is-error {
+            color: #b42318;
+        }
+
+        .rules-retry {
+            padding: 0 .75rem .6rem;
+        }
+
+        .rules-filter {
+            padding: .5rem .75rem .25rem;
+        }
+
+        /* A long list scrolls inside the card, so the job expenses stay in reach */
+        .rules-scroll {
+            max-height: 21rem;
+            overflow-y: auto;
+        }
+
+        .rule-group+.rule-group {
+            border-top: 1px solid #f3e3bf;
+        }
+
+        .rule-group-title {
+            margin: 0;
+            padding: .5rem .75rem .15rem;
+            color: #b45309;
+            font-size: .66rem;
+            font-weight: 700;
+            letter-spacing: .06em;
+            line-height: 1.25;
+            overflow-wrap: anywhere;
+            text-transform: uppercase;
+        }
+
+        .rule-list {
+            margin: 0;
+            padding: 0 0 .35rem;
+            list-style: none;
+        }
+
+        .rule-item {
+            display: grid;
+            grid-template-columns: minmax(5.25rem, 34%) 1fr;
+            align-items: start;
+            gap: .15rem .6rem;
+            padding: .25rem .75rem;
+            font-size: .74rem;
+            line-height: 1.4;
+        }
+
+        /* A label, not a button: the When text can be long, so it wraps instead of being cut */
+        .rule-when {
+            justify-self: start;
+            max-width: 100%;
+            padding: .05rem .5rem;
+            border-radius: .3rem;
+            background: #fef3c7;
+            color: #78350f;
+            font-size: .68rem;
+            font-weight: 600;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+            white-space: pre-line;
+        }
+
+        .rule-when.is-always {
+            background: #f3f4f6;
+            color: #4b5563;
+            font-weight: 500;
+        }
+
+        .rule-then {
+            color: #111827;
+            font-weight: 500;
+            overflow-wrap: anywhere;
+            white-space: pre-line;
+        }
+
+        .rules-none {
+            margin: 0;
+            padding: .5rem .75rem;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        @media (max-width: 575.98px) {
+            .rule-item {
+                grid-template-columns: 1fr;
+            }
+        }
+
         /* ── Job expenses ── */
         .expense-note {
             padding: .6rem .75rem;
@@ -685,6 +883,9 @@
             }
 
             .advance-actions .btn,
+            .rules-retry .btn,
+            .rules-toggle,
+            .rules-filter .bill-input,
             .expense-toolbar .btn,
             .expense-voucher-btn,
             .expense-add-btn {

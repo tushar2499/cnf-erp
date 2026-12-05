@@ -89,6 +89,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/search-jobs', [BillController::class, 'searchJobs'])->name('search-jobs');
         Route::get('/advance-info', [BillController::class, 'advanceInfo'])->name('advance-info');
         Route::get('/job-expenses', [BillController::class, 'jobExpenses'])->name('job-expenses');
+        Route::get('/customer-rules', [BillController::class, 'customerRules'])->name('customer-rules');
         Route::get('/create', [BillController::class, 'create'])->name('create');
         Route::get('/', [BillController::class, 'index'])->name('index');
         Route::post('/', [BillController::class, 'store'])->name('store');
@@ -107,8 +108,10 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
 Route::prefix('stakeholders')->name('stakeholders.')->group(function () {
     Route::prefix('customers')->name('customers.')->group(function () {
         Route::get('/next-id', [CustomerController::class, 'nextId'])->name('next-id');
+        Route::get('/bill-rules/search', [CustomerController::class, 'billRuleSources'])->name('bill-rules.search');
         Route::get('/', [CustomerController::class, 'index'])->name('index');
         Route::post('/', [CustomerController::class, 'store'])->name('store');
+        Route::get('/{customer}/bill-rules', [CustomerController::class, 'billRulesOf'])->name('bill-rules');
         Route::get('/{customer}', [CustomerController::class, 'show'])->name('show');
         Route::put('/{customer}', [CustomerController::class, 'update'])->name('update');
         Route::delete('/{customer}', [CustomerController::class, 'destroy'])->name('destroy');

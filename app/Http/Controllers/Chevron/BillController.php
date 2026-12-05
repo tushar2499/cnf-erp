@@ -286,6 +286,28 @@ class BillController extends Controller
     }
 
     /**
+     * The billing notes of the selected job's customer, in the order the customer form keeps them. The bill page shows
+     * them as a guide: nothing is filled in or checked from them.
+     */
+    public function customerRules(IndexBillRequest $request): JsonResponse
+    {
+        $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
+        $customer = $this->resolveCustomer($job);
+
+        return response()->json([
+            'customer_id'   => $customer?->id,
+            'customer_name' => $customer?->name,
+            'rules'         => $customer
+                ? $customer->billRules()->get(['charge', 'applies_when', 'instruction'])->map(fn ($rule) => [
+                    'charge'       => $rule->charge,
+                    'applies_when' => $rule->applies_when,
+                    'instruction'  => $rule->instruction,
+                ])->all()
+                : [],
+        ]);
+    }
+
+    /**
      * The selected job's expenses of every branch for the bill form, grouped by expense category, then head.
      * Categories and heads follow first expense order. Repeated heads are merged and carry the expense numbers
      * they came from. Only approved expenses count towards the total, whichever branch made them. The approved
