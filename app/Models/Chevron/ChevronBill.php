@@ -34,7 +34,7 @@ class ChevronBill extends Model
         'bl_no', 'bl_ref', 'bl_date',
         'assessable_value', 'invoice_value_bdt', 'invoice_value',
         'currency_type', 'currency_rate', 'remarks',
-        'sub_total', 'commission_on', 'commission_rate', 'commission_amount',
+        'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com',
         'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'status',
     ];
@@ -106,7 +106,18 @@ class ChevronBill extends Model
 
     public static function commissionOnOptions(): array
     {
-        return ['ASSESSABLE', 'INVOICE VALUE', 'MINIMUM', 'MAXIMUM'];
+        return ['ASSESSABLE', 'INVOICE VALUE', ...self::typedAmountCommissionModes()];
+    }
+
+    /**
+     * The commission modes where the amount is typed (or comes from a billing rule) and the rate is 0. The other two
+     * work the amount out from the rate and the invoice or assessable value. The form, the script and the save all read this list.
+     *
+     * @return list<string>
+     */
+    public static function typedAmountCommissionModes(): array
+    {
+        return ['MINIMUM', 'MAXIMUM', 'FIXED', 'SLAB'];
     }
 
     public static function generateBillNo(): string

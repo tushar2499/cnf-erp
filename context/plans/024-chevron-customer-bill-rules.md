@@ -1,9 +1,9 @@
 # 024 Customer bill rules: billing notes per customer, shown on the bill page
 
-Status: Built on 2026-12-03 and migrated on the local database. Server: run the migration. Not done: entering the real DBL and Radiant rules by hand (section 9). The rules are notes shown to the user, not a calculation engine, and they are entered inside the customer add and edit form.
+Status: Built on 2026-12-03 and migrated on the local database. Server: run the migration. Not done: entering the real DBL and Radiant rules by hand (section 9). Update 2026-12-06: plan 025 phase 4 moved the notes that are a commission or a fixed amount for an expense head into commission rows and fixed charges (025, section 7); only the notes without an amount stay here. The rules are notes shown to the user, not a calculation engine, and they are entered inside the customer add and edit form.
 Date: 2026-12-03
 Module: Chevron (Customers, C&F Bills)
-Related: 015-chevron-bill-receiptable-add-all-branch-expenses.md (same bill form)
+Related: 015-chevron-bill-receiptable-add-all-branch-expenses.md (same bill form), 025-chevron-customer-billing-rules-commission-and-charges.md (builds on this plan: calculation help, decision 8 below)
 
 ## 1. Problem
 

@@ -2,11 +2,18 @@
 <div class="section-card">
     <div class="form-header d-flex justify-content-between align-items-center">
         <span><i class="fa fa-list me-1" aria-hidden="true"></i> Bill Items</span>
-        <button type="button" class="btn btn-sm btn-light py-0 px-2" id="addRow">
-            <i class="fa fa-plus me-1" aria-hidden="true"></i> Add Row
-        </button>
+        <span class="d-flex gap-1">
+            {{-- The customer's fixed charges are added by this button, never by themselves. Hidden until the customer has some. --}}
+            <button type="button" class="btn btn-sm btn-light py-0 px-2 d-none" id="addCustomerCharges">
+                <i class="fa fa-plus me-1" aria-hidden="true"></i><span id="addCustomerChargesLabel">Add customer charges</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-light py-0 px-2" id="addRow">
+                <i class="fa fa-plus me-1" aria-hidden="true"></i> Add Row
+            </button>
+        </span>
     </div>
     <div class="section-body p-0">
+        <div class="expense-add-message d-none" id="chargesMessage" role="status" aria-live="polite"></div>
         {{-- Above the table, so it stays in view with the Add Row button --}}
         <div class="rows-error {{ $errors->has('rows') ? '' : 'd-none' }}" id="rowsError" role="alert">
             <i class="fa fa-exclamation-circle me-1" aria-hidden="true"></i>

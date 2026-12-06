@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Chevron\Bill;
 
+use App\Models\Chevron\ChevronBill;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -26,6 +27,8 @@ class StoreBillRequest extends FormRequest
             'advance_amount'             => $amount,
             'assessable_value'           => $amount,
             'invoice_value_bdt'          => $amount,
+            'billing_case'               => ['nullable', 'string', 'max:100'],
+            'commission_on'              => ['nullable', Rule::in(ChevronBill::commissionOnOptions())],
             'commission_rate'            => $amount,
             'commission_amount'          => $amount,
             'less_customs_duty_tax'      => $amount,

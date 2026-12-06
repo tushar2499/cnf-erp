@@ -819,7 +819,7 @@ class BillAdvanceTest extends TestCase
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
                 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',
-                'commission_on', 'status',
+                'commission_on', 'billing_case', 'status',
             ] as $column) {
                 $table->string($column)->nullable();
             }

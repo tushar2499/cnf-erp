@@ -1,5 +1,6 @@
-{{-- The customer's bill rules: notes for the person billing. A guide only, nothing here is filled in, checked or blocked.
-     Hidden until the selected job's customer has rules (the script shows it). It also shows when the rules could not be loaded.
+{{-- The customer's bill rules: the commission rule of each case, the fixed charges and the notes, as a list to read.
+     Nothing here is filled in, checked or blocked (the commission rule line in the Summary does the only filling).
+     Hidden until the selected job's customer has any of them (the script shows it). It also shows when they could not be loaded.
      The card starts closed: the header is the button that opens it. The count stays visible while it is closed. --}}
 <section class="section-card rules-card d-none" id="rulesCard" aria-labelledby="rulesPanelTitle">
     <button type="button" class="rules-header rules-toggle" id="rulesToggle" aria-expanded="false" aria-controls="rulesBody">

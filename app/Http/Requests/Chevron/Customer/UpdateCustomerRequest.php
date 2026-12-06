@@ -6,13 +6,22 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateCustomerRequest extends FormRequest
 {
-    use ValidatesBillRules;
+    use ValidatesBillingRules;
+    use ValidatesBillRules {
+        prepareForValidation as prepareBillRulesForValidation;
+    }
 
     public function authorize(): bool
     {
         $user = $this->user();
 
         return $user && $user->hasPermission('cnf.customer.edit');
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->prepareBillRulesForValidation();
+        $this->prepareBillingRulesForValidation();
     }
 
     public function rules(): array
@@ -24,12 +33,13 @@ class UpdateCustomerRequest extends FormRequest
             'branch_id'               => ['nullable', 'exists:chevron_branches,id'],
             'status'                  => ['nullable', 'string'],
             ...$this->billRuleRules(),
+            ...$this->billingRuleRules(),
         ];
     }
 
     public function messages(): array
     {
-        return $this->billRuleMessages();
+        return [...$this->billRuleMessages(), ...$this->billingRuleMessages()];
     }
 
     protected function failedAuthorization(): void

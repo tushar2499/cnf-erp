@@ -15,25 +15,26 @@ use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\CustomerBillingRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomerController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(private ActivityLogService $activityLogService, private CustomerBillingRules $billingRules) {}
 
     public function index(IndexCustomerRequest $request)
     {
         if ($request->ajax()) {
-            return DataTables::of(ChevronCustomer::with('branch')->withCount('billRules'))
+            return DataTables::of(ChevronCustomer::with('branch')->withCount(['billRules', 'commissionRules', 'headAmounts']))
                 ->addIndexColumn()
                 ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '-')
                 ->editColumn('advance_balance', fn ($r) => number_format((float) $r->advance_balance, 2))
-                ->addColumn('bill_rules', fn ($r) => $r->bill_rules_count > 0
-                    ? '<span class="badge cus-rules-badge" title="'.$r->bill_rules_count.' bill '.($r->bill_rules_count === 1 ? 'rule' : 'rules').'">'.$r->bill_rules_count.'</span>'
+                ->addColumn('bill_rules', fn ($r) => $this->ruleTotal($r) > 0
+                    ? '<span class="badge cus-rules-badge" title="'.$this->ruleTotal($r).' bill '.($this->ruleTotal($r) === 1 ? 'rule' : 'rules').'">'.$this->ruleTotal($r).'</span>'
                     : '<span class="text-muted">0</span>')
-                ->orderColumn('bill_rules', 'bill_rules_count $1')
+                ->orderColumn('bill_rules', '(bill_rules_count + commission_rules_count + head_amounts_count) $1')
                 ->addColumn('status_badge', fn ($r) => $r->status === 'Active'
                     ? '<span class="badge bg-success">Active</span>'
                     : '<span class="badge bg-danger">Inactive</span>')
@@ -69,18 +70,29 @@ class CustomerController extends Controller
             ->unique()
             ->values();
 
-        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions'));
+        $billHeads = ChevronExpenseHead::where('is_active', true)->where('is_bill', true)->orderBy('name')->get(['id', 'name']);
+
+        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions', 'billHeads'));
     }
 
     /**
-     * Customers that have bill rules, for the "copy from customer" box of the bill rules tab. The customer being edited is left out.
+     * Every kind of bill rule the customer has: notes, commission rows and fixed charges.
+     */
+    private function ruleTotal(ChevronCustomer $customer): int
+    {
+        return (int) $customer->bill_rules_count + (int) $customer->commission_rules_count + (int) $customer->head_amounts_count;
+    }
+
+    /**
+     * Customers that have bill rules of any kind, for the "copy from customer" box of the bill rules tab. The customer being edited is left out.
      */
     public function billRuleSources(IndexCustomerRequest $request): JsonResponse
     {
         $term = trim((string) $request->query('q', ''));
 
-        $customers = ChevronCustomer::whereHas('billRules')
-            ->withCount('billRules')
+        $customers = ChevronCustomer::query()
+            ->where(fn ($query) => $query->whereHas('billRules')->orWhereHas('commissionRules')->orWhereHas('headAmounts'))
+            ->withCount(['billRules', 'commissionRules', 'headAmounts'])
             ->when($request->filled('exclude'), fn ($query) => $query->whereKeyNot($request->integer('exclude')))
             ->when($term !== '', fn ($query) => $query->where('name', 'like', '%'.addcslashes($term, '%_\\').'%'))
             ->orderBy('name')
@@ -90,13 +102,14 @@ class CustomerController extends Controller
         return response()->json([
             'results' => $customers->map(fn (ChevronCustomer $customer) => [
                 'id'   => $customer->id,
-                'text' => $customer->name.' ('.$customer->bill_rules_count.')',
+                'text' => $customer->name.' ('.$this->ruleTotal($customer).')',
             ])->all(),
         ]);
     }
 
     /**
      * The rules of one customer without their ids, so the form adds them to another customer as new rows.
+     * `rules` are the notes, `commission_rules` the commission rows and `head_amounts` the fixed charges.
      */
     public function billRulesOf(IndexCustomerRequest $request, ChevronCustomer $customer): JsonResponse
     {
@@ -105,6 +118,22 @@ class CustomerController extends Controller
                 'charge'       => $rule->charge,
                 'applies_when' => $rule->applies_when,
                 'instruction'  => $rule->instruction,
+            ])->all(),
+            'commission_rules' => $customer->commissionRules->map(fn ($rule) => [
+                'case_label'   => $rule->case_label,
+                'base'         => $rule->base,
+                'up_to'        => $rule->up_to,
+                'rate'         => $rule->rate,
+                'fixed_amount' => $rule->fixed_amount,
+                'min_amount'   => $rule->min_amount,
+                'is_sliced'    => (bool) $rule->is_sliced,
+            ])->all(),
+            'head_amounts' => $customer->headAmounts()->with('expenseHead:id,name')->get()->map(fn ($charge) => [
+                'expense_head_id' => $charge->expense_head_id,
+                'expense_head'    => $charge->expenseHead ? ['id' => $charge->expenseHead->id, 'name' => $charge->expenseHead->name] : null,
+                'case_label'      => $charge->case_label,
+                'amount'          => $charge->amount,
+                'note'            => $charge->note,
             ])->all(),
         ]);
     }
@@ -118,7 +147,7 @@ class CustomerController extends Controller
 
     public function show(ShowCustomerRequest $request, ChevronCustomer $customer)
     {
-        return response()->json($customer->load('branch', 'billRules'));
+        return response()->json($customer->load('branch', 'billRules', 'commissionRules', 'headAmounts.expenseHead:id,name'));
     }
 
     public function store(StoreCustomerRequest $request)
@@ -172,6 +201,7 @@ class CustomerController extends Controller
             );
 
             $this->saveBillRules($request, $customer);
+            $this->saveBillingRules($request, $customer);
         });
 
         return response()->json(['message' => 'Customer created successfully.']);
@@ -239,6 +269,7 @@ class CustomerController extends Controller
         );
 
         $this->saveBillRules($request, $customer);
+        $this->saveBillingRules($request, $customer);
     }
 
     /**
@@ -268,6 +299,62 @@ class CustomerController extends Controller
             ],
             event: CustomerActivityEnum::BILL_RULES->name,
         );
+    }
+
+    /**
+     * Makes the customer's commission rules and fixed head amounts match the form, and logs the old and new text when
+     * they differ (context/plans/025). A request that does not send the matching `..._present` flag leaves that kind as it is.
+     */
+    private function saveBillingRules(StoreCustomerRequest|UpdateCustomerRequest $request, ChevronCustomer $customer): void
+    {
+        if ($request->boolean('commission_rules_present')) {
+            $before = $this->commissionRuleLines($customer);
+
+            if ($customer->syncCommissionRules($request->validated('commission_rules', []))) {
+                $this->logBillingRules($customer, CustomerActivityEnum::COMMISSION_RULES, 'commission_rules', $before, $this->commissionRuleLines($customer));
+            }
+        }
+
+        if ($request->boolean('head_amounts_present')) {
+            $before = $this->headAmountLines($customer);
+
+            if ($customer->syncHeadAmounts($request->validated('head_amounts', []))) {
+                $this->logBillingRules($customer, CustomerActivityEnum::HEAD_AMOUNTS, 'head_amounts', $before, $this->headAmountLines($customer));
+            }
+        }
+    }
+
+    private function logBillingRules(ChevronCustomer $customer, CustomerActivityEnum $event, string $key, string $before, string $after): void
+    {
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::CHEVRON_CUSTOMER,
+            description: $event->value.': '.$customer->name,
+            subject: $customer,
+            additionalProperties: ['attributes' => [$key => $after], 'old' => [$key => $before]],
+            event: $event->name,
+        );
+    }
+
+    /**
+     * The commission lines as one readable line for each case, for the activity log.
+     */
+    private function commissionRuleLines(ChevronCustomer $customer): string
+    {
+        return $this->billingRules->groups($customer->commissionRules()->get())
+            ->map(fn ($rows) => ($rows->first()->case_label ?? 'General').': '.$this->billingRules->describe($rows))
+            ->implode('; ');
+    }
+
+    private function headAmountLines(ChevronCustomer $customer): string
+    {
+        return $customer->headAmounts()->with('expenseHead:id,name')->get()
+            ->map(fn ($row) => collect([
+                $row->expenseHead?->name,
+                filled($row->case_label) ? 'case '.$row->case_label : null,
+                'amount '.number_format((float) $row->amount, 2),
+                filled($row->note) ? 'note '.$row->note : null,
+            ])->filter()->implode(', '))
+            ->implode('; ');
     }
 
     public function destroy(DestroyCustomerRequest $request, ChevronCustomer $customer)

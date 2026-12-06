@@ -15,8 +15,17 @@
         var advanceInfoUrl = @json(route('chevron.cnf.bills.advance-info'));
         var jobExpensesUrl = @json(route('chevron.cnf.bills.job-expenses'));
         var billRulesUrl = @json(route('chevron.cnf.bills.customer-rules'));
+        var billingSuggestionUrl = @json(route('chevron.cnf.bills.billing-suggestion'));
+        var typedCommissionModes = @json($typedCommissionModes); // commission modes where the amount is typed and the rate is 0
+        // A saved bill, or a form sent back after a failed save, is never filled in by itself. The rule line offers "Apply rule".
+        var autoFillRule = @json($bill === null && old('commission_on') === null);
+        var suggestSeq = 0;
+        var suggestion = { status: 'idle', data: null }; // status: idle | loading | ready | error
+        var caseTouched = false; // the user chose a billing case for this job, so the page does not pick one
+        var commissionEdited = false; // the user typed in a commission field since the rule was last applied
+        var ruleFilled = false; // the commission fields hold what the rule gave
         var rulesSeq = 0;
-        var billRules = []; // rules of the selected job's customer, kept for the filter box
+        var billRules = []; // commission rules, fixed charges and notes of the selected job's customer, kept for the filter box
         var rulesFilterFrom = 8; // the filter box shows when the customer has more rules than this
         var advanceSeq = 0;
         var advanceState = emptyAdvance('idle');
@@ -164,8 +173,44 @@
                 });
         }
 
+        function chargeText(charge) {
+            return (charge.head || 'A head that no longer exists') + ' ' + money(charge.amount) + (charge.note ? ' (' + charge.note + ')' : '');
+        }
+
+        // The "+" of a fixed charge in the rules card: the same button as a job expense has, so one click adds the charge
+        // to the bill items (the existing .expense-add-btn handler does it and disables the button once the head is in).
+        // A head that is not an active bill head cannot be a bill row, so it gets no button.
+        function chargeAddButton(charge) {
+            var head = allHeads.find(function(h) {
+                return h.id === charge.expense_head_id;
+            });
+
+            if (!head) return null;
+
+            var label = 'Add ' + head.name + ' to bill items';
+
+            return $('<button>', {
+                'type': 'button',
+                'class': 'btn btn-sm btn-outline-success expense-add-btn',
+                'data-category-id': head.cat || '',
+                'data-head-id': head.id,
+                'data-amount': charge.amount,
+                'data-note': charge.note || '',
+                'data-add-label': label,
+                'title': label,
+                'aria-label': label
+            }).append($('<i class="fa fa-plus" aria-hidden="true">'));
+        }
+
         function renderBillRules(data) {
-            var rules = data.rules || [];
+            // One list for the three kinds, commission rules first, then fixed charges, then the notes
+            var rules = (data.commission || []).map(function(line) {
+                return { kind: 'commission', charge: 'Commission rule', applies_when: line.case || '', instruction: line.text };
+            }).concat((data.charges || []).map(function(charge) {
+                return { kind: 'charge', charge: 'Fixed charges', applies_when: charge.case || '', instruction: chargeText(charge), fixedCharge: charge };
+            }), (data.rules || []).map(function(rule) {
+                return { kind: 'note', charge: rule.charge, applies_when: rule.applies_when, instruction: rule.instruction };
+            }));
 
             if (!data.customer_id) {
                 showRulesNote('No customer is linked to this job, so there are no bill rules to show.');
@@ -190,9 +235,11 @@
             renderRuleGroups('');
         }
 
-        // One block per charge, in the order the customer's rules were written. Rules without a charge come first.
+        // One block per kind and charge, in the order the customer's rules were written: the commission rule, the fixed
+        // charges, then the notes (those without a charge first). Rules of the chosen billing case carry a "This case" mark.
         function renderRuleGroups(filter) {
             var term = String(filter || '').trim().toLowerCase();
+            var chosenCase = String($('#billingCase').val() || '').trim().toLowerCase();
             var $list = $('#rulesList').empty();
             var groups = [];
             var byCharge = {};
@@ -201,16 +248,18 @@
                 return !term || [rule.charge, rule.applies_when, rule.instruction].join(' ').toLowerCase().indexOf(term) !== -1;
             }).forEach(function(rule) {
                 var charge = String(rule.charge || '').trim();
+                var key = rule.kind + '|' + charge;
 
-                if (!byCharge.hasOwnProperty(charge)) {
-                    byCharge[charge] = {
+                if (!byCharge.hasOwnProperty(key)) {
+                    byCharge[key] = {
+                        kind: rule.kind,
                         charge: charge,
                         rules: []
                     };
-                    groups.push(byCharge[charge]);
+                    groups.push(byCharge[key]);
                 }
 
-                byCharge[charge].rules.push(rule);
+                byCharge[key].rules.push(rule);
             });
 
             if (!groups.length) {
@@ -218,8 +267,12 @@
                 return;
             }
 
+            var rank = function(group) {
+                return group.kind === 'commission' ? 0 : (group.kind === 'charge' ? 1 : (group.charge === '' ? 2 : 3));
+            };
+
             groups.sort(function(a, b) {
-                return (a.charge === '' ? 0 : 1) - (b.charge === '' ? 0 : 1);
+                return rank(a) - rank(b);
             });
 
             groups.forEach(function(group) {
@@ -227,15 +280,18 @@
 
                 group.rules.forEach(function(rule) {
                     var when = String(rule.applies_when || '').trim();
+                    var isThisCase = chosenCase !== '' && when.toLowerCase() === chosenCase;
 
-                    $items.append($('<li class="rule-item">').append(
+                    $items.append($('<li class="rule-item">').toggleClass('is-this-case', isThisCase).append(
                         $('<span class="rule-when">').toggleClass('is-always', when === '').append(
                             $('<span class="visually-hidden">').text('When '),
-                            document.createTextNode(when || 'Always')
+                            document.createTextNode(when || 'Always'),
+                            isThisCase ? $('<span class="rule-case-mark">').text('This case') : null
                         ),
-                        $('<span class="rule-then">').append(
+                        $('<span class="rule-then">').toggleClass('has-action', !!rule.fixedCharge).append(
                             $('<span class="visually-hidden">').text('Then '),
-                            document.createTextNode(rule.instruction)
+                            document.createTextNode(rule.instruction),
+                            rule.fixedCharge ? chargeAddButton(rule.fixedCharge) : null
                         )
                     ));
                 });
@@ -245,6 +301,9 @@
                     $items
                 ));
             });
+
+            // A charge whose head is already in the bill items starts disabled
+            refreshExpenseAddButtons();
         }
 
         function showExpenseNote(note, options) {
@@ -423,6 +482,258 @@
                 return sum + row.receiptable_amount;
             }, 0)));
             refreshExpenseAddButtons();
+        }
+
+        // ── Customer commission rule ──
+
+        // The commission is the only thing a rule fills in by itself. A number the user typed is never replaced: the rule
+        // line offers "Apply rule" for that. The fixed charges are added by the "Add customer charges" button, not here.
+
+        function isAdvanceBill() {
+            return $('#billType').val() === 'Advance';
+        }
+
+        // Rate modes work the amount out from the rate and the value. The typed modes keep a typed amount and a rate of 0.
+        function syncCommissionMode() {
+            if (typedCommissionModes.includes($('#commissionOn').val())) {
+                $('#commissionRate').attr('readonly', 'readonly').val(0);
+                $('#commissionAmount').removeAttr('readonly');
+            } else {
+                $('#commissionRate').removeAttr('readonly');
+                $('#commissionAmount').attr('readonly', 'readonly').val(0);
+            }
+        }
+
+        function ruleMatchesForm(rule) {
+            return $('#commissionOn').val() === rule.commission_on &&
+                Math.abs((parseFloat($('#commissionRate').val()) || 0) - rule.commission_rate) < 0.005 &&
+                Math.abs((parseFloat($('#commissionAmount').val()) || 0) - rule.commission_amount) < 0.005;
+        }
+
+        function applyRule(rule) {
+            $('#commissionOn').val(rule.commission_on);
+            syncCommissionMode();
+
+            if (typedCommissionModes.includes(rule.commission_on)) {
+                $('#commissionAmount').val(Number(rule.commission_amount).toFixed(2));
+            } else {
+                $('#commissionRate').val(Number(rule.commission_rate).toFixed(2));
+            }
+
+            ruleFilled = true;
+            recalcAll();
+        }
+
+        // Puts the commission back to an empty form when the rule that filled it no longer applies (another job or case, or an Advance bill)
+        function undoRuleFill() {
+            ruleFilled = false;
+            $('#commissionOn').val('ASSESSABLE');
+            syncCommissionMode();
+            $('#commissionRate').val('');
+            recalcAll();
+        }
+
+        function showRuleLine(state, text, buttons) {
+            var icons = {
+                loading: 'fa-spinner fa-spin',
+                applied: 'fa-check-circle',
+                differs: 'fa-info-circle',
+                warning: 'fa-exclamation-triangle',
+                error: 'fa-exclamation-circle'
+            };
+            var settings = buttons || {};
+
+            $('#ruleLine').removeClass('d-none is-loading is-applied is-differs is-warning is-error').addClass('is-' + state);
+            $('#ruleLineIcon').attr('class', 'fa rule-line-icon ' + icons[state]);
+            $('#ruleLineText').text(text);
+            $('#ruleApply').toggleClass('d-none', !settings.apply).attr('aria-label', settings.apply ? 'Apply rule: ' + settings.apply : null);
+            $('#ruleRetry').toggleClass('d-none', !settings.retry);
+        }
+
+        function hideRuleLine() {
+            $('#ruleLine').addClass('d-none');
+            $('#ruleLineText').text('');
+            $('#ruleApply, #ruleRetry').addClass('d-none');
+        }
+
+        // Runs after every answer, bill type change and edit of a commission field. It fills or clears the commission when
+        // that is allowed, then says in the rule line what the rule is and whether the form follows it.
+        function refreshRule() {
+            var rule = suggestion.data && suggestion.data.commission;
+            var usable = suggestion.status === 'ready' && !isAdvanceBill() && !!rule && rule.status === 'ready';
+            var settled = suggestion.status === 'ready' || suggestion.status === 'idle' || isAdvanceBill();
+
+            if (autoFillRule && !commissionEdited) {
+                if (usable && !ruleMatchesForm(rule)) {
+                    applyRule(rule);
+                } else if (!usable && ruleFilled && settled) {
+                    undoRuleFill();
+                }
+            }
+
+            if (isAdvanceBill() || suggestion.status === 'idle') {
+                hideRuleLine();
+            } else if (suggestion.status === 'loading') {
+                showRuleLine('loading', 'Checking the customer\'s rule.');
+            } else if (suggestion.status === 'error') {
+                showRuleLine('error', 'Could not load the rule.', { retry: true });
+            } else if (!rule || rule.status === 'none') {
+                var otherCases = (suggestion.data && suggestion.data.commission_cases) || [];
+
+                // The customer has a commission rule, but only for other cases: say so instead of staying silent
+                if (otherCases.length) {
+                    showRuleLine('differs', 'No commission rule for ' + ($('#billingCase').val() || 'General') + '. Choose a billing case: ' + otherCases.join(', ') + '.');
+                } else {
+                    hideRuleLine();
+                }
+            } else {
+                var sentence = (rule.case || 'General') + '. ' + rule.text + '.';
+
+                if (rule.status === 'needs_value') {
+                    showRuleLine('warning', 'Rule: ' + sentence + ' It needs the ' + (rule.base === 'ASSESSABLE' ? 'assessable' : 'invoice') + ' value, and this job has none. Set the commission by hand.');
+                } else if (rule.status === 'no_band') {
+                    showRuleLine('warning', 'Rule: ' + sentence + ' No band of the rule covers ' + money(rule.base_value) + '. Set the commission by hand.');
+                } else if (ruleMatchesForm(rule)) {
+                    showRuleLine('applied', 'Rule applied: ' + sentence);
+                } else {
+                    showRuleLine('differs', 'Rule: ' + sentence, { apply: rule.case || 'General' });
+                }
+            }
+        }
+
+        // The case list of the customer. A saved case the customer no longer has stays chosen, so an edit cannot lose it.
+        function showCases(cases, chosen) {
+            var $select = $('#billingCase');
+            var keep = chosen || String($select.val() || '');
+            var values = cases.slice();
+
+            if (keep && !values.some(function(value) {
+                    return value.toLowerCase() === keep.toLowerCase();
+                })) {
+                values.push(keep);
+            }
+
+            $select.empty().append(new Option(values.length ? 'General' : '—', ''));
+            values.forEach(function(value) {
+                $select.append(new Option(value, value));
+            });
+            $select.val(values.filter(function(value) {
+                return keep && value.toLowerCase() === keep.toLowerCase();
+            })[0] || '').prop('disabled', values.length === 0);
+        }
+
+        function resetCases() {
+            caseTouched = false;
+            $('#billingCase').empty().append(new Option('—', '')).val('').prop('disabled', true);
+        }
+
+        function showChargesMessage(message) {
+            $('#chargesMessage').toggleClass('d-none', !message).text(message);
+        }
+
+        function loadSuggestion() {
+            var seq = ++suggestSeq;
+            var jobId = $('#jobSelect').val();
+
+            showChargesMessage('');
+
+            if (!jobId) {
+                suggestion = { status: 'idle', data: null };
+                showCases([]);
+                refreshRule();
+                refreshCustomerCharges();
+                return;
+            }
+
+            suggestion = { status: 'loading', data: null };
+            refreshRule();
+            refreshCustomerCharges();
+
+            $.getJSON(billingSuggestionUrl, {
+                    job_id: jobId,
+                    'case': $('#billingCase').val() || '',
+                    auto_case: autoFillRule && !caseTouched ? 1 : 0,
+                    invoice_value: $('#invoiceValueBdt').val(),
+                    assessable_value: $('#assessableValue').val()
+                })
+                .done(function(data) {
+                    if (seq !== suggestSeq) return;
+                    suggestion = { status: 'ready', data: data };
+                    showCases(data.cases || [], data.case);
+
+                    // The rules card marks the rules of the chosen case
+                    if (billRules.length) {
+                        renderRuleGroups($('#rulesFilter').val());
+                    }
+
+                    refreshRule();
+                    refreshCustomerCharges();
+                })
+                .fail(function() {
+                    if (seq !== suggestSeq) return;
+                    suggestion = { status: 'error', data: null };
+                    refreshRule();
+                    refreshCustomerCharges();
+                });
+        }
+
+        // ── Customer fixed charges ──
+        // Added only by the "Add customer charges" button. Choosing a head never fills the customer's amount.
+
+        // The charges of the chosen case that the bill can take: a head turned off is not offered
+        function customerCharges() {
+            var heads = suggestion.status === 'ready' ? (suggestion.data.heads || []) : [];
+
+            return heads.filter(function(charge) {
+                return allHeads.some(function(head) {
+                    return head.id === charge.expense_head_id;
+                });
+            });
+        }
+
+        function pendingCustomerCharges() {
+            return customerCharges().filter(function(charge) {
+                return !findBillRowByHead(charge.expense_head_id);
+            });
+        }
+
+        function refreshCustomerCharges() {
+            var pending = pendingCustomerCharges().length;
+
+            $('#addCustomerCharges').toggleClass('d-none', customerCharges().length === 0).prop('disabled', pending === 0);
+            $('#addCustomerChargesLabel').text(pending ? 'Add customer charges (' + pending + ')' : 'Customer charges added');
+        }
+
+        // Adds a row for every charge whose head is not in the bill yet. A head already there keeps its amount.
+        function addCustomerCharges() {
+            var pending = pendingCustomerCharges();
+            var skipped = customerCharges().length - pending.length;
+
+            if (!pending.length) return;
+
+            var $added = pending.map(function(charge) {
+                var head = allHeads.find(function(h) {
+                    return h.id === charge.expense_head_id;
+                });
+
+                return addExpenseToBill({
+                    expense_category_id: head.cat || '',
+                    expense_head_id: charge.expense_head_id,
+                    amount: charge.amount,
+                    note: charge.note || null
+                });
+            });
+            var message = 'Added ' + pending.length + ' customer ' + (pending.length === 1 ? 'charge' : 'charges') + '.';
+
+            if (skipped) {
+                message += ' ' + skipped + ' skipped, already in bill items.';
+            }
+
+            showChargesMessage(message);
+            refreshExpenseAddButtons();
+            recalcAll();
+            // The clicked button is disabled now, so the focus moves to the first new amount
+            $added[0].find('.row-amount').trigger('focus');
         }
 
         // ── Customer advance ──
@@ -634,6 +945,8 @@
                 $('#advanceAmount').val('0.00'); // advance belongs to the previous job's customer
                 renderJobInfo();
                 loadBillRules(d.id);
+                resetCases(); // the new job's customer has its own cases
+                loadSuggestion();
                 loadJobExpenses(d.id);
                 loadAdvance(d.id);
                 recalcAll();
@@ -721,17 +1034,47 @@
             // Commission rate / on change
             $('#commissionRate, #commissionOn').on('input change', recalcAll);
             $('#commissionOn').on('change', function() {
-                var manual = ['MINIMUM', 'MAXIMUM'].includes($(this).val());
-                if (manual) {
-                    $('#commissionRate').attr('readonly', 'readonly').val(0);
-                    $('#commissionAmount').removeAttr('readonly');
-                } else {
-                    $('#commissionRate').removeAttr('readonly');
-                    $('#commissionAmount').attr('readonly', 'readonly').val(0);
-                }
+                syncCommissionMode();
                 recalcAll();
             });
             $('#commissionAmount').on('input', recalcAll);
+
+            // The user's own typing in a commission field stops the rule from filling it. Registered after the
+            // handlers above, so the amount is already worked out when the rule line compares it.
+            $('#commissionOn, #commissionRate, #commissionAmount').on('input change', function(e) {
+                if (!e.originalEvent) return;
+
+                commissionEdited = true;
+                ruleFilled = false;
+                refreshRule();
+            });
+
+            $('#billType').on('change', refreshRule);
+            $('#billingCase').on('change', function(e) {
+                // Only the user's own choice stops the page from picking the case
+                if (e.originalEvent) {
+                    caseTouched = true;
+                }
+
+                loadSuggestion();
+
+                if (billRules.length) {
+                    renderRuleGroups($('#rulesFilter').val());
+                }
+            });
+            $('#ruleRetry').on('click', loadSuggestion);
+            $('#ruleApply').on('click', function() {
+                var rule = suggestion.data && suggestion.data.commission;
+
+                if (!rule || rule.status !== 'ready') return;
+
+                commissionEdited = false;
+                applyRule(rule);
+                refreshRule();
+                // The clicked button is gone once the rule is applied, so the focus moves to the field it filled
+                $('#commissionOn').trigger('focus');
+            });
+            $('#addCustomerCharges').on('click', addCustomerCharges);
 
             // Less duty, income tax, advance change
             $('#lessDutyTax, #incomeTax, #advanceAmount').on('input', recalcAll);
@@ -780,6 +1123,7 @@
             renderJobInfo();
             recalcAll();
             loadBillRules($('#jobSelect').val());
+            loadSuggestion();
             loadJobExpenses($('#jobSelect').val());
             loadAdvance($('#jobSelect').val());
         });
@@ -865,6 +1209,7 @@
             });
 
             refreshReceiptableToolbar();
+            refreshCustomerCharges();
         }
 
         // Receiptable rows whose head is not in the bill items yet
@@ -1001,7 +1346,7 @@
             // Commission
             var commOn = $('#commissionOn').val();
             var commAmt;
-            if (['MINIMUM', 'MAXIMUM'].includes(commOn)) {
+            if (typedCommissionModes.includes(commOn)) {
                 commAmt = parseFloat($('#commissionAmount').val()) || 0;
             } else {
                 var base = commOn === 'INVOICE VALUE' ?

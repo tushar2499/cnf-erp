@@ -1,7 +1,7 @@
 {{-- Right side: totals on one half, customer advance and due amount on the other --}}
 @php
     $commissionOn = old('commission_on', $bill?->commission_on ?? 'ASSESSABLE');
-    $isManualCommission = in_array($commissionOn, ['MINIMUM', 'MAXIMUM']);
+    $isManualCommission = in_array($commissionOn, $typedCommissionModes, true);
 @endphp
 
 <div class="section-card">
@@ -40,6 +40,14 @@
                         aria-label="Commission amount" style="flex:1; min-width:0;"
                         {{ $isManualCommission ? '' : 'readonly' }}>
                 </div>
+            </div>
+            {{-- The customer's commission rule and whether the form follows it. Only the commission is filled in by a rule. --}}
+            <div class="rule-line d-none" id="ruleLine" role="status" aria-live="polite">
+                <span class="rule-line-text"><i class="fa rule-line-icon" id="ruleLineIcon" aria-hidden="true"></i><span id="ruleLineText"></span></span>
+                <span class="rule-line-actions">
+                    <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 d-none" id="ruleApply">Apply rule</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 d-none" id="ruleRetry">Try again</button>
+                </span>
             </div>
             <hr class="totals-divider">
             {{-- Total Payable --}}

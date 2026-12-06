@@ -308,6 +308,32 @@
             white-space: pre-line;
         }
 
+        /* Words as well as the tint, so the mark is not a colour alone */
+        .rule-case-mark {
+            margin-left: .35rem;
+            padding: 0 .35rem;
+            border-radius: .25rem;
+            background: #0f766e;
+            color: #fff;
+            font-size: .6rem;
+            font-weight: 700;
+            letter-spacing: .03em;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .rule-item.is-this-case {
+            background: #fffbeb;
+        }
+
+        /* A fixed charge: its text, and the "+" that adds it to the bill items at the end of the line */
+        .rule-then.has-action {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem;
+        }
+
         .rules-none {
             margin: 0;
             padding: .5rem .75rem;
@@ -788,6 +814,50 @@
             font-weight: 600;
         }
 
+        /* The commission rule line under the rate. Text and an icon say the state, the colour only adds to it. */
+        .rule-line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .25rem .5rem;
+            padding: .3rem .65rem;
+            border-bottom: 1px solid #eef0f2;
+            color: #374151;
+            font-size: .68rem;
+            line-height: 1.4;
+        }
+
+        .rule-line-text {
+            flex: 1 1 10rem;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .rule-line-icon {
+            margin-right: .35rem;
+        }
+
+        .rule-line.is-applied .rule-line-icon {
+            color: #15803d;
+        }
+
+        .rule-line.is-differs .rule-line-icon {
+            color: #0f766e;
+        }
+
+        .rule-line.is-warning {
+            color: #8a5300;
+        }
+
+        .rule-line.is-error {
+            color: #b42318;
+        }
+
+        .rule-line-actions {
+            display: inline-flex;
+            gap: .35rem;
+        }
+
         /* ── Action bar ── */
         .bill-action-bar {
             position: sticky;
@@ -884,6 +954,7 @@
 
             .advance-actions .btn,
             .rules-retry .btn,
+            .rule-line-actions .btn,
             .rules-toggle,
             .rules-filter .bill-input,
             .expense-toolbar .btn,

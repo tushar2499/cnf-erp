@@ -10,10 +10,13 @@ use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronCustomerBillRule;
+use App\Models\Chevron\ChevronCustomerCommissionRule;
+use App\Models\Chevron\ChevronCustomerHeadAmount;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
@@ -24,7 +27,10 @@ use Tests\TestCase;
  */
 class CustomerBillRulesTest extends TestCase
 {
-    private const TABLES = ['chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_branches'];
+    private const TABLES = [
+        'chevron_customer_head_amounts', 'chevron_customer_commission_rules',
+        'chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_branches',
+    ];
 
     protected function setUp(): void
     {
@@ -337,6 +343,73 @@ class CustomerBillRulesTest extends TestCase
         ], $data['rules']);
     }
 
+    public function test_copy_from_also_gives_the_commission_rows_and_the_fixed_charges_without_their_ids(): void
+    {
+        $acme = $this->makeCustomer('Acme');
+        $this->makeRule($acme, 'Labour', '', '300');
+        $this->makeCommission($acme, 'Machine', 'INVOICE VALUE', 1000000, 0.5, null, 3000);
+        $this->makeCommission($acme, 'Machine', 'INVOICE VALUE', null, 0.25);
+        $this->makeCommission($acme, 'Diagnostics', 'INVOICE VALUE', null, null, 5000);
+        $head = $this->makeHead('LABOUR CHARGE');
+        $this->makeCharge($acme, $head, 500, 'LCL', 'per consignment');
+        $this->makeCharge($acme, $head, 1500, 'FCL');
+
+        $data = app(CustomerController::class)
+            ->billRulesOf($this->resolved(IndexCustomerRequest::class, 'GET', []), $acme)
+            ->getData(true);
+
+        $this->assertSame([['charge' => 'Labour', 'applies_when' => null, 'instruction' => '300']], $data['rules']);
+        $this->assertEquals([
+            ['case_label' => 'Machine', 'base' => 'INVOICE VALUE', 'up_to' => 1000000, 'rate' => 0.5, 'fixed_amount' => null, 'min_amount' => 3000, 'is_sliced' => false],
+            ['case_label' => 'Machine', 'base' => 'INVOICE VALUE', 'up_to' => null, 'rate' => 0.25, 'fixed_amount' => null, 'min_amount' => null, 'is_sliced' => false],
+            ['case_label' => 'Diagnostics', 'base' => 'INVOICE VALUE', 'up_to' => null, 'rate' => null, 'fixed_amount' => 5000, 'min_amount' => null, 'is_sliced' => false],
+        ], $data['commission_rules']);
+        $this->assertEquals([
+            ['expense_head_id' => $head, 'expense_head' => ['id' => $head, 'name' => 'LABOUR CHARGE'], 'case_label' => 'LCL', 'amount' => 500, 'note' => 'per consignment'],
+            ['expense_head_id' => $head, 'expense_head' => ['id' => $head, 'name' => 'LABOUR CHARGE'], 'case_label' => 'FCL', 'amount' => 1500, 'note' => null],
+        ], $data['head_amounts']);
+    }
+
+    public function test_copy_from_offers_a_customer_that_has_only_commission_rows_or_only_fixed_charges_and_counts_all_kinds(): void
+    {
+        $notes = $this->makeCustomer('Notes Only');
+        $commission = $this->makeCustomer('Commission Only');
+        $charges = $this->makeCustomer('Charges Only');
+        $all = $this->makeCustomer('All Three');
+        $this->makeCustomer('Nothing');
+        $head = $this->makeHead('LABOUR CHARGE');
+        $this->makeRule($notes, 'Labour', '', '300');
+        $this->makeCommission($commission, null, 'ASSESSABLE', null, 0.25, null, 5000);
+        $this->makeCharge($charges, $head, 500);
+        $this->makeRule($all, 'Labour', '', '300');
+        $this->makeCommission($all, null, 'ASSESSABLE', null, 0.25);
+        $this->makeCharge($all, $head, 500);
+        $this->makeCharge($all, $head, 1500, 'FCL');
+
+        $this->assertSame(['All Three (4)', 'Charges Only (1)', 'Commission Only (1)', 'Notes Only (1)'], array_column($this->sources([]), 'text'));
+        $this->assertSame(['Charges Only (1)', 'Commission Only (1)', 'Notes Only (1)'], array_column($this->sources(['exclude' => $all->id]), 'text'));
+    }
+
+    public function test_the_customer_list_counts_every_kind_of_rule_and_sorts_by_that_total(): void
+    {
+        $notes = $this->makeCustomer('Notes');
+        $mixed = $this->makeCustomer('Mixed');
+        $this->makeCustomer('None');
+        $head = $this->makeHead('LABOUR CHARGE');
+        $this->makeRule($notes, 'Labour', '', '300');
+        $this->makeRule($mixed, 'Labour', '', '300');
+        $this->makeCommission($mixed, null, 'ASSESSABLE', null, 0.25, null, 5000);
+        $this->makeCharge($mixed, $head, 500);
+
+        $rows = collect($this->customerList()['data'])->keyBy('name');
+
+        $this->assertStringContainsString('title="3 bill rules">3</span>', $rows['Mixed']['bill_rules']);
+        $this->assertStringContainsString('title="1 bill rule">1</span>', $rows['Notes']['bill_rules']);
+        $this->assertSame('<span class="text-muted">0</span>', $rows['None']['bill_rules']);
+        $this->assertSame(['Mixed', 'Notes', 'None'], array_column($this->customerList(['order' => [['column' => 8, 'dir' => 'desc']]])['data'], 'name'));
+        $this->assertSame(['None', 'Notes', 'Mixed'], array_column($this->customerList(['order' => [['column' => 8, 'dir' => 'asc']]])['data'], 'name'));
+    }
+
     public function test_the_customer_list_shows_how_many_bill_rules_each_customer_has(): void
     {
         $acme = $this->makeCustomer('Acme');
@@ -502,6 +575,27 @@ class CustomerBillRulesTest extends TestCase
         ]);
     }
 
+    private function makeCommission(ChevronCustomer $customer, ?string $case, string $base, int|float|null $upTo, int|float|null $rate, int|float|null $fixed = null, int|float|null $minimum = null): void
+    {
+        ChevronCustomerCommissionRule::create([
+            'customer_id' => $customer->id, 'sort_order' => $customer->commissionRules()->count(), 'case_label' => $case,
+            'base'        => $base, 'up_to' => $upTo, 'rate' => $rate, 'fixed_amount' => $fixed, 'min_amount' => $minimum, 'is_sliced' => false,
+        ]);
+    }
+
+    private function makeHead(string $name): int
+    {
+        return DB::table('chevron_expense_heads')->insertGetId(['name' => $name, 'is_bill' => true, 'is_active' => true]);
+    }
+
+    private function makeCharge(ChevronCustomer $customer, int $headId, int|float $amount, ?string $case = null, ?string $note = null): void
+    {
+        ChevronCustomerHeadAmount::create([
+            'customer_id' => $customer->id, 'sort_order' => $customer->headAmounts()->count(), 'expense_head_id' => $headId,
+            'case_label'  => $case, 'amount' => $amount, 'note' => $note,
+        ]);
+    }
+
     private function createSchema(): void
     {
         Schema::create('chevron_branches', function (Blueprint $table) {
@@ -549,6 +643,36 @@ class CustomerBillRulesTest extends TestCase
             $table->string('charge', 150)->nullable();
             $table->string('applies_when', 255)->nullable();
             $table->string('instruction', 500);
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+        });
+
+        // The edit form data (show) also loads the commission rows and the fixed charges of the customer (context/plans/025 and 026).
+        Schema::create('chevron_customer_commission_rules', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->constrained('chevron_customers')->cascadeOnDelete();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->string('case_label', 100)->nullable();
+            $table->string('base', 20);
+            $table->decimal('up_to', 15, 2)->nullable();
+            $table->decimal('rate', 8, 2)->nullable();
+            $table->decimal('fixed_amount', 15, 2)->nullable();
+            $table->boolean('is_sliced')->default(false);
+            $table->decimal('min_amount', 15, 2)->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('chevron_customer_head_amounts', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->constrained('chevron_customers')->cascadeOnDelete();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->foreignId('expense_head_id')->constrained('chevron_expense_heads')->cascadeOnDelete();
+            $table->string('case_label', 100)->nullable();
+            $table->decimal('amount', 15, 2);
+            $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
             $table->timestamps();

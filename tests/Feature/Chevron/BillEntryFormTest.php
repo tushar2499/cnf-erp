@@ -394,6 +394,171 @@ class BillEntryFormTest extends TestCase
         $this->assertNull($bill->items()->orderByDesc('id')->firstOrFail()->expense_head_id);
     }
 
+    public function test_the_bill_form_offers_every_commission_mode_and_tells_the_script_which_ones_are_typed(): void
+    {
+        $html = $this->renderCreate();
+
+        foreach (['ASSESSABLE', 'INVOICE VALUE', 'MINIMUM', 'MAXIMUM', 'FIXED', 'SLAB'] as $mode) {
+            $this->assertMatchesRegularExpression('/<option value="'.$mode.'"/', $html, "{$mode} is not in the Commission On list.");
+        }
+
+        $this->assertStringContainsString('var typedCommissionModes = ["MINIMUM","MAXIMUM","FIXED","SLAB"];', $html);
+        $this->assertStringNotContainsString("['MINIMUM', 'MAXIMUM']", $html);
+    }
+
+    public function test_a_typed_amount_commission_is_saved_as_typed_and_not_worked_out_from_the_rate(): void
+    {
+        foreach (['MINIMUM', 'MAXIMUM', 'FIXED', 'SLAB'] as $mode) {
+            ChevronBill::query()->delete();
+
+            app(BillController::class)->store(StoreBillRequest::create('/', 'POST', array_merge($this->payload([
+                ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 1000],
+            ]), ['commission_on' => $mode, 'commission_rate' => 0, 'commission_amount' => 5000, 'assessable_value' => 4000000])));
+
+            $bill = ChevronBill::firstOrFail();
+            $this->assertSame($mode, $bill->commission_on);
+            $this->assertEquals(5000, $bill->commission_amount, "{$mode} lost its typed amount.");
+            $this->assertEquals(6000, $bill->total_payable, "{$mode} is not added to the total.");
+        }
+    }
+
+    public function test_a_commission_on_value_that_is_not_in_the_list_is_rejected(): void
+    {
+        $request = StoreBillRequest::create('/', 'POST', array_merge($this->payload([
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 100],
+        ]), ['commission_on' => 'WHATEVER']));
+        $request->setContainer(app());
+        $request->setRedirector(app('redirect'));
+        $request->setUserResolver(fn () => $this->userWith(['cnf.bill.create']));
+
+        try {
+            $request->validateResolved();
+            $this->fail('An unknown commission mode was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('commission_on', $exception->errors());
+        }
+    }
+
+    public function test_the_create_and_edit_forms_have_the_billing_case_the_commission_rule_line_and_the_customer_charges_button(): void
+    {
+        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10', 'billing_case' => 'Machine']);
+
+        $pages = [
+            'create' => $this->renderCreate(),
+            'edit'   => $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill)),
+        ];
+
+        foreach ($pages as $name => $html) {
+            $this->assertStringContainsString('name="billing_case" id="billingCase"', $html, "The {$name} page has no billing case field.");
+            $this->assertStringContainsString('id="ruleLine" role="status" aria-live="polite"', $html, "The {$name} rule line is not a live region.");
+            $this->assertMatchesRegularExpression('/<button type="button" class="btn btn-sm btn-light py-0 px-2 d-none" id="addCustomerCharges">/', $html, "The {$name} page must hide the charges button until the customer has charges.");
+            $this->assertStringContainsString('var billingSuggestionUrl = "'.str_replace('/', '\/', route('chevron.cnf.bills.billing-suggestion')).'";', $html);
+        }
+
+        // A new bill has no cases until a job is chosen. A saved case stays chosen, and a saved bill is never filled in by itself.
+        $this->assertMatchesRegularExpression('/<select name="billing_case" id="billingCase"[^>]*disabled>/', $pages['create']);
+        $this->assertStringContainsString('var autoFillRule = true;', $pages['create']);
+        $this->assertDoesNotMatchRegularExpression('/<select name="billing_case" id="billingCase"[^>]*disabled>/', $pages['edit']);
+        $this->assertMatchesRegularExpression('/<option value="Machine" selected>Machine<\/option>/', $pages['edit']);
+        $this->assertStringContainsString('var autoFillRule = false;', $pages['edit']);
+    }
+
+    public function test_a_form_sent_back_after_a_failed_save_is_not_filled_in_by_the_rule_again(): void
+    {
+        request()->setLaravelSession(app('session.store'));
+        app('session.store')->flashInput(['job_id' => 10, 'job_no' => 'JOB-10', 'commission_on' => 'INVOICE VALUE', 'billing_case' => 'LCL']);
+
+        $html = $this->renderCreate();
+
+        $this->assertStringContainsString('var autoFillRule = false;', $html);
+        $this->assertMatchesRegularExpression('/<option value="LCL" selected>LCL<\/option>/', $html);
+    }
+
+    public function test_only_the_commission_is_filled_in_by_the_rule_and_a_head_choice_never_takes_the_customers_amount(): void
+    {
+        $html = $this->renderCreate();
+
+        $head = substr($html, strpos($html, 'function applyHeadAmount'));
+        $head = substr($head, 0, strpos($head, '$(function() {'));
+        $this->assertStringContainsString('allHeads.find', $head);
+        $this->assertStringNotContainsString('suggestion', $head);
+        $this->assertStringNotContainsString('customerCharges', $head);
+
+        // The charges are added by the button only, and the rule fills the commission fields only.
+        $this->assertStringContainsString("\$('#addCustomerCharges').on('click', addCustomerCharges);", $html);
+        $this->assertSame(0, substr_count($html, 'addCustomerCharges();'), 'Something other than the button calls the customer charges.');
+        $apply = substr($html, strpos($html, 'function applyRule'));
+        $apply = substr($apply, 0, strpos($apply, 'function undoRuleFill'));
+        $this->assertStringNotContainsString('.row-amount', $apply);
+
+        // A fixed charge in the rules card has the same "+" as a job expense, so the same click handler adds it to the bill items.
+        $charge = substr($html, strpos($html, 'function chargeAddButton'));
+        $charge = substr($charge, 0, strpos($charge, 'function renderBillRules'));
+        $this->assertStringContainsString("'class': 'btn btn-sm btn-outline-success expense-add-btn'", $charge);
+        foreach (['data-category-id', 'data-head-id', 'data-amount', 'data-note', 'data-add-label'] as $attribute) {
+            $this->assertStringContainsString("'{$attribute}'", $charge, "The charge button has no {$attribute}.");
+        }
+        $this->assertStringContainsString("\$(document).on('click', '.expense-add-btn'", $html);
+        $this->assertStringNotContainsString('addRow', $apply);
+    }
+
+    public function test_the_page_picks_the_only_commission_case_for_a_new_bill_until_the_user_chooses_one(): void
+    {
+        $create = $this->renderCreate();
+
+        // The page asks the server to pick the case only on a new bill, and only until the user has chosen a case for the job.
+        $this->assertStringContainsString('auto_case: autoFillRule && !caseTouched ? 1 : 0,', $create);
+        $this->assertStringContainsString("if (e.originalEvent) {\n                    caseTouched = true;", str_replace("\r\n", "\n", $create));
+
+        $reset = substr($create, strpos($create, 'function resetCases'));
+        $reset = substr($reset, 0, strpos($reset, 'function showChargesMessage'));
+        $this->assertStringContainsString('caseTouched = false;', $reset);
+
+        // A customer with a commission rule only for other cases gets a line that names them, and a value outside every band is named.
+        $this->assertStringContainsString("' + (\$('#billingCase').val() || 'General') + '. Choose a billing case: ' + otherCases.join(', ')", $create);
+        $this->assertStringContainsString("No band of the rule covers ' + money(rule.base_value)", $create);
+    }
+
+    public function test_the_billing_case_is_saved_trimmed_and_never_changes_the_typed_commission(): void
+    {
+        $payload = array_merge($this->payload([['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 1000]]), [
+            'commission_on' => 'INVOICE VALUE', 'commission_rate' => 2, 'invoice_value_bdt' => 100000,
+        ]);
+
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload + ['billing_case' => '  Machine ']));
+        $bill = ChevronBill::firstOrFail();
+        $this->assertSame('Machine', $bill->billing_case);
+        $this->assertEquals(2000, $bill->commission_amount, 'The case is a label. The rate on the form is what is saved.');
+
+        ChevronBill::query()->delete();
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload + ['billing_case' => '  ']));
+        $this->assertNull(ChevronBill::firstOrFail()->billing_case);
+
+        ChevronBill::query()->delete();
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload));
+        $this->assertNull(ChevronBill::firstOrFail()->billing_case);
+    }
+
+    public function test_the_billing_case_is_changed_on_update_and_may_be_cleared(): void
+    {
+        $bill = ChevronBill::create(['bill_no' => 'BIL000004', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10', 'billing_case' => 'Machine']);
+        $payload = $this->payload([['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 500]]);
+
+        app(BillController::class)->update(UpdateBillRequest::create('/', 'PUT', $payload + ['billing_case' => 'Raw']), $bill);
+        $this->assertSame('Raw', $bill->fresh()->billing_case);
+
+        app(BillController::class)->update(UpdateBillRequest::create('/', 'PUT', $payload + ['billing_case' => '']), $bill);
+        $this->assertNull($bill->fresh()->billing_case);
+    }
+
+    public function test_a_billing_case_longer_than_a_rule_case_is_rejected(): void
+    {
+        $payload = $this->payload([['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 100]]);
+
+        $this->assertSame([], array_keys($this->validationErrors(StoreBillRequest::class, $payload + ['billing_case' => str_repeat('a', 100)])));
+        $this->assertArrayHasKey('billing_case', $this->validationErrors(StoreBillRequest::class, $payload + ['billing_case' => str_repeat('a', 101)]));
+    }
+
     public function test_bill_rows_reject_a_duplicate_expense_head(): void
     {
         $payload = $this->payload([
@@ -682,7 +847,7 @@ class BillEntryFormTest extends TestCase
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
                 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',
-                'commission_on', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
+                'commission_on', 'billing_case', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
                 'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
                 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',
             ] as $column) {

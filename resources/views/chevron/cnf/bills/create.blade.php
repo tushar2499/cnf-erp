@@ -51,7 +51,7 @@
                         Information</div>
                     <div class="section-body">
                         <div class="row g-2">
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="bill-form-label" for="billType">Bill Type</label>
                                 <select name="bill_type" id="billType" class="form-select bill-input">
                                     <option value="">-- Select --</option>
@@ -62,14 +62,27 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="bill-form-label" for="billDate">Bill Date <span
                                         class="text-danger">*</span></label>
                                 <input type="date" name="bill_date" id="billDate" class="form-control bill-input"
                                     value="{{ old('bill_date', $bill?->bill_date?->format('Y-m-d') ?? $today) }}"
                                     required>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
+                                {{-- The customer's cases come with the job (the script fills the list). A saved case stays chosen until then. --}}
+                                @php $savedCase = old('billing_case', $bill?->billing_case); @endphp
+                                <label class="bill-form-label" for="billingCase">Billing Case</label>
+                                <select name="billing_case" id="billingCase" class="form-select bill-input"
+                                    {{ filled($savedCase) ? '' : 'disabled' }}>
+                                    @if (filled($savedCase))
+                                        <option value="{{ $savedCase }}" selected>{{ $savedCase }}</option>
+                                    @else
+                                        <option value="">—</option>
+                                    @endif
+                                </select>
+                            </div>
+                            <div class="col-md-3">
                                 <label class="bill-form-label" for="quantityRemark">Quantity Remark</label>
                                 <input type="text" name="quantity_remark" id="quantityRemark"
                                     class="form-control bill-input"

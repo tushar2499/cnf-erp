@@ -24,6 +24,7 @@ use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\CustomerBillingRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,10 @@ use Yajra\DataTables\Facades\DataTables;
 
 class BillController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private CustomerBillingRules $billingRules,
+    ) {}
 
     private function formData(): array
     {
@@ -45,6 +49,7 @@ class BillController extends Controller
         return [
             'billTypes'                => ChevronBill::billTypes(),
             'commissionOnOptions'      => ChevronBill::commissionOnOptions(),
+            'typedCommissionModes'     => ChevronBill::typedAmountCommissionModes(),
             'expenseCategories'        => $allCategories->where('is_active', true)->where('is_bill', true)->values(),
             'expenseHeads'             => $heads,
             'expenseHeadsJson'         => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
@@ -286,8 +291,9 @@ class BillController extends Controller
     }
 
     /**
-     * The billing notes of the selected job's customer, in the order the customer form keeps them. The bill page shows
-     * them as a guide: nothing is filled in or checked from them.
+     * What the selected job's customer has set for billing, in the order the customer form keeps it, for the rules card:
+     * the billing notes (`rules`), the commission rule of each case in words (`commission`) and the fixed charges
+     * (`charges`). The card is a guide. Only the commission is ever filled in by itself (see `billingSuggestion`).
      */
     public function customerRules(IndexBillRequest $request): JsonResponse
     {
@@ -304,7 +310,61 @@ class BillController extends Controller
                     'instruction'  => $rule->instruction,
                 ])->all()
                 : [],
+            'commission'    => $customer ? $this->billingRules->commissionLines($customer->commissionRules()->get()) : [],
+            'charges'       => $customer
+                ? $customer->headAmounts()->with('expenseHead:id,name')->get()->map(fn ($charge) => [
+                    'expense_head_id' => (int) $charge->expense_head_id,
+                    'head'            => $charge->expenseHead?->name,
+                    'case'            => filled($charge->case_label) ? trim($charge->case_label) : null,
+                    'amount'          => round((float) $charge->amount, 2),
+                    'note'            => $charge->note,
+                ])->all()
+                : [],
         ]);
+    }
+
+    /**
+     * The commission the selected job's customer rule gives for the chosen billing case and the bill's values, the
+     * cases the customer has, and the fixed charges of that case. The browser fills only the commission by itself.
+     * The fixed charges are added by the "Add customer charges" button, and the bill save takes what is on the form.
+     *
+     * Query: `job_id`, `case`, `invoice_value` (BDT) and `assessable_value`.
+     */
+    public function billingSuggestion(IndexBillRequest $request): JsonResponse
+    {
+        $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
+        $customer = $this->resolveCustomer($job);
+
+        if (! $customer) {
+            return response()->json([
+                'customer_id'      => null,
+                'cases'            => [],
+                'commission_cases' => [],
+                'case'             => null,
+                'commission'       => $this->billingRules->commission(collect(), null, null, null),
+                'heads'            => [],
+            ]);
+        }
+
+        $answer = $this->billingRules->suggest(
+            $customer,
+            $request->filled('case') ? (string) $request->input('case') : null,
+            $this->numberOrNull($request->input('invoice_value')),
+            $this->numberOrNull($request->input('assessable_value')),
+            $request->boolean('auto_case'),
+        );
+
+        // A head turned off since the charge was saved cannot be a bill row any more
+        $billHeadIds = ChevronExpenseHead::whereIn('id', array_column($answer['heads'], 'expense_head_id'))
+            ->where('is_active', true)->where('is_bill', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $answer['heads'] = array_values(array_filter($answer['heads'], fn (array $head) => in_array($head['expense_head_id'], $billHeadIds, true)));
+
+        return response()->json($answer);
+    }
+
+    private function numberOrNull(mixed $value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
     }
 
     /**
@@ -656,7 +716,7 @@ class BillController extends Controller
         $assessable = (float) $request->assessable_value;
         $invoiceBdt = (float) $request->invoice_value_bdt;
 
-        if (in_array($commOn, ['MINIMUM', 'MAXIMUM'])) {
+        if (in_array($commOn, ChevronBill::typedAmountCommissionModes(), true)) {
             $commAmt = round((float) $request->commission_amount, 2);
         } else {
             $base = $commOn === 'INVOICE VALUE' ? $invoiceBdt : $assessable;
@@ -703,6 +763,7 @@ class BillController extends Controller
             'currency_rate'         => $request->currency_rate ?: null,
             'remarks'               => $request->remarks,
             'sub_total'             => $subTotal,
+            'billing_case'          => filled($request->billing_case) ? trim((string) $request->billing_case) : null,
             'commission_on'         => $commOn,
             'commission_rate'       => $commRate ?: null,
             'commission_amount'     => $commAmt,

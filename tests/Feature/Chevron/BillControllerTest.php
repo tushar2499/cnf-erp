@@ -253,7 +253,7 @@ class BillControllerTest extends TestCase
                 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit',
                 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date',
                 'bl_no', 'bl_ref', 'bl_date', 'assessable_value', 'invoice_value_bdt', 'invoice_value',
-                'currency_type', 'currency_rate', 'remarks', 'sub_total', 'commission_on',
+                'currency_type', 'currency_rate', 'remarks', 'sub_total', 'commission_on', 'billing_case',
                 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
                 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'status',
             ] as $column) {
