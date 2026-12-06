@@ -315,6 +315,24 @@
                     </div>
                     <div class="job-card-body">
                         <div class="row g-3">
+                            @php
+                                $chosenCategory = old('job_category', $job?->job_category ?? \App\Models\Chevron\ChevronJob::CATEGORY_REGULAR);
+                            @endphp
+                            <div class="col-md-4">
+                                <label class="form-label" for="jobCategorySelect">Job Category <span
+                                        class="req">*</span></label>
+                                <select name="job_category" id="jobCategorySelect" class="form-select form-select-sm"
+                                    required @disabled((bool) $job)>
+                                    @foreach ($categories as $category)
+                                        <option value="{{ $category }}"
+                                            {{ $chosenCategory === $category ? 'selected' : '' }}>
+                                            {{ ucfirst($category) }}</option>
+                                    @endforeach
+                                </select>
+                                @if ($job)
+                                    <input type="hidden" name="job_category" value="{{ $job->job_category }}">
+                                @endif
+                            </div>
                             <div class="col-md-4">
                                 <label class="form-label">Job Type <span class="req">*</span></label>
                                 <select name="job_type_id" class="form-select form-select-sm" required>
@@ -368,7 +386,7 @@
                                     {{-- <option value="Closed"  {{ old('status', $job?->status)              === 'Closed'  ? 'selected' : '' }}>Closed</option> --}}
                                 </select>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-12">
                                 <label class="form-label">Remark</label>
                                 <textarea name="remarks" class="form-control form-control-sm" rows="1" placeholder="Remarks">{{ old('remarks', $job?->remarks) }}</textarea>
                             </div>
@@ -405,7 +423,7 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label d-flex justify-content-between align-items-center">
-                                    <span>Goods Name <span class="req">*</span></span>
+                                    <span>Goods Name <span class="req transport-optional">*</span></span>
                                     <button type="button" class="btn btn-success btn-sm py-0 px-2 ms-1"
                                         id="btnQuickItem" title="Create new item">
                                         <i class="fa fa-plus"></i> New
@@ -487,7 +505,7 @@
                                     value="{{ old('eta_date', $job?->eta_date?->format('Y-m-d')) }}">
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label">HBL/HAWB No <span class="req">*</span></label>
+                                <label class="form-label">HBL/HAWB No <span class="req transport-optional">*</span></label>
                                 <input type="text" name="hbi_hawb_no" class="form-control form-control-sm"
                                     value="{{ old('hbi_hawb_no', $job?->hbi_hawb_no) }}" placeholder="HBI/HAWB No"
                                     required>
@@ -1052,6 +1070,12 @@
                 $('[name="pack_unit"]').val('');
             });
 
+            $('#jobCategorySelect').select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                minimumResultsForSearch: Infinity,
+            });
+
             // ── Static Selects → Select2 ──
             $('select[name="job_type_id"], select[name="port_id"], select[name="country_of_origin"], select[name="status"]')
                 .each(function() {
@@ -1295,6 +1319,27 @@
                 return !empty;
             }
 
+            // ── Transport job: Goods Name and HBL/HAWB No stop being required ──
+            function isTransportJob() {
+                return $('#jobCategorySelect').val() === 'transport';
+            }
+
+            function applyJobCategory() {
+                var transport = isTransportJob();
+
+                $('.transport-optional').toggleClass('d-none', transport);
+                $('input[name="hbi_hawb_no"]').prop('required', !transport);
+
+                if (transport) {
+                    $('#goods_name_err').addClass('d-none');
+                    $('#goodsNameSelect').next('.select2-container').find('.select2-selection')
+                        .removeClass('border-danger');
+                }
+            }
+
+            $('#jobCategorySelect').on('change', applyJobCategory);
+            applyJobCategory();
+
             $('form').on('submit', function(e) {
                 var valid = true;
 
@@ -1319,7 +1364,7 @@
                     valid = false;
                 }
 
-                if (!$('#goodsNameHidden').val()) {
+                if (!isTransportJob() && !$('#goodsNameHidden').val()) {
                     $('#goodsNameSelect').next('.select2-container').find('.select2-selection').addClass(
                         'border-danger');
                     $('#goods_name_err').removeClass('d-none');

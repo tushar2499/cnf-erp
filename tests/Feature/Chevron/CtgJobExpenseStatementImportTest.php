@@ -51,6 +51,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no')->unique();
+            $table->string('job_category', 20)->default('regular');
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('service_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
@@ -258,6 +259,17 @@ class CtgJobExpenseStatementImportTest extends TestCase
         $this->assertDatabaseHas('chevron_expense_categories', ['name' => 'DELIVERY SECTION']);
         $this->assertDatabaseHas('chevron_expense_categories', ['name' => 'General']);
         $this->assertSame(3, DB::table('chevron_expense_head_employees')->where('employee_id', $employeeId)->count());
+    }
+
+    public function test_a_job_created_by_the_import_gets_its_category_from_the_job_number(): void
+    {
+        $this->postJson(self::IMPORT_URL, ['file' => $this->makeXlsx([
+            $this->row('CF_IMCTG-2026-000612', 'ODESSA FASHIONS LTD.', '2026-04-19', 'MEZBAH UDDIN', 'DELIVERY SECTION', 'NIGHT ALLOWANCE', 'NO', 550),
+            $this->row('TR_IMCTG-2026-200001', 'ODESSA FASHIONS LTD.', '2026-04-19', 'MEZBAH UDDIN', 'DELIVERY SECTION', 'NIGHT ALLOWANCE', 'NO', 550),
+        ])])->assertOk()->assertJsonPath('new_jobs', 2);
+
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'CF_IMCTG-2026-000612', 'job_category' => 'regular']);
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'TR_IMCTG-2026-200001', 'job_category' => 'transport']);
     }
 
     public function test_import_reuses_existing_job(): void

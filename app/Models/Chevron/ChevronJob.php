@@ -10,8 +10,24 @@ class ChevronJob extends Model
 {
     use HasAuditUsers;
 
+    public const CATEGORY_REGULAR = 'regular';
+
+    public const CATEGORY_TRANSPORT = 'transport';
+
+    /** Job number series per category: CF_IMCTG-2026-100001 for a regular job, TR_IMCTG-2026-200001 for a transport job. */
+    private const SERIES = [
+        self::CATEGORY_REGULAR   => 'CF',
+        self::CATEGORY_TRANSPORT => 'TR',
+    ];
+
+    /** A serial is the highest one used with the same prefix plus one, and never below this number plus one: a transport job starts at 200001. */
+    private const SERIAL_FLOOR = [
+        self::CATEGORY_REGULAR   => 0,
+        self::CATEGORY_TRANSPORT => 200000,
+    ];
+
     protected $fillable = [
-        'job_no', 'branch_id', 'service_id', 'job_type_id', 'port_id', 'country_of_origin', 'job_date',
+        'job_no', 'branch_id', 'service_id', 'job_type_id', 'job_category', 'port_id', 'country_of_origin', 'job_date',
         'customer_id', 'party_name', 'party_address',
         'item_id', 'goods_name', 'pack_quantity', 'pack_unit',
         'copy_doc_received_date', 'original_doc_received_date', 'eta_date',
@@ -193,22 +209,52 @@ class ChevronJob extends Model
         return $partial;
     }
 
-    public static function generateJobNo(int $jobTypeId, int $branchId): string
+    /**
+     * @return list<string>
+     */
+    public static function categories(): array
+    {
+        return [self::CATEGORY_REGULAR, self::CATEGORY_TRANSPORT];
+    }
+
+    /**
+     * A TR_ job number is a transport job. Anything else is a regular job.
+     */
+    public static function categoryForJobNo(string $jobNo): string
+    {
+        return str_starts_with(strtoupper(trim($jobNo)), self::SERIES[self::CATEGORY_TRANSPORT].'_')
+            ? self::CATEGORY_TRANSPORT
+            : self::CATEGORY_REGULAR;
+    }
+
+    public function isTransport(): bool
+    {
+        return $this->job_category === self::CATEGORY_TRANSPORT;
+    }
+
+    /**
+     * "CF_{IM|EX}{branch}-{year}-{serial}" for a regular job, "TR_{IM|EX}{branch}-{year}-{serial}" for a transport job.
+     * The IM or EX part is the Job Type. The serial is the highest one used with the same prefix plus one,
+     * and a transport serial starts at 200001. Call inside a DB transaction.
+     */
+    public static function generateJobNo(int $jobTypeId, int $branchId, string $category = self::CATEGORY_REGULAR): string
     {
         $jobType = ChevronJobType::find($jobTypeId);
         $branch = ChevronBranch::find($branchId);
 
+        $series = self::SERIES[$category] ?? self::SERIES[self::CATEGORY_REGULAR];
+        $floor = self::SERIAL_FLOOR[$category] ?? 0;
         $typeCode = $jobType?->code ?? 'XX';
         $branchCode = $branch?->code ?? 'XX';
         $year = now()->year;
-        $prefix = "CF_{$typeCode}{$branchCode}-{$year}-";
+        $prefix = "{$series}_{$typeCode}{$branchCode}-{$year}-";
 
         $last = static::lockForUpdate()
             ->whereNull('parent_job_id')
-            ->where('job_no', 'like', 'CF\\_'.$typeCode.$branchCode.'-'.$year.'-%')
+            ->where('job_no', 'like', $series.'\\_'.$typeCode.$branchCode.'-'.$year.'-%')
             ->max(DB::raw('CAST(SUBSTRING_INDEX(job_no, \'-\', -1) AS UNSIGNED)'));
 
-        $serial = str_pad(($last ?? 0) + 1, 6, '0', STR_PAD_LEFT);
+        $serial = str_pad((string) (max((int) $last, $floor) + 1), 6, '0', STR_PAD_LEFT);
 
         return "{$prefix}{$serial}";
     }

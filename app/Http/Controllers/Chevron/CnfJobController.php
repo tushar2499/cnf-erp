@@ -24,6 +24,7 @@ use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Models\Chevron\ChevronService;
 use App\Services\ActivityLogService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -40,6 +41,7 @@ class CnfJobController extends Controller
         return [
             'services'   => ChevronService::where('is_active', true)->orderBy('name')->get(),
             'jobTypes'   => ChevronJobType::where('is_active', true)->orderBy('name')->get(),
+            'categories' => ChevronJob::categories(),
             'ports'      => ChevronPort::where('branch_id', session('active_branch_id'))->where('is_active', true)->orderBy('name')->get(),
             'currencies' => ChevronJob::currencies(),
             'countries'  => ChevronJob::countries(),
@@ -130,9 +132,10 @@ class CnfJobController extends Controller
         $data = $this->prepareData($request);
         $jobTypeId = (int) $request->job_type_id;
         $branchId = (int) session('active_branch_id');
+        $category = (string) $request->input('job_category', ChevronJob::CATEGORY_REGULAR);
 
-        $job = DB::transaction(function () use ($data, $jobTypeId, $branchId) {
-            $data['job_no'] = ChevronJob::generateJobNo($jobTypeId, $branchId);
+        $saveJob = fn () => DB::transaction(function () use ($data, $jobTypeId, $branchId, $category) {
+            $data['job_no'] = ChevronJob::generateJobNo($jobTypeId, $branchId, $category);
             $data['created_by'] = $data['updated_by'] = auth()->id();
 
             $job = ChevronJob::create($data);
@@ -147,6 +150,13 @@ class CnfJobController extends Controller
 
             return $job;
         });
+
+        try {
+            $job = $saveJob();
+        } catch (UniqueConstraintViolationException) {
+            // Two users saved at the same moment and drew the same number: draw the next one, once.
+            $job = $saveJob();
+        }
 
         return redirect()->route('chevron.cnf.jobs.index')
             ->with('success', 'Job '.$job->job_no.' created successfully.');
@@ -252,7 +262,10 @@ class CnfJobController extends Controller
 
         $original = $job->getRawOriginal();
 
-        $job->update($this->prepareData($request) + ['updated_by' => auth()->id()]);
+        $data = $this->prepareData($request);
+        unset($data['job_category']); // the category (job number series) is fixed when the job is created
+
+        $job->update($data + ['updated_by' => auth()->id()]);
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::CHEVRON_JOB,

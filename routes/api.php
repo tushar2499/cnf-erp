@@ -10,6 +10,8 @@ use App\Http\Controllers\Api\Chevron\DhkJobExpenseImportController;
 use App\Http\Controllers\Api\Chevron\DhkJobImportController;
 use App\Http\Controllers\Api\Chevron\JobExpenseImportController;
 use App\Http\Controllers\Api\Chevron\JobImportController;
+use App\Http\Controllers\Api\Chevron\TransportJobExpenseImportController;
+use App\Http\Controllers\Api\Chevron\TransportJobImportController;
 use App\Http\Controllers\Api\NasFreights\FreightExportBookingExpenseImportController;
 use App\Http\Controllers\Api\NasFreights\FreightExportBookingImportController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +35,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
         Route::post('/jobs/dhk/import/preview', [DhkJobImportController::class, 'preview']);
         Route::post('/jobs/dhk/import', [DhkJobImportController::class, 'import']);
 
+        Route::post('/jobs/ctg/transport/import/preview', [TransportJobImportController::class, 'preview']);
+        Route::post('/jobs/ctg/transport/import', [TransportJobImportController::class, 'import']);
+
         Route::post('/job-expenses/import/preview', [JobExpenseImportController::class, 'preview']);
         Route::post('/job-expenses/import', [JobExpenseImportController::class, 'import']);
 
@@ -47,6 +52,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
 
         Route::post('/job-expenses/ctg/sheet/import/preview', [CtgJobExpenseSheetImportController::class, 'preview']);
         Route::post('/job-expenses/ctg/sheet/import', [CtgJobExpenseSheetImportController::class, 'import']);
+
+        Route::post('/job-expenses/ctg/transport/import/preview', [TransportJobExpenseImportController::class, 'preview']);
+        Route::post('/job-expenses/ctg/transport/import', [TransportJobExpenseImportController::class, 'import']);
     });
 
     Route::prefix('nas-freights')->group(function () {

@@ -386,14 +386,15 @@ class CtgJobExpenseImportController extends Controller
                 $job = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [$key])->first();
                 if (! $job) {
                     $job = ChevronJob::create([
-                        'created_by'  => auth()->id(),
-                        'updated_by'  => auth()->id(),
-                        'job_no'      => $data['job_no'],
-                        'branch_id'   => self::BRANCH_ID,
-                        'service_id'  => 1,
-                        'status'      => 'Active',
-                        'party_name'  => $data['importer'],
-                        'customer_id' => $customerId,
+                        'created_by'   => auth()->id(),
+                        'updated_by'   => auth()->id(),
+                        'job_no'       => $data['job_no'],
+                        'job_category' => ChevronJob::categoryForJobNo($data['job_no']),
+                        'branch_id'    => self::BRANCH_ID,
+                        'service_id'   => 1,
+                        'status'       => 'Active',
+                        'party_name'   => $data['importer'],
+                        'customer_id'  => $customerId,
                     ]);
                     $stats['new_jobs']++;
                 }

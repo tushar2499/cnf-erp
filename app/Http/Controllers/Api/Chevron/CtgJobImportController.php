@@ -675,6 +675,7 @@ class CtgJobImportController extends Controller
             'created_by'           => auth()->id(),
             'updated_by'           => auth()->id(),
             'job_no'               => $row['job_no'],
+            'job_category'         => ChevronJob::categoryForJobNo($row['job_no']),
             'parent_job_id'        => $parentId,
             'partial_seq'          => $partialSeq,
             'branch_id'            => self::CTG_BRANCH_ID,

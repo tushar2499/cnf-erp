@@ -284,6 +284,7 @@ class JobImportController extends Controller
                     'created_by'       => auth()->id(),
                     'updated_by'       => auth()->id(),
                     'job_no'           => $jobNo,
+                    'job_category'     => ChevronJob::categoryForJobNo($jobNo),
                     'branch_id'        => $row['branch_id'] ?? null,
                     'service_id'       => $row['service_id'] ?? 1,
                     'job_type_id'      => $jobTypeId,

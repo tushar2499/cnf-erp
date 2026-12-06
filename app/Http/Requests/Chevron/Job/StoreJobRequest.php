@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Chevron\Job;
 
+use App\Models\Chevron\ChevronJob;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreJobRequest extends FormRequest
 {
@@ -15,15 +17,29 @@ class StoreJobRequest extends FormRequest
 
     public function rules(): array
     {
+        $transport = $this->input('job_category') === ChevronJob::CATEGORY_TRANSPORT;
+
         return [
+            'job_category'     => ['sometimes', 'required', Rule::in(ChevronJob::categories())],
             'job_type_id'      => ['required'],
             'port_id'          => ['required'],
             'party_name'       => ['required', 'string', 'max:255'],
-            'goods_name'       => ['required', 'string', 'max:255'],
+            'goods_name'       => [$transport ? 'nullable' : 'required', 'string', 'max:255'],
             'job_date'         => ['required', 'date'],
-            'hbi_hawb_no'      => ['required', 'string', 'max:255', 'unique:chevron_jobs,hbi_hawb_no'],
+            'hbi_hawb_no'      => [$transport ? 'nullable' : 'required', 'string', 'max:255', 'unique:chevron_jobs,hbi_hawb_no'],
             'received_amount'  => ['nullable', 'numeric', 'min:0'],
             'assessable_value' => ['nullable', 'numeric', 'min:0'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'job_category.required' => 'Choose whether this is a regular job or a transport job.',
+            'job_category.in'       => 'Choose whether this is a regular job or a transport job.',
         ];
     }
 

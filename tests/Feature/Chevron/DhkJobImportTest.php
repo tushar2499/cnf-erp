@@ -76,6 +76,7 @@ class DhkJobImportTest extends TestCase
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no')->unique();
+            $table->string('job_category', 20)->default('regular');
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('service_id')->nullable();
             $table->unsignedBigInteger('job_type_id')->nullable();
@@ -202,6 +203,17 @@ class DhkJobImportTest extends TestCase
             'branch_id' => 5,
             'status'    => 'Active',
         ]);
+    }
+
+    public function test_job_category_follows_the_job_number_series(): void
+    {
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => $this->makeXlsx([
+            $this->makeRow(),
+            $this->makeRow(['2' => 'TR_IMDK-2026-200001']),
+        ])])->assertOk()->assertJsonPath('inserted', 2);
+
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'CF_IMDK-2026-000001', 'job_category' => 'regular']);
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'TR_IMDK-2026-200001', 'job_category' => 'transport']);
     }
 
     public function test_import_remaps_existing_customer(): void

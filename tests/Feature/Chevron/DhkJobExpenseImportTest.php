@@ -55,6 +55,7 @@ class DhkJobExpenseImportTest extends TestCase
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no')->unique();
+            $table->string('job_category', 20)->default('regular');
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('service_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();

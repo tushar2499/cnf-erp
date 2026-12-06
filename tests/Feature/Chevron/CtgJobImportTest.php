@@ -72,6 +72,7 @@ class CtgJobImportTest extends TestCase
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no')->unique();
+            $table->string('job_category', 20)->default('regular');
             $table->unsignedBigInteger('parent_job_id')->nullable();
             $table->unsignedSmallInteger('partial_seq')->nullable();
             $table->unique(['parent_job_id', 'partial_seq']);
@@ -186,6 +187,19 @@ class CtgJobImportTest extends TestCase
             ->assertJsonPath('inserted', 1);
 
         $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'CF_IMCTG-2026-000001', 'branch_id' => 6]);
+    }
+
+    public function test_job_category_follows_the_job_number_series(): void
+    {
+        $this->postJson(self::IMPORT_URL, ['file' => $this->makeXlsx([
+            $this->makeRow(),
+            $this->makeRow(['2' => 'TR_IMCTG-2026-200001']),
+            $this->makeRow(['2' => 'TR_IMCTG-2026-200001_PJ1']),
+        ])])->assertOk()->assertJsonPath('inserted', 3);
+
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'CF_IMCTG-2026-000001', 'job_category' => 'regular']);
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'TR_IMCTG-2026-200001', 'job_category' => 'transport']);
+        $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'TR_IMCTG-2026-200001_PJ1', 'job_category' => 'transport']);
     }
 
     public function test_job_that_already_exists_is_never_duplicated(): void
