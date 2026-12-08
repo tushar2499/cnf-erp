@@ -16,13 +16,18 @@ use App\Models\Company;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Services\ActivityLogService;
+use App\Services\PermissionGroupService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 use Yajra\DataTables\Facades\DataTables;
 
 class RoleController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private PermissionGroupService $permissionGroupService,
+    ) {}
 
     public function index(IndexRoleRequest $request)
     {
@@ -104,14 +109,7 @@ class RoleController extends Controller
 
     public function create(CreateRoleRequest $request)
     {
-        $companies = $this->companiesWithPermissions();
-        $systemPermissions = $this->systemPermissions();
-
-        return view('admin.roles.form', [
-            'role'               => null,
-            'companies'          => $companies,
-            'systemPermissions'  => $systemPermissions,
-        ]);
+        return $this->roleForm(null, []);
     }
 
     public function store(StoreRoleRequest $request)
@@ -144,16 +142,7 @@ class RoleController extends Controller
 
     public function edit(EditRoleRequest $request, Role $role)
     {
-        $companies = $this->companiesWithPermissions();
-        $systemPermissions = $this->systemPermissions();
-        $selectedPermissions = $role->permissions->pluck('id')->toArray();
-
-        return view('admin.roles.form', [
-            'role'                => $role,
-            'companies'           => $companies,
-            'systemPermissions'   => $systemPermissions,
-            'selectedPermissions' => $selectedPermissions,
-        ]);
+        return $this->roleForm($role, $role->permissions->pluck('id')->all());
     }
 
     public function update(UpdateRoleRequest $request, Role $role)
@@ -239,6 +228,24 @@ class RoleController extends Controller
         );
     }
 
+    /**
+     * @param  array<int, int>  $savedPermissions
+     */
+    private function roleForm(?Role $role, array $savedPermissions): View
+    {
+        // A form that comes back with an error keeps what was ticked, even when that is nothing.
+        $selectedPermissions = session()->hasOldInput() ? (array) old('permission_ids', []) : $savedPermissions;
+        $companies = $this->companiesWithPermissions();
+
+        return view('admin.roles.form', [
+            'role'                => $role,
+            'companies'           => $companies,
+            'selectedPermissions' => $selectedPermissions,
+            'systemGroups'        => $this->permissionGroupService->build(null, $this->systemPermissions()),
+            'companyGroups'       => $this->companyGroups($companies, $selectedPermissions),
+        ]);
+    }
+
     private function systemPermissions(): Collection
     {
         return Permission::whereNull('company_id')->orderBy('sorting_order')->get();
@@ -251,5 +258,19 @@ class RoleController extends Controller
                 $q->orderBy('sorting_order');
             }])
             ->get();
+    }
+
+    /**
+     * Keyed by company id.
+     *
+     * @param  Collection<int, Company>  $companies
+     * @param  array<int, int|string>  $selectedPermissions
+     * @return array<int, array<string, mixed>>
+     */
+    private function companyGroups(Collection $companies, array $selectedPermissions): array
+    {
+        return $companies->mapWithKeys(fn (Company $company) => [
+            $company->id => $this->permissionGroupService->build($company->type, $company->permissions, $selectedPermissions),
+        ])->all();
     }
 }

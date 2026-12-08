@@ -12,6 +12,7 @@ use App\Http\Requests\NasFreights\FreightExportBooking\CreateFreightExportBookin
 use App\Http\Requests\NasFreights\FreightExportBooking\DestroyFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\EditFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\IndexFreightExportBookingRequest;
+use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreCustomerRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreOverseasAgentRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\ShowFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\StoreFreightExportBookingRequest;
@@ -243,13 +244,8 @@ class FreightExportBookingController extends Controller
         );
     }
 
-    public function quickStoreCustomer(Request $request)
+    public function quickStoreCustomer(QuickStoreCustomerRequest $request)
     {
-        $request->validate([
-            'name'  => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
-        ]);
-
         $customer = DB::transaction(function () use ($request) {
             $prefix = 'CUS-';
 

@@ -107,9 +107,10 @@ class PermissionSeeder extends Seeder
 
             // Customers
             ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.list', 'sorting_order' => 50],
-            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.create', 'sorting_order' => 51],
-            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.edit', 'sorting_order' => 52],
-            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.delete', 'sorting_order' => 53],
+            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.view', 'sorting_order' => 51],
+            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.create', 'sorting_order' => 52],
+            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.edit', 'sorting_order' => 53],
+            ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.delete', 'sorting_order' => 54],
 
             // Settings: Services
             ['company_id' => 1, 'module' => 'Services', 'name' => 'cnf.service.list', 'sorting_order' => 60],
@@ -326,6 +327,14 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.edit', 'sorting_order' => 252],
             ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.delete', 'sorting_order' => 253],
 
+            // Data Upload (bulk uploads of transport data)
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.bookings', 'sorting_order' => 260],
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.booking-updates', 'sorting_order' => 261],
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.vehicles', 'sorting_order' => 262],
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.customer-bills', 'sorting_order' => 263],
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.customer-bill-summary', 'sorting_order' => 264],
+            ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.supplier-payments', 'sorting_order' => 265],
+
             // ── NAS Trading — company_id = 3 ──────────────────────────────
 
             // LCs
@@ -337,10 +346,131 @@ class PermissionSeeder extends Seeder
             ['company_id' => 3, 'module' => 'LCs', 'name' => 'lcs.print', 'sorting_order' => 15],
             ['company_id' => 3, 'module' => 'LCs', 'name' => 'lcs.generate_bill', 'sorting_order' => 16],
 
+            // LC Expenses
+            ['company_id' => 3, 'module' => 'LC Expenses', 'name' => 'lc-expenses.create', 'sorting_order' => 20],
+            ['company_id' => 3, 'module' => 'LC Expenses', 'name' => 'lc-expenses.edit', 'sorting_order' => 21],
+            ['company_id' => 3, 'module' => 'LC Expenses', 'name' => 'lc-expenses.delete', 'sorting_order' => 22],
+
+            // Shipments
+            ['company_id' => 3, 'module' => 'Shipments', 'name' => 'shipments.list', 'sorting_order' => 30],
+            ['company_id' => 3, 'module' => 'Shipments', 'name' => 'shipments.view', 'sorting_order' => 31],
+            ['company_id' => 3, 'module' => 'Shipments', 'name' => 'shipments.create', 'sorting_order' => 32],
+            ['company_id' => 3, 'module' => 'Shipments', 'name' => 'shipments.edit', 'sorting_order' => 33],
+            ['company_id' => 3, 'module' => 'Shipments', 'name' => 'shipments.delete', 'sorting_order' => 34],
+
+            // Customer Bills
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.list', 'sorting_order' => 40],
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.view', 'sorting_order' => 41],
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.create', 'sorting_order' => 42],
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.edit', 'sorting_order' => 43],
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.delete', 'sorting_order' => 44],
+            ['company_id' => 3, 'module' => 'Customer Bills', 'name' => 'customer-bills.confirm', 'sorting_order' => 45],
+
+            // LC Bill Statements
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.list', 'sorting_order' => 50],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.view', 'sorting_order' => 51],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.create', 'sorting_order' => 52],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.edit', 'sorting_order' => 53],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.delete', 'sorting_order' => 54],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.confirm', 'sorting_order' => 55],
+            ['company_id' => 3, 'module' => 'LC Bill Statements', 'name' => 'lc-bill-statements.print', 'sorting_order' => 56],
+
+            // Deliveries
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.list', 'sorting_order' => 60],
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.view', 'sorting_order' => 61],
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.create', 'sorting_order' => 62],
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.edit', 'sorting_order' => 63],
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.dispatch', 'sorting_order' => 64],
+            ['company_id' => 3, 'module' => 'Deliveries', 'name' => 'deliveries.deliver', 'sorting_order' => 65],
+
+            // Money Receipts
+            ['company_id' => 3, 'module' => 'Money Receipts', 'name' => 'money-receipts.list', 'sorting_order' => 70],
+            ['company_id' => 3, 'module' => 'Money Receipts', 'name' => 'money-receipts.view', 'sorting_order' => 71],
+            ['company_id' => 3, 'module' => 'Money Receipts', 'name' => 'money-receipts.create', 'sorting_order' => 72],
+
+            // Due Lists
+            ['company_id' => 3, 'module' => 'Due Lists', 'name' => 'due-lists.customer', 'sorting_order' => 80],
+
+            // Customers
+            ['company_id' => 3, 'module' => 'Customers', 'name' => 'customers.list', 'sorting_order' => 90],
+            ['company_id' => 3, 'module' => 'Customers', 'name' => 'customers.view', 'sorting_order' => 91],
+            ['company_id' => 3, 'module' => 'Customers', 'name' => 'customers.create', 'sorting_order' => 92],
+            ['company_id' => 3, 'module' => 'Customers', 'name' => 'customers.edit', 'sorting_order' => 93],
+            ['company_id' => 3, 'module' => 'Customers', 'name' => 'customers.delete', 'sorting_order' => 94],
+
+            // Suppliers
+            ['company_id' => 3, 'module' => 'Suppliers', 'name' => 'suppliers.list', 'sorting_order' => 100],
+            ['company_id' => 3, 'module' => 'Suppliers', 'name' => 'suppliers.view', 'sorting_order' => 101],
+            ['company_id' => 3, 'module' => 'Suppliers', 'name' => 'suppliers.create', 'sorting_order' => 102],
+            ['company_id' => 3, 'module' => 'Suppliers', 'name' => 'suppliers.edit', 'sorting_order' => 103],
+            ['company_id' => 3, 'module' => 'Suppliers', 'name' => 'suppliers.delete', 'sorting_order' => 104],
+
+            // Items
+            ['company_id' => 3, 'module' => 'Items', 'name' => 'items.list', 'sorting_order' => 110],
+            ['company_id' => 3, 'module' => 'Items', 'name' => 'items.view', 'sorting_order' => 111],
+            ['company_id' => 3, 'module' => 'Items', 'name' => 'items.create', 'sorting_order' => 112],
+            ['company_id' => 3, 'module' => 'Items', 'name' => 'items.edit', 'sorting_order' => 113],
+            ['company_id' => 3, 'module' => 'Items', 'name' => 'items.delete', 'sorting_order' => 114],
+
+            // Banks
+            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.list', 'sorting_order' => 120],
+            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.view', 'sorting_order' => 121],
+            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.create', 'sorting_order' => 122],
+            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.edit', 'sorting_order' => 123],
+            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.delete', 'sorting_order' => 124],
+
+            // Importers
+            ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.list', 'sorting_order' => 130],
+            ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.view', 'sorting_order' => 131],
+            ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.create', 'sorting_order' => 132],
+            ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.edit', 'sorting_order' => 133],
+            ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.delete', 'sorting_order' => 134],
+
+            // Expense Heads
+            ['company_id' => 3, 'module' => 'Expense Heads', 'name' => 'expense-heads.list', 'sorting_order' => 140],
+            ['company_id' => 3, 'module' => 'Expense Heads', 'name' => 'expense-heads.view', 'sorting_order' => 141],
+            ['company_id' => 3, 'module' => 'Expense Heads', 'name' => 'expense-heads.create', 'sorting_order' => 142],
+            ['company_id' => 3, 'module' => 'Expense Heads', 'name' => 'expense-heads.edit', 'sorting_order' => 143],
+            ['company_id' => 3, 'module' => 'Expense Heads', 'name' => 'expense-heads.delete', 'sorting_order' => 144],
+
+            // PSI Companies
+            ['company_id' => 3, 'module' => 'PSI Companies', 'name' => 'psi-companies.list', 'sorting_order' => 150],
+            ['company_id' => 3, 'module' => 'PSI Companies', 'name' => 'psi-companies.view', 'sorting_order' => 151],
+            ['company_id' => 3, 'module' => 'PSI Companies', 'name' => 'psi-companies.create', 'sorting_order' => 152],
+            ['company_id' => 3, 'module' => 'PSI Companies', 'name' => 'psi-companies.edit', 'sorting_order' => 153],
+            ['company_id' => 3, 'module' => 'PSI Companies', 'name' => 'psi-companies.delete', 'sorting_order' => 154],
+
+            // CNF Agents
+            ['company_id' => 3, 'module' => 'CNF Agents', 'name' => 'cnf-agents.list', 'sorting_order' => 160],
+            ['company_id' => 3, 'module' => 'CNF Agents', 'name' => 'cnf-agents.view', 'sorting_order' => 161],
+            ['company_id' => 3, 'module' => 'CNF Agents', 'name' => 'cnf-agents.create', 'sorting_order' => 162],
+            ['company_id' => 3, 'module' => 'CNF Agents', 'name' => 'cnf-agents.edit', 'sorting_order' => 163],
+            ['company_id' => 3, 'module' => 'CNF Agents', 'name' => 'cnf-agents.delete', 'sorting_order' => 164],
+
+            // Transport Companies
+            ['company_id' => 3, 'module' => 'Transport Companies', 'name' => 'transport-companies.list', 'sorting_order' => 170],
+            ['company_id' => 3, 'module' => 'Transport Companies', 'name' => 'transport-companies.view', 'sorting_order' => 171],
+            ['company_id' => 3, 'module' => 'Transport Companies', 'name' => 'transport-companies.create', 'sorting_order' => 172],
+            ['company_id' => 3, 'module' => 'Transport Companies', 'name' => 'transport-companies.edit', 'sorting_order' => 173],
+            ['company_id' => 3, 'module' => 'Transport Companies', 'name' => 'transport-companies.delete', 'sorting_order' => 174],
+
+            // Ports
+            ['company_id' => 3, 'module' => 'Ports', 'name' => 'ports.list', 'sorting_order' => 180],
+            ['company_id' => 3, 'module' => 'Ports', 'name' => 'ports.view', 'sorting_order' => 181],
+            ['company_id' => 3, 'module' => 'Ports', 'name' => 'ports.create', 'sorting_order' => 182],
+            ['company_id' => 3, 'module' => 'Ports', 'name' => 'ports.edit', 'sorting_order' => 183],
+            ['company_id' => 3, 'module' => 'Ports', 'name' => 'ports.delete', 'sorting_order' => 184],
+
+            // Settings: Branches
+            ['company_id' => 3, 'module' => 'Settings: Branches', 'name' => 'settings.branches.list', 'sorting_order' => 200],
+            ['company_id' => 3, 'module' => 'Settings: Branches', 'name' => 'settings.branches.create', 'sorting_order' => 201],
+            ['company_id' => 3, 'module' => 'Settings: Branches', 'name' => 'settings.branches.edit', 'sorting_order' => 202],
+            ['company_id' => 3, 'module' => 'Settings: Branches', 'name' => 'settings.branches.delete', 'sorting_order' => 203],
+
         ];
 
         foreach ($permissions as $perm) {
-            Permission::firstOrCreate(
+            Permission::updateOrCreate(
                 ['name' => $perm['name'], 'company_id' => $perm['company_id']],
                 ['guard_name' => 'web', 'module' => $perm['module'], 'sorting_order' => $perm['sorting_order']]
             );

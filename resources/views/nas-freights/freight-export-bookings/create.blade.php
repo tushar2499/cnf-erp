@@ -230,10 +230,12 @@
                     <div class="col-12 col-md-4">
                         <label class="fb-label" for="customerSelect">
                             <span>Customer (Exporter) <span class="text-danger">*</span></span>
-                            <button type="button" class="btn btn-success fb-mini-btn ms-auto" id="btnQuickCustomer"
-                                title="Create new customer" aria-label="Create new customer">
-                                <i class="fa fa-plus"></i> New
-                            </button>
+                            @if (auth()->user()?->hasPermission('freight.customer.create'))
+                                <button type="button" class="btn btn-success fb-mini-btn ms-auto" id="btnQuickCustomer"
+                                    title="Create new customer" aria-label="Create new customer">
+                                    <i class="fa fa-plus"></i> New
+                                </button>
+                            @endif
                         </label>
                         <select name="customer_id" id="customerSelect" class="form-select fb-input" style="width:100%" required>
                             @if ($exportBooking?->customer_id)
@@ -608,33 +610,35 @@
     </template>
 
     {{-- Quick Create Customer Modal --}}
-    <div class="modal fade" id="quickCustomerModal" tabindex="-1" data-bs-backdrop="static">
-        <div class="modal-dialog modal-sm">
-            <div class="modal-content">
-                <div class="modal-header py-2" style="background:#0a4f3c;">
-                    <h6 class="modal-title text-white mb-0"><i class="fa fa-user-plus me-1"></i> New Customer</h6>
-                    <button type="button" class="btn-close btn-close-white btn-sm" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body py-3">
-                    <div class="mb-2">
-                        <label class="form-label" style="font-size:.75rem; font-weight:600;">Name <span class="text-danger">*</span></label>
-                        <input type="text" id="qc_name" class="form-control form-control-sm" placeholder="e.g. ABC Exports Ltd">
-                        <div class="invalid-feedback" id="qc_name_err"></div>
+    @if (auth()->user()?->hasPermission('freight.customer.create'))
+        <div class="modal fade" id="quickCustomerModal" tabindex="-1" data-bs-backdrop="static">
+            <div class="modal-dialog modal-sm">
+                <div class="modal-content">
+                    <div class="modal-header py-2" style="background:#0a4f3c;">
+                        <h6 class="modal-title text-white mb-0"><i class="fa fa-user-plus me-1"></i> New Customer</h6>
+                        <button type="button" class="btn-close btn-close-white btn-sm" data-bs-dismiss="modal"></button>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label" style="font-size:.75rem; font-weight:600;">Phone</label>
-                        <input type="text" id="qc_phone" class="form-control form-control-sm" placeholder="e.g. 01700000000">
+                    <div class="modal-body py-3">
+                        <div class="mb-2">
+                            <label class="form-label" style="font-size:.75rem; font-weight:600;">Name <span class="text-danger">*</span></label>
+                            <input type="text" id="qc_name" class="form-control form-control-sm" placeholder="e.g. ABC Exports Ltd">
+                            <div class="invalid-feedback" id="qc_name_err"></div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" style="font-size:.75rem; font-weight:600;">Phone</label>
+                            <input type="text" id="qc_phone" class="form-control form-control-sm" placeholder="e.g. 01700000000">
+                        </div>
                     </div>
-                </div>
-                <div class="modal-footer py-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-sm btn-success" id="btnSaveQuickCustomer">
-                        <i class="fa fa-save me-1"></i> Save &amp; Select
-                    </button>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-success" id="btnSaveQuickCustomer">
+                            <i class="fa fa-save me-1"></i> Save &amp; Select
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
+    @endif
     {{-- Quick Create Overseas Agent Modal --}}
     @if (auth()->user()?->hasPermission('freight.overseas-agent.create'))
         <div class="modal fade" id="quickAgentModal" tabindex="-1" data-bs-backdrop="static">

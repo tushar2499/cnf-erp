@@ -126,58 +126,39 @@
 .co-tab-pane { display: none; padding: 1rem 1.1rem; }
 .co-tab-pane.active { display: block; }
 
-/* ── Select-all bar ── */
-.select-all-bar {
-    display: flex; align-items: center; gap: .6rem;
-    padding: .5rem .65rem; margin-bottom: .85rem;
-    background: #f8fafc; border: 1px solid #e2e8f0;
-    border-radius: .4rem;
+/* ── Business tabs: the company tab buttons, one strip per tab pane ── */
+.business-tabs {
+    display: flex; flex-wrap: wrap;
+    margin: -1rem -1.1rem 1rem; padding: 0 1.1rem;
+    background: #fafafa; border-bottom: 2px solid #e2e8f0;
 }
-.select-all-bar label {
-    font-size: .76rem; font-weight: 600; color: #374151; cursor: pointer; margin: 0;
-}
-.select-all-bar .total-in-co { margin-left: auto; font-size: .72rem; color: #64748b; }
+.business-count { background: #e2e8f0; color: #334155; }
+.co-tab-btn.active .business-count { background: #1d4ed8; color: #fff; }
 
-/* ── Module group ── */
-.module-group { border: 1px solid #e2e8f0; border-radius: .45rem; margin-bottom: .75rem; overflow: hidden; }
+/* ── Select all and search ── */
+.perm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-bottom: .75rem; font-size: .78rem; }
+.perm-toolbar .perm-search { width: 15rem; max-width: 100%; }
+.pane-count, .group-count { font-size: .72rem; color: #64748b; }
 
-.module-header {
-    display: flex; align-items: center; gap: .6rem;
-    padding: .55rem .85rem; background: #f1f5f9;
-    border-bottom: 1px solid #e2e8f0; cursor: pointer;
-    transition: background .12s;
+/* ── Groups and module rows ── */
+.perm-rows { border: 1px solid #e2e8f0; border-bottom: 0; border-radius: .45rem .45rem 0 0; overflow: hidden; }
+.perm-group-head {
+    display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+    padding: .5rem .85rem; background: #f1f5f9; border-bottom: 1px solid #e2e8f0;
 }
-.module-header:hover { background: #e9eef6; }
-.module-header .mod-name {
-    font-size: .78rem; font-weight: 700; color: #1e293b; flex: 1;
+.perm-group-name { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #334155; }
+.module-row { display: flex; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; }
+.module-cell { flex: 0 0 14rem; padding: .65rem .85rem; border-right: 1px solid #f1f5f9; }
+.module-name { font-size: .78rem; font-weight: 700; color: #1e293b; }
+.module-count { font-size: .68rem; font-weight: 600; color: #1d4ed8; padding-left: 1.5em; }
+.action-cell {
+    flex: 1 1 16rem; padding: .65rem .85rem;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .4rem 1rem; align-content: start;
 }
-.module-header .mod-counter {
-    font-size: .7rem; font-weight: 600; color: #64748b;
-    background: #fff; border: 1px solid #e2e8f0;
-    padding: .1rem .45rem; border-radius: 999px;
-}
-
-/* ── Permission chips ── */
-.perms-grid {
-    display: flex; flex-wrap: wrap; gap: .45rem;
-    padding: .75rem .85rem;
-}
-.perm-chip {
-    display: inline-flex; align-items: center; gap: .4rem;
-    padding: .32rem .7rem; border-radius: .35rem;
-    border: 1.5px solid #d1d5db; background: #fff;
-    font-size: .76rem; font-weight: 500; color: #374151;
-    cursor: pointer; user-select: none;
-    transition: all .15s ease;
-}
-.perm-chip:hover {
-    border-color: #93c5fd; background: #eff6ff; color: #1d4ed8;
-}
-.perm-chip.is-checked {
-    border-color: #1d4ed8; background: #1d4ed8; color: #fff;
-}
-.perm-chip input[type=checkbox] { display: none; }
-.perm-chip .chip-icon { font-size: .7rem; }
+.action-cell label { font-size: .78rem; color: #374151; }
+.co-tab-pane .form-check-label { cursor: pointer; }
+.search-miss { display: none !important; }
+.search-empty { text-align: center; color: #64748b; font-size: .78rem; padding: 2rem 0; margin: 0; }
 
 /* ── Summary panel ── */
 .summary-section { display: flex; flex-direction: column; gap: .35rem; }
@@ -340,153 +321,22 @@
                     </button>
                 </div>
 
-                {{-- System tab pane --}}
-                @php
-                    $systemModules = $systemPermissions->groupBy('module');
-                @endphp
-                <div class="co-tab-pane active" id="pane-co-system">
-                    @if($systemModules->isEmpty())
-                        <p class="text-muted text-center py-4">
-                            <i class="fa fa-inbox fa-2x d-block mb-2 opacity-50"></i>
-                            No system permissions defined.
-                        </p>
-                    @else
-                        <div class="select-all-bar">
-                            <input type="checkbox" class="form-check-input co-select-all"
-                                   id="selectAll-system" data-company="system">
-                            <label for="selectAll-system">Select All Permissions</label>
-                            <span class="total-in-co" id="co-total-system">
-                                0 / {{ $systemPermissions->count() }}
-                            </span>
-                        </div>
-                        @foreach($systemModules as $modName => $permissions)
-                        @php $modSlug = 'sys-'.Str::slug($modName); @endphp
-                        <div class="module-group">
-                            <div class="module-header" data-module="system-{{ $modSlug }}">
-                                <input type="checkbox" class="form-check-input mod-check"
-                                       id="mod-system-{{ $modSlug }}"
-                                       data-company="system" data-module="{{ $modSlug }}"
-                                       onclick="event.stopPropagation()">
-                                <label class="mod-name mb-0" for="mod-system-{{ $modSlug }}"
-                                       onclick="event.stopPropagation()">
-                                    {{ $modName }}
-                                </label>
-                                <span class="mod-counter" id="modcount-system-{{ $modSlug }}">
-                                    0 / {{ $permissions->count() }}
-                                </span>
-                            </div>
-                            <div class="perms-grid">
-                                @foreach($permissions->sortBy('sorting_order') as $perm)
-                                @php
-                                    $isChecked = isset($selectedPermissions) && in_array($perm->id, $selectedPermissions);
-                                    $action    = ucfirst(last(explode('.', $perm->name)));
-                                    $icon      = match($action) {
-                                        'View'   => 'fa-eye',
-                                        'Create' => 'fa-plus',
-                                        'Edit'   => 'fa-pen',
-                                        'Delete' => 'fa-trash',
-                                        default  => 'fa-check',
-                                    };
-                                @endphp
-                                <label class="perm-chip {{ $isChecked ? 'is-checked' : '' }}"
-                                       for="perm-{{ $perm->id }}">
-                                    <input type="checkbox" name="permission_ids[]"
-                                           id="perm-{{ $perm->id }}" value="{{ $perm->id }}"
-                                           class="perm-checkbox"
-                                           data-company="system" data-module="{{ $modSlug }}"
-                                           {{ $isChecked ? 'checked' : '' }}>
-                                    <i class="fa {{ $isChecked ? 'fa-check-circle' : 'fa-circle' }} chip-icon"></i>
-                                    {{ $action }}
-                                </label>
-                                @endforeach
-                            </div>
-                        </div>
-                        @endforeach
-                    @endif
+                {{-- Tab panes --}}
+                <div class="co-tab-pane active" id="pane-co-system" data-company="system">
+                    @include('admin.roles._module-rows', [
+                        'paneKey'          => 'system',
+                        'permissionGroups' => $systemGroups,
+                        'emptyText'        => 'No system permissions defined.',
+                    ])
                 </div>
 
-                {{-- Tab panes --}}
                 @foreach($companies as $co)
-                @php
-                    $modules = $co->permissions->groupBy('module');
-                @endphp
-                <div class="co-tab-pane"
-                     id="pane-co-{{ $co->id }}">
-
-                    @if($modules->isEmpty())
-                        <p class="text-muted text-center py-4">
-                            <i class="fa fa-inbox fa-2x d-block mb-2 opacity-50"></i>
-                            No permissions defined for this company.
-                        </p>
-                    @else
-                        {{-- Select-all bar --}}
-                        <div class="select-all-bar">
-                            <input type="checkbox"
-                                   class="form-check-input co-select-all"
-                                   id="selectAll-{{ $co->id }}"
-                                   data-company="{{ $co->id }}">
-                            <label for="selectAll-{{ $co->id }}">Select All Permissions</label>
-                            <span class="total-in-co" id="co-total-{{ $co->id }}">
-                                0 / {{ $co->permissions->count() }}
-                            </span>
-                        </div>
-
-                        @foreach($modules as $modName => $permissions)
-                        @php
-                            $modSlug = Str::slug($modName);
-                        @endphp
-                        <div class="module-group">
-                            <div class="module-header"
-                                 data-module="{{ $co->id }}-{{ $modSlug }}">
-                                <input type="checkbox"
-                                       class="form-check-input mod-check"
-                                       id="mod-{{ $co->id }}-{{ $modSlug }}"
-                                       data-company="{{ $co->id }}"
-                                       data-module="{{ $modSlug }}"
-                                       onclick="event.stopPropagation()">
-                                <label class="mod-name mb-0"
-                                       for="mod-{{ $co->id }}-{{ $modSlug }}"
-                                       onclick="event.stopPropagation()">
-                                    {{ $modName }}
-                                </label>
-                                <span class="mod-counter"
-                                      id="modcount-{{ $co->id }}-{{ $modSlug }}">
-                                    0 / {{ $permissions->count() }}
-                                </span>
-                            </div>
-                            <div class="perms-grid">
-                                @foreach($permissions->sortBy('sorting_order') as $perm)
-                                @php
-                                    $isChecked = isset($selectedPermissions) && in_array($perm->id, $selectedPermissions);
-                                    $action    = ucfirst(last(explode('.', $perm->name)));
-                                    $icon      = match($action) {
-                                        'View'   => 'fa-eye',
-                                        'Create' => 'fa-plus',
-                                        'Edit'   => 'fa-pen',
-                                        'Delete' => 'fa-trash',
-                                        'Print'  => 'fa-print',
-                                        'Export' => 'fa-file-export',
-                                        default  => 'fa-check',
-                                    };
-                                @endphp
-                                <label class="perm-chip {{ $isChecked ? 'is-checked' : '' }}"
-                                       for="perm-{{ $perm->id }}">
-                                    <input type="checkbox"
-                                           name="permission_ids[]"
-                                           id="perm-{{ $perm->id }}"
-                                           value="{{ $perm->id }}"
-                                           class="perm-checkbox"
-                                           data-company="{{ $co->id }}"
-                                           data-module="{{ $modSlug }}"
-                                           {{ $isChecked ? 'checked' : '' }}>
-                                    <i class="fa {{ $isChecked ? 'fa-check-circle' : 'fa-circle chip-icon' }} chip-icon"></i>
-                                    {{ $action }}
-                                </label>
-                                @endforeach
-                            </div>
-                        </div>
-                        @endforeach
-                    @endif
+                <div class="co-tab-pane" id="pane-co-{{ $co->id }}" data-company="{{ $co->id }}">
+                    @include('admin.roles._module-rows', [
+                        'paneKey'          => $co->id,
+                        'permissionGroups' => $companyGroups[$co->id],
+                        'emptyText'        => 'No permissions defined for this company.',
+                    ])
                 </div>
                 @endforeach
 
@@ -504,106 +354,133 @@
 $(function () {
 
     /* ── Tab switching ── */
-    $(document).on('click', '.co-tab-btn', function () {
+    $(document).on('click', '#coTabs .co-tab-btn', function () {
         var target = $(this).data('target');
-        $('.co-tab-btn').removeClass('active');
+        $('#coTabs .co-tab-btn').removeClass('active');
         $(this).addClass('active');
         $('.co-tab-pane').removeClass('active');
         $('#' + target).addClass('active');
     });
 
-    /* ── Update all counters ── */
-    function updateCounts() {
-        var grandTotal = 0;
+    var $panes = $('.co-tab-pane');
 
-        // Per company
-        $('[data-company-id]').length; // just trigger
-        var companies = [];
-        $('.co-tab-btn').each(function () {
-            companies.push($(this).data('company'));
-        });
-
-        companies.forEach(function (cid) {
-            var $perms  = $('input.perm-checkbox[data-company="' + cid + '"]');
-            var count   = $perms.filter(':checked').length;
-            var total   = $perms.length;
-            grandTotal += count;
-
-            // summary panel
-            var $sum = $('#summary-' + cid);
-            $sum.text(count).toggleClass('zero', count === 0);
-
-            // select-all checkbox for this company
-            var $sa = $('#selectAll-' + cid);
-            if (count === 0)        { $sa.prop({ checked: false, indeterminate: false }); }
-            else if (count === total) { $sa.prop({ checked: true,  indeterminate: false }); }
-            else                      { $sa.prop({ checked: false, indeterminate: true  }); }
-
-            // co total counter
-            $('#co-total-' + cid).text(count + ' / ' + total);
-        });
-
-        // Grand total
-        var $tc = $('#totalCount');
-        $tc.text(grandTotal + ' selected');
-
-        // Per module
-        $('.mod-check').each(function () {
-            var cid = $(this).data('company');
-            var mod = $(this).data('module');
-            var $mp    = $('input.perm-checkbox[data-company="' + cid + '"][data-module="' + mod + '"]');
-            var cnt    = $mp.filter(':checked').length;
-            var tot    = $mp.length;
-            $('#modcount-' + cid + '-' + mod).text(cnt + ' / ' + tot);
-            if (cnt === 0)        { $(this).prop({ checked: false, indeterminate: false }); }
-            else if (cnt === tot) { $(this).prop({ checked: true,  indeterminate: false }); }
-            else                  { $(this).prop({ checked: false, indeterminate: true  }); }
+    /* What the user can see: not hidden by the business tab or by the search. */
+    function onScreen($boxes) {
+        return $boxes.filter(function () {
+            return !$(this).closest('[hidden], .search-miss').length;
         });
     }
 
-    /* ── Permission chip toggle ── */
-    $(document).on('change', '.perm-checkbox', function () {
-        var checked = this.checked;
-        var $label  = $(this).closest('.perm-chip');
-        var $icon   = $label.find('.chip-icon');
-        $label.toggleClass('is-checked', checked);
-        $icon.toggleClass('fa-check-circle', checked).toggleClass('fa-circle', !checked);
+    function countText($boxes) {
+        return $boxes.filter(':checked').length + ' / ' + $boxes.length;
+    }
+
+    /* A "tick all" box shows the state of what it would tick. */
+    function setState($master, $boxes) {
+        var checked = $boxes.filter(':checked').length;
+        $master.prop({
+            checked: checked > 0 && checked === $boxes.length,
+            indeterminate: checked > 0 && checked < $boxes.length,
+            disabled: $boxes.length === 0
+        });
+    }
+
+    /* ── Update all counters ── */
+    function updateCounts() {
+        $panes.each(function () {
+            var $pane     = $(this);
+            var selected  = $pane.find('.perm-checkbox:checked').length;
+            var $shown = $pane.find('.perm-group:not([hidden]) .perm-checkbox');
+
+            $('#summary-' + $pane.data('company')).text(selected).toggleClass('zero', selected === 0);
+
+            /* Common permissions show on every tab, so a business tab does not count them. */
+            $pane.find('.business-tab').each(function () {
+                var key   = $(this).data('business');
+                var count = key === 'all'
+                    ? selected
+                    : $pane.find('.perm-group[data-businesses~="' + key + '"] .perm-checkbox:checked').length;
+                $(this).find('.business-count').text(count).prop('hidden', count === 0);
+            });
+            $pane.find('.pane-count').text(countText($shown));
+            setState($pane.find('.pane-check'), onScreen($shown));
+
+            $pane.find('.perm-group').each(function () {
+                var $boxes = $(this).find('.perm-checkbox');
+                $(this).find('.group-count').text(countText($boxes));
+                setState($(this).find('.group-check'), onScreen($boxes));
+            });
+
+            $pane.find('.module-row').each(function () {
+                var $boxes = $(this).find('.perm-checkbox');
+                var checked = $boxes.filter(':checked').length;
+                $(this).find('.module-count').text(checked ? checked + ' / ' + $boxes.length + ' selected' : '');
+                setState($(this).find('.module-check'), onScreen($boxes));
+            });
+        });
+
+        $('#totalCount').text($('.perm-checkbox:checked').length + ' selected');
+    }
+
+    /* ── Search ── */
+    function filterPane($pane) {
+        var typed = $.trim($pane.find('.perm-search').val());
+        var term  = typed.toLowerCase();
+        var matches = function ($element) { return $element.text().toLowerCase().indexOf(term) !== -1; };
+
+        $pane.find('.module-row').each(function () {
+            var wholeRow = matches($(this).find('.module-name'));
+            var $actions = $(this).find('.perm-action');
+            $actions.each(function () {
+                $(this).toggleClass('search-miss', !wholeRow && !matches($(this)));
+            });
+            $(this).toggleClass('search-miss', $actions.not('.search-miss').length === 0);
+        });
+
+        $pane.find('.perm-group').each(function () {
+            $(this).toggleClass('search-miss', $(this).find('.module-row:not(.search-miss)').length === 0);
+        });
+
+        $pane.find('.search-empty')
+            .text('No permissions match "' + typed + '"')
+            .prop('hidden', !typed || $pane.find('.perm-group:not([hidden], .search-miss)').length > 0);
+    }
+
+    /* ── Business tabs ── */
+    function showBusiness($pane) {
+        var key = $pane.find('.business-tab.active').data('business');
+
+        $pane.find('.perm-group[data-businesses]').each(function () {
+            var used = String($(this).data('businesses')).split(' ');
+            $(this).prop('hidden', key !== 'all' && used.indexOf(key) === -1);
+        });
+        filterPane($pane);
+    }
+
+    $(document).on('click', '.business-tab', function () {
+        var $pane = $(this).closest('.co-tab-pane');
+        $pane.find('.business-tab').removeClass('active').attr('aria-pressed', 'false');
+        $(this).addClass('active').attr('aria-pressed', 'true');
+        showBusiness($pane);
         updateCounts();
     });
 
-    /* ── Module select-all ── */
-    $(document).on('change', '.mod-check', function () {
-        var cid     = $(this).data('company');
-        var mod     = $(this).data('module');
-        var checked = this.checked;
-        $('input.perm-checkbox[data-company="' + cid + '"][data-module="' + mod + '"]').each(function () {
-            this.checked = checked;
-            var $label = $(this).closest('.perm-chip');
-            var $icon  = $label.find('.chip-icon');
-            $label.toggleClass('is-checked', checked);
-            $icon.toggleClass('fa-check-circle', checked).toggleClass('fa-circle', !checked);
-        });
+    $(document).on('input', '.perm-search', function () {
+        filterPane($(this).closest('.co-tab-pane'));
         updateCounts();
     });
 
-    /* ── Module header click (excluding checkbox/label) ── */
-    $(document).on('click', '.module-header', function (e) {
-        if ($(e.target).is('input, label')) { return; }
-        var $cb = $(this).find('.mod-check');
-        $cb.prop('checked', !$cb.prop('checked')).trigger('change');
+    /* Enter in the search box must not save the role. */
+    $(document).on('keydown', '.perm-search', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); }
     });
 
-    /* ── Company select-all ── */
-    $(document).on('change', '.co-select-all', function () {
-        var cid     = $(this).data('company');
-        var checked = this.checked;
-        $('input.perm-checkbox[data-company="' + cid + '"]').each(function () {
-            this.checked = checked;
-            var $label = $(this).closest('.perm-chip');
-            var $icon  = $label.find('.chip-icon');
-            $label.toggleClass('is-checked', checked);
-            $icon.toggleClass('fa-check-circle', checked).toggleClass('fa-circle', !checked);
-        });
+    /* ── Ticking ── */
+    $(document).on('change', '.perm-checkbox', updateCounts);
+
+    $(document).on('change', '.pane-check, .group-check, .module-check', function () {
+        var $scope = $(this).closest('.module-row, .perm-group, .co-tab-pane');
+        onScreen($scope.find('.perm-checkbox')).prop('checked', this.checked);
         updateCounts();
     });
 
@@ -648,6 +525,7 @@ $(function () {
     });
 
     /* ── Init ── */
+    $panes.each(function () { showBusiness($(this)); });
     updateCounts();
     updateTabArrows();
 });
