@@ -14,6 +14,7 @@ use App\Http\Requests\Chevron\JobExpense\PreviewJobExpenseApprovalRequest;
 use App\Http\Requests\Chevron\JobExpense\ShowJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\StoreJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseRequest;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
@@ -30,12 +31,14 @@ use Yajra\DataTables\Facades\DataTables;
 
 class JobExpenseController extends Controller
 {
+    private const OTHER_BRANCH_JOB = 'This job belongs to another branch. Only the main branch can use it.';
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     public function index(IndexJobExpenseRequest $request)
     {
         if ($request->ajax()) {
-            $query = ChevronJobExpense::with(['employee', 'postedVouchers:id,source_id,source_type,voucher_no'])
+            $query = ChevronJobExpense::with(['employee', 'job:id,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
                 ->where('branch_id', session('active_branch_id'))
                 ->latest();
 
@@ -43,10 +46,12 @@ class JobExpenseController extends Controller
                 ->addIndexColumn()
                 ->editColumn('date', fn ($r) => $r->date?->format('d M Y') ?? '—')
                 ->addColumn('employee_name', fn ($r) => $r->employee?->name ?? '—')
+                ->addColumn('customer_name', fn ($r) => $r->job?->party_name ?: '—')
                 ->addColumn('total_expense_amount_fmt', fn ($r) => number_format($r->total_expense_amount, 2))
                 ->addColumn('total_approved_amount_fmt', fn ($r) => number_format($r->total_approved_amount, 2))
                 ->addColumn('invoice_value_usd_fmt', fn ($r) => $r->invoice_value_usd ? number_format($r->invoice_value_usd, 2) : '—')
                 ->filterColumn('employee_name', fn ($q, $k) => $q->whereHas('employee', fn ($s) => $s->where('name', 'like', "%{$k}%")))
+                ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('job', fn ($s) => $s->where('party_name', 'like', "%{$k}%")))
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Submitted' => '<span class="badge bg-warning text-dark">Submitted</span>',
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
@@ -81,6 +86,7 @@ class JobExpenseController extends Controller
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
+            'noJobText'        => $this->noJobText(),
         ]);
     }
 
@@ -91,6 +97,9 @@ class JobExpenseController extends Controller
         if (! $job || $job->status !== 'Active') {
             return back()->withInput()->withErrors(['job_id' => 'Selected job is not active.']);
         }
+        if (! $job->isOpenToBranch((int) session('active_branch_id'))) {
+            return back()->withInput()->withErrors(['job_id' => self::OTHER_BRANCH_JOB]);
+        }
 
         $employee = Employee::find($request->employee_id);
         if (! $employee || ! $employee->branchAccess()->where('branch_id', session('active_branch_id'))->exists()) {
@@ -99,12 +108,12 @@ class JobExpenseController extends Controller
 
         $rows = $this->rowsWithOneAmount($request->rows);
 
-        DB::transaction(function () use ($request, $rows) {
+        DB::transaction(function () use ($request, $job, $rows) {
             $expense = ChevronJobExpense::create([
                 'expense_no'        => ChevronJobExpense::generateExpenseNo(),
                 'branch_id'         => session('active_branch_id'),
-                'job_id'            => $request->job_id,
-                'job_no'            => $request->job_no,
+                'job_id'            => $job->id,
+                'job_no'            => $job->job_no,
                 'employee_id'       => $request->employee_id,
                 'be_no'             => $request->be_no,
                 'invoice_no'        => $request->invoice_no,
@@ -137,7 +146,7 @@ class JobExpenseController extends Controller
         $isOwnBranch = (int) $jobExpense->branch_id === $branchId;
 
         $jobExpense->load([
-            'employee', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
+            'employee', 'job:id,party_name', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
             'postedVouchers.lines.account', 'postedVouchers.creator',
         ]);
 
@@ -175,12 +184,22 @@ class JobExpenseController extends Controller
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
+            'noJobText'        => $this->noJobText(),
         ]);
     }
 
     public function update(UpdateJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
         $this->guardBranch($jobExpense);
+
+        $job = ChevronJob::find($request->job_id);
+        if (! $job) {
+            return back()->withInput()->withErrors(['job_id' => 'Selected job was not found.']);
+        }
+        // An expense that keeps its job stays editable, also after its branch stops being the main branch.
+        if ((int) $job->id !== (int) $jobExpense->job_id && ! $job->isOpenToBranch((int) session('active_branch_id'))) {
+            return back()->withInput()->withErrors(['job_id' => self::OTHER_BRANCH_JOB]);
+        }
 
         $employee = Employee::find($request->employee_id);
         if (! $employee || ! $employee->branchAccess()->where('branch_id', session('active_branch_id'))->exists()) {
@@ -189,7 +208,7 @@ class JobExpenseController extends Controller
 
         $rows = $this->rowsWithOneAmount($request->rows);
 
-        $lockReason = DB::transaction(function () use ($request, $jobExpense, $rows) {
+        $lockReason = DB::transaction(function () use ($request, $jobExpense, $job, $rows) {
             // Voucher posting takes the same row lock.
             $expense = ChevronJobExpense::lockForUpdate()->findOrFail($jobExpense->id);
             if ($reason = $expense->lockReason()) {
@@ -199,8 +218,8 @@ class JobExpenseController extends Controller
             $before = $this->activitySnapshot($expense);
 
             $expense->update([
-                'job_id'            => $request->job_id,
-                'job_no'            => $request->job_no,
+                'job_id'            => $job->id,
+                'job_no'            => $job->job_no,
                 'employee_id'       => $request->employee_id,
                 'be_no'             => $request->be_no,
                 'invoice_no'        => $request->invoice_no,
@@ -312,6 +331,7 @@ class JobExpenseController extends Controller
     {
         $q = $request->get('q', '');
         $results = ChevronJob::where('status', 'Active')
+            ->openToBranch((int) session('active_branch_id'))
             ->where(fn ($s) => $s->where('job_no', 'like', '%'.$q.'%')
                 ->orWhere('party_name', 'like', '%'.$q.'%'))
             ->limit(20)
@@ -378,6 +398,14 @@ class JobExpenseController extends Controller
             additionalProperties: $properties,
             event: $event->name,
         );
+    }
+
+    /**
+     * What the job search says when it finds nothing. A branch that is not main searches only its own jobs.
+     */
+    private function noJobText(): string
+    {
+        return ChevronBranch::isMain((int) session('active_branch_id')) ? 'No job found.' : 'No job found in this branch.';
     }
 
     private function guardBranch(ChevronJobExpense $expense): void

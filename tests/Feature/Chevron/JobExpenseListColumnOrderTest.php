@@ -19,8 +19,14 @@ class JobExpenseListColumnOrderTest extends TestCase
         $thead = substr($table, strpos($table, '<thead>'), strpos($table, '</thead>') - strpos($table, '<thead>'));
         preg_match_all('/<tr>(.*?)<\/tr>/s', $thead, $headerRows);
         $this->assertCount(2, $headerRows[1]);
-        $this->assertSame(15, substr_count($headerRows[1][0], '<th'));
-        $this->assertSame(15, substr_count($headerRows[1][1], '<th'));
+        $this->assertSame(16, substr_count($headerRows[1][0], '<th'));
+        $this->assertSame(16, substr_count($headerRows[1][1], '<th'));
+
+        // Customer sits between Job No and Employee, and its search box is in the same position.
+        $this->assertMatchesRegularExpression('/<th>Job No<\/th>\s*<th>Customer<\/th>\s*<th>Employee<\/th>/', $thead);
+        $this->assertMatchesRegularExpression("/data: 'job_no'.*?data: 'customer_name'.*?data: 'employee_name'/s", $table);
+        preg_match_all('/<th[ >].*?<\/th>|<th><\/th>/s', $headerRows[1][1], $filterCells);
+        $this->assertStringContainsString('aria-label="Search customer"', $filterCells[0][5]);
 
         $actionHeader = strpos($table, '<th>Action</th>');
         $voucherHeader = strpos($table, '<th>Voucher</th>');

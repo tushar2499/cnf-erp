@@ -903,6 +903,9 @@
                 theme: 'bootstrap-5',
                 placeholder: 'Enter min 3 characters...',
                 minimumInputLength: 3,
+                language: {
+                    noResults: () => @json($noJobText)
+                },
                 ajax: {
                     url: @json(route('chevron.cnf.bills.search-jobs')),
                     dataType: 'json',

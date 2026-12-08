@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\ActivityLog;
 
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronItem;
@@ -43,7 +44,7 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
         // Empty on purpose: the ledger observers find no company and do nothing.
         $table('companies', ['name', 'slug']);
         $table('chevron_accounts', ['account_no', 'account_name', 'bank_name', 'branch_name', 'account_type', 'is_active']);
-        $table('chevron_branches', ['name', 'code', 'address', 'phone', 'is_active']);
+        $table('chevron_branches', ['name', 'code', 'address', 'phone', 'is_active', 'is_main']);
         $table('chevron_job_types', ['name', 'code', 'is_active']);
         $table('chevron_ports', ['branch_id', 'name', 'code', 'prefix', 'is_active']);
         $table('chevron_services', ['name', 'is_active']);
@@ -109,6 +110,28 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
 
         $this->deleteJson(route("{$route}.destroy", $id))->assertOk();
         $this->assertSame($update[$field], $this->assertLogged($module, 'DELETE', "Deleted {$noun}: {$update[$field]}")->properties['old'][$field]);
+    }
+
+    public function test_only_one_branch_stays_the_main_branch(): void
+    {
+        $this->postJson(route('chevron.settings.branches.store'), ['name' => 'Dhaka', 'code' => 'DHK', 'is_main' => 1])->assertOk();
+        $this->postJson(route('chevron.settings.branches.store'), ['name' => 'Chittagong', 'code' => 'CTG', 'is_main' => 1])->assertOk();
+
+        [$dhaka, $port] = ChevronBranch::orderBy('id')->get()->all();
+        $this->assertSame([false, true], [$dhaka->is_main, $port->is_main]);
+        $this->assertSame(['is_main'], array_keys($this->assertLogged('chevron_branch', 'UPDATE', 'Updated branch: Dhaka')->properties['old']));
+
+        $this->putJson(route('chevron.settings.branches.update', $dhaka), ['name' => 'Dhaka', 'code' => 'DHK', 'is_main' => 1])->assertOk();
+        $this->assertSame([true, false], [$dhaka->fresh()->is_main, $port->fresh()->is_main]);
+
+        $rows = $this->getJson(route('chevron.settings.branches.index', ['draw' => 1, 'start' => 0, 'length' => 10]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->json('data');
+        $badges = array_column($rows, 'main_badge', 'name');
+        $this->assertStringContainsString('>Main</span>', $badges['Dhaka']);
+        $this->assertStringNotContainsString('>Main</span>', $badges['Chittagong']);
+
+        $this->putJson(route('chevron.settings.branches.update', $dhaka), ['name' => 'Dhaka', 'code' => 'DHK', 'is_main' => 0])->assertOk();
+        $this->assertSame([false, false], [$dhaka->fresh()->is_main, $port->fresh()->is_main]);
     }
 
     public function test_customer_changes_never_store_the_portal_password(): void

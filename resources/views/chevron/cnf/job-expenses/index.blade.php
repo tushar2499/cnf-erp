@@ -11,6 +11,12 @@
             padding: .3rem .5rem;
         }
 
+        #expTable td.je-customer {
+            white-space: normal;
+            min-width: 16rem;
+            max-width: 16rem;
+        }
+
         #expTable thead th {
             background: #e9ecef;
             font-weight: 600;
@@ -113,6 +119,7 @@
                             <th>Voucher</th>
                             <th>Expense No</th>
                             <th>Job No</th>
+                            <th>Customer</th>
                             <th>Employee</th>
                             <th>Date</th>
                             <th>B/E No</th>
@@ -136,6 +143,7 @@
                             </th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search customer"></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -216,6 +224,12 @@
                     {
                         data: 'job_no',
                         name: 'job_no'
+                    },
+                    {
+                        data: 'customer_name',
+                        name: 'customer_name',
+                        orderable: false,
+                        className: 'je-customer'
                     },
                     {
                         data: 'employee_name',

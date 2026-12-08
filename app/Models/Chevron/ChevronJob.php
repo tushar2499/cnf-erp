@@ -3,6 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Concerns\HasAuditUsers;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -138,6 +139,24 @@ class ChevronJob extends Model
     public function isPartial(): bool
     {
         return $this->parent_job_id !== null;
+    }
+
+    /**
+     * Jobs a branch may put a job expense or a bill on: its own, or every job for the main branch.
+     */
+    public function scopeOpenToBranch(Builder $query, int $branchId): void
+    {
+        if (! ChevronBranch::isMain($branchId)) {
+            $query->where('branch_id', $branchId);
+        }
+    }
+
+    /**
+     * The same rule as scopeOpenToBranch, for one job.
+     */
+    public function isOpenToBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId || ChevronBranch::isMain($branchId);
     }
 
     /**

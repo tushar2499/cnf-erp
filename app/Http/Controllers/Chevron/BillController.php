@@ -15,6 +15,7 @@ use App\Http\Requests\Chevron\Bill\ShowBillRequest;
 use App\Http\Requests\Chevron\Bill\StoreBillRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
@@ -56,6 +57,8 @@ class BillController extends Controller
             'allExpenseCategoriesJson' => $allCategories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all(),
             'allExpenseHeadsJson'      => $allHeads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
             'today'                    => now()->format('Y-m-d'),
+            // A branch that is not main searches only its own jobs, and the empty result says so.
+            'noJobText'                => ChevronBranch::isMain((int) session('active_branch_id')) ? 'No job found.' : 'No job found in this branch.',
         ];
     }
 
@@ -405,8 +408,9 @@ class BillController extends Controller
     public function searchJobs(IndexBillRequest $request)
     {
         $q = $request->input('q', '');
-        $jobs = ChevronJob::where('job_no', 'like', "%{$q}%")
-            ->orWhere('party_name', 'like', "%{$q}%")
+        $jobs = ChevronJob::openToBranch((int) session('active_branch_id'))
+            ->where(fn (Builder $match) => $match->where('job_no', 'like', "%{$q}%")
+                ->orWhere('party_name', 'like', "%{$q}%"))
             ->limit(20)
             ->get([
                 'id', 'job_no', 'party_name', 'party_address',
@@ -602,8 +606,32 @@ class BillController extends Controller
     }
 
     /**
-     * Checks the advance on a bill against the customer's balance and the bill's net payable, and links the
-     * bill to its customer. Locks the customer rows first, the same order money receipts use.
+     * Refuses a job of another branch unless the active branch is the main branch. A bill without a job link is
+     * checked by its job number, which reports use. An edit that keeps its job is always allowed.
+     */
+    private function ensureJobIsOpen(?ChevronJob $job, Request $request, ?ChevronBill $bill): void
+    {
+        $jobNo = (string) $request->input('job_no');
+        $keepsJob = $bill && ($job
+            ? (int) $bill->job_id === (int) $job->id
+            : ! $bill->job_id && (string) $bill->job_no === $jobNo);
+
+        if ($keepsJob) {
+            return;
+        }
+
+        $branchId = (int) session('active_branch_id');
+        $named = $job ? collect([$job]) : ChevronJob::where('job_no', $jobNo)->get();
+
+        if ($named->contains(fn (ChevronJob $candidate) => ! $candidate->isOpenToBranch($branchId))) {
+            throw ValidationException::withMessages(['job_id' => 'This job belongs to another branch. Only the main branch can bill it.']);
+        }
+    }
+
+    /**
+     * Checks the job against the active branch, then the advance on a bill against the customer's balance and the
+     * bill's net payable, and links the bill to its customer. The job number saved is the linked job's own. Locks
+     * the customer rows first, the same order money receipts use.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -611,6 +639,12 @@ class BillController extends Controller
     private function reserveAdvance(array $data, Request $request, ?ChevronBill $bill = null): array
     {
         $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
+        $this->ensureJobIsOpen($job, $request, $bill);
+
+        if ($job) {
+            $data['job_no'] = $job->job_no;
+        }
+
         $customer = $this->resolveCustomer($job);
 
         $this->lockCustomers([$bill?->customer_id, $customer?->id]);

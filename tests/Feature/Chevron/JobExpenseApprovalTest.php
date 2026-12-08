@@ -194,6 +194,60 @@ class JobExpenseApprovalTest extends AccountingTestCase
         $this->assertSame(['EXP000002'], $numbers('', 'EXP000002'));
     }
 
+    public function test_the_list_and_the_view_show_the_customer_of_the_job(): void
+    {
+        $expense = $this->expense();
+
+        $this->assertSame('Square Textiles Ltd', $this->listRows()[0]['customer_name']);
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertOk()
+            ->assertSeeInOrder(['>Job No</dt>', 'JOB-10', '>Customer</dt>', 'Square Textiles Ltd', '>Employee</dt>'], false);
+    }
+
+    public function test_the_list_can_be_searched_by_customer_name(): void
+    {
+        DB::table('chevron_jobs')->insert(['id' => 11, 'job_no' => 'JOB-11', 'party_name' => 'Beximco Pharma']);
+        $this->expense();
+        $this->expense('EXP000002', ['job_id' => 11, 'job_no' => 'JOB-11']);
+
+        $numbers = fn (string $customer, string $global = '') => collect($this->listRows([
+            'search'  => ['value' => $global],
+            'columns' => [
+                ['data' => 'expense_no', 'name' => 'expense_no', 'searchable' => 'true', 'search' => ['value' => '']],
+                ['data' => 'customer_name', 'name' => 'customer_name', 'searchable' => 'true', 'search' => ['value' => $customer]],
+            ],
+        ]))->pluck('expense_no')->sort()->values()->all();
+
+        $this->assertSame(['EXP000002'], $numbers('ximco'));
+        $this->assertSame(['EXP000001'], $numbers('', 'Textiles'));
+        $this->assertSame([], $numbers('Nobody'));
+        $this->assertSame(['EXP000001', 'EXP000002'], $numbers(''));
+    }
+
+    public function test_the_customer_name_is_escaped_in_the_list_and_on_the_view(): void
+    {
+        DB::table('chevron_jobs')->where('id', 10)->update(['party_name' => 'A & B <b>Traders</b>']);
+        $expense = $this->expense();
+
+        $this->assertSame('A &amp; B &lt;b&gt;Traders&lt;/b&gt;', $this->listRows()[0]['customer_name']);
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertOk()
+            ->assertSee('A & B <b>Traders</b>')
+            ->assertDontSee('<b>Traders</b>', false);
+    }
+
+    public function test_a_dash_shows_when_there_is_no_customer_name(): void
+    {
+        DB::table('chevron_jobs')->where('id', 10)->update(['party_name' => null]);
+        $unnamed = $this->expense();
+        $jobless = $this->expense('EXP000002', ['job_id' => 99]);
+
+        $this->assertSame(['—', '—'], collect($this->listRows())->pluck('customer_name')->all());
+
+        foreach ([$unnamed, $jobless] as $expense) {
+            $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertOk()
+                ->assertSeeInOrder(['>Customer</dt>', '>—</dd>', '>Employee</dt>'], false);
+        }
+    }
+
     /**
      * A draft expense of Head Office with two claimed rows and nothing approved.
      *
@@ -279,6 +333,12 @@ class JobExpenseApprovalTest extends AccountingTestCase
             $table->string('name');
             $table->timestamps();
         });
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no')->nullable();
+            $table->string('party_name')->nullable();
+            $table->timestamps();
+        });
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
             $table->id();
             $table->string('expense_no')->unique();
@@ -311,5 +371,6 @@ class JobExpenseApprovalTest extends AccountingTestCase
 
         DB::table('chevron_expense_heads')->insert(['id' => 1, 'name' => 'Customs duty']);
         DB::table('employees')->insert(['id' => 5, 'name' => 'Lutfur Rahman']);
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'Square Textiles Ltd']);
     }
 }

@@ -597,6 +597,64 @@ class JobExpenseVoucherTest extends AccountingTestCase
         return $activity;
     }
 
+    public function test_a_normal_branch_searches_and_saves_only_its_own_jobs(): void
+    {
+        $this->portJob(20);
+
+        $this->assertSame(['JOB-10'], $this->searchedJobs());
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.create'))->assertOk()->assertSee('No job found in this branch.');
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), ['job_id' => 20] + $this->payload(500))
+            ->assertSessionHasErrors(['job_id' => 'This job belongs to another branch. Only the main branch can use it.']);
+
+        $this->assertSame(0, ChevronJobExpense::count());
+    }
+
+    public function test_the_main_branch_makes_an_expense_for_another_branchs_job_under_its_own_name(): void
+    {
+        $this->portJob(20);
+        $this->office->update(['is_main' => true]);
+
+        $this->assertSame(['JOB-10', 'JOB-20'], $this->searchedJobs());
+        $this->assertSame(['JOB-20'], $this->searchedJobs($this->port));
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.create'))->assertOk()->assertDontSee('No job found in this branch.');
+        // The job number saved is the job's own, whatever the browser sends.
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), ['job_id' => 20, 'job_no' => 'JOB-10'] + $this->payload(500))
+            ->assertSessionHasNoErrors();
+
+        $expense = ChevronJobExpense::sole();
+        $this->assertSame([20, 'JOB-20', $this->office->id], [(int) $expense->job_id, $expense->job_no, (int) $expense->branch_id]);
+    }
+
+    public function test_an_expense_keeps_another_branchs_job_but_cannot_move_to_one(): void
+    {
+        $this->portJob(20);
+        $this->portJob(21);
+        // Made while Head Office was the main branch. It is not main now.
+        $expense = $this->expense(overrides: ['job_id' => 20, 'job_no' => 'JOB-20']);
+        $update = route('chevron.cnf.job-expenses.update', $expense->id);
+
+        $this->asChevron()->put($update, ['job_id' => 20] + $this->payload(800))->assertSessionHas('success');
+        $this->asChevron()->put($update, ['job_id' => 21] + $this->payload(900))->assertSessionHasErrors('job_id');
+
+        $expense = $expense->fresh();
+        $this->assertSame([20, 'JOB-20'], [(int) $expense->job_id, $expense->job_no]);
+        $this->assertEquals(800, $expense->total_expense_amount);
+    }
+
+    private function portJob(int $id): void
+    {
+        DB::table('chevron_jobs')->insert(['id' => $id, 'job_no' => "JOB-{$id}", 'branch_id' => $this->port->id]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function searchedJobs(?ChevronBranch $branch = null): array
+    {
+        return $this->asChevron(branch: $branch)->getJson(route('chevron.cnf.job-expenses.search-jobs', ['q' => 'JOB']))
+            ->assertOk()->json('*.text');
+    }
+
     private function group(string $code): int
     {
         return AccAccount::where('code', $code)->firstOrFail()->id;
@@ -747,7 +805,9 @@ class JobExpenseVoucherTest extends AccountingTestCase
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no')->nullable();
+            $table->string('party_name')->nullable();
             $table->string('status')->default('Active');
+            $table->unsignedBigInteger('branch_id')->nullable();
             $table->timestamps();
         });
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
@@ -782,8 +842,8 @@ class JobExpenseVoucherTest extends AccountingTestCase
 
         DB::table('chevron_expense_heads')->insert(['id' => 1, 'name' => 'Customs duty']);
         DB::table('employees')->insert(['id' => 5, 'code' => 'E5', 'name' => 'Lutfur Rahman']);
-        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10']);
         // Head Office is the first branch created, so it gets id 1.
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'branch_id' => 1]);
         DB::table('employee_branch_access')->insert(['employee_id' => 5, 'company_id' => 2, 'branch_id' => 1]);
     }
 }

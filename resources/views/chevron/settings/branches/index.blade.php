@@ -108,6 +108,7 @@
                             <th>Code</th>
                             <th>Address</th>
                             <th>Phone</th>
+                            <th>Main Branch</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -117,6 +118,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         </tr>
                     </thead>
@@ -163,6 +165,10 @@
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" id="branchActive" checked>
                                     <label class="form-check-label" for="branchActive">Active</label>
+                                </div>
+                                <div class="form-check form-switch mt-2">
+                                    <input class="form-check-input" type="checkbox" id="branchMain">
+                                    <label class="form-check-label" for="branchMain">Main Branch</label>
                                 </div>
                             </div>
                         </div>
@@ -230,6 +236,12 @@
                         name: 'phone'
                     },
                     {
+                        data: 'main_badge',
+                        name: 'is_main',
+                        orderable: false,
+                        searchable: false
+                    },
+                    {
                         data: 'status_badge',
                         name: 'is_active',
                         searchable: false
@@ -283,6 +295,7 @@
                 $('#branchAddress').val('');
                 $('#branchPhone').val('');
                 $('#branchActive').prop('checked', true);
+                $('#branchMain').prop('checked', false);
                 $('.invalid-feedback').remove();
             });
 
@@ -295,6 +308,7 @@
                 $('#branchAddress').val(d.address);
                 $('#branchPhone').val(d.phone);
                 $('#branchActive').prop('checked', d.is_active == 1);
+                $('#branchMain').prop('checked', d.is_main == 1);
                 $('.invalid-feedback').remove();
                 $('#branchModal').modal('show');
             });
@@ -371,6 +385,7 @@
                             address: $('#branchAddress').val(),
                             phone: $('#branchPhone').val(),
                             is_active: $('#branchActive').is(':checked') ? 1 : 0,
+                            is_main: $('#branchMain').is(':checked') ? 1 : 0,
                         },
                     })
                     .done(function(r) {

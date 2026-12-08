@@ -81,6 +81,10 @@
                         <dd class="je-value">{{ $expense->job_no ?: '—' }}</dd>
                     </div>
                     <div class="col-sm-6">
+                        <dt class="je-label">Customer</dt>
+                        <dd class="je-value">{{ $expense->job?->party_name ?: '—' }}</dd>
+                    </div>
+                    <div class="col-sm-6">
                         <dt class="je-label">Employee</dt>
                         <dd class="je-value">{{ $expense->employee?->name ?? '—' }}</dd>
                     </div>

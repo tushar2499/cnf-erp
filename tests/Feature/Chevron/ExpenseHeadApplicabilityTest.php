@@ -63,6 +63,11 @@ class ExpenseHeadApplicabilityTest extends TestCase
             $table->primary(['expense_head_id', 'employee_id']);
         });
 
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
+        });
+
         Schema::create('employee_branch_access', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('employee_id');
@@ -74,6 +79,7 @@ class ExpenseHeadApplicabilityTest extends TestCase
     protected function tearDown(): void
     {
         Schema::dropIfExists('employee_branch_access');
+        Schema::dropIfExists('chevron_branches');
         Schema::dropIfExists('chevron_expense_head_employees');
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('chevron_expense_categories');

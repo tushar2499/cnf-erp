@@ -21,6 +21,7 @@ class StoreBranchRequest extends FormRequest
             'address'   => ['nullable', 'string', 'max:255'],
             'phone'     => ['nullable', 'string', 'max:50'],
             'is_active' => ['sometimes', 'boolean'],
+            'is_main'   => ['sometimes', 'boolean'],
         ];
     }
 

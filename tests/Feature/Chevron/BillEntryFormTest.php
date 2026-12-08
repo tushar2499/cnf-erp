@@ -836,6 +836,7 @@ class BillEntryFormTest extends TestCase
             $table->decimal('assessable_value', 15, 2)->nullable();
             $table->string('currency_type')->nullable();
             $table->decimal('currency_rate', 15, 4)->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
             $table->timestamps();
         });
 
@@ -880,6 +881,7 @@ class BillEntryFormTest extends TestCase
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->boolean('is_main')->default(false);
         });
 
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
@@ -917,6 +919,6 @@ class BillEntryFormTest extends TestCase
             ['id' => 2, 'name' => 'Labour', 'expense_category_id' => 1],
         ]);
         DB::table('chevron_expense_heads')->insert(['id' => 3, 'name' => 'Job Only', 'expense_category_id' => 2, 'is_active' => false, 'is_bill' => false]);
-        ChevronJob::forceCreate(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders']);
+        ChevronJob::forceCreate(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'branch_id' => self::BRANCH]);
     }
 }

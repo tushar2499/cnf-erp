@@ -63,7 +63,7 @@ class BillVoucherTest extends AccountingTestCase
         $this->fundHeads();
         $this->customer = $this->chevronCustomer('ABC Traders');
         $this->cash = $this->chevronFund('Cash', 'Petty Cash');
-        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'customer_id' => $this->customer->id]);
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'customer_id' => $this->customer->id, 'branch_id' => $this->office->id]);
 
         app(JobCostLedgerService::class)->save($this->chevron(), [
             'wip'                  => ['group_account_id' => $this->group('010210')],
@@ -767,6 +767,60 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertEquals(100, $bill->fresh()->sub_total);
     }
 
+    public function test_a_normal_branch_cannot_bill_another_branchs_job(): void
+    {
+        $this->portJob(20);
+        $store = route('chevron.cnf.bills.store');
+
+        $this->asChevron()->get(route('chevron.cnf.bills.create'))->assertOk()->assertSee('No job found in this branch.');
+        $this->asChevron()->post($store, ['job_id' => 20, 'job_no' => 'JOB-20'] + $this->payload(500))
+            ->assertSessionHasErrors(['job_id' => 'This job belongs to another branch. Only the main branch can bill it.']);
+        // A job number alone names the job too: the job bill report reads it.
+        $this->asChevron()->post($store, ['job_id' => null, 'job_no' => 'JOB-20'] + $this->payload(500))
+            ->assertSessionHasErrors('job_id');
+
+        $this->assertSame(0, ChevronBill::count());
+    }
+
+    public function test_the_main_branch_bills_another_branchs_job_under_its_own_name(): void
+    {
+        $this->portJob(20);
+        $this->office->update(['is_main' => true]);
+
+        $this->asChevron()->get(route('chevron.cnf.bills.create'))->assertOk()->assertDontSee('No job found in this branch.');
+        // The job number saved is the job's own, whatever the browser sends.
+        $this->asChevron()->post(route('chevron.cnf.bills.store'), ['job_id' => 20, 'job_no' => 'JOB-10'] + $this->payload(500))
+            ->assertSessionHasNoErrors();
+
+        $bill = ChevronBill::sole();
+        $this->assertSame([20, 'JOB-20', $this->office->id], [(int) $bill->job_id, $bill->job_no, (int) $bill->branch_id]);
+    }
+
+    public function test_a_bill_keeps_another_branchs_job_but_cannot_move_to_one(): void
+    {
+        $this->portJob(20);
+        $this->portJob(21);
+        // Made while Head Office was the main branch. It is not main now.
+        $bill = $this->bill([100], ['job_id' => 20, 'job_no' => 'JOB-20']);
+        $unlinked = $this->bill([100], ['job_id' => null, 'job_no' => 'JOB-20']);
+        $update = fn (ChevronBill $saved) => route('chevron.cnf.bills.update', $saved->id);
+
+        $this->asChevron()->put($update($bill), ['job_id' => 20, 'job_no' => 'JOB-20'] + $this->payload(200))->assertSessionHasNoErrors();
+        $this->asChevron()->put($update($unlinked), ['job_id' => null, 'job_no' => 'JOB-20'] + $this->payload(200))->assertSessionHasNoErrors();
+        $this->asChevron()->put($update($bill), ['job_id' => 21, 'job_no' => 'JOB-21'] + $this->payload(300))->assertSessionHasErrors('job_id');
+
+        $this->assertSame([20, 'JOB-20'], [(int) $bill->fresh()->job_id, $bill->fresh()->job_no]);
+        $this->assertEquals(200, $bill->fresh()->sub_total);
+    }
+
+    private function portJob(int $id): void
+    {
+        DB::table('chevron_jobs')->insert([
+            'id'        => $id, 'job_no' => "JOB-{$id}", 'party_name' => 'ABC Traders', 'customer_id' => $this->customer->id,
+            'branch_id' => $this->port->id,
+        ]);
+    }
+
     private function group(string $code): int
     {
         return AccAccount::where('code', $code)->firstOrFail()->id;
@@ -1012,6 +1066,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->string('job_no')->nullable();
             $table->string('party_name')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
             $table->timestamps();
         });
         Schema::create('chevron_job_expenses', function (Blueprint $table) {

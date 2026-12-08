@@ -101,6 +101,7 @@ abstract class AccountingTestCase extends TestCase
             $table->string('name');
             $table->string('code', 20)->nullable();
             $table->boolean('is_active')->default(true);
+            $table->boolean('is_main')->default(false);
             $table->timestamps();
         });
 

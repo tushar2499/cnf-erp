@@ -259,6 +259,7 @@ $(function () {
         placeholder: 'Enter minimum 3 characters',
         allowClear: true,
         minimumInputLength: 1,
+        language: { noResults: () => @json($noJobText) },
         ajax: {
             url: SEARCH_JOBS, dataType: 'json', delay: 250,
             data: p => ({ q: p.term }),

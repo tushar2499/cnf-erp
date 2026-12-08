@@ -11,6 +11,7 @@ use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 use Yajra\DataTables\Facades\DataTables;
@@ -28,6 +29,12 @@ class BillControllerTest extends TestCase
         $this->createBillItemSchema();
         $this->createExpenseReferenceSchemas();
 
+        // Read by the job search and the bill form: only the main branch sees other branches' jobs.
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
+        });
+
         // Read by the bill lock: a posted voucher blocks edit and delete.
         Schema::create('acc_vouchers', function (Blueprint $table) {
             $table->id();
@@ -44,6 +51,7 @@ class BillControllerTest extends TestCase
         Schema::dropIfExists('chevron_bill_items');
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_jobs');
+        Schema::dropIfExists('chevron_branches');
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('chevron_expense_categories');
 
@@ -52,7 +60,9 @@ class BillControllerTest extends TestCase
 
     public function test_job_search_uses_the_original_assessable_value(): void
     {
+        session(['active_branch_id' => 5]);
         ChevronJob::create([
+            'branch_id'            => 5,
             'job_no'               => 'JOB-001',
             'party_name'           => 'Example Party',
             'assessable_value'     => 123.45,
@@ -64,6 +74,26 @@ class BillControllerTest extends TestCase
         $response = app(BillController::class)->searchJobs($request);
 
         $this->assertEquals(123.45, $response->getData(true)[0]['assessable_value']);
+    }
+
+    public function test_job_search_lists_other_branches_only_for_the_main_branch(): void
+    {
+        session(['active_branch_id' => 5]);
+        DB::table('chevron_branches')->insert([['id' => 5], ['id' => 6]]);
+        ChevronJob::create(['branch_id' => 5, 'job_no' => 'JOB-OWN', 'party_name' => 'Example Party']);
+        ChevronJob::create(['branch_id' => 6, 'job_no' => 'JOB-OTHER', 'party_name' => 'Example Party']);
+        $found = fn (string $term): array => array_column(
+            app(BillController::class)->searchJobs(IndexBillRequest::create('/', 'GET', ['q' => $term]))->getData(true),
+            'job_no',
+        );
+
+        // The party name matches both jobs, so the branch limit must hold for that match too.
+        $this->assertSame(['JOB-OWN'], $found('Example'));
+        $this->assertSame([], $found('JOB-OTHER'));
+
+        DB::table('chevron_branches')->where('id', 5)->update(['is_main' => true]);
+
+        $this->assertSame(['JOB-OWN', 'JOB-OTHER'], $found('Example'));
     }
 
     public function test_bill_list_defaults_to_newest_first(): void
@@ -221,6 +251,7 @@ class BillControllerTest extends TestCase
     {
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
 
             foreach ([
                 'job_no', 'party_name', 'party_address', 'goods_name', 'mate_code', 'po_no',
