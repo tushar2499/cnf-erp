@@ -418,9 +418,11 @@ class CustomerBillPrintFormatTest extends TestCase
 
         // Top/bottom space for the pre-printed company pad must match the General format
         $this->assertStringContainsString('size: A4 portrait;', $generalHtml);
-        $this->assertStringContainsString('margin: 51mm 0 28mm 0;', $generalHtml);
+        $this->assertStringContainsString('margin: 45mm 0 15mm 0;', $generalHtml);
+        $this->assertStringContainsString('(297 - 45 - 15 - 16)', $generalHtml);
         $this->assertStringContainsString('size: A4 portrait;', $renataHtml);
-        $this->assertStringContainsString('margin: 51mm 0 28mm 0;', $renataHtml);
+        $this->assertStringContainsString('margin: 45mm 0 15mm 0;', $renataHtml);
+        $this->assertStringContainsString('(297 - 45 - 15 - 16)', $renataHtml);
         $this->assertStringNotContainsString('landscape', $renataHtml);
 
         // Per-page footer, rows and tail the pagination script depends on

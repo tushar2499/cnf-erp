@@ -185,6 +185,13 @@
                             </div>
 
                             <div class="col-12">
+                                <label class="form-label" for="cusMushakName">Mushak Customer Name <small class="text-muted">(optional, used on Mushak-6.3)</small></label>
+                                <input type="text" id="cusMushakName" class="form-control form-control-sm" maxlength="255"
+                                    aria-describedby="cusMushakNameErr" placeholder="Leave blank to use the customer name">
+                                <div class="invalid-feedback" id="cusMushakNameErr"></div>
+                            </div>
+
+                            <div class="col-12">
                                 <label class="form-label">Address</label>
                                 <textarea id="cusAddress" class="form-control form-control-sm" rows="2" placeholder="Full address..."></textarea>
                             </div>
@@ -342,6 +349,8 @@
                 $('#cusPrefix').val('CUS-');
                 $('#cusGroup').val('');
                 $('#cusName').val('').removeClass('is-invalid');
+                $('#cusMushakName').val('').removeClass('is-invalid');
+                $('#cusMushakNameErr').text('');
                 $('#cusAddress').val('');
                 $('#cusMushakAddress').val('');
                 $('#cusBin').val('');
@@ -364,6 +373,7 @@
                     $('#cusPrefix').val(r.id_prefix);
                     $('#cusGroup').val(r.customer_group || '');
                     $('#cusName').val(r.name);
+                    $('#cusMushakName').val(r.mushak_customer_name || '');
                     $('#cusAddress').val(r.address || '');
                     $('#cusMushakAddress').val(r.mushak_address || '');
                     $('#cusBin').val(r.tin_bin_nid || '');
@@ -417,8 +427,8 @@
 
             $('#customerForm').on('submit', function(e) {
                 e.preventDefault();
-                $('#cusName').removeClass('is-invalid');
-                $('#cusNameErr').text('');
+                $('#cusName, #cusMushakName').removeClass('is-invalid');
+                $('#cusNameErr, #cusMushakNameErr').text('');
 
                 if (!$('#cusName').val().trim()) {
                     $('#cusName').addClass('is-invalid');
@@ -442,6 +452,7 @@
                             id_prefix: $('#cusPrefix').val(),
                             customer_group: $('#cusGroup').val(),
                             name: $('#cusName').val(),
+                            mushak_customer_name: $('#cusMushakName').val(),
                             address: $('#cusAddress').val(),
                             mushak_address: $('#cusMushakAddress').val(),
                             tin_bin_nid: $('#cusBin').val(),
@@ -469,6 +480,10 @@
                             if (errors.name) {
                                 $('#cusName').addClass('is-invalid');
                                 $('#cusNameErr').text(errors.name[0]);
+                            }
+                            if (errors.mushak_customer_name) {
+                                $('#cusMushakName').addClass('is-invalid');
+                                $('#cusMushakNameErr').text(errors.mushak_customer_name[0]);
                             }
                         } else {
                             Swal.fire({

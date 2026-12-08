@@ -66,7 +66,12 @@ class ShippingCarrierController extends Controller
             event: ShippingCarrierActivityEnum::CREATE->name,
         );
 
-        return response()->json(['message' => 'Shipping carrier created.']);
+        return response()->json([
+            'message' => 'Shipping carrier created.',
+            'id'      => $shippingCarrier->id,
+            'text'    => $shippingCarrier->carrier_code.' — '.$shippingCarrier->name
+                .($shippingCarrier->scac_code ? ' ('.$shippingCarrier->scac_code.')' : ''),
+        ]);
     }
 
     public function update(UpdateShippingCarrierRequest $request, NasFreightsShippingCarrier $shippingCarrier)

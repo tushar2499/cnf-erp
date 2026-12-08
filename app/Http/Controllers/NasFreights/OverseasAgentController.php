@@ -84,7 +84,11 @@ class OverseasAgentController extends Controller
             event: OverseasAgentActivityEnum::CREATE->name,
         );
 
-        return response()->json(['message' => 'Overseas agent created.']);
+        return response()->json([
+            'message' => 'Overseas agent created.',
+            'id'      => $overseasAgent->id,
+            'text'    => $overseasAgent->agent_code.' — '.$overseasAgent->name.' ('.$overseasAgent->country.')',
+        ]);
     }
 
     public function update(UpdateOverseasAgentRequest $request, NasFreightsOverseasAgent $overseasAgent)

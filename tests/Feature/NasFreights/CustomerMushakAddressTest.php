@@ -39,6 +39,7 @@ class CustomerMushakAddressTest extends TestCase
             $table->string('customer_group')->nullable();
             $table->string('customer_id')->nullable();
             $table->string('name');
+            $table->string('mushak_customer_name')->nullable();
             $table->string('owner_name')->nullable();
             $table->text('address')->nullable();
             $table->text('mushak_address')->nullable();
@@ -151,6 +152,60 @@ class CustomerMushakAddressTest extends TestCase
                 'mushak_address' => str_repeat('a', 1001),
             ])
             ->assertJsonValidationErrors('mushak_address');
+    }
+
+    public function test_update_saves_the_mushak_customer_name_and_keeps_the_name(): void
+    {
+        $customer = $this->makeCustomer();
+
+        $this->withFreightSession()
+            ->putJson(route('nas-freights.stakeholders.customers.update', $customer->id), [
+                'name'                 => 'Acme Ltd',
+                'mushak_customer_name' => 'Acme Industries Limited',
+            ])
+            ->assertOk();
+
+        $fresh = $customer->fresh();
+        $this->assertSame('Acme Ltd', $fresh->name);
+        $this->assertSame('Acme Industries Limited', $fresh->mushak_customer_name);
+    }
+
+    public function test_update_with_a_blank_mushak_customer_name_stores_null(): void
+    {
+        $customer = $this->makeCustomer();
+        $customer->update(['mushak_customer_name' => 'Old Mushak Name']);
+
+        $this->withFreightSession()
+            ->putJson(route('nas-freights.stakeholders.customers.update', $customer->id), [
+                'name'                 => 'Acme Ltd',
+                'mushak_customer_name' => '   ',
+            ])
+            ->assertOk();
+
+        $this->assertNull($customer->fresh()->mushak_customer_name);
+    }
+
+    public function test_mushak_customer_name_is_optional_but_length_limited(): void
+    {
+        $customer = $this->makeCustomer();
+
+        $this->withFreightSession()
+            ->putJson(route('nas-freights.stakeholders.customers.update', $customer->id), [
+                'name'                 => 'Acme Ltd',
+                'mushak_customer_name' => str_repeat('a', 256),
+            ])
+            ->assertJsonValidationErrors('mushak_customer_name');
+    }
+
+    public function test_show_returns_the_mushak_customer_name(): void
+    {
+        $customer = $this->makeCustomer();
+        $customer->update(['mushak_customer_name' => 'Acme Industries Limited']);
+
+        $this->withFreightSession()
+            ->getJson(route('nas-freights.stakeholders.customers.show', $customer->id))
+            ->assertOk()
+            ->assertJsonPath('mushak_customer_name', 'Acme Industries Limited');
     }
 
     public function test_show_returns_the_mushak_address(): void

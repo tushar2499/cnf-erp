@@ -27,6 +27,7 @@ use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
 
 class RfqController extends Controller
@@ -204,7 +205,14 @@ class RfqController extends Controller
 
         $rfq->load(['customer', 'salesperson', 'items']);
 
-        $freightBooking = DB::transaction(function () use ($rfq) {
+        [$shipmentMode, $cargoServiceType] = NasFreightsFreightBooking::fromRfqServiceType($rfq->service_type);
+        $countries = $rfq->items->pluck('country_of_origin')
+            ->map(fn ($country) => trim((string) $country))
+            ->filter()
+            ->unique()
+            ->implode(', ');
+
+        $freightBooking = DB::transaction(function () use ($rfq, $shipmentMode, $cargoServiceType, $countries) {
             $freightBooking = NasFreightsFreightBooking::create([
                 'freight_booking_no'    => NasFreightsFreightBooking::generateFreightBookingNo(),
                 'branch_id'             => $rfq->branch_id,
@@ -215,9 +223,12 @@ class RfqController extends Controller
                 'overseas_agent_id'     => $rfq->overseas_agent_id,
                 'shipping_carrier_id'   => $rfq->shipping_carrier_id,
                 'booking_date'          => now()->toDateString(),
-                'service_type'          => $rfq->service_type,
+                'service_type'          => $shipmentMode,
+                'cargo_service_type'    => $cargoServiceType,
                 'incoterms'             => $rfq->incoterms,
-                'currency'              => $rfq->currency,
+                'currency'              => $rfq->currency ?: 'BDT',
+                'exchange_rate'         => ($rfq->currency ?: 'BDT') === 'BDT' ? 1 : null,
+                'country_of_origin'     => Str::limit($countries, 255, '') ?: null,
                 'pol'                   => $rfq->pol,
                 'pod'                   => $rfq->pod,
                 'place_of_receipt'      => $rfq->place_of_receipt,
@@ -236,16 +247,18 @@ class RfqController extends Controller
             ]);
 
             foreach ($rfq->items as $item) {
+                // Air cargo is always packages, but an RFQ row starts as a container.
+                $itemType = $shipmentMode === 'Air' ? 'package' : $item->item_type;
+
                 NasFreightsFreightBookingItem::create([
                     'freight_booking_id' => $freightBooking->id,
-                    'item_type'          => $item->item_type,
-                    'container_size'     => $item->container_size,
+                    'item_type'          => $itemType,
+                    'container_size'     => $itemType === 'container' ? $item->container_size : null,
                     'package_type'       => $item->package_type,
                     'quantity'           => $item->quantity,
                     'gross_weight'       => $item->gross_weight,
                     'weight_unit'        => $item->weight_unit,
                     'volume_cbm'         => $item->volume_cbm,
-                    'country_of_origin'  => $item->country_of_origin,
                     'is_dangerous_goods' => $item->is_dangerous_goods,
                     'special_handling'   => $item->special_handling,
                 ]);

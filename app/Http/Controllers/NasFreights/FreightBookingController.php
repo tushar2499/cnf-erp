@@ -28,18 +28,80 @@ class FreightBookingController extends Controller
 {
     public function __construct(private ActivityLogService $activityLogService) {}
 
-    private function formData(): array
+    /**
+     * Everything the create and edit form shows. After a validation error the submitted values
+     * win over the saved ones, so nothing typed is lost.
+     *
+     * @return array<string, mixed>
+     */
+    private function formData(?NasFreightsFreightBooking $freightBooking): array
     {
+        $submitted = session()->hasOldInput();
+        $selected = fn (string $field): mixed => $submitted ? old($field) : $freightBooking?->{$field};
+        $find = fn (string $model, mixed $id) => is_numeric($id) ? $model::find($id) : null;
+        $mode = old('service_type', $freightBooking?->service_type);
+        $activeMode = in_array($mode, NasFreightsFreightBooking::shipmentModes(), true) ? $mode : 'Sea';
+        $modes = collect(NasFreightsFreightBooking::shipmentModes());
+
         return [
-            'serviceTypes'   => NasFreightsFreightBooking::serviceTypes(),
-            'statuses'       => NasFreightsFreightBooking::statuses(),
-            'incoterms'      => ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'],
-            'currencies'     => ['BDT', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'INR', 'SGD', 'AUD', 'AED'],
-            'weightUnits'    => ['KG', 'MT', 'LB'],
-            'containerSizes' => NasFreightsContainerType::active()->pluck('name'),
-            'packageTypes'   => NasFreightsPackageType::active()->pluck('name'),
-            'today'          => now()->format('Y-m-d'),
+            'freightBooking'      => $freightBooking,
+            'activeMode'          => $activeMode,
+            // Saved as Handling or Other, which have no tab: its values are offered on every tab.
+            'isRetiredMode'       => $freightBooking !== null && ! $modes->contains($freightBooking->service_type),
+            'etdLabels'           => $modes->mapWithKeys(fn (string $m) => [$m => NasFreightsFreightBooking::etdLabel($m)]),
+            'cargoServiceTypes'   => NasFreightsFreightBooking::cargoServiceTypes(),
+            'customerGroups'      => NasFreightsCustomer::customerGroups(),
+            'moveTypes'           => NasFreightsFreightBooking::moveTypes(),
+            'statuses'            => NasFreightsFreightBooking::statuses(),
+            'incoterms'           => NasFreightsFreightBooking::incoterms(),
+            'currencies'          => NasFreightsFreightBooking::currencies(),
+            'weightUnits'         => NasFreightsFreightBooking::weightUnits(),
+            'containerSizes'      => NasFreightsContainerType::active()->pluck('name'),
+            'packageTypes'        => NasFreightsPackageType::active()->pluck('name'),
+            'today'               => now()->format('Y-m-d'),
+            'selectedCustomer'    => $find(NasFreightsCustomer::class, $selected('customer_id')),
+            'selectedSalesperson' => $find(Employee::class, $selected('salesperson_id')),
+            'selectedAgent'       => $find(NasFreightsOverseasAgent::class, $selected('overseas_agent_id')),
+            'selectedCarrier'     => $find(NasFreightsShippingCarrier::class, $selected('shipping_carrier_id')),
+            'formHsCodes'         => array_values((array) old('hs_codes', $freightBooking?->hs_codes ?? [])),
+            'formRows'            => $submitted ? array_values((array) old('items', [])) : $this->itemRows($freightBooking),
+            'formOtherCosts'      => $submitted
+                ? array_values((array) old('other_costs', []))
+                : ($freightBooking?->otherCosts->map->only(['description', 'amount_bdt'])->all() ?? []),
         ];
+    }
+
+    /**
+     * The saved cargo rows under the form's input names.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function itemRows(?NasFreightsFreightBooking $freightBooking): array
+    {
+        if (! $freightBooking) {
+            return [];
+        }
+
+        $isAir = $freightBooking->service_type === 'Air';
+
+        return $freightBooking->items->map(fn ($i) => [
+            'item_type'          => $i->item_type,
+            'container_size'     => $i->container_size,
+            'vehicle_size'       => $i->vehicle_size,
+            'container_no'       => $i->container_no,
+            'seal_no'            => $i->seal_no,
+            'package_type'       => $isAir || $i->item_type === 'package' ? $i->package_type : null,
+            'package_qty'        => $i->item_type === 'container' ? $i->package_qty : null,
+            'package_unit'       => $i->item_type === 'container' ? $i->package_type : null,
+            'quantity'           => $i->quantity,
+            'net_weight'         => $i->net_weight,
+            'gross_weight'       => $i->gross_weight,
+            'chargeable_weight'  => $i->chargeable_weight,
+            'weight_unit'        => $i->weight_unit,
+            'volume_cbm'         => $i->volume_cbm,
+            'is_dangerous_goods' => $i->is_dangerous_goods ? '1' : '0',
+            'special_handling'   => $i->special_handling,
+        ])->values()->all();
     }
 
     public function index(IndexFreightImportBookingRequest $request)
@@ -58,6 +120,7 @@ class FreightBookingController extends Controller
             return DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('booking_date', fn ($r) => $r->booking_date?->format('d M Y') ?? '—')
+                ->editColumn('service_type', fn ($r) => implode(' · ', array_filter([$r->service_type, $r->cargo_service_type])))
                 ->addColumn('customer_name', fn ($r) => $r->customer?->name ?? '—')
                 ->addColumn('igm_no', fn ($r) => $r->igm_no ?? '—')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
@@ -76,6 +139,7 @@ class FreightBookingController extends Controller
                         data-url="'.route('nas-freights.freight-import-bookings.destroy', $r->id).'"
                         data-name="'.e($r->freight_booking_no).'"><i class="fa fa-trash"></i></button>')
                 ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('customer', fn ($s) => $s->where('name', 'like', "%{$k}%")))
+                ->filterColumn('service_type', fn ($q, $k) => $q->where(fn ($s) => $s->where('service_type', 'like', "%{$k}%")->orWhere('cargo_service_type', 'like', "%{$k}%")))
                 ->filterColumn('igm_no', fn ($q, $k) => $q->where('igm_no', 'like', "%{$k}%"))
                 ->rawColumns(['status_badge', 'action'])
                 ->make(true);
@@ -86,22 +150,22 @@ class FreightBookingController extends Controller
 
     public function create(CreateFreightImportBookingRequest $request)
     {
-        return view('nas-freights.freight-import-bookings.create', array_merge($this->formData(), [
-            'freightBooking' => null,
-            'existingItems'  => [],
-        ]));
+        return view('nas-freights.freight-import-bookings.create', $this->formData(null));
     }
 
     public function store(StoreFreightImportBookingRequest $request)
     {
+        $input = $request->validated();
 
-        DB::transaction(function () use ($request) {
-            $freightBooking = NasFreightsFreightBooking::create(array_merge($this->prepareData($request), [
+        DB::transaction(function () use ($input) {
+            $freightBooking = NasFreightsFreightBooking::create(array_merge($this->prepareData($input), [
                 'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
+                'branch_id'          => session('nas_freights_branch_id'),
                 'created_by'         => auth()->id(),
                 'updated_by'         => auth()->id(),
             ]));
-            $this->saveItems($freightBooking, $request->input('items', []));
+            $this->saveItems($freightBooking, $input['items'] ?? []);
+            $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($freightBooking)]);
         });
@@ -112,50 +176,38 @@ class FreightBookingController extends Controller
 
     public function show(ShowFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
-        $freightBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items']);
+        $this->ensureInActiveBranch($freightBooking);
+
+        $freightBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items', 'otherCosts']);
 
         return view('nas-freights.freight-import-bookings.show', compact('freightBooking'));
     }
 
     public function edit(EditFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
-        $freightBooking->load(['items', 'overseasAgent', 'shippingCarrier']);
-        $existingItems = $freightBooking->items->map(fn ($i) => [
-            'item_type'          => $i->item_type,
-            'container_size'     => $i->container_size,
-            'container_no'       => $i->container_no,
-            'seal_no'            => $i->seal_no,
-            'package_type'       => $i->item_type === 'package' ? $i->package_type : null,
-            'package_qty'        => $i->item_type === 'container' ? $i->package_qty : null,
-            'package_unit'       => $i->item_type === 'container' ? $i->package_type : null,
-            'quantity'           => $i->quantity,
-            'net_weight'         => $i->net_weight,
-            'gross_weight'       => $i->gross_weight,
-            'chargeable_weight'  => $i->chargeable_weight,
-            'weight_unit'        => $i->weight_unit,
-            'volume_cbm'         => $i->volume_cbm,
-            'country_of_origin'  => $i->country_of_origin,
-            'is_dangerous_goods' => $i->is_dangerous_goods ? '1' : '0',
-            'special_handling'   => $i->special_handling,
-        ])->values();
+        $this->ensureInActiveBranch($freightBooking);
 
-        return view('nas-freights.freight-import-bookings.create', array_merge($this->formData(), [
-            'freightBooking' => $freightBooking,
-            'existingItems'  => $existingItems,
-        ]));
+        $freightBooking->load(['items', 'otherCosts']);
+
+        return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking));
     }
 
     public function update(UpdateFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
+        $this->ensureInActiveBranch($freightBooking);
 
-        DB::transaction(function () use ($request, $freightBooking) {
+        $input = $request->validated();
+
+        DB::transaction(function () use ($input, $freightBooking) {
             $before = $this->activitySnapshot($freightBooking);
 
-            $freightBooking->update($this->prepareData($request) + ['updated_by' => auth()->id()]);
+            $freightBooking->update($this->prepareData($input, $freightBooking) + ['updated_by' => auth()->id()]);
             // Rows or lists may be all that changed: the shown "last updated" date must still move.
             $freightBooking->touch();
             $freightBooking->items()->delete();
-            $this->saveItems($freightBooking, $request->input('items', []));
+            $this->saveItems($freightBooking, $input['items'] ?? []);
+            $freightBooking->otherCosts()->delete();
+            $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($freightBooking)));
         });
@@ -165,6 +217,8 @@ class FreightBookingController extends Controller
 
     public function destroy(DestroyFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
+        $this->ensureInActiveBranch($freightBooking);
+
         DB::transaction(function () use ($freightBooking) {
             $this->logActivity($freightBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightBooking)]);
 
@@ -232,51 +286,91 @@ class FreightBookingController extends Controller
         );
     }
 
-    private function prepareData(Request $request): array
+    private function ensureInActiveBranch(NasFreightsFreightBooking $freightBooking): void
     {
+        abort_unless((int) $freightBooking->branch_id === (int) session('nas_freights_branch_id'), 404);
+    }
+
+    /**
+     * The booking columns from the validated form. A tab's header columns are written for the
+     * chosen mode only: the others are left as stored, and cleared when the mode changes.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function prepareData(array $input, ?NasFreightsFreightBooking $existing = null): array
+    {
+        $mode = $input['service_type'];
+
+        $data = [
+            'customer_id'  => $input['customer_id'],
+            'booking_date' => $input['booking_date'],
+            'service_type' => $mode,
+            'status'       => ($input['status'] ?? null) ?: 'Draft',
+            'hs_codes'     => $this->normalizeHsCodes($input['hs_codes'] ?? []),
+        ];
+
+        $commonFields = [
+            'cargo_service_type', 'salesperson_id', 'overseas_agent_id', 'incoterms', 'pol', 'pod', 'etd', 'eta',
+            'rfq_tender_no', 'lc_no', 'tt_no', 'cad_no', 'customer_invoice_no', 'customer_invoice_date',
+            'agent_invoice_no', 'country_of_origin', 'commodity_description', 'remarks',
+        ];
+
+        foreach ($commonFields as $field) {
+            $data[$field] = $input[$field] ?? null;
+        }
+
+        $modeFields = NasFreightsFreightBooking::modeFieldLabels($mode);
+        // A booking saved as Handling or Other keeps what it holds when it is given a real mode.
+        $modeChanged = ! $existing || ($existing->service_type !== $mode
+            && in_array($existing->service_type, NasFreightsFreightBooking::shipmentModes(), true));
+
+        foreach (NasFreightsFreightBooking::allModeFields() as $field) {
+            if (isset($modeFields[$field])) {
+                $data[$field] = $input[$field] ?? null;
+            } elseif ($modeChanged) {
+                $data[$field] = null;
+            }
+        }
+
+        return $data + $this->financialData($input);
+    }
+
+    /**
+     * Every BDT value is worked out here; what the page shows while typing is only a preview.
+     * A BDT booking has rate 1.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function financialData(array $input): array
+    {
+        $currency = ($input['currency'] ?? null) ?: 'BDT';
+        $isLocal = $currency === 'BDT';
+        $rate = $isLocal ? 1 : ($input['exchange_rate'] ?? null);
+        $buy = $input['buy_amount'] ?? null;
+        $sell = $input['sell_amount'] ?? null;
+        $commission = $input['commission_amount'] ?? null;
+        $commissionRate = match (true) {
+            $commission === null => null,
+            $isLocal             => 1,
+            default              => $input['commission_exchange_rate'] ?? $rate,
+        };
+        $toBdt = fn (mixed $amount, mixed $amountRate): ?float => $amount === null || $amountRate === null
+            ? null
+            : round((float) $amount * (float) $amountRate, 2);
+
         return [
-            'branch_id'             => session('nas_freights_branch_id'),
-            'customer_id'           => $request->customer_id ?: null,
-            'customer_invoice_no'   => $request->customer_invoice_no ?: null,
-            'customer_invoice_date' => $request->customer_invoice_date ?: null,
-            'agent_invoice_no'      => $request->agent_invoice_no ?: null,
-            'salesperson_id'        => $request->salesperson_id ?: null,
-            'overseas_agent_id'     => $request->overseas_agent_id ?: null,
-            'shipping_carrier_id'   => $request->shipping_carrier_id ?: null,
-            'booking_date'          => $request->booking_date,
-            'service_type'          => $request->service_type,
-            'incoterms'             => $request->incoterms ?: null,
-            'currency'              => $request->currency ?: 'BDT',
-            'exchange_rate'         => $request->exchange_rate ?: null,
-            'buy_amount'            => $request->buy_amount ?: null,
-            'buy_bdt_amount'        => ($request->buy_amount && $request->exchange_rate)
-                                        ? round((float) $request->buy_amount * (float) $request->exchange_rate, 2)
-                                        : null,
-            'sell_amount'           => $request->sell_amount ?: null,
-            'sell_bdt_amount'       => ($request->sell_amount && $request->exchange_rate)
-                                        ? round((float) $request->sell_amount * (float) $request->exchange_rate, 2)
-                                        : null,
-            'pol'                   => $request->pol ?: null,
-            'pod'                   => $request->pod ?: null,
-            'commodity_description' => $request->commodity_description ?: null,
-            'hs_codes'              => $this->normalizeHsCodes($request->input('hs_codes', [])),
-            'vessel_name'           => $request->vessel_name ?: null,
-            'voyage_no'             => $request->voyage_no ?: null,
-            'flight_no'             => $request->flight_no ?: null,
-            'flight_date'           => $request->flight_date ?: null,
-            'bl_no'                 => $request->bl_no ?: null,
-            'mbl_mawb_no'           => $request->mbl_mawb_no ?: null,
-            'mbl_mawb_date'         => $request->mbl_mawb_date ?: null,
-            'hbl_hawb_no'           => $request->hbl_hawb_no ?: null,
-            'hbl_hawb_date'         => $request->hbl_hawb_date ?: null,
-            'lc_no'                 => $request->lc_no ?: null,
-            'cad_no'                => $request->cad_no ?: null,
-            'tt_no'                 => $request->tt_no ?: null,
-            'rfq_tender_no'         => $request->rfq_tender_no ?: null,
-            'etd'                   => $request->etd ?: null,
-            'eta'                   => $request->eta ?: null,
-            'status'                => $request->status ?: 'Draft',
-            'remarks'               => $request->remarks ?: null,
+            'currency'                 => $currency,
+            'exchange_rate'            => $rate,
+            'buy_amount'               => $buy,
+            'buy_bdt_amount'           => $toBdt($buy, $rate),
+            'sell_amount'              => $sell,
+            'sell_bdt_amount'          => $toBdt($sell, $rate),
+            'commission_amount'        => $commission,
+            'commission_exchange_rate' => $commissionRate,
+            'commission_bdt_amount'    => $toBdt($commission, $commissionRate),
+            'do_charge_bdt'            => $input['do_charge_bdt'] ?? null,
         ];
     }
 
@@ -297,40 +391,57 @@ class FreightBookingController extends Controller
     }
 
     /**
-     * Air shipments carry gross + chargeable weight; every other mode carries net + gross weight.
+     * A row keeps only what its mode's tab shows. Air cargo is always packages.
+     *
+     * @param  array<int, array<string, mixed>>  $items
      */
     private function saveItems(NasFreightsFreightBooking $freightBooking, array $items): void
     {
-        $isAir = $freightBooking->isAir();
+        $columns = NasFreightsFreightBooking::cargoColumns($freightBooking->service_type);
+        $isAir = $freightBooking->service_type === 'Air';
 
         foreach ($items as $item) {
             if (empty($item['item_type'])) {
                 continue;
             }
 
-            $isContainer = $item['item_type'] === 'container';
+            $itemType = $isAir ? 'package' : $item['item_type'];
+            $isContainer = $itemType === 'container';
+            $number = fn (string $field): mixed => is_numeric($item[$field] ?? null) ? $item[$field] : null;
+            $shown = fn (string $column, mixed $value): mixed => isset($columns[$column]) ? $value : null;
 
             $freightBooking->items()->create([
-                'item_type'          => $item['item_type'],
-                'container_size'     => $isContainer ? ($item['container_size'] ?? null) : null,
-                'container_no'       => $isContainer ? ($item['container_no'] ?? null) : null,
-                'seal_no'            => $isContainer ? ($item['seal_no'] ?? null) : null,
-                'package_type'       => match ($item['item_type']) {
-                    'container' => ($item['package_unit'] ?? null) ?: null,
-                    'package'   => ($item['package_type'] ?? null) ?: null,
-                    default     => null,
-                },
-                'package_qty'        => $isContainer && is_numeric($item['package_qty'] ?? '') ? max(1, (int) $item['package_qty']) : null,
+                'item_type'          => $itemType,
                 'quantity'           => max(1, (int) ($item['quantity'] ?? 1)),
-                'net_weight'         => ! $isAir && is_numeric($item['net_weight'] ?? '') ? $item['net_weight'] : null,
-                'gross_weight'       => is_numeric($item['gross_weight'] ?? '') ? $item['gross_weight'] : null,
-                'chargeable_weight'  => $isAir && is_numeric($item['chargeable_weight'] ?? '') ? $item['chargeable_weight'] : null,
-                'weight_unit'        => $item['weight_unit'] ?? 'KG',
-                'volume_cbm'         => is_numeric($item['volume_cbm'] ?? '') ? $item['volume_cbm'] : null,
-                'country_of_origin'  => $item['country_of_origin'] ?? null,
+                'container_size'     => $isContainer ? ($item['container_size'] ?? null) : null,
+                'package_type'       => ($isContainer ? ($item['package_unit'] ?? null) : ($item['package_type'] ?? null)) ?: null,
+                'package_qty'        => $isContainer && is_numeric($item['package_qty'] ?? null) ? max(1, (int) $item['package_qty']) : null,
+                'container_no'       => $isContainer ? $shown('container_no', $item['container_no'] ?? null) : null,
+                'seal_no'            => $isContainer ? $shown('seal_no', $item['seal_no'] ?? null) : null,
+                'vehicle_size'       => $shown('vehicle_size', $item['vehicle_size'] ?? null),
+                'net_weight'         => $number('net_weight'),
+                'gross_weight'       => $number('gross_weight'),
+                'chargeable_weight'  => $shown('chargeable_weight', $number('chargeable_weight')),
+                'weight_unit'        => ($item['weight_unit'] ?? null) ?: 'KG',
+                'volume_cbm'         => $number('volume_cbm'),
                 'is_dangerous_goods' => ! empty($item['is_dangerous_goods']),
                 'special_handling'   => $item['special_handling'] ?? null,
             ]);
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $costs
+     */
+    private function saveOtherCosts(NasFreightsFreightBooking $freightBooking, array $costs): void
+    {
+        foreach ($costs as $cost) {
+            if (isset($cost['description'], $cost['amount_bdt'])) {
+                $freightBooking->otherCosts()->create([
+                    'description' => $cost['description'],
+                    'amount_bdt'  => $cost['amount_bdt'],
+                ]);
+            }
         }
     }
 
@@ -343,9 +454,12 @@ class FreightBookingController extends Controller
     {
         $document = $document->fresh();
 
-        return $this->activityLogService->values($document) + [
-            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
-        ];
+        return $this->activityLogService->values($document)
+            + ['rows' => $this->activityLogService->lines($document->items()->get(), [
+                'item_type'    => '', 'container_size' => '', 'container_no' => '', 'seal_no' => 'seal', 'vehicle_size' => 'vehicle',
+                'package_type' => '', 'quantity' => 'qty', 'net_weight' => 'net', 'gross_weight' => 'weight',
+            ])]
+            + array_filter(['other_costs' => $this->activityLogService->lines($document->otherCosts()->get(), ['description' => '', 'amount_bdt' => ''])]);
     }
 
     /**

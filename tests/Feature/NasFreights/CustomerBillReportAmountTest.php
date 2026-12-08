@@ -56,6 +56,7 @@ class CustomerBillReportAmountTest extends TestCase
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
             $table->string('name')->nullable();
+            $table->string('mushak_customer_name')->nullable();
             $table->string('address')->nullable();
             $table->text('mushak_address')->nullable();
             $table->string('tin_bin_nid')->nullable();
@@ -649,6 +650,52 @@ class CustomerBillReportAmountTest extends TestCase
         $this->mushak($bill)
             ->assertSee('House 1<br />', false)
             ->assertSee('Road &lt;b&gt;2&lt;/b&gt;', false);
+    }
+
+    public function test_mushak_prints_the_customer_mushak_name_when_set(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId([
+            'name'                 => 'Acme Ltd',
+            'mushak_customer_name' => 'Acme Industries Limited',
+        ]);
+        $bill->forceFill(['customer_id' => $customerId, 'customer_name' => 'Bill Name'])->save();
+
+        $this->mushak($bill)->assertSee('data-field="buyer-name">Acme Industries Limited</td>', false);
+    }
+
+    public function test_mushak_falls_back_to_the_customer_name_when_there_is_no_mushak_name(): void
+    {
+        foreach ([null, '', '   '] as $mushakName) {
+            $bill = $this->makeOlderBill();
+            $customerId = DB::table('nas_freights_customers')->insertGetId([
+                'name'                 => 'Acme Ltd',
+                'mushak_customer_name' => $mushakName,
+            ]);
+            $bill->forceFill(['customer_id' => $customerId, 'customer_name' => 'Bill Name'])->save();
+
+            $this->mushak($bill)->assertSee('data-field="buyer-name">Acme Ltd</td>', false);
+        }
+    }
+
+    public function test_mushak_uses_the_bill_name_when_no_customer_is_linked(): void
+    {
+        $bill = $this->makeOlderBill();
+        $bill->forceFill(['customer_id' => null, 'customer_name' => 'Bill Name'])->save();
+
+        $this->mushak($bill)->assertSee('data-field="buyer-name">Bill Name</td>', false);
+    }
+
+    public function test_mushak_escapes_markup_in_the_mushak_name(): void
+    {
+        $bill = $this->makeOlderBill();
+        $customerId = DB::table('nas_freights_customers')->insertGetId([
+            'name'                 => 'Acme Ltd',
+            'mushak_customer_name' => 'Acme <b>Ltd</b>',
+        ]);
+        $bill->forceFill(['customer_id' => $customerId])->save();
+
+        $this->mushak($bill)->assertSee('data-field="buyer-name">Acme &lt;b&gt;Ltd&lt;/b&gt;</td>', false);
     }
 
     private function mushak(NasFreightsCustomerBill $bill): TestResponse

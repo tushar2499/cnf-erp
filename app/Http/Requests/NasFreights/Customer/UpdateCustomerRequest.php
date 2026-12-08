@@ -16,8 +16,9 @@ class UpdateCustomerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'           => ['required', 'string', 'max:255'],
-            'mushak_address' => ['nullable', 'string', 'max:1000'],
+            'name'                 => ['required', 'string', 'max:255'],
+            'mushak_customer_name' => ['nullable', 'string', 'max:255'],
+            'mushak_address'       => ['nullable', 'string', 'max:1000'],
         ];
     }
 

@@ -62,13 +62,14 @@ class CustomerController extends Controller
 
     public function store(StoreCustomerRequest $request)
     {
-        DB::transaction(function () use ($request) {
+        $customer = DB::transaction(function () use ($request) {
             $customer = NasFreightsCustomer::create([
                 'branch_id'              => session('nas_freights_branch_id'),
                 'id_prefix'              => $request->id_prefix,
                 'customer_group'         => $request->customer_group,
                 'customer_id'            => NasFreightsCustomer::generateCustomerId($request->id_prefix),
                 'name'                   => $request->name,
+                'mushak_customer_name'   => $request->mushak_customer_name ?: null,
                 'owner_name'             => $request->owner_name,
                 'address'                => $request->address,
                 'mushak_address'         => $request->mushak_address ?: null,
@@ -111,9 +112,16 @@ class CustomerController extends Controller
                 additionalProperties: ['attributes' => $this->activityLogService->values($customer)],
                 event: CustomerActivityEnum::CREATE->name,
             );
+
+            return $customer;
         });
 
-        return response()->json(['message' => 'Customer created successfully.']);
+        // `id` and `text` let a "quick add" modal pick the new record in its dropdown.
+        return response()->json([
+            'message' => 'Customer created successfully.',
+            'id'      => $customer->id,
+            'text'    => $customer->customer_id.' — '.$customer->name,
+        ]);
     }
 
     public function update(UpdateCustomerRequest $request, NasFreightsCustomer $customer)
@@ -123,6 +131,7 @@ class CustomerController extends Controller
         $customer->update([
             'customer_group'         => $request->customer_group,
             'name'                   => $request->name,
+            'mushak_customer_name'   => $request->mushak_customer_name ?: null,
             'owner_name'             => $request->owner_name,
             'address'                => $request->address,
             'mushak_address'         => $request->mushak_address ?: null,

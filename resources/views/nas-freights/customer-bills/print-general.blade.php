@@ -238,7 +238,7 @@
                on @page — those don't affect row heights the way width does. */
             @page {
                 size: A4 portrait;
-                margin: 51mm 0 28mm 0;
+                margin: 45mm 0 15mm 0;
             }
         }
     </style>
@@ -538,7 +538,7 @@
             // a percentage-based buffer (e.g. * 0.95) scales with content size
             // and isn't reliably enough margin to guard against an extra row
             // slipping onto a page it doesn't actually physically fit on.
-            var contentHeightPx = (297 - 51 - 28 - 16) * pxPerMm;
+            var contentHeightPx = (297 - 45 - 15 - 16) * pxPerMm;
 
             var billTitle = document.querySelector('.bill-title');
             var headerOuter = document.querySelector('.header-outer');

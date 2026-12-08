@@ -237,11 +237,13 @@
         // Every Mushak shows this issue time; it is not the time of printing.
         $issueTime = '04:00 PM';
 
-        // Buyer address: the customer's Mushak address, else the customer's own address,
-        // else the address saved on the bill (no customer linked, or both left blank).
-        $buyerAddress = collect([$customer?->mushak_address, $customer?->address, $customerBill->customer_address])
-            ->map(fn ($address) => trim((string) $address))
-            ->first(fn ($address) => $address !== '', '');
+        // Buyer name and address: the customer's Mushak value, else the customer's own,
+        // else the one saved on the bill (no customer linked, or both left blank).
+        $firstFilled = fn (array $values) => collect($values)
+            ->map(fn ($value) => trim((string) $value))
+            ->first(fn ($value) => $value !== '', '');
+        $buyerName = $firstFilled([$customer?->mushak_customer_name, $customer?->name, $customerBill->customer_name]);
+        $buyerAddress = $firstFilled([$customer?->mushak_address, $customer?->address, $customerBill->customer_address]);
 
         $preTaxValue = (float) $customerBill->items->sum('net_amount') + (float) $customerBill->items->sum('demurrage_amount');
         $vatAmt = (float) ($customerBill->vat_amount ?? 0);
@@ -307,7 +309,7 @@
                 </tr>
                 <tr>
                     <td colspan="2" class="label">ক্রেতার নাম</td>
-                    <td colspan="4" class="value">{{ $customerBill->customer_name }}</td>
+                    <td colspan="4" class="value" data-field="buyer-name">{{ $buyerName }}</td>
                     <td colspan="2" class="label">চালানপত্রের নম্বর</td>
                     {{-- Typed on the bill form; left blank when none was entered, so it can still be written by hand. --}}
                     <td colspan="3" class="value" data-field="challan-no">{{ $customerBill->challan_no }}</td>

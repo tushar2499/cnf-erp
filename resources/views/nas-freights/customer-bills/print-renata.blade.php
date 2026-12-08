@@ -282,7 +282,7 @@
                General format). Left/right spacing comes from .page's padding. */
             @page {
                 size: A4 portrait;
-                margin: 51mm 0 28mm 0;
+                margin: 45mm 0 15mm 0;
             }
         }
     </style>
@@ -609,7 +609,7 @@
         // Per-page pagination, same method as the General format: measure the real rendered
         // row heights (this browser's font metrics and wrapping) instead of guessing a row
         // count server-side. A page footer row ("Page x of y") is inserted after the last
-        // row of every page but the last. The 51mm top / 28mm bottom of each sheet is left
+        // row of every page but the last. The 45mm top / 15mm bottom of each sheet is left
         // free for the pre-printed company pad.
         window.addEventListener('load', function () {
             var pageEl = document.querySelector('.page');
@@ -623,7 +623,7 @@
 
             var pxPerMm = pageEl.getBoundingClientRect().width / 210;
             // Flat 16mm safety buffer against screen/print rendering variance.
-            var contentHeightPx = (297 - 51 - 28 - 16) * pxPerMm;
+            var contentHeightPx = (297 - 45 - 15 - 16) * pxPerMm;
 
             var billTitle = document.querySelector('.bill-title');
             var headerOuter = document.querySelector('.header-outer');

@@ -295,11 +295,11 @@ class FreightBookingExpenseController extends Controller
             $results = NasFreightsFreightBooking::where('branch_id', session('nas_freights_branch_id'))
                 ->where(fn ($s) => $s->where('freight_booking_no', 'like', '%'.$q.'%'))
                 ->limit(20)
-                ->get(['id', 'freight_booking_no', 'bl_no'])
+                ->get(['id', 'freight_booking_no', 'bl_no', 'mbl_mawb_no'])
                 ->map(fn ($b) => [
                     'id'                => $b->id,
                     'text'              => $b->freight_booking_no,
-                    'bl_no'             => $b->bl_no,
+                    'bl_no'             => $b->bl_no ?: $b->mbl_mawb_no,
                     'invoice_no'        => null,
                     'invoice_value_usd' => null,
                 ]);

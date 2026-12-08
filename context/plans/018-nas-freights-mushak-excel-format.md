@@ -38,7 +38,7 @@ Files: `resources/views/nas-freights/customer-bills/mushak.blade.php`, `Customer
 | Field | Value |
 |---|---|
 | নিবন্ধিত ব্যক্তির নাম, বিআইএন, ঠিকানা | Fixed text, as in the workbook |
-| ক্রেতার নাম | Bill |
+| ক্রেতার নাম | Customer Mushak name, else customer name, else the bill's name (plan 029) |
 | ক্রেতার ঠিকানা | Customer Mushak address, else customer address, else the bill's address |
 | ক্রেতার বিআইএন | Customer `tin_bin_nid` |
 | চালানপত্রের নম্বর | Blank (see decision 1) |

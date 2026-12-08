@@ -19,11 +19,14 @@ class NasFreightsFreightBooking extends Model
         'freight_booking_no', 'branch_id', 'rfq_id', 'rfq_no',
         'customer_id', 'customer_invoice_no', 'customer_invoice_date', 'agent_invoice_no',
         'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id',
-        'booking_date', 'service_type', 'incoterms', 'currency',
+        'booking_date', 'service_type', 'cargo_service_type', 'incoterms', 'currency',
         'exchange_rate', 'buy_amount', 'buy_bdt_amount', 'sell_amount', 'sell_bdt_amount',
+        'commission_amount', 'commission_exchange_rate', 'commission_bdt_amount', 'do_charge_bdt',
         'pol', 'pod', 'place_of_receipt', 'place_of_delivery',
-        'commodity_description', 'hs_codes', 'vessel_name', 'voyage_no', 'flight_no', 'flight_date',
+        'commodity_description', 'country_of_origin', 'hs_codes',
+        'vessel_name', 'voyage_no', 'move_type', 'flight_no', 'flight_date',
         'bl_no', 'mbl_mawb_no', 'mbl_mawb_date', 'hbl_hawb_no', 'hbl_hawb_date',
+        'consignment_note_no', 'consignment_note_date',
         'lc_no', 'cad_no', 'tt_no', 'rfq_tender_no', 'igm_no', 'delivery_order_no',
         'etd', 'eta', 'status', 'remarks',
     ];
@@ -31,19 +34,24 @@ class NasFreightsFreightBooking extends Model
     protected function casts(): array
     {
         return [
-            'booking_date'          => 'date',
-            'customer_invoice_date' => 'date',
-            'flight_date'           => 'date',
-            'mbl_mawb_date'         => 'date',
-            'hbl_hawb_date'         => 'date',
-            'hs_codes'              => 'array',
-            'exchange_rate'         => 'decimal:6',
-            'buy_amount'            => 'decimal:2',
-            'buy_bdt_amount'        => 'decimal:2',
-            'sell_amount'           => 'decimal:2',
-            'sell_bdt_amount'       => 'decimal:2',
-            'etd'                   => 'date',
-            'eta'                   => 'date',
+            'booking_date'             => 'date',
+            'customer_invoice_date'    => 'date',
+            'flight_date'              => 'date',
+            'mbl_mawb_date'            => 'date',
+            'hbl_hawb_date'            => 'date',
+            'consignment_note_date'    => 'date',
+            'hs_codes'                 => 'array',
+            'exchange_rate'            => 'decimal:6',
+            'buy_amount'               => 'decimal:2',
+            'buy_bdt_amount'           => 'decimal:2',
+            'sell_amount'              => 'decimal:2',
+            'sell_bdt_amount'          => 'decimal:2',
+            'commission_amount'        => 'decimal:2',
+            'commission_exchange_rate' => 'decimal:6',
+            'commission_bdt_amount'    => 'decimal:2',
+            'do_charge_bdt'            => 'decimal:2',
+            'etd'                      => 'date',
+            'eta'                      => 'date',
         ];
     }
 
@@ -77,6 +85,44 @@ class NasFreightsFreightBooking extends Model
         return $this->hasMany(NasFreightsFreightBookingItem::class, 'freight_booking_id');
     }
 
+    public function otherCosts(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightBookingOtherCost::class, 'freight_booking_id')->orderBy('id');
+    }
+
+    /**
+     * Profit or loss of the job in BDT and, for a foreign currency booking, in that currency.
+     * The costs are the buying rate, the commission, the D/O charges and the other costs.
+     * Null until a selling rate is entered.
+     *
+     * @return array{profit_bdt: float, loss_bdt: float, profit: ?float, loss: ?float}|null
+     */
+    public function profitAndLoss(): ?array
+    {
+        if ($this->sell_bdt_amount === null) {
+            return null;
+        }
+
+        $net = round(
+            (float) $this->sell_bdt_amount
+                - (float) $this->buy_bdt_amount
+                - (float) $this->commission_bdt_amount
+                - (float) $this->do_charge_bdt
+                - (float) $this->otherCosts->sum('amount_bdt'),
+            2,
+        );
+        $profit = max($net, 0.0);
+        $loss = max(-$net, 0.0);
+        $rate = $this->currency === 'BDT' ? 0.0 : (float) $this->exchange_rate;
+
+        return [
+            'profit_bdt' => $profit,
+            'loss_bdt'   => $loss,
+            'profit'     => $rate > 0 ? round($profit / $rate, 2) : null,
+            'loss'       => $rate > 0 ? round($loss / $rate, 2) : null,
+        ];
+    }
+
     public static function generateFreightBookingNo(): string
     {
         $prefix = 'FIB-';
@@ -87,18 +133,185 @@ class NasFreightsFreightBooking extends Model
         return $prefix.str_pad(($last ?? 0) + 1, 4, '0', STR_PAD_LEFT);
     }
 
-    public function isAir(): bool
-    {
-        return $this->service_type === 'Air';
-    }
-
     public static function statuses(): array
     {
         return ['Draft', 'Confirmed', 'In-Transit', 'Delivered', 'Cancelled'];
     }
 
-    public static function serviceTypes(): array
+    /**
+     * The values of `service_type`. Each one is a tab on the booking form.
+     *
+     * @return list<string>
+     */
+    public static function shipmentModes(): array
     {
-        return ['FCL', 'LCL', 'Air', 'SEA', 'Truck', 'Road', 'Handling', 'Other'];
+        return ['Sea', 'Air', 'Road'];
+    }
+
+    /** @return list<string> */
+    public static function cargoServiceTypes(): array
+    {
+        return ['FCL', 'LCL', 'BBK', 'BULK', 'RORO', 'OOG', 'PROJECT'];
+    }
+
+    /** @return list<string> */
+    public static function moveTypes(): array
+    {
+        return ['CY-CY', 'CFS-CFS'];
+    }
+
+    /** @return list<string> */
+    public static function incoterms(): array
+    {
+        return ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
+    }
+
+    /** @return list<string> */
+    public static function currencies(): array
+    {
+        return ['BDT', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'INR', 'SGD', 'AUD', 'AED'];
+    }
+
+    /** @return list<string> */
+    public static function weightUnits(): array
+    {
+        return ['KG', 'MT', 'LB'];
+    }
+
+    public static function etdLabel(string $mode): string
+    {
+        return match ($mode) {
+            'Sea'   => 'Shipped on Board / ETD',
+            'Air'   => 'Flight Departure / ETD',
+            default => 'ETD',
+        };
+    }
+
+    /**
+     * The header columns a mode's tab fills in, in screen order, with their labels.
+     *
+     * @return array<string, string>
+     */
+    public static function modeFieldLabels(string $mode): array
+    {
+        return match ($mode) {
+            'Sea' => [
+                'mbl_mawb_no'         => 'MBL No',
+                'mbl_mawb_date'       => 'MBL Date',
+                'hbl_hawb_no'         => 'HBL No',
+                'hbl_hawb_date'       => 'HBL Date',
+                'shipping_carrier_id' => 'Shipping Line / Carrier',
+                'vessel_name'         => 'Vessel Name',
+                'voyage_no'           => 'Voyage No',
+                'move_type'           => 'Type of Move',
+                'bl_no'               => 'B/L No',
+            ],
+            'Air' => [
+                'mbl_mawb_no'         => 'MAWB No',
+                'mbl_mawb_date'       => 'MAWB Date',
+                'hbl_hawb_no'         => 'HAWB No',
+                'hbl_hawb_date'       => 'HAWB Date',
+                'shipping_carrier_id' => 'Airline',
+                'flight_no'           => 'Flight No',
+                'flight_date'         => 'Flight Date',
+            ],
+            'Road' => [
+                'consignment_note_no'   => 'Consignment Note / LR No',
+                'consignment_note_date' => 'Consignment Note / LR Date',
+                'shipping_carrier_id'   => 'Transporter',
+            ],
+            // An older booking saved as Handling or Other has no tab.
+            default => [],
+        };
+    }
+
+    /**
+     * Every header column that belongs to a tab, whichever the mode.
+     *
+     * @return list<string>
+     */
+    public static function allModeFields(): array
+    {
+        return array_keys(array_merge(...array_map(
+            static fn (string $mode) => static::modeFieldLabels($mode),
+            static::shipmentModes(),
+        )));
+    }
+
+    /**
+     * The cargo row columns of a mode's tab, in screen order, with their headings.
+     * `size` is the container size of a container row and the package type of a package row.
+     *
+     * @return array<string, string>
+     */
+    public static function cargoColumns(string $mode): array
+    {
+        $weights = ['net_weight' => 'Net Weight', 'gross_weight' => 'Gross Weight'];
+        $measures = ['weight_unit' => 'Wt Unit', 'volume_cbm' => 'CBM', 'cargo_type' => 'Cargo Type', 'special_handling' => 'Special Handling'];
+        $rows = ['item_type' => 'Item Type', 'quantity' => 'Qty', 'size' => 'Container Size / Pkg'];
+        $inside = ['package_qty' => 'Pkg Qty', 'package_unit' => 'Pkg Unit'];
+
+        return match ($mode) {
+            'Air'   => ['package_type' => 'Package Unit', 'quantity' => 'PKGS / PCS'] + $weights + ['chargeable_weight' => 'Chargeable Weight'] + $measures,
+            'Road'  => $rows + ['vehicle_size' => 'Vehicle Size'] + $inside + $weights + $measures,
+            default => $rows + $inside + ['container_no' => 'Container No', 'seal_no' => 'Seal No'] + $weights + $measures,
+        };
+    }
+
+    /**
+     * The header fields of the view page: the mode's own, plus any other that holds a value.
+     *
+     * @return array<string, string>
+     */
+    public function modeFieldsToShow(): array
+    {
+        $everyLabel = static::modeFieldLabels('Sea') + static::modeFieldLabels('Road') + static::modeFieldLabels('Air');
+
+        return static::modeFieldLabels($this->service_type)
+            + array_filter($everyLabel, fn (string $field) => filled($this->{$field}), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * The cargo columns of the view page: the mode's own, plus any other that an older row has a value in.
+     *
+     * @return array<string, string>
+     */
+    public function cargoColumnsToShow(): array
+    {
+        $columns = static::cargoColumns($this->service_type);
+        // The view page writes the unit after each weight.
+        unset($columns['weight_unit']);
+        $others = [
+            'item_type'         => ['Item Type', fn ($item) => $item->item_type === 'container'],
+            'size'              => ['Container Size', fn ($item) => filled($item->container_size)],
+            'package_qty'       => ['Pkg Qty', fn ($item) => filled($item->package_qty)],
+            'container_no'      => ['Container No', fn ($item) => filled($item->container_no)],
+            'seal_no'           => ['Seal No', fn ($item) => filled($item->seal_no)],
+            'vehicle_size'      => ['Vehicle Size', fn ($item) => filled($item->vehicle_size)],
+            'chargeable_weight' => ['Chargeable Weight', fn ($item) => filled($item->chargeable_weight)],
+        ];
+
+        foreach ($others as $column => [$heading, $hasValue]) {
+            if (! isset($columns[$column]) && $this->items->contains($hasValue)) {
+                $columns[$column] = $heading;
+            }
+        }
+
+        return $columns;
+    }
+
+    /**
+     * An RFQ still mixes the load type into its service type.
+     *
+     * @return array{string, ?string} the shipment mode and the cargo service type
+     */
+    public static function fromRfqServiceType(?string $serviceType): array
+    {
+        return match ($serviceType) {
+            'FCL', 'LCL'    => ['Sea', $serviceType],
+            'Air'           => ['Air', null],
+            'Truck', 'Road' => ['Road', null],
+            default         => ['Sea', null],
+        };
     }
 }

@@ -13,7 +13,7 @@ class NasFreightsCustomer extends Model
     protected $table = 'nas_freights_customers';
 
     protected $fillable = [
-        'branch_id', 'id_prefix', 'customer_group', 'customer_id', 'name', 'owner_name',
+        'branch_id', 'id_prefix', 'customer_group', 'customer_id', 'name', 'mushak_customer_name', 'owner_name',
         'address', 'mushak_address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
         'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid',
         'contact_person_details', 'country', 'division', 'district',

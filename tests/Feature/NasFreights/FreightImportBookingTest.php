@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class FreightImportBookingTest extends TestCase
@@ -62,6 +63,15 @@ class FreightImportBookingTest extends TestCase
             $table->string('name');
             $table->string('address')->nullable();
             $table->string('status')->default('Active');
+            foreach ([
+                'id_prefix', 'customer_group', 'owner_name', 'mushak_customer_name', 'mushak_address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
+                'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid', 'contact_person_details', 'country', 'division',
+                'district', 'city', 'region', 'customer_id_reference', 'postal_code', 'pay_type', 'portal_password', 'taxscope',
+                'discount', 'commission', 'credit_limit', 'limit_days', 'security_deposit', 'maturity_days', 'prefix',
+                'created_by', 'updated_by',
+            ] as $column) {
+                $table->string($column)->nullable();
+            }
             $table->timestamps();
         });
 
@@ -81,6 +91,9 @@ class FreightImportBookingTest extends TestCase
             $table->string('country')->nullable();
             $table->string('city')->nullable();
             $table->boolean('is_active')->default(true);
+            foreach (['address', 'contact_person', 'designation', 'email', 'phone', 'mobile', 'payment_terms', 'remarks', 'created_by', 'updated_by'] as $column) {
+                $table->string($column)->nullable();
+            }
             $table->timestamps();
         });
 
@@ -90,6 +103,8 @@ class FreightImportBookingTest extends TestCase
             $table->string('carrier_code')->nullable();
             $table->string('scac_code')->nullable();
             $table->boolean('is_active')->default(true);
+            $table->string('created_by')->nullable();
+            $table->string('updated_by')->nullable();
             $table->timestamps();
         });
 
@@ -167,6 +182,15 @@ class FreightImportBookingTest extends TestCase
             $table->unsignedBigInteger('shipping_carrier_id')->nullable();
             $table->date('booking_date');
             $table->string('service_type');
+            $table->string('cargo_service_type')->nullable();
+            $table->string('move_type')->nullable();
+            $table->string('consignment_note_no')->nullable();
+            $table->date('consignment_note_date')->nullable();
+            $table->string('country_of_origin')->nullable();
+            $table->decimal('commission_amount', 15, 2)->nullable();
+            $table->decimal('commission_exchange_rate', 15, 6)->nullable();
+            $table->decimal('commission_bdt_amount', 15, 2)->nullable();
+            $table->decimal('do_charge_bdt', 15, 2)->nullable();
             $table->string('incoterms')->nullable();
             $table->string('currency')->default('BDT');
             $table->string('pol')->nullable();
@@ -211,6 +235,7 @@ class FreightImportBookingTest extends TestCase
             $table->string('seal_no')->nullable();
             $table->string('package_type')->nullable();
             $table->unsignedInteger('package_qty')->nullable();
+            $table->string('vehicle_size')->nullable();
             $table->string('hs_code')->nullable();
             $table->string('commodity')->nullable();
             $table->unsignedInteger('quantity')->default(1);
@@ -222,6 +247,22 @@ class FreightImportBookingTest extends TestCase
             $table->string('country_of_origin')->nullable();
             $table->boolean('is_dangerous_goods')->default(false);
             $table->string('special_handling')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_freight_booking_other_costs', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('freight_booking_id');
+            $table->string('description');
+            $table->decimal('amount_bdt', 15, 2);
+            $table->timestamps();
+        });
+
+        Schema::create('employees', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('code')->nullable();
+            $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
     }
@@ -268,7 +309,7 @@ class FreightImportBookingTest extends TestCase
 
         $response = $this->post(route('nas-freights.freight-import-bookings.store'), [
             'booking_date'      => '2026-08-29',
-            'service_type'      => 'FCL',
+            'service_type'      => 'Sea',
             'customer_id'       => $this->createCustomer(),
             'pol'               => 'Singapore',
             'pod'               => 'Chittagong',
@@ -307,13 +348,13 @@ class FreightImportBookingTest extends TestCase
             'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             'branch_id'          => 1,
             'booking_date'       => now()->toDateString(),
-            'service_type'       => 'LCL',
+            'service_type'       => 'Sea',
         ]);
         $second = NasFreightsFreightBooking::create([
             'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             'branch_id'          => 1,
             'booking_date'       => now()->toDateString(),
-            'service_type'       => 'LCL',
+            'service_type'       => 'Sea',
         ]);
 
         $this->assertNotSame($first->freight_booking_no, $second->freight_booking_no);
@@ -328,14 +369,14 @@ class FreightImportBookingTest extends TestCase
             'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             'branch_id'          => 1,
             'booking_date'       => now()->toDateString(),
-            'service_type'       => 'FCL',
+            'service_type'       => 'Sea',
             'bl_no'              => 'OLD-BL',
         ]);
 
         $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), [
             'customer_id'  => $this->createCustomer(),
             'booking_date' => '2026-08-29',
-            'service_type' => 'FCL',
+            'service_type' => 'Sea',
             'bl_no'        => 'NEW-BL',
             'items'        => [[
                 'item_type'    => 'package',
@@ -404,6 +445,9 @@ class FreightImportBookingTest extends TestCase
         $this->assertNotNull($booking);
         $this->assertStringStartsWith('FIB-', $booking->freight_booking_no);
         $this->assertSame('RFQ000002', $booking->rfq_no);
+        $this->assertSame('Sea', $booking->service_type);
+        $this->assertSame('FCL', $booking->cargo_service_type);
+        $this->assertSame('1.000000', $booking->exchange_rate);
         $this->assertSame('40HC', $booking->items()->first()->container_size);
         $this->assertSame(1, $rfq->fresh()->converted_freight_booking_id);
     }
@@ -425,7 +469,7 @@ class FreightImportBookingTest extends TestCase
             'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             'branch_id'          => 1,
             'booking_date'       => now()->toDateString(),
-            'service_type'       => 'FCL',
+            'service_type'       => 'Sea',
         ], $attributes));
     }
 
@@ -438,7 +482,7 @@ class FreightImportBookingTest extends TestCase
         return array_merge([
             'customer_id'  => $this->createCustomer(),
             'booking_date' => '2026-10-06',
-            'service_type' => 'FCL',
+            'service_type' => 'Sea',
         ], $overrides);
     }
 
@@ -595,7 +639,7 @@ class FreightImportBookingTest extends TestCase
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload($this->documentRefs()))
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['service_type' => 'Air'] + $this->documentRefs()))
             ->assertRedirect(route('nas-freights.freight-import-bookings.index'));
 
         $booking = NasFreightsFreightBooking::first();
@@ -617,7 +661,7 @@ class FreightImportBookingTest extends TestCase
 
         $blank = array_fill_keys(array_keys($this->documentRefs()), '');
 
-        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload($blank))
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['service_type' => 'Air'] + $blank))
             ->assertRedirect();
 
         $booking = NasFreightsFreightBooking::first();
@@ -648,9 +692,9 @@ class FreightImportBookingTest extends TestCase
     {
         $this->withSession($this->sessionWithBranch());
 
-        $booking = $this->createBooking($this->documentRefs('old'));
+        $booking = $this->createBooking(['service_type' => 'Air'] + $this->documentRefs('old'));
 
-        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload($this->documentRefs('new')))
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload(['service_type' => 'Air'] + $this->documentRefs('new')))
             ->assertRedirect();
 
         $booking->refresh();
@@ -658,7 +702,7 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('TND-new', $booking->rfq_tender_no);
         $this->assertSame('HAWB-new', $booking->hbl_hawb_no);
 
-        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload())
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload(['service_type' => 'Air']))
             ->assertRedirect();
 
         $booking->refresh();
@@ -671,7 +715,7 @@ class FreightImportBookingTest extends TestCase
     {
         $this->withSession($this->sessionWithBranch());
 
-        $booking = $this->createBooking($this->documentRefs());
+        $booking = $this->createBooking(['service_type' => 'Air'] + $this->documentRefs());
 
         $response = $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))->assertOk();
 
@@ -680,8 +724,8 @@ class FreightImportBookingTest extends TestCase
                 ->assertSee('value="'.$value.'"', false);
         }
 
-        $response->assertSee('MB/L / MAWB No')
-            ->assertSee('HBL/HAWB No')
+        $response->assertSee('MAWB No')
+            ->assertSee('HAWB No')
             ->assertSee('RFQ/Tender No');
     }
 
@@ -692,21 +736,23 @@ class FreightImportBookingTest extends TestCase
         $response = $this->get(route('nas-freights.freight-import-bookings.create'))->assertOk();
 
         $response->assertSeeInOrder([
-            'aria-label="Job &amp; Parties"', 'name="booking_date"', 'name="service_type"', 'name="status"',
-            'name="customer_id"', 'name="salesperson_id"', 'name="overseas_agent_id"', 'name="shipping_carrier_id"',
+            'aria-label="Job &amp; Parties"', 'name="booking_date"', 'name="cargo_service_type"', 'name="status"', 'name="incoterms"',
+            'name="customer_id"', 'name="salesperson_id"', 'name="overseas_agent_id"',
             'aria-label="Routing &amp; Schedule"', 'name="pol"', 'name="pod"', 'name="etd"', 'name="eta"',
-            'name="vessel_name"', 'name="voyage_no"', 'name="flight_no"', 'name="flight_date"',
-            'aria-label="Documents &amp; References"', 'name="mbl_mawb_no"', 'name="mbl_mawb_date"', 'name="hbl_hawb_no"',
-            'name="hbl_hawb_date"', 'name="bl_no"', 'name="rfq_tender_no"',
+            'aria-label="Documents &amp; References"', 'name="rfq_tender_no"', 'name="lc_no"', 'name="tt_no"', 'name="cad_no"',
             'aria-label="Commercial &amp; Payment"', 'name="customer_invoice_no"', 'name="customer_invoice_date"',
-            'name="agent_invoice_no"', 'name="currency"', 'name="incoterms"', 'name="lc_no"', 'name="cad_no"', 'name="tt_no"',
+            'name="agent_invoice_no"', 'name="country_of_origin"',
             'aria-label="Cargo Description"', 'name="commodity_description"', 'id="hsCodeList"', 'name="remarks"',
+            'name="service_type"', 'data-pane="Sea"', 'data-pane="Air"', 'data-pane="Road"',
+            'name="currency"', 'name="exchange_rate"', 'name="buy_amount"', 'name="sell_amount"',
+            'name="commission_amount"', 'name="do_charge_bdt"', 'name="other_costs[0][description]"',
         ], false);
 
         $labelledInputs = [
-            'fbBookingNo', 'fbBookingDate', 'fbServiceType', 'fbStatus', 'customerSelect', 'salespersonSelect',
-            'overseasAgentSelect', 'shippingCarrierSelect', 'fbPol', 'fbPod', 'fbEtd', 'fbEta', 'fbIncoterms',
-            'fbCurrency', 'fbRemarks',
+            'fbBookingDate', 'fbCargoServiceType', 'fbStatus', 'customerSelect', 'salespersonSelect',
+            'overseasAgentSelect', 'fbPol', 'fbPod', 'fbEtd', 'fbEta', 'fbIncoterms', 'fbCountryOfOrigin', 'fbRemarks',
+            'fbSea_shipping_carrier_id', 'fbAir_mbl_mawb_no', 'fbRoad_consignment_note_no',
+            'fbCurrency', 'fbExchangeRate', 'fbBuyAmount', 'fbSellAmount', 'fbCommissionAmount', 'fbDoCharge',
         ];
 
         foreach ($labelledInputs as $id) {
@@ -732,14 +778,15 @@ class FreightImportBookingTest extends TestCase
             ], false);
     }
 
-    public function test_show_page_lists_flight_and_document_references_only_when_present(): void
+    public function test_show_page_lists_flight_and_document_references_only_when_they_apply(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $booking = $this->createBooking($this->documentRefs());
+        $booking = $this->createBooking(['service_type' => 'Air'] + $this->documentRefs());
         $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))
             ->assertOk()
-            ->assertSee('Flight &amp; Document References', false)
+            ->assertSee('Air Details')
+            ->assertSee('Flight No')
             ->assertSee('BG-147-1')
             ->assertSee('01 Oct 2026')
             ->assertSee('MAWB-1')
@@ -752,7 +799,10 @@ class FreightImportBookingTest extends TestCase
         $empty = $this->createBooking();
         $this->get(route('nas-freights.freight-import-bookings.show', $empty->id))
             ->assertOk()
-            ->assertDontSee('Flight &amp; Document References', false);
+            ->assertSee('Sea Details')
+            ->assertSee('MBL No')
+            ->assertDontSee('Flight No')
+            ->assertDontSee('Consignment Note');
     }
 
     /**
@@ -774,7 +824,7 @@ class FreightImportBookingTest extends TestCase
     {
         $this->withSession($this->sessionWithBranch());
 
-        foreach (['FCL', 'LCL', 'SEA', 'Truck', 'Road', 'Handling', 'Other'] as $mode) {
+        foreach (['Sea', 'Road'] as $mode) {
             NasFreightsFreightBooking::query()->delete();
 
             $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
@@ -789,7 +839,7 @@ class FreightImportBookingTest extends TestCase
         }
     }
 
-    public function test_air_booking_saves_gross_and_chargeable_weight_and_drops_net(): void
+    public function test_air_booking_saves_all_three_weights_as_package_rows(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -799,7 +849,8 @@ class FreightImportBookingTest extends TestCase
         ]))->assertRedirect();
 
         $item = NasFreightsFreightBooking::first()->items()->first();
-        $this->assertNull($item->net_weight);
+        $this->assertSame('package', $item->item_type);
+        $this->assertEquals(900.5, $item->net_weight);
         $this->assertEquals(1000.25, $item->gross_weight);
         $this->assertEquals(1200, $item->chargeable_weight);
     }
@@ -812,7 +863,7 @@ class FreightImportBookingTest extends TestCase
         $booking->items()->create(['item_type' => 'container', 'gross_weight' => 500, 'chargeable_weight' => 700]);
 
         $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload([
-            'service_type' => 'FCL',
+            'service_type' => 'Sea',
             'items'        => [$this->weightRow()],
         ]))->assertRedirect();
 
@@ -826,7 +877,7 @@ class FreightImportBookingTest extends TestCase
         ]))->assertRedirect();
 
         $item = $booking->items()->first();
-        $this->assertNull($item->net_weight);
+        $this->assertEquals(900.5, $item->net_weight);
         $this->assertEquals(1200, $item->chargeable_weight);
     }
 
@@ -868,17 +919,14 @@ class FreightImportBookingTest extends TestCase
 
         $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))
             ->assertOk()
-            ->assertSee('id="fbServiceType"', false)
-            ->assertSee('data-weight-col="net"', false)
-            ->assertSee('data-weight-col="chargeable"', false)
+            ->assertSee('id="fbModeAir"', false)
             ->assertSee('name="items[0][net_weight]"', false)
             ->assertSee('name="items[0][gross_weight]"', false)
             ->assertSee('name="items[0][chargeable_weight]"', false)
             ->assertSee('Net Weight')
             ->assertSee('Gross Weight')
             ->assertSee('Chargeable Weight')
-            ->assertSee('"chargeable_weight":', false)
-            ->assertDontSee('weightModeHint', false);
+            ->assertSee('"chargeable_weight":', false);
     }
 
     public function test_edit_page_cargo_table_is_responsive_and_labelled(): void
@@ -895,11 +943,11 @@ class FreightImportBookingTest extends TestCase
             ->assertDontSee('min-width:1520px', false)
             ->assertDontSee('style="font-size:.72rem;"', false);
 
-        foreach (['Item Type', 'Qty', 'Container Size', 'Pkg Qty', 'Pkg Unit', 'Container No', 'Seal No', 'Net Weight', 'Gross Weight', 'Chargeable Weight', 'Wt Unit', 'CBM', 'Country of Origin', 'DG', 'Special Handling'] as $label) {
+        foreach (['Item Type', 'Qty', 'Container Size', 'Pkg Qty', 'Pkg Unit', 'Container No', 'Seal No', 'Vehicle Size', 'Package Unit', 'PKGS / PCS', 'Net Weight', 'Gross Weight', 'Chargeable Weight', 'Wt Unit', 'CBM', 'Cargo Type', 'Special Handling'] as $label) {
             $response->assertSee('data-label="'.$label.'"', false);
         }
 
-        foreach (['Item type', 'Quantity', 'Container size', 'Package type', 'Container number', 'Seal number', 'Volume in CBM', 'Country of origin', 'Dangerous goods', 'Special handling', 'Remove cargo row'] as $ariaLabel) {
+        foreach (['Item type', 'Quantity', 'Container size', 'Package type', 'Package unit', 'Container number', 'Seal number', 'Truck, trailer or vehicle size', 'Net weight', 'Gross weight', 'Chargeable weight', 'Volume in CBM', 'Cargo type', 'Special handling', 'Remove cargo row'] as $ariaLabel) {
             $response->assertSee('aria-label="'.$ariaLabel.'"', false);
         }
     }
@@ -914,10 +962,11 @@ class FreightImportBookingTest extends TestCase
         $this->get(route('nas-freights.freight-import-bookings.show', $air->id))
             ->assertOk()
             ->assertSee('Chargeable Weight')
-            ->assertDontSee('Net Weight')
+            ->assertSee('Net Weight')
+            ->assertDontSee('Seal No')
             ->assertSee('1,234.50 KG');
 
-        $sea = $this->createBooking(['service_type' => 'FCL']);
+        $sea = $this->createBooking();
         $sea->items()->create(['item_type' => 'container', 'net_weight' => 888, 'gross_weight' => 1000]);
 
         $this->get(route('nas-freights.freight-import-bookings.show', $sea->id))
@@ -1159,6 +1208,527 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame(['8481.90', '7318.15'], NasFreightsFreightBooking::first()->hs_codes);
     }
 
+    private function fieldsetTag(string $html, string $pane): string
+    {
+        preg_match('/<fieldset[^>]*data-pane="'.$pane.'"[^>]*>/', $html, $matches);
+
+        return $matches[0] ?? '';
+    }
+
+    /**
+     * Asserts that the given shipment mode tab is the only one that is filled and submitted.
+     */
+    private function assertOnlyPaneEnabled(string $html, string $enabled): void
+    {
+        foreach (['Sea', 'Air', 'Road'] as $pane) {
+            $tag = $this->fieldsetTag($html, $pane);
+
+            $this->assertNotSame('', $tag, $pane.' tab is missing');
+            $this->assertSame($pane !== $enabled, (bool) preg_match('/\sdisabled[\s>]/', $tag), $pane.' tab');
+        }
+    }
+
+    public function test_create_page_has_a_tab_per_shipment_mode_and_only_the_chosen_one_is_enabled(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $response = $this->get(route('nas-freights.freight-import-bookings.create'))->assertOk();
+
+        foreach (NasFreightsFreightBooking::shipmentModes() as $mode) {
+            $response->assertSee('id="fbMode'.$mode.'"', false);
+        }
+
+        $this->assertOnlyPaneEnabled($response->getContent(), 'Sea');
+        $this->assertSame(3, substr_count($response->getContent(), 'name="service_type"'));
+        $response->assertDontSee('id="fbModeHandling"', false)
+            ->assertDontSee('id="fbModeOther"', false);
+    }
+
+    public function test_every_typed_field_and_empty_choice_has_a_placeholder(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $html = $this->get(route('nas-freights.freight-import-bookings.create'))->assertOk()->getContent();
+
+        $document = new \DOMDocument;
+        libxml_use_internal_errors(true);
+        $document->loadHTML($html);
+        libxml_clear_errors();
+        $page = new \DOMXPath($document);
+
+        $typed = $page->query('//form[@id="fbForm"]//input[(@type="text" or @type="number") and not(@readonly)]');
+        $this->assertGreaterThan(40, $typed->length);
+
+        foreach ($typed as $input) {
+            $this->assertNotSame('', $input->getAttribute('placeholder'), $input->getAttribute('name'));
+        }
+
+        foreach ($page->query('//form[@id="fbForm"]//select/option[@value=""]') as $option) {
+            $this->assertNotSame('-- Select --', trim($option->textContent), $option->parentNode->getAttribute('name'));
+        }
+
+        foreach ($page->query('//form[@id="fbForm"]//select[contains(@class, "carrier-select")]') as $select) {
+            $this->assertStringStartsWith('Search ', $select->getAttribute('data-placeholder'));
+        }
+    }
+
+    public function test_create_and_edit_forms_have_no_booking_no_field(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+
+        foreach ([
+            route('nas-freights.freight-import-bookings.create'),
+            route('nas-freights.freight-import-bookings.edit', $booking->id),
+        ] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertDontSee('Booking/Job No')
+                ->assertDontSee('Auto Generated')
+                ->assertDontSee('id="fbBookingNo"', false);
+        }
+    }
+
+    public function test_every_dropdown_on_the_form_is_a_select2(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $html = $this->get(route('nas-freights.freight-import-bookings.create'))->assertOk()->getContent();
+
+        preg_match_all('/<select\b[^>]*>/', $html, $matches);
+        $searches = ['customer_id', 'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id'];
+        $this->assertGreaterThan(20, count($matches[0]));
+
+        foreach ($matches[0] as $tag) {
+            preg_match('/name="([^"]+)"/', $tag, $name);
+
+            if (! in_array($name[1] ?? '', $searches, true)) {
+                $this->assertStringContainsString('fb-choice', $tag);
+            }
+        }
+    }
+
+    public function test_handling_and_other_are_no_longer_accepted(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        foreach (['Handling', 'Other'] as $mode) {
+            $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['service_type' => $mode]))
+                ->assertSessionHasErrors('service_type');
+        }
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_an_older_handling_booking_loses_nothing_when_given_a_mode(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking(['service_type' => 'Handling', 'vessel_name' => 'OLD VESSEL', 'flight_no' => 'OLD-FLIGHT']);
+
+        $edit = $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))
+            ->assertOk()
+            ->assertSee('value="OLD VESSEL"', false)
+            ->assertSee('value="OLD-FLIGHT"', false);
+        $this->assertOnlyPaneEnabled($edit->getContent(), 'Sea');
+
+        $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))
+            ->assertOk()
+            ->assertSee('OLD VESSEL')
+            ->assertSee('OLD-FLIGHT');
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload(['vessel_name' => 'OLD VESSEL']))
+            ->assertSessionHasNoErrors();
+
+        $booking->refresh();
+        $this->assertSame('Sea', $booking->service_type);
+        $this->assertSame('OLD VESSEL', $booking->vessel_name);
+        $this->assertSame('OLD-FLIGHT', $booking->flight_no);
+    }
+
+    public function test_edit_page_opens_the_saved_tab_with_its_values(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking(['service_type' => 'Road', 'consignment_note_no' => 'LR-77']);
+
+        $response = $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))
+            ->assertOk()
+            ->assertSee('value="LR-77"', false);
+
+        $this->assertOnlyPaneEnabled($response->getContent(), 'Road');
+    }
+
+    /**
+     * @return array<string, array{string, array<string, string>}>
+     */
+    public static function modeFieldProvider(): array
+    {
+        return [
+            'sea'  => ['Sea', ['mbl_mawb_no' => 'MBL-1', 'hbl_hawb_no' => 'HBL-1', 'vessel_name' => 'EVER GIVEN', 'voyage_no' => 'V12', 'move_type' => 'CY-CY', 'bl_no' => 'BL-1']],
+            'air'  => ['Air', ['mbl_mawb_no' => 'MAWB-1', 'hbl_hawb_no' => 'HAWB-1', 'flight_no' => 'BG-147']],
+            'road' => ['Road', ['consignment_note_no' => 'LR-1']],
+        ];
+    }
+
+    #[DataProvider('modeFieldProvider')]
+    public function test_each_shipment_mode_saves_only_its_own_fields(string $mode, array $own): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $everything = [
+            'mbl_mawb_no' => 'X', 'hbl_hawb_no' => 'X', 'vessel_name' => 'X', 'voyage_no' => 'X', 'move_type' => 'CFS-CFS',
+            'bl_no'       => 'X', 'flight_no' => 'X', 'consignment_note_no' => 'X',
+        ];
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(array_merge($everything, $own, ['service_type' => $mode])))
+            ->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+
+        foreach (array_keys($everything) as $field) {
+            $this->assertSame($own[$field] ?? null, $booking->{$field}, $mode.' '.$field);
+        }
+    }
+
+    public function test_common_details_are_saved_for_the_job(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'cargo_service_type' => 'BBK',
+            'country_of_origin'  => 'China',
+        ]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertSame('BBK', $booking->cargo_service_type);
+        $this->assertSame('China', $booking->country_of_origin);
+    }
+
+    public function test_road_rows_keep_vehicle_size_and_drop_container_and_seal_no(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'service_type' => 'Road',
+            'items'        => [[
+                'item_type'      => 'container',
+                'container_size' => '20GP',
+                'vehicle_size'   => '20 ft trailer',
+                'container_no'   => 'MSCU1',
+                'seal_no'        => 'SL1',
+            ]],
+        ]))->assertSessionHasNoErrors();
+
+        $item = NasFreightsFreightBooking::firstOrFail()->items()->firstOrFail();
+        $this->assertSame('20 ft trailer', $item->vehicle_size);
+        $this->assertSame('20GP', $item->container_size);
+        $this->assertNull($item->container_no);
+        $this->assertNull($item->seal_no);
+    }
+
+    public function test_update_keeps_other_header_fields_until_the_mode_changes(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking(['vessel_name' => 'OLD VESSEL', 'flight_no' => 'KEEP-1']);
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload([
+            'vessel_name' => 'NEW VESSEL',
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame('NEW VESSEL', $booking->fresh()->vessel_name);
+        $this->assertSame('KEEP-1', $booking->fresh()->flight_no);
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload([
+            'service_type' => 'Air',
+            'flight_no'    => 'BG-1',
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertNull($booking->fresh()->vessel_name);
+        $this->assertSame('BG-1', $booking->fresh()->flight_no);
+    }
+
+    public function test_a_validation_error_keeps_the_typed_rows_and_costs(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->followingRedirects()
+            ->from(route('nas-freights.freight-import-bookings.create'))
+            ->post(route('nas-freights.freight-import-bookings.store'), [
+                'booking_date' => '2026-10-06',
+                'service_type' => 'Road',
+                'hs_codes'     => ['9999.99'],
+                'items'        => [['item_type' => 'package', 'vehicle_size' => 'Typed trailer']],
+                'other_costs'  => [['description' => 'Typed cost', 'amount_bdt' => '55']],
+            ])
+            ->assertOk()
+            ->assertSee('id="fbErrorSummary"', false)
+            ->assertSee('The customer field is required.')
+            ->assertSee('"vehicle_size":"Typed trailer"', false)
+            ->assertSee('"description":"Typed cost"', false)
+            ->assertSee('["9999.99"]', false);
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_a_booking_of_another_branch_is_not_found(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking(['branch_id' => 2]);
+
+        $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))->assertNotFound();
+        $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))->assertNotFound();
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload())->assertNotFound();
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $booking->id))->assertNotFound();
+
+        $this->assertSame(2, $booking->fresh()->branch_id);
+    }
+
+    public function test_salesperson_is_a_central_employee(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $employeeId = DB::table('employees')->insertGetId(['name' => 'Sales Person One', 'code' => 'E1', 'is_active' => true]);
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['salesperson_id' => $employeeId]))
+            ->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertSame($employeeId, $booking->salesperson_id);
+        $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))->assertSee('Sales Person One');
+        $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))->assertSee('Sales Person One');
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['salesperson_id' => 999]))
+            ->assertSessionHasErrors('salesperson_id');
+    }
+
+    public function test_store_rejects_unknown_mode_cargo_type_and_move_type(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'service_type'       => 'FCL',
+            'cargo_service_type' => 'XYZ',
+            'move_type'          => 'DOOR-DOOR',
+        ]))->assertSessionHasErrors(['service_type', 'cargo_service_type', 'move_type']);
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function usdJob(array $overrides = []): array
+    {
+        return $this->payload(array_merge([
+            'currency'          => 'USD',
+            'exchange_rate'     => 110,
+            'buy_amount'        => 1000,
+            'sell_amount'       => 1200,
+            'commission_amount' => 50,
+            'do_charge_bdt'     => 3000,
+            'other_costs'       => [['description' => 'Port handling', 'amount_bdt' => 2000]],
+        ], $overrides));
+    }
+
+    public function test_financial_summary_works_out_bdt_values_profit_and_loss(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->usdJob())->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertEquals(110000, $booking->buy_bdt_amount);
+        $this->assertEquals(132000, $booking->sell_bdt_amount);
+        $this->assertEquals(110, $booking->commission_exchange_rate);
+        $this->assertEquals(5500, $booking->commission_bdt_amount);
+        $this->assertEquals(['profit_bdt' => 11500, 'loss_bdt' => 0, 'profit' => 104.55, 'loss' => 0], $booking->profitAndLoss());
+
+        $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))
+            ->assertOk()
+            ->assertSee('Port handling')
+            ->assertSee('11,500.00')
+            ->assertSee('104.55');
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->usdJob(['sell_amount' => 1050]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertEquals(['profit_bdt' => 0, 'loss_bdt' => 5000, 'profit' => 0, 'loss' => 45.45], $booking->fresh()->profitAndLoss());
+    }
+
+    public function test_financial_summary_is_the_same_for_every_shipment_mode(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        foreach (NasFreightsFreightBooking::shipmentModes() as $mode) {
+            $this->post(route('nas-freights.freight-import-bookings.store'), $this->usdJob(['service_type' => $mode]))
+                ->assertSessionHasNoErrors();
+
+            $booking = NasFreightsFreightBooking::query()->latest('id')->firstOrFail();
+            $this->assertSame($mode, $booking->service_type);
+            $this->assertEquals(11500, $booking->profitAndLoss()['profit_bdt'], $mode);
+        }
+    }
+
+    public function test_commission_may_have_its_own_exchange_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->usdJob(['commission_exchange_rate' => 120]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertEquals(6000, NasFreightsFreightBooking::firstOrFail()->commission_bdt_amount);
+    }
+
+    public function test_a_bdt_job_needs_no_exchange_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'currency'          => 'BDT',
+            'buy_amount'        => 100,
+            'sell_amount'       => 150,
+            'commission_amount' => 10,
+        ]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertEquals(1, $booking->exchange_rate);
+        $this->assertEquals(100, $booking->buy_bdt_amount);
+        $this->assertEquals(10, $booking->commission_bdt_amount);
+        $this->assertEquals(['profit_bdt' => 40, 'loss_bdt' => 0, 'profit' => null, 'loss' => null], $booking->profitAndLoss());
+    }
+
+    public function test_a_foreign_amount_without_an_exchange_rate_is_rejected(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        foreach (['buy_amount', 'sell_amount', 'commission_amount'] as $field) {
+            $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['currency' => 'USD', $field => 10]))
+                ->assertSessionHasErrors('exchange_rate');
+        }
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_there_is_no_profit_or_loss_without_a_selling_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['buy_amount' => 100]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull(NasFreightsFreightBooking::firstOrFail()->profitAndLoss());
+    }
+
+    public function test_other_costs_are_rewritten_on_update_and_blank_rows_are_ignored(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['other_costs' => [
+            ['description' => 'First', 'amount_bdt' => 10],
+            ['description' => '', 'amount_bdt' => ''],
+            ['description' => 'Second', 'amount_bdt' => 0],
+        ]]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertSame(['First', 'Second'], $booking->otherCosts()->pluck('description')->all());
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload(['other_costs' => [
+            ['description' => 'Only', 'amount_bdt' => 5],
+        ]]))->assertSessionHasNoErrors();
+        $this->assertSame(['Only'], $booking->otherCosts()->pluck('description')->all());
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload())
+            ->assertSessionHasNoErrors();
+        $this->assertSame(0, $booking->otherCosts()->count());
+    }
+
+    public function test_a_half_filled_other_cost_is_rejected(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'other_costs' => [['description' => 'No amount', 'amount_bdt' => '']],
+        ]))->assertSessionHasErrors('other_costs.0.amount_bdt');
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'other_costs' => [['description' => '', 'amount_bdt' => 5]],
+        ]))->assertSessionHasErrors('other_costs.0.description');
+    }
+
+    public function test_expense_booking_search_falls_back_to_the_mbl_no(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->createBooking(['mbl_mawb_no' => 'MBL-ONLY']);
+        $this->createBooking(['mbl_mawb_no' => 'MBL-2', 'bl_no' => 'BL-2']);
+
+        $this->getJson(route('nas-freights.import-expenses.search-bookings'))
+            ->assertOk()
+            ->assertJsonPath('0.bl_no', 'MBL-ONLY')
+            ->assertJsonPath('1.bl_no', 'BL-2');
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function rfqModeProvider(): array
+    {
+        return ['air' => ['Air', 'Air'], 'truck' => ['Truck', 'Road']];
+    }
+
+    #[DataProvider('rfqModeProvider')]
+    public function test_rfq_conversion_maps_the_service_type_to_a_shipment_mode(string $rfqType, string $mode): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = NasFreightsRfq::create([
+            'rfq_no'       => 'RFQ000009',
+            'branch_id'    => 1,
+            'rfq_date'     => now()->toDateString(),
+            'type'         => 'import',
+            'service_type' => $rfqType,
+            'currency'     => 'USD',
+            'status'       => 'Win',
+        ]);
+        $rfq->items()->create(['item_type' => 'container', 'container_size' => '20GP', 'quantity' => 1, 'country_of_origin' => 'China']);
+
+        $this->post(route('nas-freights.rfqs.convert-freight-booking', $rfq->id))->assertRedirect();
+
+        $booking = NasFreightsFreightBooking::firstOrFail();
+        $this->assertSame($mode, $booking->service_type);
+        $this->assertNull($booking->cargo_service_type);
+        $this->assertNull($booking->exchange_rate);
+        $this->assertSame('China', $booking->country_of_origin);
+        $this->assertSame($mode === 'Air' ? 'package' : 'container', $booking->items()->firstOrFail()->item_type);
+    }
+
+    public function test_backfill_moves_older_bookings_onto_the_new_fields(): void
+    {
+        $fcl = $this->createBooking(['service_type' => 'FCL', 'currency' => 'BDT', 'buy_amount' => 100, 'sell_amount' => 150]);
+        $fcl->items()->create(['item_type' => 'container', 'country_of_origin' => 'China']);
+        $fcl->items()->create(['item_type' => 'container', 'country_of_origin' => 'India']);
+        $fcl->items()->create(['item_type' => 'container', 'country_of_origin' => 'China']);
+        $sea = $this->createBooking(['service_type' => 'SEA', 'currency' => 'USD', 'buy_amount' => 10]);
+        $truck = $this->createBooking(['service_type' => 'Truck']);
+
+        $migration = require database_path('migrations/2026_12_07_120312_backfill_nas_freights_import_booking_requirement_columns.php');
+        $migration->up();
+
+        $fcl->refresh();
+        $this->assertSame(['Sea', 'FCL', 'China, India'], [$fcl->service_type, $fcl->cargo_service_type, $fcl->country_of_origin]);
+        $this->assertEquals([1, 100, 150], [$fcl->exchange_rate, $fcl->buy_bdt_amount, $fcl->sell_bdt_amount]);
+
+        $sea->refresh();
+        $this->assertSame(['Sea', null, null], [$sea->service_type, $sea->cargo_service_type, $sea->exchange_rate]);
+        $this->assertNull($sea->buy_bdt_amount);
+        $this->assertSame('Road', $truck->fresh()->service_type);
+    }
+
     public function test_destroy_deletes_import_booking(): void
     {
         $this->withSession($this->sessionWithBranch());
@@ -1175,5 +1745,242 @@ class FreightImportBookingTest extends TestCase
             ->assertJsonPath('message', 'Freight Import Booking/Job '.$booking->freight_booking_no.' deleted.');
 
         $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_the_booking_form_offers_quick_add_for_customer_agent_and_carriers(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $html = $this->get(route('nas-freights.freight-import-bookings.create'))->assertOk()->getContent();
+
+        $start = strpos($html, 'id="fbForm"');
+        $bookingForm = substr($html, $start, strpos($html, '</form>', $start) - $start);
+
+        $this->assertSame(1, substr_count($bookingForm, 'data-bs-target="#quickCustomerModal"'));
+        $this->assertSame(1, substr_count($bookingForm, 'data-bs-target="#quickAgentModal"'));
+        // Shipping line, airline and transporter.
+        $this->assertSame(3, substr_count($bookingForm, 'data-bs-target="#quickCarrierModal"'));
+        // A modal inside the booking form would send its fields with the booking.
+        $this->assertStringNotContainsString('quick-add', $bookingForm);
+
+        foreach ([
+            'quickCustomerModal' => 'nas-freights.stakeholders.customers.store',
+            'quickAgentModal'    => 'nas-freights.settings.overseas-agents.store',
+            'quickCarrierModal'  => 'nas-freights.settings.shipping-carriers.store',
+        ] as $modal => $route) {
+            $this->assertStringContainsString('id="'.$modal.'"', $html);
+            $this->assertStringContainsString('action="'.route($route).'"', $html);
+        }
+    }
+
+    /**
+     * The fields each record's own add form sends.
+     *
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function quickAddFields(): array
+    {
+        return [
+            'customer' => [
+                'quickCustomerModal',
+                ['id_prefix', 'customer_group', 'name', 'mushak_customer_name', 'address', 'mushak_address', 'tin_bin_nid', 'mobile', 'email'],
+            ],
+            'overseas agent' => [
+                'quickAgentModal',
+                [
+                    'name', 'country', 'city', 'address', 'contact_person', 'designation',
+                    'email', 'phone', 'mobile', 'payment_terms', 'remarks', 'is_active',
+                ],
+            ],
+            'carrier' => [
+                'quickCarrierModal',
+                ['name', 'scac_code', 'is_active'],
+            ],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $fields
+     */
+    #[DataProvider('quickAddFields')]
+    public function test_a_quick_add_modal_has_every_field_of_the_add_form(string $modal, array $fields): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $document = new \DOMDocument;
+        @$document->loadHTML($this->get(route('nas-freights.freight-import-bookings.create'))->assertOk()->getContent());
+
+        $names = [];
+
+        foreach ((new \DOMXPath($document))->query('//div[@id="'.$modal.'"]//*[self::input or self::select or self::textarea][@name != "_token"]') as $field) {
+            $names[] = $field->getAttribute('name');
+        }
+
+        // The Active switch has a hidden twin under the same name.
+        $this->assertSame($fields, array_values(array_unique($names)));
+    }
+
+    /**
+     * @return array<string, array{string, string, array<string, string>, string, string}>
+     */
+    public static function quickAddRecords(): array
+    {
+        return [
+            'customer' => [
+                'nas-freights.stakeholders.customers.store',
+                'nas_freights_customers',
+                [
+                    'id_prefix'            => 'CUS-',
+                    'customer_group'       => 'CORPORATE_SALES',
+                    'name'                 => 'Quick Importer',
+                    'mushak_customer_name' => 'Quick Importer Limited',
+                    'address'              => '12 Agrabad, Chattogram',
+                    'mushak_address'       => '7 Port Road, Chattogram',
+                    'tin_bin_nid'          => '000123456-0101',
+                    'mobile'               => '01700000000',
+                    'email'                => 'accounts@example.com',
+                ],
+                'nas-freights.freight-import-bookings.search-customers',
+                'CUS-000001 — Quick Importer',
+            ],
+            'overseas agent' => [
+                'nas-freights.settings.overseas-agents.store',
+                'nas_freights_overseas_agents',
+                [
+                    'name'           => 'Quick Agent',
+                    'country'        => 'China',
+                    'city'           => 'Shanghai',
+                    'address'        => '8 Harbour Street',
+                    'contact_person' => 'Li',
+                    'designation'    => 'Sales Manager',
+                    'email'          => 'li@example.com',
+                    'phone'          => '+86 21 5000 0000',
+                    'mobile'         => '+86 130 0000 0000',
+                    'payment_terms'  => '30 days net',
+                    'remarks'        => 'Handles China shipments',
+                    'is_active'      => '1',
+                ],
+                'nas-freights.freight-import-bookings.search-overseas-agents',
+                'Quick Agent (China)',
+            ],
+            'carrier' => [
+                'nas-freights.settings.shipping-carriers.store',
+                'nas_freights_shipping_carriers',
+                ['name' => 'Quick Line', 'scac_code' => 'QKLN', 'is_active' => '1'],
+                'nas-freights.freight-import-bookings.search-shipping-carriers',
+                'Quick Line (QKLN)',
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $data
+     */
+    #[DataProvider('quickAddRecords')]
+    public function test_a_quick_added_record_comes_back_ready_to_pick(string $store, string $table, array $data, string $search, string $text): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $created = $this->postJson(route($store), $data)->assertOk()->assertJsonStructure(['message', 'id', 'text'])->json();
+
+        $this->assertDatabaseHas($table, ['id' => $created['id']] + $data);
+        $this->assertStringContainsString($text, $created['text']);
+        // The same words the dropdown's own search shows.
+        $this->getJson(route($search, ['q' => 'Quick']))
+            ->assertOk()
+            ->assertJsonPath('0.id', $created['id'])
+            ->assertJsonPath('0.text', $created['text']);
+    }
+
+    public function test_an_unticked_active_switch_saves_the_record_as_inactive(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        // What the modal sends when the box is unticked: only the hidden "0".
+        $this->post(route('nas-freights.settings.overseas-agents.store'), ['name' => 'Old Agent', 'country' => 'China', 'is_active' => '0'])
+            ->assertOk();
+        $this->post(route('nas-freights.settings.shipping-carriers.store'), ['name' => 'Old Line', 'is_active' => '0'])
+            ->assertOk();
+
+        $this->assertDatabaseHas('nas_freights_overseas_agents', ['name' => 'Old Agent', 'is_active' => 0]);
+        $this->assertDatabaseHas('nas_freights_shipping_carriers', ['name' => 'Old Line', 'is_active' => 0]);
+    }
+
+    public function test_quick_add_names_the_missing_fields(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->postJson(route('nas-freights.stakeholders.customers.store'), ['id_prefix' => 'CUS-'])
+            ->assertStatus(422)->assertJsonValidationErrors(['name']);
+        $this->postJson(route('nas-freights.settings.overseas-agents.store'), [])
+            ->assertStatus(422)->assertJsonValidationErrors(['name', 'country']);
+        $this->postJson(route('nas-freights.settings.shipping-carriers.store'), [])
+            ->assertStatus(422)->assertJsonValidationErrors(['name']);
+    }
+
+    public function test_quick_add_is_hidden_and_refused_without_the_create_permission(): void
+    {
+        $this->actingAsUserAllowedOnly(['freight.import-booking.create']);
+        $this->withSession($this->sessionWithBranch());
+
+        $this->get(route('nas-freights.freight-import-bookings.create'))
+            ->assertOk()
+            ->assertDontSee('quickCustomerModal')
+            ->assertDontSee('quickAgentModal')
+            ->assertDontSee('quickCarrierModal');
+
+        $this->postJson(route('nas-freights.stakeholders.customers.store'), ['id_prefix' => 'CUS-', 'name' => 'Refused'])->assertForbidden();
+        $this->postJson(route('nas-freights.settings.overseas-agents.store'), ['name' => 'Refused', 'country' => 'China'])->assertForbidden();
+        $this->postJson(route('nas-freights.settings.shipping-carriers.store'), ['name' => 'Refused'])->assertForbidden();
+
+        $this->assertDatabaseCount('nas_freights_overseas_agents', 0);
+        $this->assertDatabaseCount('nas_freights_shipping_carriers', 0);
+    }
+
+    public function test_each_quick_add_button_follows_its_own_permission(): void
+    {
+        $this->actingAsUserAllowedOnly(['freight.import-booking.create', 'freight.shipping-carrier.create']);
+        $this->withSession($this->sessionWithBranch());
+
+        $this->get(route('nas-freights.freight-import-bookings.create'))
+            ->assertOk()
+            ->assertSee('quickCarrierModal')
+            ->assertDontSee('quickCustomerModal')
+            ->assertDontSee('quickAgentModal');
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function actingAsUserAllowedOnly(array $permissions): void
+    {
+        Schema::create('permissions', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+        Schema::create('roles', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+        Schema::create('role_has_permissions', function (Blueprint $table) {
+            $table->unsignedBigInteger('permission_id');
+            $table->unsignedBigInteger('role_id');
+        });
+
+        $roleId = DB::table('roles')->insertGetId(['name' => 'Booking desk']);
+
+        foreach ($permissions as $permission) {
+            DB::table('role_has_permissions')->insert([
+                'role_id'       => $roleId,
+                'permission_id' => DB::table('permissions')->insertGetId(['name' => $permission]),
+            ]);
+        }
+
+        $user = User::create(['name' => 'Desk User', 'username' => 'desk', 'password' => bcrypt('secret'), 'is_active' => true]);
+        $user->forceFill(['role_id' => $roleId])->save();
+
+        $this->actingAs($user);
     }
 }

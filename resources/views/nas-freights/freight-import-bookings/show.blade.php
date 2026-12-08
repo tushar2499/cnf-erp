@@ -4,11 +4,12 @@
 
 @push('styles')
 <style>
-.info-label  { font-size:.68rem; font-weight:700; color:#6b7a99; text-transform:uppercase; letter-spacing:.04em; margin-bottom:.1rem; }
-.info-value  { font-size:.82rem; color:#1e293b; }
+.info-label  { font-size:.68rem; font-weight:700; color:#5b6882; text-transform:uppercase; letter-spacing:.04em; margin-bottom:.1rem; }
+.info-value  { font-size:.82rem; color:#1e293b; overflow-wrap:anywhere; }
 .section-card { border:1px solid #dee2e6; border-radius:.35rem; margin-bottom:.9rem; }
 .form-header  { background:linear-gradient(135deg,#0a4f3c,#14b8a6); color:#fff; padding:.45rem .9rem; border-radius:.35rem .35rem 0 0; font-weight:600; font-size:.78rem; }
 .section-body { padding:.65rem .85rem; }
+.cargo-head { padding:.35rem .85rem; border-top:1px solid #dee2e6; font-size:.75rem; font-weight:700; color:#0a4f3c; background:#f4faf8; }
 .cargo-table th { background:#f1f3f5; font-size:.68rem; font-weight:700; padding:.25rem .5rem; white-space:nowrap; }
 .cargo-table td { font-size:.75rem; padding:.3rem .5rem; vertical-align:middle; }
 .status-pill  { font-size:.85rem; padding:.35rem .85rem; border-radius:2rem; font-weight:700; display:inline-block; }
@@ -19,10 +20,9 @@
 .status-Cancelled  { background:#fee2e2; color:#991b1b; }
 
 .info-sub { font-size:.7rem; color:#6b7280; margin-top:.05rem; }
-.fb-label { display:block; font-size:.7rem; font-weight:600; color:#495057; margin-bottom:.1rem; }
 
 /* ── Financial Summary card ── */
-.fin-summary-card { width:100%; max-width:460px; border:1px solid #dee2e6; border-radius:.35rem; }
+.fin-summary-card { width:100%; max-width:480px; border:1px solid #dee2e6; border-radius:.35rem; }
 .fin-summary-body { padding:.45rem .65rem .55rem; }
 
 .fin-meta-bar {
@@ -44,21 +44,60 @@
     font-size:.65rem; font-weight:700; color:#6c757d;
     padding:0 .35rem .22rem; border-bottom:1px solid #dee2e6; white-space:nowrap;
 }
-.fin-table tbody td { padding:.28rem .35rem; vertical-align:middle; }
-.fin-table tbody tr:not(:last-child) td { border-bottom:1px solid #f0f0f0; }
+.fin-table tbody td, .fin-table tbody th { padding:.28rem .35rem; vertical-align:middle; }
+.fin-table tbody tr:not(:last-child) td, .fin-table tbody tr:not(:last-child) th { border-bottom:1px solid #f0f0f0; }
+.fin-table tbody th { font-size:.7rem; font-weight:600; color:#495057; overflow-wrap:anywhere; }
 .fin-cur-badge {
     font-size:.6rem; font-weight:700; color:#0a4f3c;
     background:#e8f5f1; border-radius:.2rem; padding:.05rem .25rem; margin-left:.2rem;
 }
 .fin-amount-val { font-size:.78rem; font-weight:600; color:#1e293b; }
-.fin-arrow { font-size:.65rem; color:#adb5bd; }
 .fin-bdt-val { font-size:.78rem; font-weight:700; color:#0a4f3c; }
+.fin-table tbody .fin-row-profit th, .fin-table tbody .fin-row-profit td { color:#166534; }
+.fin-table tbody .fin-row-loss th, .fin-table tbody .fin-row-loss td { color:#991b1b; }
 </style>
 @endpush
 
 @section('content')
+@php
+    $money = fn ($value) => $value !== null ? number_format((float) $value, 2) : '—';
+    $date = fn ($value) => $value?->format('d M Y') ?? '—';
+    $rateText = fn ($value) => $value !== null ? rtrim(rtrim(number_format((float) $value, 6), '0'), '.') : '—';
+    $cargoColumns = $freightBooking->cargoColumnsToShow();
+    $profitAndLoss = $freightBooking->profitAndLoss();
+    $currency = $freightBooking->currency ?? 'BDT';
+    $isLocal = $currency === 'BDT';
+    $modeIcon = ['Sea' => 'fa-ship', 'Air' => 'fa-plane', 'Road' => 'fa-truck'][$freightBooking->service_type] ?? 'fa-boxes';
 
-<div class="d-flex align-items-center justify-content-between mb-3">
+    $commonFields = [
+        'Booking/Job Date'    => $date($freightBooking->booking_date),
+        'Cargo Service Type'  => $freightBooking->cargo_service_type,
+        'Salesperson'         => $freightBooking->salesperson?->name,
+        'Incoterms'           => $freightBooking->incoterms,
+        'Port of Loading (POL)'   => $freightBooking->pol,
+        'Port of Discharge (POD)' => $freightBooking->pod,
+        \App\Models\NasFreights\NasFreightsFreightBooking::etdLabel($freightBooking->service_type) => $date($freightBooking->etd),
+        'Arrival Date / ETA'  => $date($freightBooking->eta),
+        'RFQ/Tender No'       => $freightBooking->rfq_tender_no,
+        'LC No'               => $freightBooking->lc_no,
+        'TT No'               => $freightBooking->tt_no,
+        'CAD No'              => $freightBooking->cad_no,
+        'Customer Invoice No'   => $freightBooking->customer_invoice_no,
+        'Customer Invoice Date' => $date($freightBooking->customer_invoice_date),
+        'Agent Invoice No'    => $freightBooking->agent_invoice_no,
+        'Country of Origin'   => $freightBooking->country_of_origin,
+    ];
+
+    // Entered on older bookings only; shown when they hold a value.
+    $commonFields += array_filter([
+        'Place of Receipt'  => $freightBooking->place_of_receipt,
+        'Place of Delivery' => $freightBooking->place_of_delivery,
+        'IGM No'            => $freightBooking->igm_no,
+        'Delivery Order No' => $freightBooking->delivery_order_no,
+    ]);
+@endphp
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
     <div></div>
     <div class="fw-bold" style="font-size:.95rem; color:#0a4f3c;">
         Freight Import Booking/Job &nbsp;<span class="badge bg-light text-dark border fs-6">{{ $freightBooking->freight_booking_no }}</span>
@@ -84,29 +123,9 @@
     <div class="col-lg-8">
 
         <div class="section-card">
-            <div class="form-header"><i class="fa fa-ship me-1"></i> Booking/Job Information</div>
+            <div class="form-header"><i class="fa fa-clipboard-list me-1" aria-hidden="true"></i> Common Details</div>
             <div class="section-body">
                 <div class="row g-2">
-
-                    {{-- Row 1: core identifiers --}}
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Booking/Job No</div>
-                        <div class="info-value fw-bold">{{ $freightBooking->freight_booking_no }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Booking/Job Date</div>
-                        <div class="info-value">{{ $freightBooking->booking_date?->format('d M Y') ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Service Type</div>
-                        <div class="info-value">{{ $freightBooking->service_type ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Salesperson</div>
-                        <div class="info-value">{{ $freightBooking->salesperson?->name ?? '—' }}</div>
-                    </div>
-
-                    {{-- Row 2: parties --}}
                     <div class="col-12 col-sm-6">
                         <div class="info-label">Customer (Importer)</div>
                         <div class="info-value fw-semibold">{{ $freightBooking->customer?->name ?? '—' }}</div>
@@ -124,188 +143,110 @@
                         @endif
                     </div>
 
-                    {{-- Row 3: shipping + commercial --}}
-                    <div class="col-12 col-sm-6">
-                        <div class="info-label">Shipping Carrier / Airline</div>
-                        @if($freightBooking->shippingCarrier)
-                        <div class="info-value fw-semibold">{{ $freightBooking->shippingCarrier->name }}</div>
-                        <div class="info-sub">{{ $freightBooking->shippingCarrier->carrier_code }}@if($freightBooking->shippingCarrier->scac_code) &nbsp;·&nbsp; SCAC: {{ $freightBooking->shippingCarrier->scac_code }}@endif</div>
-                        @else
-                        <div class="info-value">—</div>
-                        @endif
+                    @foreach($commonFields as $label => $value)
+                    <div class="col-6 col-md-3">
+                        <div class="info-label">{{ $label }}</div>
+                        <div class="info-value">{{ filled($value) ? $value : '—' }}</div>
                     </div>
+                    @endforeach
+
                     @if($freightBooking->rfq_no)
-                    <div class="col-6 col-sm-3">
+                    <div class="col-6 col-md-3">
                         <div class="info-label">From RFQ</div>
                         <div class="info-value"><a href="{{ route('nas-freights.rfqs.show', $freightBooking->rfq_id) }}">{{ $freightBooking->rfq_no }}</a></div>
                     </div>
                     @endif
-                    <div class="col-6 col-sm-3">
-                        <div class="info-label">Incoterms</div>
-                        <div class="info-value">{{ $freightBooking->incoterms ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-sm-3">
-                        <div class="info-label">Currency</div>
-                        <div class="info-value">{{ $freightBooking->currency ?? '—' }}</div>
-                    </div>
-
-                    {{-- Row 4: invoice refs --}}
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Customer Invoice No</div>
-                        <div class="info-value">{{ $freightBooking->customer_invoice_no ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Customer Invoice Date</div>
-                        <div class="info-value">{{ $freightBooking->customer_invoice_date?->format('d M Y') ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Agent Invoice No</div>
-                        <div class="info-value">{{ $freightBooking->agent_invoice_no ?? '—' }}</div>
-                    </div>
-
-                    {{-- Row 5: routing --}}
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Port of Loading (POL)</div>
-                        <div class="info-value">{{ $freightBooking->pol ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Port of Discharge (POD)</div>
-                        <div class="info-value">{{ $freightBooking->pod ?? '—' }}</div>
-                    </div>
-                    @if($freightBooking->place_of_receipt || $freightBooking->place_of_delivery)
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Place of Receipt</div>
-                        <div class="info-value">{{ $freightBooking->place_of_receipt ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Place of Delivery</div>
-                        <div class="info-value">{{ $freightBooking->place_of_delivery ?? '—' }}</div>
-                    </div>
-                    @endif
                 </div>
             </div>
         </div>
 
-        @if($freightBooking->vessel_name || $freightBooking->bl_no || $freightBooking->igm_no || $freightBooking->delivery_order_no || $freightBooking->etd || $freightBooking->eta)
         <div class="section-card">
-            <div class="form-header"><i class="fa fa-anchor me-1"></i> Shipment Details</div>
+            <div class="form-header"><i class="fa {{ $modeIcon }} me-1" aria-hidden="true"></i> {{ $freightBooking->service_type }} Details</div>
             <div class="section-body">
-                <div class="row g-3">
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Vessel</div>
-                        <div class="info-value">{{ $freightBooking->vessel_name ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Voyage No</div>
-                        <div class="info-value">{{ $freightBooking->voyage_no ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">B/L No</div>
-                        <div class="info-value fw-semibold">{{ $freightBooking->bl_no ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">IGM No</div>
-                        <div class="info-value fw-semibold">{{ $freightBooking->igm_no ?? '—' }}</div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="info-label">Delivery Order No</div>
-                        <div class="info-value">{{ $freightBooking->delivery_order_no ?? '—' }}</div>
-                    </div>
-                    <div class="col-3 col-md-1_5">
-                        <div class="info-label">ETD</div>
-                        <div class="info-value">{{ $freightBooking->etd?->format('d M Y') ?? '—' }}</div>
-                    </div>
-                    <div class="col-3 col-md-1_5">
-                        <div class="info-label">ETA</div>
-                        <div class="info-value">{{ $freightBooking->eta?->format('d M Y') ?? '—' }}</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        @endif
-
-        @php
-            $documentRefs = [
-                'Flight No'        => $freightBooking->flight_no,
-                'Flight Date'      => $freightBooking->flight_date?->format('d M Y'),
-                'MB/L / MAWB No'   => $freightBooking->mbl_mawb_no,
-                'MB/L / MAWB Date' => $freightBooking->mbl_mawb_date?->format('d M Y'),
-                'HBL/HAWB No'      => $freightBooking->hbl_hawb_no,
-                'HBL/HAWB Date'    => $freightBooking->hbl_hawb_date?->format('d M Y'),
-                'LC No'            => $freightBooking->lc_no,
-                'CAD No'           => $freightBooking->cad_no,
-                'TT No'            => $freightBooking->tt_no,
-                'RFQ/Tender No'    => $freightBooking->rfq_tender_no,
-            ];
-        @endphp
-        @if(collect($documentRefs)->filter()->isNotEmpty())
-        <div class="section-card">
-            <div class="form-header"><i class="fa fa-file-alt me-1"></i> Flight &amp; Document References</div>
-            <div class="section-body">
-                <div class="row g-3">
-                    @foreach($documentRefs as $label => $value)
+                <div class="row g-2">
+                    @foreach($freightBooking->modeFieldsToShow() as $field => $label)
                     <div class="col-6 col-md-3">
                         <div class="info-label">{{ $label }}</div>
-                        <div class="info-value">{{ $value ?? '—' }}</div>
+                        @if($field === 'shipping_carrier_id')
+                            @if($freightBooking->shippingCarrier)
+                            <div class="info-value fw-semibold">{{ $freightBooking->shippingCarrier->name }}</div>
+                            <div class="info-sub">{{ $freightBooking->shippingCarrier->carrier_code }}@if($freightBooking->shippingCarrier->scac_code) &nbsp;·&nbsp; SCAC: {{ $freightBooking->shippingCarrier->scac_code }}@endif</div>
+                            @else
+                            <div class="info-value">—</div>
+                            @endif
+                        @elseif(str_ends_with($field, '_date'))
+                            <div class="info-value">{{ $date($freightBooking->{$field}) }}</div>
+                        @else
+                            <div class="info-value">{{ filled($freightBooking->{$field}) ? $freightBooking->{$field} : '—' }}</div>
+                        @endif
                     </div>
                     @endforeach
                 </div>
             </div>
-        </div>
-        @endif
 
-        <div class="section-card">
-            <div class="form-header"><i class="fa fa-boxes me-1"></i> Cargo / Shipment Details</div>
-            <div class="section-body p-0">
-                @if($freightBooking->items->isEmpty())
-                <div class="text-center text-muted py-3" style="font-size:.8rem;"><i class="fa fa-inbox me-1"></i> No cargo items.</div>
-                @else
-                <div style="overflow-x:auto;">
-                    <table class="table table-bordered table-hover mb-0 cargo-table">
-                        <thead>
-                            <tr>
-                                <th>#</th><th>Type</th><th>Qty</th><th>Size / Package</th><th>Pkg Qty</th><th>Pkg Unit</th><th>Container No</th><th>Seal No</th>@if($freightBooking->isAir())<th>Gross Weight</th><th>Chargeable Weight</th>@else<th>Net Weight</th><th>Gross Weight</th>@endif<th>CBM</th><th>Origin</th><th>DG</th><th>Special</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach($freightBooking->items as $i => $item)
-                            @php $isContainer = $item->item_type === 'container'; @endphp
-                            <tr>
-                                <td class="text-center fw-bold">{{ $i + 1 }}</td>
-                                <td>
-                                    @if($item->item_type === 'container')
-                                        <span class="badge bg-primary bg-opacity-75">Container</span>
-                                    @else
-                                        <span class="badge bg-secondary">Package</span>
-                                    @endif
-                                </td>
-                                <td class="text-center">{{ $item->quantity }}</td>
-                                <td>{{ ($isContainer ? $item->container_size : $item->package_type) ?? '—' }}</td>
-                                <td class="text-end text-nowrap">{{ $isContainer && $item->package_qty ? number_format($item->package_qty) : '—' }}</td>
-                                <td>{{ ($isContainer ? $item->package_type : null) ?? '—' }}</td>
-                                <td>{{ $item->container_no ?? '—' }}</td>
-                                <td>{{ $item->seal_no ?? '—' }}</td>
-                                @if($freightBooking->isAir())
-                                <td class="text-end text-nowrap">{{ $item->gross_weight ? number_format($item->gross_weight, 2).' '.$item->weight_unit : '—' }}</td>
-                                <td class="text-end text-nowrap">{{ $item->chargeable_weight ? number_format($item->chargeable_weight, 2).' '.$item->weight_unit : '—' }}</td>
-                                @else
-                                <td class="text-end text-nowrap">{{ $item->net_weight ? number_format($item->net_weight, 2).' '.$item->weight_unit : '—' }}</td>
-                                <td class="text-end text-nowrap">{{ $item->gross_weight ? number_format($item->gross_weight, 2).' '.$item->weight_unit : '—' }}</td>
-                                @endif
-                                <td class="text-end">{{ $item->volume_cbm ? number_format($item->volume_cbm, 3) : '—' }}</td>
-                                <td>{{ $item->country_of_origin ?? '—' }}</td>
-                                <td class="text-center">
-                                    @if($item->is_dangerous_goods) <span class="badge bg-danger">DG</span>
-                                    @else <span class="text-muted">—</span> @endif
-                                </td>
-                                <td>{{ $item->special_handling ?? '—' }}</td>
-                            </tr>
+            <div class="cargo-head"><i class="fa fa-boxes me-1" aria-hidden="true"></i> Cargo / Shipment Details</div>
+            @if($freightBooking->items->isEmpty())
+            <div class="text-center text-muted py-3" style="font-size:.8rem;"><i class="fa fa-inbox me-1"></i> No cargo items.</div>
+            @else
+            <div style="overflow-x:auto;">
+                <table class="table table-bordered table-hover mb-0 cargo-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            @foreach($cargoColumns as $column => $heading)
+                            <th>{{ $heading }}</th>
                             @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                @endif
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($freightBooking->items as $i => $item)
+                        @php $isContainer = $item->item_type === 'container'; @endphp
+                        <tr>
+                            <td class="text-center fw-bold">{{ $i + 1 }}</td>
+                            @foreach($cargoColumns as $column => $heading)
+                                @switch($column)
+                                    @case('item_type')
+                                        <td><span class="badge {{ $isContainer ? 'bg-primary' : 'bg-secondary' }}">{{ $isContainer ? 'Container' : 'Package' }}</span></td>
+                                        @break
+                                    @case('size')
+                                        <td>{{ ($isContainer ? $item->container_size : $item->package_type) ?? '—' }}</td>
+                                        @break
+                                    @case('package_type')
+                                        <td>{{ $item->package_type ?? '—' }}</td>
+                                        @break
+                                    @case('package_unit')
+                                        <td>{{ ($isContainer ? $item->package_type : null) ?? '—' }}</td>
+                                        @break
+                                    @case('package_qty')
+                                        <td class="text-end">{{ $item->package_qty ? number_format($item->package_qty) : '—' }}</td>
+                                        @break
+                                    @case('quantity')
+                                        <td class="text-center">{{ $item->quantity }}</td>
+                                        @break
+                                    @case('net_weight')
+                                    @case('gross_weight')
+                                    @case('chargeable_weight')
+                                        <td class="text-end text-nowrap">{{ $item->{$column} ? number_format($item->{$column}, 2).' '.$item->weight_unit : '—' }}</td>
+                                        @break
+                                    @case('volume_cbm')
+                                        <td class="text-end">{{ $item->volume_cbm ? number_format($item->volume_cbm, 3) : '—' }}</td>
+                                        @break
+                                    @case('cargo_type')
+                                        <td class="text-center text-nowrap">
+                                            @if($item->is_dangerous_goods) <span class="badge bg-danger">DG</span>
+                                            @else Non-DG @endif
+                                        </td>
+                                        @break
+                                    @default
+                                        <td>{{ $item->{$column} ?? '—' }}</td>
+                                @endswitch
+                            @endforeach
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
             </div>
+            @endif
         </div>
 
     </div>
@@ -366,70 +307,76 @@
     </div>
 </div>
 
-@if($freightBooking->exchange_rate || $freightBooking->buy_amount || $freightBooking->sell_amount)
 <div class="d-flex justify-content-end mt-1 mb-3">
     <div class="fin-summary-card">
-        <div class="form-header py-1"><i class="fa fa-exchange-alt me-1"></i> Currency &amp; Financial Summary</div>
+        <div class="form-header py-1"><i class="fa fa-exchange-alt me-1"></i> Financial Summary</div>
         <div class="fin-summary-body">
 
-            {{-- Inline currency + rate meta bar --}}
             <div class="fin-meta-bar">
-                <span class="fin-cur-chip">{{ $freightBooking->currency ?? 'BDT' }}</span>
+                <span class="fin-cur-chip">{{ $currency }}</span>
                 <span class="fin-meta-divider">·</span>
-                @php
-                    $rate = $freightBooking->exchange_rate
-                        ? rtrim(rtrim(number_format((float)$freightBooking->exchange_rate, 6), '0'), '.')
-                        : null;
-                @endphp
                 <span class="fin-meta-txt">
                     Exchange Rate:&nbsp;
-                    <strong>1 {{ $freightBooking->currency ?? 'BDT' }} = {{ $rate ?? '—' }} BDT</strong>
+                    <strong>1 {{ $currency }} = {{ $isLocal ? '1' : $rateText($freightBooking->exchange_rate) }} BDT</strong>
                 </span>
             </div>
 
-            {{-- Amount table --}}
-            <table class="fin-table w-100">
-                <colgroup>
-                    <col style="width:130px">
-                    <col style="width:120px">
-                    <col style="width:36px">
-                    <col style="width:120px">
-                </colgroup>
+            <table class="fin-table">
                 <thead>
                     <tr>
-                        <th>Description</th>
-                        <th class="text-end">Amount <span class="fin-cur-badge">{{ $freightBooking->currency ?? 'BDT' }}</span></th>
-                        <th></th>
-                        <th class="text-end">BDT Equivalent</th>
+                        <th scope="col">Description</th>
+                        <th scope="col" class="text-end">Amount <span class="fin-cur-badge">{{ $currency }}</span></th>
+                        <th scope="col" class="text-end">BDT</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
-                        <td class="fb-label align-middle">Buy Amount</td>
-                        <td class="text-end fin-amount-val">
-                            {{ $freightBooking->buy_amount ? number_format($freightBooking->buy_amount, 2) : '—' }}
-                        </td>
-                        <td class="text-center fin-arrow">→</td>
-                        <td class="text-end fin-bdt-val">
-                            {{ $freightBooking->buy_bdt_amount ? number_format($freightBooking->buy_bdt_amount, 2) : '—' }}
-                        </td>
+                        <th scope="row">Buying Rate</th>
+                        <td class="text-end fin-amount-val">{{ $money($freightBooking->buy_amount) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($freightBooking->buy_bdt_amount) }}</td>
                     </tr>
                     <tr>
-                        <td class="fb-label align-middle">Sell Amount</td>
-                        <td class="text-end fin-amount-val">
-                            {{ $freightBooking->sell_amount ? number_format($freightBooking->sell_amount, 2) : '—' }}
-                        </td>
-                        <td class="text-center fin-arrow">→</td>
-                        <td class="text-end fin-bdt-val">
-                            {{ $freightBooking->sell_bdt_amount ? number_format($freightBooking->sell_bdt_amount, 2) : '—' }}
-                        </td>
+                        <th scope="row">Selling Rate</th>
+                        <td class="text-end fin-amount-val">{{ $money($freightBooking->sell_amount) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($freightBooking->sell_bdt_amount) }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">
+                            Commission
+                            @if(! $isLocal && $freightBooking->commission_amount !== null)
+                            <div class="info-sub">Rate {{ $rateText($freightBooking->commission_exchange_rate) }}</div>
+                            @endif
+                        </th>
+                        <td class="text-end fin-amount-val">{{ $money($freightBooking->commission_amount) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($freightBooking->commission_bdt_amount) }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">D/O Charges</th>
+                        <td></td>
+                        <td class="text-end fin-bdt-val">{{ $money($freightBooking->do_charge_bdt) }}</td>
+                    </tr>
+                    @foreach($freightBooking->otherCosts as $cost)
+                    <tr>
+                        <th scope="row">{{ $cost->description }}</th>
+                        <td></td>
+                        <td class="text-end fin-bdt-val">{{ $money($cost->amount_bdt) }}</td>
+                    </tr>
+                    @endforeach
+                    <tr class="fin-row-profit">
+                        <th scope="row">Profit</th>
+                        <td class="text-end fin-amount-val">{{ $money($profitAndLoss['profit'] ?? null) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($profitAndLoss['profit_bdt'] ?? null) }}</td>
+                    </tr>
+                    <tr class="fin-row-loss">
+                        <th scope="row">Loss</th>
+                        <td class="text-end fin-amount-val">{{ $money($profitAndLoss['loss'] ?? null) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($profitAndLoss['loss_bdt'] ?? null) }}</td>
                     </tr>
                 </tbody>
             </table>
         </div>
     </div>
 </div>
-@endif
 
 @include('shared.audit._info', ['record' => $freightBooking])
 @endsection
