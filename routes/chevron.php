@@ -109,6 +109,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
 Route::prefix('stakeholders')->name('stakeholders.')->group(function () {
     Route::prefix('customers')->name('customers.')->group(function () {
         Route::get('/next-id', [CustomerController::class, 'nextId'])->name('next-id');
+        Route::get('/suggest-code', [CustomerController::class, 'suggestCode'])->name('suggest-code');
         Route::get('/bill-rules/search', [CustomerController::class, 'billRuleSources'])->name('bill-rules.search');
         Route::get('/', [CustomerController::class, 'index'])->name('index');
         Route::post('/', [CustomerController::class, 'store'])->name('store');

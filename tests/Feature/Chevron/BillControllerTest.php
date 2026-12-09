@@ -32,6 +32,7 @@ class BillControllerTest extends TestCase
         // Read by the job search and the bill form: only the main branch sees other branches' jobs.
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->boolean('is_main')->default(false);
         });
 

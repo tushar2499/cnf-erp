@@ -289,13 +289,26 @@ class BillEntryFormTest extends TestCase
         }
     }
 
+    public function test_the_bill_form_shows_the_invoice_and_assessable_values_of_the_job(): void
+    {
+        $html = $this->renderCreate();
+
+        foreach (['invoiceValue' => 'Invoice Value', 'assessableValue' => 'Assessable Value'] as $key => $label) {
+            $this->assertStringContainsString('<dt>'.$label.'</dt>', $html);
+            $this->assertStringContainsString('data-info="'.$key.'"', $html);
+        }
+
+        // The job's own assessable value is already BDT; the double-converted column is never read.
+        $this->assertStringContainsString("assessableValue: assessable ? 'BDT ' + money(assessable) : ''", $html);
+        $this->assertStringNotContainsString('assessable_value_bdt', $html);
+    }
+
     public function test_the_bill_form_hides_shipment_details_but_still_submits_them(): void
     {
         $html = $this->renderCreate();
         $hiddenLabels = [
             'Mate Code', 'P.O. No', 'Quantity', 'Gross Weight', 'L.C. No / LCA', 'B/E No / Date', 'Invoice No / HBL',
-            'Invoice Date', 'Invoice Value', 'Currency Rate', 'Invoice Value (BDT)', 'Assessable Value', 'B/L No / MBL',
-            'B/L Date', 'Delivery Date',
+            'Invoice Date', 'Currency Rate', 'Invoice Value (BDT)', 'B/L No / MBL', 'B/L Date', 'Delivery Date',
         ];
 
         foreach ($hiddenLabels as $label) {
@@ -808,6 +821,7 @@ class BillEntryFormTest extends TestCase
 
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('name')->nullable();
             $table->timestamps();
         });
@@ -842,6 +856,7 @@ class BillEntryFormTest extends TestCase
 
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
+            $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address',
@@ -880,6 +895,7 @@ class BillEntryFormTest extends TestCase
 
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('name');
             $table->boolean('is_main')->default(false);
         });

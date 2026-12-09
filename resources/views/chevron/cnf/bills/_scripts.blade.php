@@ -97,11 +97,21 @@
 
             if (!hasJob) return;
 
+            var invoice = parseFloat(fieldValue('invoiceValue')) || 0;
+            var invoiceBdt = parseFloat(fieldValue('invoiceValueBdt')) || 0;
+            var assessable = parseFloat(fieldValue('assessableValue')) || 0;
+
             var info = {
                 jobNumber: fieldValue('jobNo'),
                 party: fieldValue('partyName'),
                 address: fieldValue('partyAddress'),
-                goods: fieldValue('goodsDesc')
+                goods: fieldValue('goodsDesc'),
+                // The job's currency, then the same value in BDT
+                invoiceValue: joined([
+                    invoice ? joined([money(invoice), fieldValue('currencyType')], ' ') : '',
+                    invoiceBdt ? '(BDT ' + money(invoiceBdt) + ')' : '' // "BDT" stays on the line of its number
+                ], ' '),
+                assessableValue: assessable ? 'BDT ' + money(assessable) : ''
             };
 
             // Every job field stays visible; an empty value shows an em dash.

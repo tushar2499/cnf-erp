@@ -3,6 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Concerns\HasAuditUsers;
+use App\Services\Chevron\CustomerCode;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,7 +14,7 @@ class ChevronCustomer extends Model
     use HasAuditUsers;
 
     protected $fillable = [
-        'id_prefix', 'customer_id', 'name', 'branch_id', 'owner_name',
+        'id_prefix', 'customer_id', 'code', 'name', 'branch_id', 'owner_name',
         'address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
         'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid',
         'contact_person_details', 'country', 'division', 'district',
@@ -22,6 +23,19 @@ class ChevronCustomer extends Model
         'discount', 'commission', 'credit_limit', 'limit_days',
         'security_deposit', 'maturity_days', 'prefix',
     ];
+
+    /**
+     * Every customer has a code (context/plans/034). The customer form asks for it; the imports that make
+     * customers get it here.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $customer): void {
+            if (blank($customer->code)) {
+                $customer->code = CustomerCode::unique((string) $customer->name);
+            }
+        });
+    }
 
     public function branch()
     {

@@ -231,6 +231,7 @@ class CustomerBillingRulesSyncTest extends TestCase
     {
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('name');
             $table->string('customer_id')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();

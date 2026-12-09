@@ -26,6 +26,7 @@ use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\CustomerBillingRules;
+use App\Services\Chevron\CustomerCode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -105,20 +106,23 @@ class BillController extends Controller
 
     public function store(StoreBillRequest $request)
     {
+        // The serial is shared by every branch. Two saves at once can deadlock on it, and the loser runs again.
         DB::transaction(function () use ($request) {
             $data = $this->reserveAdvance($this->prepareData($request), $request);
+            $serial = ChevronBill::nextBillSerial();
 
             $bill = ChevronBill::create(array_merge($data, [
-                'bill_no'    => ChevronBill::generateBillNo(),
-                'created_by' => auth()->id(),
-                'updated_by' => auth()->id(),
+                'bill_serial' => $serial,
+                'bill_no'     => ChevronBill::formatBillNo($serial, $this->billCustomerCode($data), (int) $data['branch_id'], now()->year),
+                'created_by'  => auth()->id(),
+                'updated_by'  => auth()->id(),
             ]));
             $this->saveItems($bill, $request->rows);
 
             $this->refreshAdvanceBalances([$bill->customer_id]);
 
             $this->logActivity($bill, BillActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($bill)]);
-        });
+        }, 3);
 
         return redirect()->route('chevron.cnf.bills.index')
             ->with('success', 'Bill created successfully.');
@@ -168,6 +172,14 @@ class BillController extends Controller
 
             $before = $this->activitySnapshot($bill);
 
+            // The number carries the customer's code, so it follows a new customer, or a new party name when there is none.
+            $customerChanged = (int) $bill->customer_id !== (int) $data['customer_id'];
+            $partyNameChanged = ! $data['customer_id'] && (string) $bill->party_name !== (string) $data['party_name'];
+
+            if ($customerChanged || $partyNameChanged) {
+                $data['bill_no'] = $bill->billNoWithCustomerCode($this->billCustomerCode($data));
+            }
+
             $bill->update($data + ['updated_by' => auth()->id()]);
             // Rows or lists may be all that changed: the shown "last updated" date must still move.
             $bill->touch();
@@ -186,7 +198,7 @@ class BillController extends Controller
         }
 
         return redirect()->route('chevron.cnf.bills.index')
-            ->with('success', 'Bill '.$bill->bill_no.' updated successfully.');
+            ->with('success', 'Bill '.$bill->refresh()->bill_no.' updated successfully.');
     }
 
     public function destroy(DestroyBillRequest $request, ChevronBill $bill)
@@ -566,6 +578,20 @@ class BillController extends Controller
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * The customer part of the bill number: the linked customer's code, else the initials of the party name.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function billCustomerCode(array $data): string
+    {
+        $customer = $data['customer_id'] ? ChevronCustomer::find($data['customer_id']) : null;
+
+        return $customer
+            ? ($customer->code ?: CustomerCode::initials((string) $customer->name))
+            : CustomerCode::initials((string) $data['party_name']);
     }
 
     /**

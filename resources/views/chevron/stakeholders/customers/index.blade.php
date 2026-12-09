@@ -203,6 +203,7 @@
                             <th>#</th>
                             <th>Action</th>
                             <th>Customer ID</th>
+                            <th>Code</th>
                             <th>Name</th>
                             <th>Mobile</th>
                             <th>Branch</th>
@@ -214,6 +215,7 @@
                         <tr>
                             <th></th>
                             <th></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -328,11 +330,23 @@
                                         <i class="fa fa-building me-2" style="color:#1565c0;"></i><span>General</span>
                                     </div>
                                     <div class="row g-2 pt-2">
-                                        <div class="col-12">
-                                            <label class="form-label">Customer / Company Name <span
+                                        <div class="col-md-9">
+                                            <label class="form-label" for="cusName">Customer / Company Name <span
                                                     class="text-danger">*</span></label>
                                             <input type="text" id="cusName" class="form-control form-control-sm"
                                                 placeholder="Full name or company name">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label" for="cusCode">Customer Code <span
+                                                    class="text-danger">*</span></label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="text" id="cusCode" class="form-control fw-600"
+                                                    maxlength="20" placeholder="e.g. ECL" autocomplete="off">
+                                                <button type="button" class="btn btn-sm" id="btnGenCusCode"
+                                                    style="background:#14b8a6;color:#fff;" title="Make code from name"
+                                                    aria-label="Make code from name"><i class="fa fa-sync-alt"
+                                                        aria-hidden="true"></i></button>
+                                            </div>
                                         </div>
                                         <div class="col-md-6">
                                             <label class="form-label">Owner Name</label>
@@ -982,6 +996,10 @@
                         name: 'customer_id'
                     },
                     {
+                        data: 'code',
+                        name: 'code'
+                    },
+                    {
                         data: 'name',
                         name: 'name'
                     },
@@ -1068,6 +1086,64 @@
             });
             $('#btnGenCusId').on('click', generateCusId);
 
+            // A new customer's code follows the name until someone types in the code box.
+            let codeTyped = false;
+
+            function clearCodeError() {
+                $('#cusCode').removeClass('is-invalid').removeAttr('aria-describedby')
+                    .closest('.input-group').removeClass('has-validation').find('.invalid-feedback').remove();
+            }
+
+            function showCodeError(message) {
+                clearCodeError();
+                $('#cusCode').addClass('is-invalid').attr('aria-describedby', 'cusCodeError')
+                    .closest('.input-group').addClass('has-validation')
+                    .append($('<div class="invalid-feedback" id="cusCodeError"></div>').text(message));
+                $('#customerTabs a[href="#tabBasic"]').tab('show');
+            }
+
+            // `wanted` is asked again when the answer arrives: the code box may have been typed in by then
+            function makeCode(wanted) {
+                const name = $('#cusName').val().trim();
+                const id = $('#cusId').val();
+
+                if (!name) return;
+
+                $.getJSON('{{ route('chevron.stakeholders.customers.suggest-code') }}', {
+                    name: name,
+                    except: id
+                }, function(r) {
+                    if ($('#cusId').val() !== id || $('#cusName').val().trim() !== name || !wanted()) return;
+
+                    clearCodeError();
+                    $('#cusCode').val(r.code);
+                });
+            }
+
+            $('#cusName').on('change', function() {
+                if (!$('#cusId').val() && !codeTyped) makeCode(() => !codeTyped);
+            });
+
+            $('#btnGenCusCode').on('click', function() {
+                if (!$('#cusName').val().trim()) {
+                    $('#cusName').trigger('focus');
+                    return;
+                }
+
+                codeTyped = false;
+                makeCode(() => !codeTyped);
+            });
+
+            $('#cusCode').on('input', function() {
+                const start = this.selectionStart;
+                const end = this.selectionEnd;
+
+                this.value = this.value.toUpperCase();
+                this.setSelectionRange(start, end);
+                codeTyped = this.value !== '';
+                clearCodeError();
+            });
+
             function resetForm() {
                 $('#cusId').val('');
                 $('#cusPrefix').val('CUS-').trigger('change');
@@ -1085,6 +1161,9 @@
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
                 $('#cusAdvanceBalance').val('0.00');
                 $('#cusAdvanceLink').addClass('d-none').attr('href', '#');
+                codeTyped = false;
+                $('#cusCode').val('');
+                clearCodeError();
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
                 clearRuleErrors();
@@ -1109,6 +1188,8 @@
                     $('#cusCustomerId').val(r.customer_id);
                     $('#customerModal').data('pending-branch', r.branch_id || '');
                     $('#cusName').val(r.name);
+                    $('#cusCode').val(r.code);
+                    clearCodeError();
                     $('#cusOwnerName').val(r.owner_name);
                     $('#cusSalesPerson').val(r.sales_person);
                     $('#cusAddress').val(r.address);
@@ -1193,6 +1274,7 @@
 
             $('#customerForm').on('submit', function(e) {
                 e.preventDefault();
+                clearCodeError();
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
                 clearRuleErrors();
@@ -1203,6 +1285,16 @@
                         '<div class="invalid-feedback">Name is required.</div>');
                     $('#customerTabs a[href="#tabBasic"]').tab('show');
                     valid = false;
+                }
+                if (!$('#cusCode').val().trim()) {
+                    showCodeError('Customer code is required.');
+                    valid = false;
+                }
+                if (!valid) {
+                    // Focus once the tab has finished fading in
+                    setTimeout(function() {
+                        $('#tabBasic .is-invalid').first().trigger('focus');
+                    }, 250);
                 }
                 if ($('#cusPassword').val() && $('#cusPassword').val() !== $('#cusPasswordConfirm').val()) {
                     $('#cusPasswordConfirm').addClass('is-invalid').after(
@@ -1226,6 +1318,7 @@
                             _token: $('meta[name="csrf-token"]').attr('content'),
                             id_prefix: $('#cusPrefix').val(),
                             name: $('#cusName').val(),
+                            code: $('#cusCode').val(),
                             branch_id: $('#cusBranch').val(),
                             owner_name: $('#cusOwnerName').val(),
                             address: $('#cusAddress').val(),
@@ -1297,6 +1390,9 @@
                                     $('#cusName').addClass('is-invalid').after(
                                         $('<div class="invalid-feedback"></div>').text(errors.name[0]));
                                     $('#customerTabs a[href="#tabBasic"]').tab('show');
+                                    shownInline = true;
+                                } else if (key === 'code') {
+                                    showCodeError(errors.code[0]);
                                     shownInline = true;
                                 } else if (rowError && ruleRowsSent[rowError[1]] && fieldClasses[rowError[2]]) {
                                     showRuleError(ruleRowsSent[rowError[1]], fieldClasses[rowError[2]], errors[key][0]);

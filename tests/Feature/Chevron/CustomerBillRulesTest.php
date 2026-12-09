@@ -13,6 +13,7 @@ use App\Models\Chevron\ChevronCustomerBillRule;
 use App\Models\Chevron\ChevronCustomerCommissionRule;
 use App\Models\Chevron\ChevronCustomerHeadAmount;
 use App\Models\User;
+use App\Services\Chevron\CustomerCode;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
@@ -481,6 +482,7 @@ class CustomerBillRulesTest extends TestCase
         $request = $this->resolved(StoreCustomerRequest::class, 'POST', [
             'id_prefix'          => 'CUS-',
             'name'               => $name,
+            'code'               => CustomerCode::unique($name),
             'bill_rules'         => $rules,
             'bill_rules_present' => 1,
         ]);
@@ -494,9 +496,9 @@ class CustomerBillRulesTest extends TestCase
      */
     private function updateCustomer(ChevronCustomer $customer, array $fields, array $rules = [], bool $withRules = true): void
     {
-        $payload = $fields + ($withRules ? ['bill_rules' => $rules, 'bill_rules_present' => 1] : []);
+        $payload = $fields + ['code' => $customer->code] + ($withRules ? ['bill_rules' => $rules, 'bill_rules_present' => 1] : []);
 
-        app(CustomerController::class)->update($this->resolved(UpdateCustomerRequest::class, 'PUT', $payload), $customer);
+        app(CustomerController::class)->update($this->resolved(UpdateCustomerRequest::class, 'PUT', $payload, $customer), $customer);
     }
 
     /**
@@ -534,11 +536,24 @@ class CustomerBillRulesTest extends TestCase
      * @param  array<string, mixed>  $payload
      * @return T
      */
-    private function resolved(string $class, string $method, array $payload): FormRequest
+    private function resolved(string $class, string $method, array $payload, ?ChevronCustomer $routeCustomer = null): FormRequest
     {
         $request = $class::create('/', $method, $payload);
         $request->setContainer(app())->setRedirector(app('redirect'));
         $request->setUserResolver(fn () => auth()->user());
+
+        if ($routeCustomer !== null) {
+            $request->setRouteResolver(fn () => new class($routeCustomer)
+            {
+                public function __construct(private ChevronCustomer $customer) {}
+
+                public function parameter(string $name, mixed $default = null): mixed
+                {
+                    return $name === 'customer' ? $this->customer : $default;
+                }
+            });
+        }
+
         $request->validateResolved();
 
         return $request;
@@ -613,6 +628,7 @@ class CustomerBillRulesTest extends TestCase
 
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
 
             foreach ([
                 'id_prefix', 'customer_id', 'name', 'owner_name', 'address', 'phone', 'fax', 'mobile', 'email',

@@ -107,6 +107,7 @@ abstract class AccountingTestCase extends TestCase
 
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('customer_id')->nullable();
             $table->string('id_prefix')->nullable();
             $table->string('name');

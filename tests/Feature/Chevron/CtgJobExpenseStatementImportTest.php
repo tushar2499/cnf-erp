@@ -41,6 +41,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
     {
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('id_prefix', 20)->nullable();
             $table->string('customer_id', 30)->unique();
             $table->string('name');

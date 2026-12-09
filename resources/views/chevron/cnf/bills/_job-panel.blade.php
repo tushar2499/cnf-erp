@@ -36,6 +36,8 @@
         'party'           => ['Party Name', true, true],
         'address'         => ['Address', true, true],
         'goods'           => ['Goods Description', true, true],
+        'invoiceValue'    => ['Invoice Value', false, true],
+        'assessableValue' => ['Assessable Value', false, true],
     ];
 @endphp
 

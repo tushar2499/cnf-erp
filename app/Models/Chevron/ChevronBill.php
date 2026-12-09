@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class ChevronBill extends Model
 {
@@ -23,8 +22,11 @@ class ChevronBill extends Model
     /** Key of this document in accounting. The bill list and the Posting screen use the same one. */
     public const ACCOUNTING_SOURCE = 'chevron.bill';
 
+    /** The first serial of the bill number (context/plans/034), written as 0001. */
+    public const SERIAL_START = 1;
+
     protected $fillable = [
-        'bill_no', 'branch_id', 'bill_type', 'bill_date', 'delivery_date',
+        'bill_no', 'bill_serial', 'branch_id', 'bill_type', 'bill_date', 'delivery_date',
         'job_id', 'customer_id', 'job_no', 'party_name', 'party_address',
         'goods_description', 'mate_code', 'po_no',
         'quantity', 'quantity_unit', 'quantity_remark',
@@ -120,11 +122,42 @@ class ChevronBill extends Model
         return ['MINIMUM', 'MAXIMUM', 'FIXED', 'SLAB'];
     }
 
-    public static function generateBillNo(): string
+    /**
+     * The next serial: one series for every branch and every year. Call inside the transaction that saves the bill,
+     * the lock makes a second save wait.
+     */
+    public static function nextBillSerial(): int
     {
-        $last = static::lockForUpdate()->max(DB::raw('CAST(SUBSTRING(bill_no, 4) AS UNSIGNED)'));
+        $last = static::lockForUpdate()->orderByDesc('bill_serial')->value('bill_serial');
 
-        return 'BIL'.str_pad(($last ?? 0) + 1, 6, '0', STR_PAD_LEFT);
+        return max((int) $last + 1, self::SERIAL_START);
+    }
+
+    /**
+     * 0001/ECL/CTG/2026: serial (at least 4 digits), customer code, branch code, year.
+     */
+    public static function formatBillNo(int $serial, string $customerCode, int $branchId, int $year): string
+    {
+        $branchCode = str_replace('/', '', (string) ChevronBranch::whereKey($branchId)->value('code')) ?: 'XX';
+        $paddedSerial = str_pad((string) $serial, 4, '0', STR_PAD_LEFT);
+
+        return "{$paddedSerial}/{$customerCode}/{$branchCode}/{$year}";
+    }
+
+    /**
+     * This bill's number with another customer code. A number in the old form (BIL000001) comes back as it is.
+     */
+    public function billNoWithCustomerCode(string $customerCode): string
+    {
+        $parts = explode('/', (string) $this->bill_no);
+
+        if (count($parts) !== 4) {
+            return (string) $this->bill_no;
+        }
+
+        $parts[1] = $customerCode;
+
+        return implode('/', $parts);
     }
 
     public function items()

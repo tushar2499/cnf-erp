@@ -10,12 +10,14 @@ use App\Http\Requests\Chevron\Customer\IndexCustomerRequest;
 use App\Http\Requests\Chevron\Customer\NextIdCustomerRequest;
 use App\Http\Requests\Chevron\Customer\ShowCustomerRequest;
 use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
+use App\Http\Requests\Chevron\Customer\SuggestCodeCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\CustomerBillingRules;
+use App\Services\Chevron\CustomerCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
@@ -145,6 +147,14 @@ class CustomerController extends Controller
         return response()->json(['customer_id' => ChevronCustomer::generateCustomerId($prefix)]);
     }
 
+    /**
+     * A free code made from the name, for the customer form. `except` is the customer being edited.
+     */
+    public function suggestCode(SuggestCodeCustomerRequest $request): JsonResponse
+    {
+        return response()->json(['code' => CustomerCode::unique($request->validated('name'), $request->integer('except') ?: null)]);
+    }
+
     public function show(ShowCustomerRequest $request, ChevronCustomer $customer)
     {
         return response()->json($customer->load('branch', 'billRules', 'commissionRules', 'headAmounts.expenseHead:id,name'));
@@ -156,6 +166,7 @@ class CustomerController extends Controller
             $customer = ChevronCustomer::create([
                 'id_prefix'              => $request->id_prefix,
                 'customer_id'            => ChevronCustomer::generateCustomerId($request->id_prefix),
+                'code'                   => $request->code,
                 'name'                   => $request->name,
                 'branch_id'              => $request->branch_id ?: null,
                 'owner_name'             => $request->owner_name,
@@ -225,6 +236,7 @@ class CustomerController extends Controller
         $original = $customer->getRawOriginal();
 
         $customer->update([
+            'code'                   => $request->code,
             'name'                   => $request->name,
             'branch_id'              => $request->branch_id ?: null,
             'owner_name'             => $request->owner_name,

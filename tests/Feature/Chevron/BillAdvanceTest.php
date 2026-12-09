@@ -365,7 +365,9 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(600, $view->getData()['adjusted']);
         $this->assertEquals(400, $view->getData()['balance']);
         $this->assertSame([1000.0, 400.0], $view->getData()['entries']->pluck('balance')->all());
-        $this->assertStringContainsString('BIL000001', $html);
+        $billNo = (string) ChevronBill::value('bill_no');
+        $this->assertStringStartsWith('0001/', $billNo);
+        $this->assertStringContainsString($billNo, $html);
         $this->assertStringContainsString('JOB-001', $html);
         $this->assertStringContainsString('Adjusted to bill', $html);
     }
@@ -795,6 +797,7 @@ class BillAdvanceTest extends TestCase
 
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('code', 20)->nullable();
             $table->string('customer_id')->nullable();
             $table->string('name')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
@@ -813,6 +816,7 @@ class BillAdvanceTest extends TestCase
 
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
+            $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address',
