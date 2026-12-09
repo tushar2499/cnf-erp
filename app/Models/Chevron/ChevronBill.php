@@ -57,6 +57,14 @@ class ChevronBill extends Model
         return $this->belongsTo(ChevronJob::class, 'job_id');
     }
 
+    /**
+     * The customer whose print format the bill is printed in (context/plans/035). Not every bill has one.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(ChevronCustomer::class, 'customer_id');
+    }
+
     public static function billTypes(): array
     {
         return ['C&F', 'Transport', self::TYPE_ADVANCE, 'Others'];

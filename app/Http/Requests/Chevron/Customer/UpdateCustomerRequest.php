@@ -6,6 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateCustomerRequest extends FormRequest
 {
+    use ValidatesBillFormat;
     use ValidatesBillingRules;
     use ValidatesBillRules {
         prepareForValidation as prepareBillRulesForValidation;
@@ -24,6 +25,7 @@ class UpdateCustomerRequest extends FormRequest
         $this->prepareBillRulesForValidation();
         $this->prepareBillingRulesForValidation();
         $this->prepareCustomerCodeForValidation();
+        $this->prepareBillFormatForValidation();
     }
 
     public function rules(): array
@@ -31,6 +33,7 @@ class UpdateCustomerRequest extends FormRequest
         return [
             ...$this->customerCodeRules($this->route('customer')),
             'name'                    => ['required', 'string', 'max:255'],
+            ...$this->billFormatRules(),
             'portal_password'         => ['nullable', 'string', 'min:6'],
             'portal_password_confirm' => ['nullable', 'same:portal_password'],
             'branch_id'               => ['nullable', 'exists:chevron_branches,id'],
@@ -42,7 +45,7 @@ class UpdateCustomerRequest extends FormRequest
 
     public function messages(): array
     {
-        return [...$this->billRuleMessages(), ...$this->billingRuleMessages(), ...$this->customerCodeMessages()];
+        return [...$this->billRuleMessages(), ...$this->billingRuleMessages(), ...$this->customerCodeMessages(), ...$this->billFormatMessages()];
     }
 
     protected function failedAuthorization(): void

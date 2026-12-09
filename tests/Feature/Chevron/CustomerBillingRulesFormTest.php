@@ -582,7 +582,7 @@ class CustomerBillingRulesFormTest extends TestCase
                 'id_prefix', 'customer_id', 'name', 'owner_name', 'address', 'phone', 'fax', 'mobile', 'email',
                 'sales_person', 'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid', 'contact_person_details',
                 'country', 'division', 'district', 'city', 'region', 'customer_id_reference', 'postal_code', 'pay_type',
-                'portal_password', 'status', 'taxscope', 'prefix',
+                'portal_password', 'status', 'taxscope', 'prefix', 'bill_format',
             ] as $column) {
                 $table->string($column)->nullable();
             }

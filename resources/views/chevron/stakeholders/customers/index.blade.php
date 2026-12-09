@@ -208,6 +208,7 @@
                             <th>Mobile</th>
                             <th>Branch</th>
                             <th>Pay Type</th>
+                            <th>Bill Format</th>
                             <th class="text-end">Advance Balance</th>
                             <th class="text-center">Bill Rules</th>
                             <th>Status</th>
@@ -215,6 +216,7 @@
                         <tr>
                             <th></th>
                             <th></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -587,6 +589,17 @@
                                         <i class="fa fa-clipboard-list me-2 text-teal"></i><span>Bill Rules</span>
                                     </div>
                                     <div class="px-3 pb-3 pt-2">
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="cusBillFormat">Bill print format</label>
+                                                <select id="cusBillFormat" class="form-select form-select-sm">
+                                                    <option value="">General (default)</option>
+                                                    @foreach ($billFormats as $formatCode => $formatName)
+                                                        <option value="{{ $formatCode }}">{{ $formatName }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                        </div>
                                         <div class="row g-2 mb-3">
                                             <div class="col-md-6">
                                                 <label class="form-label" for="billRulesCopyFrom">Copy rules from another
@@ -1016,6 +1029,10 @@
                         name: 'pay_type'
                     },
                     {
+                        data: 'bill_format_name',
+                        name: 'bill_format_name'
+                    },
+                    {
                         data: 'advance_balance',
                         name: 'advance_balance',
                         searchable: false,
@@ -1156,6 +1173,7 @@
                 $('#cusIdentityType').val('');
                 $('#cusStatus').val('Active');
                 $('#cusPayType').val('Cash');
+                $('#cusBillFormat').val('');
                 $('#cusTaxscope').val('Exempted');
                 $('#cusDiscount, #cusCommission').val('0');
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
@@ -1212,6 +1230,7 @@
                     $('#cusPostalCode').val(r.postal_code);
                     $('#cusCusIdRef').val(r.customer_id_reference);
                     $('#cusPayType').val(r.pay_type);
+                    $('#cusBillFormat').val(r.bill_format || '');
                     $('#cusTaxscope').val(r.taxscope);
                     $('#cusDiscount').val(r.discount);
                     $('#cusCommission').val(r.commission);
@@ -1342,6 +1361,7 @@
                             postal_code: $('#cusPostalCode').val(),
                             customer_id_reference: $('#cusCusIdRef').val(),
                             pay_type: $('#cusPayType').val(),
+                            bill_format: $('#cusBillFormat').val(),
                             taxscope: $('#cusTaxscope').val(),
                             discount: $('#cusDiscount').val(),
                             commission: $('#cusCommission').val(),

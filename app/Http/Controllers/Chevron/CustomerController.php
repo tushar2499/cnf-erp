@@ -16,6 +16,7 @@ use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,21 @@ class CustomerController extends Controller
             return DataTables::of(ChevronCustomer::with('branch')->withCount(['billRules', 'commissionRules', 'headAmounts']))
                 ->addIndexColumn()
                 ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '-')
+                ->addColumn('bill_format_name', fn ($r) => $r->bill_format
+                    ? e(BillFormats::name($r->bill_format))
+                    : '<span class="text-muted">General</span>')
+                ->filterColumn('bill_format_name', function ($query, $keyword) {
+                    $codes = collect(BillFormats::assignable())
+                        ->filter(fn (string $name) => stripos($name, $keyword) !== false)
+                        ->keys();
+
+                    $query->when(
+                        stripos('General', $keyword) !== false,
+                        fn ($q) => $q->where(fn ($q) => $q->whereNull('bill_format')->orWhereIn('bill_format', $codes)),
+                        fn ($q) => $q->whereIn('bill_format', $codes),
+                    );
+                })
+                ->orderColumn('bill_format_name', 'bill_format $1')
                 ->editColumn('advance_balance', fn ($r) => number_format((float) $r->advance_balance, 2))
                 ->addColumn('bill_rules', fn ($r) => $this->ruleTotal($r) > 0
                     ? '<span class="badge cus-rules-badge" title="'.$this->ruleTotal($r).' bill '.($this->ruleTotal($r) === 1 ? 'rule' : 'rules').'">'.$this->ruleTotal($r).'</span>'
@@ -59,7 +75,7 @@ class CustomerController extends Controller
 
                     return $html;
                 })
-                ->rawColumns(['status_badge', 'action', 'bill_rules'])
+                ->rawColumns(['status_badge', 'action', 'bill_rules', 'bill_format_name'])
                 ->make(true);
         }
 
@@ -74,7 +90,9 @@ class CustomerController extends Controller
 
         $billHeads = ChevronExpenseHead::where('is_active', true)->where('is_bill', true)->orderBy('name')->get(['id', 'name']);
 
-        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions', 'billHeads'));
+        $billFormats = BillFormats::assignable();
+
+        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions', 'billHeads', 'billFormats'));
     }
 
     /**
@@ -167,6 +185,7 @@ class CustomerController extends Controller
                 'id_prefix'              => $request->id_prefix,
                 'customer_id'            => ChevronCustomer::generateCustomerId($request->id_prefix),
                 'code'                   => $request->code,
+                'bill_format'            => $request->bill_format ?: null,
                 'name'                   => $request->name,
                 'branch_id'              => $request->branch_id ?: null,
                 'owner_name'             => $request->owner_name,
@@ -237,6 +256,7 @@ class CustomerController extends Controller
 
         $customer->update([
             'code'                   => $request->code,
+            'bill_format'            => $request->has('bill_format') ? ($request->bill_format ?: null) : $customer->bill_format,
             'name'                   => $request->name,
             'branch_id'              => $request->branch_id ?: null,
             'owner_name'             => $request->owner_name,

@@ -52,7 +52,7 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
         $table('chevron_expense_heads', ['name', 'expense_category_id', 'is_bill', 'is_job', 'type', 'amount', 'is_active']);
         $table('chevron_items', ['item_code', 'item_name', 'supplier', 'purchase_unit', 'description', 'remarks', 'status', 'item_price',
             'availability_in_po', 'availability_in_so', 'image']);
-        $table('chevron_customers', ['id_prefix', 'customer_id', 'code', 'name', 'branch_id', 'owner_name', 'address', 'phone', 'fax', 'mobile', 'email',
+        $table('chevron_customers', ['id_prefix', 'customer_id', 'code', 'bill_format', 'name', 'branch_id', 'owner_name', 'address', 'phone', 'fax', 'mobile', 'email',
             'sales_person', 'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid', 'contact_person_details', 'country', 'division', 'district',
             'city', 'region', 'customer_id_reference', 'postal_code', 'pay_type', 'portal_password', 'status', 'taxscope', 'discount', 'commission',
             'credit_limit', 'limit_days', 'security_deposit', 'maturity_days', 'prefix', 'advance_balance']);

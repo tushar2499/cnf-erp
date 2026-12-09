@@ -226,5 +226,6 @@ class CustomerCodeTest extends ActivityLogTestCase
         $this->addAuditColumns();
 
         (require database_path('migrations/2026_12_08_181019_add_code_to_chevron_customers_table.php'))->up();
+        (require database_path('migrations/2026_12_09_120437_add_bill_format_to_chevron_customers_table.php'))->up();
     }
 }

@@ -25,6 +25,7 @@ use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use Illuminate\Database\Eloquent\Builder;
@@ -263,12 +264,23 @@ class BillController extends Controller
     {
         $this->guardBranch($bill);
 
-        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job']);
+        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
         $inWords = NumberHelper::amountInWords((float) $bill->due_amount);
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
 
-        return view('chevron.cnf.bills.print', compact('bill', 'grouped', 'inWords', 'advanceCollections'));
+        return view($this->printView($request, $bill), compact('bill', 'grouped', 'inWords', 'advanceCollections'));
+    }
+
+    /**
+     * The view that prints the bill: the format in the address (`?format=`, to look at a bill in another format),
+     * else the format of the bill's customer, else General (context/plans/035).
+     */
+    private function printView(Request $request, ChevronBill $bill): string
+    {
+        $requested = $request->query('format');
+
+        return BillFormats::viewFor(BillFormats::isAssignable($requested) ? $requested : $bill->customer?->bill_format);
     }
 
     /**

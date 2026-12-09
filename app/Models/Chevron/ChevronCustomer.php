@@ -14,7 +14,7 @@ class ChevronCustomer extends Model
     use HasAuditUsers;
 
     protected $fillable = [
-        'id_prefix', 'customer_id', 'code', 'name', 'branch_id', 'owner_name',
+        'id_prefix', 'customer_id', 'code', 'bill_format', 'name', 'branch_id', 'owner_name',
         'address', 'phone', 'fax', 'mobile', 'email', 'sales_person',
         'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid',
         'contact_person_details', 'country', 'division', 'district',

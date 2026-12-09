@@ -1,0 +1,289 @@
+{{--
+    Dhaka Ice Cream bill, from the sheet DICIL of "DHAKA ICE CREAM IND. LTD.xlsm" (context/plans/035).
+    The sheet holds OTHER'S COST and a C&F BILL one under the other. Here a bill prints as one of them: the title
+    and the blocks follow the bill, a block with no line is not printed.
+    Complete in itself: nothing here is shared with another format.
+    Page: A4, 44 mm on top for the company pad (the five empty rows of the sheet and its 19 mm margin), 19 mm below.
+    The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
+    "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
+--}}
+@extends('chevron.cnf.bills.formats._base')
+
+@php
+    $title = match ($bill->bill_type) {
+        'Transport' => 'TRANSPORT BILL',
+        'Advance'   => 'ADVANCE BILL',
+        'Others'    => "OTHER'S COST",
+        default     => 'C&F BILL',
+    };
+    $money = fn ($value) => number_format((float) $value, 2);
+    $date = fn ($value) => $value?->format('d/m/Y');
+    $commissionBase = match ($bill->commission_on) {
+        'ASSESSABLE'    => ['ASSESSABLE VALUE', $bill->assessable_value],
+        'INVOICE VALUE' => ['INVOICE VALUE', $bill->invoice_value_bdt],
+        default         => null,
+    };
+    $commissionIsMinimum = $commissionBase
+        && (float) $bill->commission_rate > 0
+        && (float) $bill->commission_amount > round((float) $commissionBase[1] * (float) $bill->commission_rate / 100, 2);
+
+    $blockCategories = [
+        'CUSTOMS'          => ['CUSTOMS'],
+        'CUSTOMS EXPENSES' => ['CUSTOMS EXPENSE', 'CUSTOMS EXPENSES'],
+        'PORT & JETTY'     => ['PORT & JETTY', 'PORT', 'PORT CHARGE', 'DEPOT CHARGE'],
+        'JETTY EXPENSES'   => ['JETTY EXPENSES', 'JETTY EXPENSE', 'SHIPPING EXPENSES'],
+        'TRANSPORTATION'   => ['TRANSPORTATION'],
+    ];
+    $miscellaneous = ['MISCELLENEOUS', 'MISCELLANEOUS'];
+
+    $blocks = [];
+    foreach (array_keys($blockCategories) as $name) {
+        $blocks[$name] = collect();
+    }
+    $blocks['OTHER'] = collect();
+    $blocks['MISCELLENEOUS'] = collect();
+
+    foreach ($bill->items as $item) {
+        $category = strtoupper(trim($item->expenseCategory?->name ?? ''));
+        $name = 'OTHER';
+        foreach ($blockCategories as $blockName => $categories) {
+            if (in_array($category, $categories, true)) {
+                $name = $blockName;
+            }
+        }
+        if (in_array($category, $miscellaneous, true)) {
+            $name = 'MISCELLENEOUS';
+        }
+        $blocks[$name]->push($item);
+    }
+
+    $hasCommission = (float) $bill->commission_amount > 0;
+    $extraTotals = ((float) $bill->less_customs_duty_tax > 0 ? 1 : 0) + ((float) $bill->income_tax_cnf_com > 0 ? 1 : 0);
+    @endphp
+
+@section('title', $title.' — '.$bill->bill_no)
+
+@section('styles')
+<style>
+@page { margin: 44mm 5.6mm 19mm 8.4mm; }
+
+body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
+
+.sheet { width: 561pt; zoom: .94; border-collapse: collapse; table-layout: fixed; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.sheet tr { page-break-inside: avoid; }
+
+.b { font-weight: bold; }
+.u { text-decoration: underline; }
+.right { text-align: right; }
+.center { text-align: center; }
+.open { overflow: visible !important; }
+
+.title-cell { font-family: 'Times New Roman', Times, serif; font-size: 11pt; font-weight: bold; text-align: center; border: 1.5pt solid #000; vertical-align: middle; }
+
+/* Address and goods box */
+.addr { border-left: 1.5pt solid #000; border-right: 1.5pt solid #000; }
+.addr.top { font-size: 12pt; font-weight: bold; border-top: 1.5pt solid #000; }
+.addr.name { font-size: 12pt; font-weight: bold; }
+.addr.text { font-size: 12pt; vertical-align: top; white-space: pre-line; border-bottom: 1.5pt solid #000; }
+.sheet td.goods-label { font-weight: bold; text-align: center; vertical-align: top; white-space: normal; border: 1.5pt solid #000; }
+.sheet td.goods-value { font-weight: bold; vertical-align: top; white-space: normal; border-top: 1.5pt solid #000; border-bottom: 1.5pt solid #000; border-right: 1.5pt solid #000; }
+.f td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; }
+.f td.l1 { border-left: 1.5pt solid #000; border-right: .75pt solid #000; }
+.f td.v1 { border-left: .75pt solid #000; border-right: .75pt solid #000; padding-left: 4pt; white-space: normal; overflow-wrap: anywhere; }
+.f td.l2 { border-left: .75pt solid #000; border-right: .75pt solid #000; }
+.f td.v2 { border-left: .75pt solid #000; border-right: 1.5pt solid #000; padding-left: 4pt; white-space: normal; overflow-wrap: anywhere; }
+.f.last td { border-bottom: 1.5pt solid #000; }
+.grey { background: #d9d9d9; }
+
+/* Particulars */
+.lines td.pl { border-left: 1.5pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: .75pt solid #000; white-space: normal; }
+.lines td.pa { border-left: .75pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: 1.5pt solid #000; text-align: right; white-space: nowrap; }
+.lines tr.head td.pl, .lines tr.head td.pa { border-top: 1.5pt solid #000; font-weight: bold; text-align: center; }
+.lines .rq { font-size: 9pt; }
+.commission td { border-top: .75pt solid #000; border-bottom: 1.5pt solid #000; }
+.commission td.pl { border-right: 1.5pt solid #000; border-left: 1.5pt solid #000; text-align: center; }
+.commission td.base { border: 1.5pt solid #000; border-bottom: 0; text-align: right; }
+.commission td.gap { border-left: 1.5pt solid #000; border-right: .75pt solid #000; border-top: .75pt solid #000; text-align: center; }
+.commission td.pa { border-bottom: 1.5pt solid #000; }
+
+/* Totals and words */
+.totals td.label { border-left: 1.5pt solid #000; border-top: 1.5pt solid #000; font-weight: bold; }
+.totals td.top { border-top: 1.5pt solid #000; }
+.totals td.words { border-left: 1.5pt solid #000; border-right: 1.5pt solid #000; border-bottom: 1.5pt solid #000; vertical-align: top; white-space: normal; font-weight: bold; }
+.totals td.tl { border-left: 1.5pt solid #000; border-right: 1.5pt solid #000; border-bottom: .75pt solid #000; font-weight: bold; text-align: right; }
+.totals td.tv { border-right: 1.5pt solid #000; border-bottom: .75pt solid #000; font-weight: bold; text-align: right; }
+.totals tr.first td.tl, .totals tr.first td.tv { border-top: 1.5pt solid #000; }
+.totals tr.last td.tl, .totals tr.last td.tv { border-bottom: 1.5pt solid #000; }
+
+.sign td { font-weight: bold; vertical-align: bottom; }
+.rule { display: inline-block; border-top: .75pt solid #000; height: 0; }
+</style>
+@endsection
+
+@section('content')
+<table class="sheet">
+    <colgroup>
+        <col style="width:197.4pt"><col style="width:7.2pt"><col style="width:65.4pt"><col style="width:33pt">
+        <col style="width:92.4pt"><col style="width:25.2pt"><col style="width:57pt"><col style="width:83.4pt">
+    </colgroup>
+
+    {{-- Title, date, bill number --}}
+    <tr>
+        <td colspan="2"></td>
+        <td colspan="3" class="title-cell">{{ $title }}</td>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td colspan="6"></td>
+        <td class="b right">DT:</td>
+        <td class="b">{{ $date($bill->bill_date) }}</td>
+    </tr>
+    <tr>
+        <td colspan="4" class="b open">BILL NO: {{ $bill->bill_no }}</td>
+        <td colspan="4" class="b right" style="border-bottom:1.5pt solid #000">JOB NO: {{ $bill->job_no }}</td>
+    </tr>
+
+    {{-- Address and goods --}}
+    <tr>
+        <td class="addr top">ADDRESS:</td>
+        <td></td>
+        <td colspan="2" rowspan="2" class="goods-label">DESCRIPTION OF GOODS:</td>
+        <td colspan="4" rowspan="2" class="goods-value">{{ $bill->goods_description }}</td>
+    </tr>
+    <tr>
+        <td class="addr name">{{ $bill->party_name }}</td>
+        <td></td>
+    </tr>
+    <tr class="f">
+        <td rowspan="6" class="addr text" style="border-top:0">{{ $bill->party_address }}</td>
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">QUANTITY:</td>
+        <td colspan="2" class="v1">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="l2">WEIGHT:</td>
+        <td class="v2">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+    </tr>
+    <tr class="f">
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">B/E NO:</td>
+        <td colspan="2" class="v1">{{ $bill->be_no }}</td>
+        <td class="l2">DT:</td>
+        <td class="v2">{{ $date($bill->be_date) }}</td>
+    </tr>
+    <tr class="f">
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">L.C. NO.</td>
+        <td colspan="2" class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td class="l2"></td>
+        <td class="v2"></td>
+    </tr>
+    <tr class="f">
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">ASSESSABLE VALUE:</td>
+        <td colspan="2" class="v1 grey right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td class="l2"></td>
+        <td class="v2"></td>
+    </tr>
+    <tr class="f">
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
+        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="l2"></td>
+        <td class="v2"></td>
+    </tr>
+    <tr class="f last">
+        <td style="border:0"></td>
+        <td colspan="2" class="l1">INVOICE NO:</td>
+        <td colspan="2" class="v1">{{ $bill->invoice_no }}</td>
+        <td class="l2">DT:</td>
+        <td class="v2">{{ $date($bill->invoice_date) }}</td>
+    </tr>
+
+    <tr><td colspan="8" style="height:14.4pt"></td></tr>
+
+    {{-- Particulars --}}
+    <tbody class="lines">
+        <tr class="head">
+            <td colspan="7" class="pl">PARTICULAR</td>
+            <td class="pa">TAKA</td>
+        </tr>
+        @foreach ($blocks as $name => $items)
+            @if ($items->isNotEmpty() || ($name === 'MISCELLENEOUS' && $hasCommission))
+            <tr>
+                <td colspan="7" class="pl b u">{{ $name }}</td>
+                <td class="pa"></td>
+            </tr>
+            @foreach ($items as $item)
+            <tr>
+                <td colspan="7" class="pl">
+                    {{ $item->expenseHead?->name ?? '—' }}
+                    @if ($item->rate && $item->qty)
+                        <span class="rq">({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})</span>
+                    @endif
+                    @if (filled($item->note))
+                        ({{ trim($item->note, '() ') }})
+                    @endif
+                </td>
+                <td class="pa">{{ $money($item->amount) }}</td>
+            </tr>
+            @endforeach
+            @if ($name === 'MISCELLENEOUS' && $hasCommission)
+            <tr class="commission">
+                <td colspan="4" class="pl" style="text-align:right">AGENCY COMMISSION</td>
+                <td class="{{ $commissionBase ? 'base' : 'gap' }}">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
+                <td colspan="2" class="gap">{{ $commissionIsMinimum ? 'MINIMUM' : '' }}</td>
+                <td class="pa">{{ $money($bill->commission_amount) }}</td>
+            </tr>
+            @endif
+            @endif
+        @endforeach
+    </tbody>
+
+    {{-- Totals and words --}}
+    <tbody class="totals">
+        <tr class="first">
+            <td colspan="4" class="label" style="border-right:0">TAKA IN WORD:</td>
+            <td colspan="3" class="tl">TOTAL TK.</td>
+            <td class="tv">{{ $money($bill->total_payable) }}</td>
+        </tr>
+        <tr>
+            <td colspan="4" rowspan="{{ 2 + $extraTotals }}" class="words" style="border-top:0">{{ $inWords }}</td>
+            <td colspan="3" class="tl">LESS ADVANCE TK.</td>
+            <td class="tv">{{ (float) $bill->advance_amount > 0 ? $money($bill->advance_amount) : '' }}</td>
+        </tr>
+        @if ((float) $bill->less_customs_duty_tax > 0)
+        <tr>
+            <td colspan="3" class="tl">LESS CUSTOMS DUTY &amp; TAX TK.</td>
+            <td class="tv">{{ $money($bill->less_customs_duty_tax) }}</td>
+        </tr>
+        @endif
+        @if ((float) $bill->income_tax_cnf_com > 0)
+        <tr>
+            <td colspan="3" class="tl">LESS INCOME TAX TK.</td>
+            <td class="tv">{{ $money($bill->income_tax_cnf_com) }}</td>
+        </tr>
+        @endif
+        <tr class="last">
+            <td colspan="3" class="tl">BALANCE TK.</td>
+            <td class="tv">{{ $money($bill->due_amount) }}</td>
+        </tr>
+    </tbody>
+
+    {{-- Signatures --}}
+    <tbody class="sign">
+        <tr><td colspan="8" style="height:42pt"></td></tr>
+        <tr>
+            <td class="center"><span class="rule" style="width:78pt"></span></td>
+            <td colspan="3"></td>
+            <td colspan="3" class="center"><span class="rule" style="width:135pt"></span></td>
+            <td></td>
+        </tr>
+        <tr>
+            <td class="center">CHECKED BY</td>
+            <td colspan="3"></td>
+            <td colspan="3" class="center">FOR CHEVRON LINES (C&amp;F) LTD</td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+@endsection
