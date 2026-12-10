@@ -90,6 +90,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/advance-info', [BillController::class, 'advanceInfo'])->name('advance-info');
         Route::get('/job-expenses', [BillController::class, 'jobExpenses'])->name('job-expenses');
         Route::get('/customer-rules', [BillController::class, 'customerRules'])->name('customer-rules');
+        Route::get('/job-header', [BillController::class, 'jobHeader'])->name('job-header');
         Route::get('/billing-suggestion', [BillController::class, 'billingSuggestion'])->name('billing-suggestion');
         Route::get('/create', [BillController::class, 'create'])->name('create');
         Route::get('/', [BillController::class, 'index'])->name('index');

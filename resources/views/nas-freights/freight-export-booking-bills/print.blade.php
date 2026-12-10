@@ -546,9 +546,9 @@
                 </tr>
 
                 {{-- Remaining item rows --}}
-                @foreach($items->slice(1) as $i => $item)
+                @foreach($items->slice(1)->values() as $item)
                 <tr>
-                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $i + 2 }}. {{ $item->name }}</td>
+                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $loop->iteration + 1 }}. {{ $item->name }}</td>
                     @if($showForeign)
                         <td style="padding:2.5px 5px;font-size:12px;text-align:right;white-space:nowrap;border-top:1px solid #ddd;">{{ number_format($item->amount, 2) }}</td>
                     @endif

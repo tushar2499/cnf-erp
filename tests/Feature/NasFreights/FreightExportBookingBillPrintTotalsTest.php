@@ -125,6 +125,28 @@ class FreightExportBookingBillPrintTotalsTest extends TestCase
         );
     }
 
+    public function test_item_serial_numbers_run_one_two_three_without_gaps(): void
+    {
+        $html = $this->renderPrint('Customer', 'BDT', 1, [['Sea Freights', 100], ['C&F Charges', 50], ['Other Charges', 25], ['Commission', 10]]);
+
+        $position = 0;
+        foreach (['1. Sea Freights', '2. C&amp;F Charges', '3. Other Charges', '4. Commission'] as $needle) {
+            $found = strpos($html, $needle, $position);
+            $this->assertNotFalse($found, "'{$needle}' not found in order after position {$position}");
+            $position = $found + strlen($needle);
+        }
+
+        $this->assertStringNotContainsString('5. ', $html);
+    }
+
+    public function test_single_item_bill_prints_serial_one_only(): void
+    {
+        $html = $this->renderPrint('Customer', 'BDT', 1, [['Sea Freights', 100]]);
+
+        $this->assertStringContainsString('1. Sea Freights', $html);
+        $this->assertStringNotContainsString('2. ', $html);
+    }
+
     // ── Customer bill, foreign currency (two amount columns) ───────
 
     public function test_foreign_customer_bill_with_vat_prints_both_columns_in_every_totals_row(): void

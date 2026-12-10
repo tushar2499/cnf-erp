@@ -26,6 +26,7 @@ use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillFormats;
+use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use Illuminate\Database\Eloquent\Builder;
@@ -460,35 +461,44 @@ class BillController extends Controller
             ]);
 
         return response()->json($jobs->map(fn ($j) => [
-            'id'                => $j->id,
-            'text'              => $j->job_no.' — '.$j->party_name,
-            'job_no'            => $j->job_no,
-            'party_name'        => $j->party_name,
-            'party_address'     => $j->party_address,
-            'goods_name'        => $j->goods_name,
-            'mate_code'         => $j->mate_code,
-            'po_no'             => $j->po_no,
-            'quantity'          => $j->pack_quantity,
-            'quantity_unit'     => $j->pack_unit,
-            'gross_weight'      => $j->gross_weight,
-            'gross_weight_unit' => $j->gross_weight_unit,
-            'lc_no'             => $j->lc_no,
-            'lc_ref'            => $j->lca_no,
-            'be_no'             => $j->be_no,
-            'be_date'           => $j->be_date?->format('Y-m-d'),
-            'invoice_no'        => $j->invoice_no,
-            'invoice_ref'       => $j->hbi_hawb_no,
-            'invoice_date'      => $j->invoice_date?->format('Y-m-d'),
-            'bl_no'             => $j->bl_no,
-            'bl_ref'            => $j->mbl_mawb_no,
-            'bl_date'           => $j->bl_date?->format('Y-m-d'),
-            'delivery_date'     => $j->delivery_date?->format('Y-m-d'),
-            'assessable_value'  => $j->assessable_value,
-            'invoice_value'     => $j->invoice_value_1,
-            'invoice_value_bdt' => $j->invoice_value_2,
-            'currency_type'     => $j->currency_type,
-            'currency_rate'     => $j->currency_rate,
+            'id'   => $j->id,
+            'text' => $j->job_no.' — '.$j->party_name,
+            ...BillHeaderFields::copyFromJob($j),
         ]));
+    }
+
+    /**
+     * The print header information of the selected job for the bill form (context/plans/040): every field the
+     * headers of the bill prints show, what each one would print, and which are blank. The customer's print format
+     * is named so the form can mark what that format prints.
+     *
+     * Query: `job_id`, and `bill_id` when editing, so the bill's own saved copy is checked instead of the job's.
+     */
+    public function jobHeader(IndexBillRequest $request): JsonResponse
+    {
+        if (! $request->filled('job_id')) {
+            throw ValidationException::withMessages(['job_id' => 'Select a job.']);
+        }
+
+        $branchId = (int) session('active_branch_id');
+        $jobId = $request->integer('job_id');
+        $bill = $request->filled('bill_id')
+            ? ChevronBill::with(['job', 'customer'])->where('branch_id', $branchId)->find($request->integer('bill_id'))
+            : null;
+        $billOfJob = $bill && (int) $bill->job_id === $jobId ? $bill : null;
+        $job = ChevronJob::openToBranch($branchId)->find($jobId) ?? $billOfJob?->job;
+
+        if (! $job) {
+            return response()->json(['message' => 'The job was not found.'], 404);
+        }
+
+        $format = BillFormats::printedCode(($billOfJob?->customer ?? $this->resolveCustomer($job))?->bill_format);
+
+        return response()->json([
+            'job'    => ['id' => $job->id, 'job_no' => $job->job_no],
+            'format' => ['code' => $format, 'name' => BillFormats::options()[$format]],
+            'fields' => BillHeaderFields::check($job, $billOfJob),
+        ]);
     }
 
     /**

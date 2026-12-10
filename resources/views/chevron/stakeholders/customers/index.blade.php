@@ -742,9 +742,9 @@
                 const errorId = 'billRuleError' + (++ruleRowCounter);
                 const $row = $(
                     '<tr class="bill-rule-row">' +
-                    '<td><input type="text" class="form-control form-control-sm rule-charge" list="billRuleCharges" maxlength="150" autocomplete="off"></td>' +
+                    '<td><input type="text" class="form-control form-control-sm rule-charge" list="billRuleCharges" maxlength="150" autocomplete="off" placeholder="e.g. Labour charge"></td>' +
                     '<td><input type="text" class="form-control form-control-sm rule-when" maxlength="255" autocomplete="off" placeholder="All bills"></td>' +
-                    '<td><textarea class="form-control form-control-sm rule-then" rows="2" maxlength="500"></textarea>' +
+                    '<td><textarea class="form-control form-control-sm rule-then" rows="2" maxlength="500" placeholder="e.g. 300 per consignment"></textarea>' +
                     '<div class="rule-error d-none" role="alert" id="' + errorId + '"></div></td>' +
                     '<td class="text-end text-nowrap">' +
                     '<button type="button" class="btn btn-sm btn-outline-secondary rule-up"><i class="fa fa-arrow-up" aria-hidden="true"></i></button> ' +

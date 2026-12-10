@@ -90,7 +90,7 @@ trait ValidatesBillingRules
             'head_amounts.*.id'                   => ['nullable', 'integer'],
             'head_amounts.*.expense_head_id'      => ['required', 'integer', $this->billHeadRule()],
             'head_amounts.*.case_label'           => ['nullable', 'string', 'max:100'],
-            'head_amounts.*.amount'               => ['required', 'numeric', 'min:0', 'max:'.self::MAX_AMOUNT, 'decimal:0,2'],
+            'head_amounts.*.amount'               => [...$amount, 'decimal:0,2'],
             'head_amounts.*.note'                 => ['nullable', 'string', 'max:255'],
         ];
     }
@@ -113,7 +113,6 @@ trait ValidatesBillingRules
             'commission_rules.*.min_amount.min'       => 'The minimum cannot be negative.',
             'head_amounts.max'                        => 'A customer can have at most 100 fixed charges.',
             'head_amounts.*.expense_head_id.required' => 'Choose the expense head.',
-            'head_amounts.*.amount.required'          => 'Enter the amount, or remove the row.',
             'head_amounts.*.amount.min'               => 'The amount cannot be negative.',
             'head_amounts.*.amount.decimal'           => 'The amount can have 2 decimals at most.',
             'head_amounts.*.case_label.max'           => 'The case of a fixed charge can be 100 characters at most.',

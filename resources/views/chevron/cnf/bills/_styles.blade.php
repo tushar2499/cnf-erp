@@ -77,50 +77,172 @@
             font-weight: 600;
         }
 
-        /* ── Job information ── */
-        .job-info-note,
         .expense-note {
             padding: .55rem 0 0;
             color: #495057;
             font-size: .72rem;
         }
 
-        /* Short on purpose: the expenses below must stay on screen */
-        .job-info {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-            gap: .2rem .75rem;
-            margin: .45rem 0 0;
+        /* ── Print header details (context/plans/040): a closed block in the Job Information card, in its colours ── */
+        .hdr-check {
+            margin-top: .6rem;
+            border: 1px solid #b7e4dc;
+            border-radius: .35rem;
+            background: #f7fcfb;
+            overflow: hidden;
         }
 
-        .job-info-item.is-wide {
+        /* The header is the open/close button of the block */
+        .hdr-toggle {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            width: 100%;
+            padding: .4rem .6rem;
+            border: 0;
+            border-bottom: 1px solid #b7e4dc;
+            background: #e6f6f3;
+            color: #0a4f3c;
+            font-size: .76rem;
+            font-weight: 700;
+            text-align: left;
+            cursor: pointer;
+            transition: background-color .15s ease;
+        }
+
+        .hdr-toggle:hover {
+            background: #d7efea;
+        }
+
+        .hdr-toggle:focus-visible {
+            outline: 2px solid #0a4f3c;
+            outline-offset: -2px;
+        }
+
+        /* Closed: the block is just the header, so the divider under it goes */
+        .hdr-toggle[aria-expanded="false"] {
+            border-bottom-color: transparent;
+        }
+
+        .hdr-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.35rem;
+            height: 1.35rem;
+            border-radius: .3rem;
+            background: #0a4f3c;
+            color: #fff;
+            font-size: .68rem;
+        }
+
+        .hdr-toggle-end {
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            margin-left: auto;
+            font-weight: 600;
+        }
+
+        .hdr-toggle-text {
+            font-size: .68rem;
+        }
+
+        .hdr-chevron {
+            font-size: .68rem;
+            transition: transform .2s ease;
+        }
+
+        .hdr-toggle[aria-expanded="true"] .hdr-chevron {
+            transform: rotate(180deg);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            .hdr-toggle,
+            .hdr-chevron {
+                transition: none;
+            }
+        }
+
+        .hdr-note {
+            padding: .5rem .6rem;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        .hdr-note.is-error {
+            color: #b42318;
+        }
+
+        .hdr-retry {
+            padding: 0 .6rem .6rem;
+        }
+
+        /* A long list scrolls inside the block, so the job expenses stay in reach */
+        .hdr-scroll {
+            max-height: 21rem;
+            overflow-y: auto;
+            padding: .15rem .6rem .6rem;
+        }
+
+        .hdr-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+            gap: .35rem .75rem;
+            margin: 0;
+        }
+
+        .hdr-item.is-wide {
             grid-column: 1 / -1;
         }
 
-        .job-info dt {
+        .hdr-item dt {
             color: #6b7280;
             font-size: .62rem;
             font-weight: 600;
             line-height: 1.3;
         }
 
-        .job-info dd {
+        .hdr-item dd {
             margin: 0;
             color: #111827;
             font-size: .72rem;
             line-height: 1.35;
             overflow-wrap: anywhere;
-            white-space: pre-line;
         }
 
-        .job-info-item.is-critical {
-            border-left: 2px solid #14b8a6;
+        /* Missing: an amber edge, the word and an icon, so it never rests on colour alone */
+        .hdr-item.is-missing {
+            border-left: 2px solid #d97706;
             padding-left: .45rem;
         }
 
-        .job-info-item.is-critical dt {
-            color: #0a4f3c;
+        .hdr-item.is-missing dt {
+            color: #92400e;
+        }
+
+        .hdr-status {
+            color: #b42318;
             font-weight: 700;
+        }
+
+        .hdr-where {
+            display: block;
+            color: #495057;
+            font-size: .64rem;
+        }
+
+        /* A blank field the customer's format does not print: nothing to fix */
+        .hdr-item.is-unprinted dd {
+            color: #6b7280;
+        }
+
+        .hdr-formats {
+            display: block;
+            color: #6b7280;
+            font-size: .6rem;
+            font-weight: 400;
         }
 
         /* ── Customer bill rules: an amber advisory card, apart from the green job cards ── */
@@ -956,6 +1078,8 @@
             .rules-retry .btn,
             .rule-line-actions .btn,
             .rules-toggle,
+            .hdr-toggle,
+            .hdr-retry .btn,
             .rules-filter .bill-input,
             .expense-toolbar .btn,
             .expense-voucher-btn,

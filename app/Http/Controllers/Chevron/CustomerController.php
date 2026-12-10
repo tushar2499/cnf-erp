@@ -14,6 +14,7 @@ use App\Http\Requests\Chevron\Customer\SuggestCodeCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
+use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillFormats;
@@ -88,11 +89,16 @@ class CustomerController extends Controller
             ->unique()
             ->values();
 
-        $billHeads = ChevronExpenseHead::where('is_active', true)->where('is_bill', true)->orderBy('name')->get(['id', 'name']);
+        $billHeads = ChevronExpenseHead::where('is_active', true)->where('is_bill', true)->orderBy('name')->get(['id', 'name', 'expense_category_id']);
+
+        // The categories of those heads, for the category box that narrows the head box of a fixed charge.
+        $billCategories = ChevronExpenseCategory::whereIn('id', $billHeads->pluck('expense_category_id')->unique())
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         $billFormats = BillFormats::assignable();
 
-        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions', 'billHeads', 'billFormats'));
+        return view('chevron.stakeholders.customers.index', compact('branches', 'chargeSuggestions', 'billHeads', 'billCategories', 'billFormats'));
     }
 
     /**
@@ -148,9 +154,16 @@ class CustomerController extends Controller
                 'min_amount'   => $rule->min_amount,
                 'is_sliced'    => (bool) $rule->is_sliced,
             ])->all(),
-            'head_amounts' => $customer->headAmounts()->with('expenseHead:id,name')->get()->map(fn ($charge) => [
+            'head_amounts' => $customer->headAmounts()->with('expenseHead:id,name,expense_category_id', 'expenseHead.expenseCategory:id,name')->get()->map(fn ($charge) => [
                 'expense_head_id' => $charge->expense_head_id,
-                'expense_head'    => $charge->expenseHead ? ['id' => $charge->expenseHead->id, 'name' => $charge->expenseHead->name] : null,
+                'expense_head'    => $charge->expenseHead ? [
+                    'id'                  => $charge->expenseHead->id,
+                    'name'                => $charge->expenseHead->name,
+                    'expense_category_id' => $charge->expenseHead->expense_category_id,
+                    'expense_category'    => $charge->expenseHead->expenseCategory
+                        ? ['id' => $charge->expenseHead->expenseCategory->id, 'name' => $charge->expenseHead->expenseCategory->name]
+                        : null,
+                ] : null,
                 'case_label'      => $charge->case_label,
                 'amount'          => $charge->amount,
                 'note'            => $charge->note,
@@ -175,7 +188,7 @@ class CustomerController extends Controller
 
     public function show(ShowCustomerRequest $request, ChevronCustomer $customer)
     {
-        return response()->json($customer->load('branch', 'billRules', 'commissionRules', 'headAmounts.expenseHead:id,name'));
+        return response()->json($customer->load('branch', 'billRules', 'commissionRules', 'headAmounts.expenseHead:id,name,expense_category_id', 'headAmounts.expenseHead.expenseCategory:id,name'));
     }
 
     public function store(StoreCustomerRequest $request)

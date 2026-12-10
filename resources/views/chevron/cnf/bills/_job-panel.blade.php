@@ -1,8 +1,8 @@
-{{-- Left side: the job, its short information and its job expenses --}}
+{{-- Left side: the job, its print header details and its job expenses --}}
 @php
     $selectedJobId = old('job_id', $bill?->job_id);
 
-    // Filled from the selected job and saved with the bill as its own copy. Shown as text in #jobInfo.
+    // Filled from the selected job and saved with the bill as its own copy. Shown in the print header block (#headerCheck).
     $jobFields = [
         'delivery_date'     => ['deliveryDate', old('delivery_date', $bill?->delivery_date?->format('Y-m-d'))],
         'party_name'        => ['partyName', old('party_name', $bill?->party_name)],
@@ -29,16 +29,6 @@
         'bl_ref'            => ['blRef', old('bl_ref', $bill?->bl_ref)],
         'bl_date'           => ['blDate', old('bl_date', $bill?->bl_date?->format('Y-m-d'))],
     ];
-
-    // key => [label, spans the full width, always visible]
-    $jobInfo = [
-        'jobNumber'       => ['Job No', true, true],
-        'party'           => ['Party Name', true, true],
-        'address'         => ['Address', true, true],
-        'goods'           => ['Goods Description', true, true],
-        'invoiceValue'    => ['Invoice Value', false, true],
-        'assessableValue' => ['Assessable Value', false, true],
-    ];
 @endphp
 
 <div class="bill-pane">
@@ -63,15 +53,7 @@
             {{-- A textarea, so the address keeps its line breaks --}}
             <textarea name="party_address" id="partyAddress" class="d-none" readonly>{{ old('party_address', $bill?->party_address) }}</textarea>
 
-            <div class="job-info-note" id="jobInfoNote">Select a job to see its information.</div>
-            <dl class="job-info d-none" id="jobInfo">
-                @foreach ($jobInfo as $key => [$label, $isWide, $isCritical])
-                    <div class="job-info-item {{ $isWide ? 'is-wide' : '' }} {{ $isCritical ? 'is-critical' : '' }}">
-                        <dt>{{ $label }}</dt>
-                        <dd data-info="{{ $key }}" data-always="{{ $isCritical ? '1' : '0' }}">—</dd>
-                    </div>
-                @endforeach
-            </dl>
+            @include('chevron.cnf.bills._header-check')
         </div>
     </section>
 

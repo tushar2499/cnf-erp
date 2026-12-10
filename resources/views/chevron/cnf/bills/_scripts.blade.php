@@ -16,6 +16,8 @@
         var jobExpensesUrl = @json(route('chevron.cnf.bills.job-expenses'));
         var billRulesUrl = @json(route('chevron.cnf.bills.customer-rules'));
         var billingSuggestionUrl = @json(route('chevron.cnf.bills.billing-suggestion'));
+        var jobHeaderUrl = @json(route('chevron.cnf.bills.job-header'));
+        var printFormatNames = @json(\App\Services\Chevron\BillFormats::options()); // code => name, for the formats that print a header field
         var typedCommissionModes = @json($typedCommissionModes); // commission modes where the amount is typed and the rate is 0
         // A saved bill, or a form sent back after a failed save, is never filled in by itself. The rule line offers "Apply rule".
         var autoFillRule = @json($bill === null && old('commission_on') === null);
@@ -27,6 +29,7 @@
         var rulesSeq = 0;
         var billRules = []; // commission rules, fixed charges and notes of the selected job's customer, kept for the filter box
         var rulesFilterFrom = 8; // the filter box shows when the customer has more rules than this
+        var headerSeq = 0;
         var advanceSeq = 0;
         var advanceState = emptyAdvance('idle');
         var advancePanelState = null;
@@ -78,48 +81,12 @@
             });
         }
 
-        // ── Job information ──
-
         function fieldValue(id) {
             return String($('#' + id).val() || '').trim();
         }
 
         function joined(values, separator) {
             return values.filter(Boolean).join(separator);
-        }
-
-        // The job's short information, read from the hidden fields so a new, edited and re-shown form agree.
-        function renderJobInfo() {
-            var hasJob = !!(fieldValue('jobSelect') || fieldValue('jobNo'));
-
-            $('#jobInfoNote').toggleClass('d-none', hasJob);
-            $('#jobInfo').toggleClass('d-none', !hasJob);
-
-            if (!hasJob) return;
-
-            var invoice = parseFloat(fieldValue('invoiceValue')) || 0;
-            var invoiceBdt = parseFloat(fieldValue('invoiceValueBdt')) || 0;
-            var assessable = parseFloat(fieldValue('assessableValue')) || 0;
-
-            var info = {
-                jobNumber: fieldValue('jobNo'),
-                party: fieldValue('partyName'),
-                address: fieldValue('partyAddress'),
-                goods: fieldValue('goodsDesc'),
-                // The job's currency, then the same value in BDT
-                invoiceValue: joined([
-                    invoice ? joined([money(invoice), fieldValue('currencyType')], ' ') : '',
-                    invoiceBdt ? '(BDT ' + money(invoiceBdt) + ')' : '' // "BDT" stays on the line of its number
-                ], ' '),
-                assessableValue: assessable ? 'BDT ' + money(assessable) : ''
-            };
-
-            // Every job field stays visible; an empty value shows an em dash.
-            $('#jobInfo [data-info]').each(function() {
-                var key = $(this).data('info');
-
-                $(this).text(info[key] || '—').parent().removeClass('d-none');
-            });
         }
 
         // ── Job expenses ──
@@ -180,6 +147,105 @@
                     showRulesNote('Could not load the bill rules.', {
                         error: true
                     });
+                });
+        }
+
+        // ── Print header details of the job (context/plans/040) ──
+        // What the headers of the bill prints show for the selected job, with the print's own labels. Nothing here
+        // fills in, checks or blocks a bill.
+        function setHeaderOpen(open) {
+            $('#headerToggle').attr('aria-expanded', open ? 'true' : 'false');
+            $('#headerBody').prop('hidden', !open);
+            $('#headerToggleText').text(open ? 'Hide' : 'Show');
+        }
+
+        function hideHeaderCheck() {
+            headerSeq++;
+            $('#headerCheck').addClass('d-none');
+            $('#headerList').addClass('d-none').empty();
+            setHeaderOpen(false);
+        }
+
+        // Where a missing field is filled: the job form, or the job already has it and only this bill's copy lacks it
+        function headerWhere(field) {
+            if (field.source === 'bill' && field.job_filled) return 'Filled in the job. Select the job again to load it.';
+            if (field.job_label) return 'Job form: ' + field.job_label;
+            return 'Not on the job form.';
+        }
+
+        function renderHeaderCheck(data) {
+            var format = data.format.code;
+            var missing = 0;
+            var $list = $('<dl class="hdr-list"></dl>');
+
+            data.fields.forEach(function(field) {
+                var counted = field.printed_by.indexOf(format) !== -1; // the customer's format prints this field
+                var $item = $('<div class="hdr-item"></div>').toggleClass('is-wide', !!field.wide);
+                var $label = $('<dt></dt>').text(field.label);
+                var $value = $('<dd></dd>');
+
+                // The fields General does not print say which formats do
+                if (field.printed_by.indexOf('general') === -1) {
+                    $label.append($('<span class="hdr-formats"></span>').text('Printed by ' + field.printed_by.map(function(code) {
+                        return printFormatNames[code] || code;
+                    }).join(', ')));
+                }
+
+                if (field.filled) {
+                    $value.text(field.value);
+                } else if (counted) {
+                    missing++;
+                    $item.addClass('is-missing');
+                    $value.append(
+                        $('<span class="hdr-status"></span>').append($('<i class="fa fa-exclamation-triangle me-1" aria-hidden="true"></i>'), document.createTextNode('Missing')),
+                        $('<span class="hdr-where"></span>').text(headerWhere(field))
+                    );
+                } else {
+                    $item.addClass('is-unprinted');
+                    $value.append(document.createTextNode('—'), $('<span class="visually-hidden"></span>').text(' Not printed by ' + data.format.name));
+                }
+
+                $list.append($item.append($label, $value));
+            });
+
+            $('#headerTitle').text(data.job.job_no);
+            // The note is a status line for loading and errors; when the list is shown it is empty
+            $('#headerNote').removeClass('is-error').addClass('visually-hidden').text('');
+            $('#headerSpinner').addClass('d-none');
+            $('#headerRetryWrap').addClass('d-none');
+            $('#headerList').empty().append($list).removeClass('d-none');
+        }
+
+        // jobId empty hides the block. forBillId is the bill being edited, so its saved copy is checked, not the job's.
+        // options.keepOpen leaves the block as it is.
+        function loadHeaderCheck(jobId, forBillId, options) {
+            var settings = options || {};
+            var seq = ++headerSeq;
+
+            if (!jobId) {
+                hideHeaderCheck();
+                return;
+            }
+
+            if (!settings.keepOpen) setHeaderOpen(false);
+            $('#headerTitle').text(fieldValue('jobNo')); // the title of the block is the job number
+            $('#headerCheck').removeClass('d-none');
+            $('#headerSpinner').removeClass('d-none');
+            $('#headerRetryWrap, #headerList').addClass('d-none');
+            $('#headerNote').removeClass('is-error visually-hidden').text('Loading print header details…');
+
+            $.getJSON(jobHeaderUrl, forBillId ? { job_id: jobId, bill_id: forBillId } : { job_id: jobId })
+                .done(function(data) {
+                    if (seq !== headerSeq) return;
+                    renderHeaderCheck(data);
+                })
+                .fail(function() {
+                    if (seq !== headerSeq) return;
+                    // A failed load opens the block so the message and "Try again" are seen
+                    setHeaderOpen(true);
+                    $('#headerSpinner').addClass('d-none');
+                    $('#headerNote').removeClass('visually-hidden').addClass('is-error').text('Could not load the print header details.');
+                    $('#headerRetryWrap').removeClass('d-none');
                 });
         }
 
@@ -956,8 +1022,8 @@
                 $('#currencyType').val(d.currency_type || '');
                 $('#currencyRate').val(d.currency_rate || '');
                 $('#advanceAmount').val('0.00'); // advance belongs to the previous job's customer
-                renderJobInfo();
                 loadBillRules(d.id);
+                loadHeaderCheck(d.id, null);
                 resetCases(); // the new job's customer has its own cases
                 loadSuggestion();
                 loadJobExpenses(d.id);
@@ -975,6 +1041,17 @@
 
             $('#rulesRetry').on('click', function() {
                 loadBillRules($('#jobSelect').val());
+            });
+
+            $('#headerToggle').on('click', function() {
+                setHeaderOpen($(this).attr('aria-expanded') !== 'true');
+            });
+
+            $('#headerRetry').on('click', function() {
+                // A failed load opened the block; it stays open so the list is seen when the retry works
+                loadHeaderCheck($('#jobSelect').val(), billId, {
+                    keepOpen: true
+                });
             });
 
             $('#rulesFilter').on('input', function() {
@@ -1133,9 +1210,9 @@
             });
 
             refreshExpenseAddButtons();
-            renderJobInfo();
             recalcAll();
             loadBillRules($('#jobSelect').val());
+            loadHeaderCheck($('#jobSelect').val(), billId);
             loadSuggestion();
             loadJobExpenses($('#jobSelect').val());
             loadAdvance($('#jobSelect').val());

@@ -274,32 +274,44 @@ class BillEntryFormTest extends TestCase
         $this->assertStringContainsString("applyHeadAmount(\$(this).closest('tr'));", $this->renderCreate());
     }
 
-    public function test_the_bill_form_shows_job_number_and_critical_job_information(): void
+    public function test_the_job_card_does_not_repeat_the_job_information_the_print_header_block_shows(): void
     {
         $html = $this->renderCreate();
 
-        $this->assertStringContainsString('<dt>Job No</dt>', $html);
-        $this->assertStringContainsString('data-info="jobNumber"', $html);
-        $this->assertStringContainsString('data-always="1"', $html);
-        $this->assertStringContainsString("jobNumber: fieldValue('jobNo')", $html);
-        $this->assertStringContainsString("parent().removeClass('d-none')", $html);
-
-        foreach (['Party Name', 'Address', 'Goods Description'] as $label) {
-            $this->assertStringContainsString('<dt>'.$label.'</dt>', $html);
+        // The short list of six items is gone: the print header block shows those values, labelled as the print labels them.
+        foreach (['id="jobInfo"', 'id="jobInfoNote"', 'data-info=', 'renderJobInfo', '<dt>Job No</dt>', '<dt>Party Name</dt>', '<dt>Goods Description</dt>'] as $gone) {
+            $this->assertStringNotContainsString($gone, $html);
         }
+
+        $this->assertStringContainsString('id="headerCheck"', $html);
     }
 
-    public function test_the_bill_form_shows_the_invoice_and_assessable_values_of_the_job(): void
+    public function test_the_print_header_block_is_titled_with_the_job_number(): void
+    {
+        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10']);
+
+        $create = $this->renderCreate();
+        $edit = $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill));
+
+        $this->assertStringContainsString('<span id="headerTitle"></span>', $create);
+        $this->assertStringContainsString('<span id="headerTitle">JOB-10</span>', $edit);
+        $this->assertStringNotContainsString('Print Header Details', $edit);
+        // The block is named for a screen reader, with the job number after the name
+        $this->assertStringContainsString('<span class="visually-hidden">Print header details of job </span>', $edit);
+        // The script keeps the title in step with the chosen job
+        $this->assertStringContainsString("\$('#headerTitle').text(fieldValue('jobNo'))", $edit);
+        $this->assertStringContainsString("\$('#headerTitle').text(data.job.job_no)", $edit);
+    }
+
+    public function test_the_bill_form_keeps_the_job_values_the_assessable_value_is_the_jobs_own_bdt_value(): void
     {
         $html = $this->renderCreate();
 
-        foreach (['invoiceValue' => 'Invoice Value', 'assessableValue' => 'Assessable Value'] as $key => $label) {
-            $this->assertStringContainsString('<dt>'.$label.'</dt>', $html);
-            $this->assertStringContainsString('data-info="'.$key.'"', $html);
+        foreach (['assessable_value', 'invoice_value', 'invoice_value_bdt', 'currency_rate'] as $name) {
+            $this->assertStringContainsString('type="hidden" name="'.$name.'"', $html);
         }
 
         // The job's own assessable value is already BDT; the double-converted column is never read.
-        $this->assertStringContainsString("assessableValue: assessable ? 'BDT ' + money(assessable) : ''", $html);
         $this->assertStringNotContainsString('assessable_value_bdt', $html);
     }
 

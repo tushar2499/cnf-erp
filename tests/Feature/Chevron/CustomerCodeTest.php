@@ -218,7 +218,8 @@ class CustomerCodeTest extends ActivityLogTestCase
         // Empty on purpose: the ledger observer finds no company and does nothing.
         $table('companies', ['name', 'slug']);
         $table('chevron_branches', ['name', 'code', 'is_active', 'is_main']);
-        $table('chevron_expense_heads', ['name', 'is_bill', 'is_active']);
+        $table('chevron_expense_categories', ['name']);
+        $table('chevron_expense_heads', ['name', 'expense_category_id', 'is_bill', 'is_active']);
         $table('chevron_customers', ['id_prefix', 'customer_id', 'name', 'branch_id', 'owner_name', 'address', 'phone', 'fax', 'mobile', 'email',
             'sales_person', 'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid', 'contact_person_details', 'country', 'division', 'district',
             'city', 'region', 'customer_id_reference', 'postal_code', 'pay_type', 'portal_password', 'status', 'taxscope', 'discount', 'commission',

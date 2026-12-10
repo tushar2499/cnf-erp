@@ -30,7 +30,7 @@ class CustomerBillRulesTest extends TestCase
 {
     private const TABLES = [
         'chevron_customer_head_amounts', 'chevron_customer_commission_rules',
-        'chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_branches',
+        'chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_expense_categories', 'chevron_branches',
     ];
 
     protected function setUp(): void
@@ -365,9 +365,10 @@ class CustomerBillRulesTest extends TestCase
             ['case_label' => 'Machine', 'base' => 'INVOICE VALUE', 'up_to' => null, 'rate' => 0.25, 'fixed_amount' => null, 'min_amount' => null, 'is_sliced' => false],
             ['case_label' => 'Diagnostics', 'base' => 'INVOICE VALUE', 'up_to' => null, 'rate' => null, 'fixed_amount' => 5000, 'min_amount' => null, 'is_sliced' => false],
         ], $data['commission_rules']);
+        $expenseHead = ['id' => $head, 'name' => 'LABOUR CHARGE', 'expense_category_id' => 1, 'expense_category' => ['id' => 1, 'name' => 'Labour']];
         $this->assertEquals([
-            ['expense_head_id' => $head, 'expense_head' => ['id' => $head, 'name' => 'LABOUR CHARGE'], 'case_label' => 'LCL', 'amount' => 500, 'note' => 'per consignment'],
-            ['expense_head_id' => $head, 'expense_head' => ['id' => $head, 'name' => 'LABOUR CHARGE'], 'case_label' => 'FCL', 'amount' => 1500, 'note' => null],
+            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'LCL', 'amount' => 500, 'note' => 'per consignment'],
+            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'FCL', 'amount' => 1500, 'note' => null],
         ], $data['head_amounts']);
     }
 
@@ -600,7 +601,9 @@ class CustomerBillRulesTest extends TestCase
 
     private function makeHead(string $name): int
     {
-        return DB::table('chevron_expense_heads')->insertGetId(['name' => $name, 'is_bill' => true, 'is_active' => true]);
+        $categoryId = DB::table('chevron_expense_categories')->insertGetId(['name' => 'Labour']);
+
+        return DB::table('chevron_expense_heads')->insertGetId(['name' => $name, 'expense_category_id' => $categoryId, 'is_bill' => true, 'is_active' => true]);
     }
 
     private function makeCharge(ChevronCustomer $customer, int $headId, int|float $amount, ?string $case = null, ?string $note = null): void
@@ -619,9 +622,15 @@ class CustomerBillRulesTest extends TestCase
             $table->boolean('is_active')->default(true);
         });
 
+        Schema::create('chevron_expense_categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+
         Schema::create('chevron_expense_heads', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->unsignedBigInteger('expense_category_id')->nullable();
             $table->boolean('is_bill')->default(true);
             $table->boolean('is_active')->default(true);
         });

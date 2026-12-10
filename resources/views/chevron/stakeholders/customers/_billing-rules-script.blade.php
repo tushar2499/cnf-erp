@@ -111,6 +111,7 @@
             }
 
             $row.find('.cm-min').prop('disabled', !isRate($row));
+            $row.find('.cm-value').attr('placeholder', isRate($row) ? 'e.g. 0.25' : 'e.g. 5000');
             $row.attr('data-type', $row.find('.cm-type').val());
             labelValue($row, $row.index('#commissionTable > tbody.commission-row') + 1);
         }
@@ -209,22 +210,104 @@
 
         // ── Fixed charge rows ──
 
+        // The expense category and expense head boxes are select2. The head box lists only the heads of the chosen category,
+        // or every head when no category is chosen. Only the head is posted: a head has one category, so the category follows from it.
+        function matchHead(params, data) {
+            if (!data.element) {
+                return data;
+            }
+
+            var category = $(data.element).closest('.head-amount-row').find('.ha-category').val();
+
+            if (category && String($(data.element).attr('data-category')) !== String(category)) {
+                return null;
+            }
+
+            var term = $.trim(params.term || '').toLowerCase();
+
+            return term === '' || data.text.toLowerCase().indexOf(term) > -1 ? data : null;
+        }
+
+        function initChargeSelects($row) {
+            var common = {
+                theme: 'bootstrap-5',
+                width: '100%',
+                allowClear: true,
+                selectionCssClass: 'select2--small',
+                dropdownCssClass: 'select2--small',
+                dropdownParent: $('#customerModal')
+            };
+
+            $row.find('.ha-category').select2($.extend({}, common, {
+                placeholder: 'Choose expense category',
+                language: {
+                    noResults: function() {
+                        return 'No expense category found';
+                    }
+                }
+            }));
+            $row.find('.ha-head').select2($.extend({}, common, {
+                placeholder: 'Choose expense head',
+                matcher: matchHead,
+                language: {
+                    noResults: function() {
+                        return 'No expense head found';
+                    }
+                }
+            }));
+        }
+
+        // The select2 box of a select has no name of its own, so the name goes on it, followed by the chosen value.
+        function nameSelect($select, name) {
+            var $box = $select.next('.select2-container').find('.select2-selection');
+            var valueId = $box.find('.select2-selection__rendered').attr('id');
+
+            $select.attr('aria-label', name);
+
+            if ($box.length && valueId) {
+                $box.attr({
+                    id: valueId + '-box',
+                    'aria-label': name,
+                    'aria-labelledby': valueId + '-box ' + valueId
+                });
+            }
+        }
+
         function addCharge(row) {
             row = row || {};
             var $row = fromTemplate('headAmountRowTemplate');
             var $head = $row.find('.ha-head');
+            var $category = $row.find('.ha-category');
+            var head = row.expense_head || {};
+            var headId = row.expense_head_id ? String(row.expense_head_id) : '';
+            var categoryId = '';
 
-            // A head turned off after the charge was saved is still offered, so the row is not silently emptied
-            if (row.expense_head_id && !$head.find('option[value="' + row.expense_head_id + '"]').length) {
-                $head.append($('<option>').val(row.expense_head_id).text(((row.expense_head && row.expense_head.name) || 'Head ' + row.expense_head_id) + ' (turned off)'));
+            if (headId) {
+                var $known = $head.find('option[value="' + headId + '"]');
+
+                // A head turned off after the charge was saved is still offered, with its category, so the row is not silently emptied
+                if (!$known.length) {
+                    categoryId = head.expense_category_id ? String(head.expense_category_id) : '';
+                    $head.append($('<option>').val(headId).attr('data-category', categoryId).text((head.name || 'Head ' + headId) + ' (turned off)'));
+
+                    if (categoryId && !$category.find('option[value="' + categoryId + '"]').length) {
+                        $category.append($('<option>').val(categoryId).text((head.expense_category && head.expense_category.name) || 'Category ' + categoryId));
+                    }
+                } else {
+                    categoryId = String($known.attr('data-category') || '');
+                }
             }
 
             $row.attr('data-charge-id', row.id || '');
-            $head.val(row.expense_head_id ? String(row.expense_head_id) : '');
+            $category.val(categoryId);
+            $head.val(headId);
             $row.find('.ha-case').val(row.case_label || '');
             $row.find('.ha-amount').val(row.amount !== undefined && row.amount !== null ? row.amount : '');
             $row.find('.ha-note').val(row.note || '');
             $('#headAmountsBody').append($row);
+
+            // select2 reads its box size and value from the select, so it starts once the row is in the page
+            initChargeSelects($row);
 
             return $row;
         }
@@ -237,7 +320,8 @@
                 var n = index + 1;
                 var suffix = ', fixed charge ' + n;
 
-                $row.find('.ha-head').attr('aria-label', 'Expense head' + suffix);
+                nameSelect($row.find('.ha-category'), 'Expense category' + suffix);
+                nameSelect($row.find('.ha-head'), 'Expense head' + suffix);
                 $row.find('.ha-case').attr('aria-label', 'Case' + suffix);
                 $row.find('.ha-amount').attr('aria-label', 'Amount' + suffix);
                 $row.find('.ha-note').attr('aria-label', 'Note' + suffix);
@@ -271,15 +355,20 @@
         function clearErrors() {
             $('#commissionTable .commission-error-row').addClass('d-none').find('.rule-error').empty();
             $('#commissionTable .is-invalid, #commissionSliceBox .is-invalid, #headAmountsBody .is-invalid').removeClass('is-invalid').removeAttr('aria-invalid aria-describedby');
+            $('#headAmountsBody .select2-selection').removeAttr('aria-invalid aria-describedby');
             $('#headAmountsBody .rule-error').addClass('d-none').empty();
             $('#commissionRulesNote, #headAmountsNote').text('').removeClass('text-danger');
         }
 
         function markInvalid($field, describedBy) {
-            $field.addClass('is-invalid').attr({
+            var attributes = {
                 'aria-invalid': 'true',
                 'aria-describedby': describedBy
-            });
+            };
+
+            $field.addClass('is-invalid').attr(attributes);
+            // Keyboard and screen reader users are on the select2 box, not on the select behind it
+            $field.filter('.select2-hidden-accessible').next('.select2-container').find('.select2-selection').attr(attributes);
         }
 
         function addMessage($box, message) {
@@ -406,7 +495,7 @@
             var $row = addCharge({});
 
             reindexCharges();
-            $row.find('.ha-head').trigger('focus');
+            $row.find('.ha-category').trigger('focus');
         });
 
         $(document).on('click', '.ha-remove', function() {
@@ -415,7 +504,27 @@
 
             $row.remove();
             reindexCharges();
-            ($next.length ? $next.find('.ha-head') : $('#btnAddHeadAmount')).trigger('focus');
+            ($next.length ? $next.find('.ha-category') : $('#btnAddHeadAmount')).trigger('focus');
+        });
+
+        // A head that is not in the chosen category is cleared, so the two boxes never disagree
+        $(document).on('change', '.head-amount-row .ha-category', function() {
+            var $head = $(this).closest('.head-amount-row').find('.ha-head');
+            var category = $(this).val();
+
+            if (category && $head.val() && String($head.find('option:selected').attr('data-category')) !== String(category)) {
+                $head.val('').trigger('change');
+            }
+        });
+
+        // Choosing a head fills in its category. `change.select2` only redraws the box, so the handler above does not run.
+        $(document).on('change', '.head-amount-row .ha-head', function() {
+            var $category = $(this).closest('.head-amount-row').find('.ha-category');
+            var category = String($(this).find('option:selected').attr('data-category') || '');
+
+            if (category && $category.val() !== category) {
+                $category.val(category).trigger('change.select2');
+            }
         });
 
         $(document).on('click', '.ha-up, .ha-down', function() {

@@ -1,5 +1,7 @@
 {{-- The Commission and Fixed charges panes of the Bill Rules tab (context/plans/026 and 025). The Notes pane is in index.blade.php.
-     Needs $billHeads: the active bill expense heads (id, name). The rows are built by _billing-rules-script.
+     Needs $billHeads: the active bill expense heads (id, name, expense_category_id) and $billCategories: their categories (id, name).
+     The category box is only a filter for the head box. The form posts the head, and the category follows from it.
+     The rows are built by _billing-rules-script.
      The table classes (bill-rules-table, rule-error, rule-col-actions) are in index.blade.php. --}}
 
 @push('styles')
@@ -52,6 +54,15 @@
             flex: 0 0 6.5rem;
             width: 6.5rem;
         }
+
+        #headAmountsTable {
+            min-width: 900px;
+        }
+
+        /* The select2 box stands in for the hidden select, so the error colour must reach it. */
+        #headAmountsTable select.is-invalid + .select2-container .select2-selection {
+            border-color: #dc3545;
+        }
     </style>
 @endpush
 
@@ -94,9 +105,10 @@
         <table class="table table-sm align-middle bill-rules-table mb-2" id="headAmountsTable">
             <thead>
                 <tr>
-                    <th scope="col" style="width:28%">Expense head</th>
-                    <th scope="col" style="width:20%">Case</th>
-                    <th scope="col" style="width:15%">Amount</th>
+                    <th scope="col" style="width:20%">Expense category</th>
+                    <th scope="col" style="width:22%">Expense head</th>
+                    <th scope="col" style="width:14%">Case</th>
+                    <th scope="col" style="width:12%">Amount</th>
                     <th scope="col">Note</th>
                     <th scope="col" class="rule-col-actions"><span class="visually-hidden">Move or remove</span></th>
                 </tr>
@@ -131,10 +143,10 @@
                         <option value="rate">Rate %</option>
                         <option value="fixed">Fixed</option>
                     </select>
-                    <input type="number" class="form-control cm-value" step="any" inputmode="decimal">
+                    <input type="number" class="form-control cm-value" step="any" inputmode="decimal" placeholder="e.g. 0.25">
                 </div>
             </td>
-            <td><input type="number" class="form-control form-control-sm cm-min" step="any" inputmode="decimal"></td>
+            <td><input type="number" class="form-control form-control-sm cm-min" step="any" inputmode="decimal" placeholder="e.g. 3000"></td>
             <td class="text-center">
                 <button type="button" class="btn btn-sm btn-outline-danger cm-remove"><i class="fa fa-times" aria-hidden="true"></i></button>
             </td>
@@ -149,17 +161,25 @@
 <template id="headAmountRowTemplate">
     <tr class="head-amount-row">
         <td>
+            <select class="form-select form-select-sm ha-category">
+                <option value=""></option>
+                @foreach ($billCategories as $billCategory)
+                    <option value="{{ $billCategory->id }}">{{ $billCategory->name }}</option>
+                @endforeach
+            </select>
+        </td>
+        <td>
             <select class="form-select form-select-sm ha-head">
-                <option value="">-- Choose head --</option>
+                <option value=""></option>
                 @foreach ($billHeads as $billHead)
-                    <option value="{{ $billHead->id }}">{{ $billHead->name }}</option>
+                    <option value="{{ $billHead->id }}" data-category="{{ $billHead->expense_category_id }}">{{ $billHead->name }}</option>
                 @endforeach
             </select>
         </td>
         <td><input type="text" class="form-control form-control-sm ha-case" list="billingCaseList" maxlength="100" autocomplete="off" placeholder="All bills"></td>
-        <td><input type="number" class="form-control form-control-sm ha-amount text-end" step="any" inputmode="decimal"></td>
+        <td><input type="number" class="form-control form-control-sm ha-amount text-end" step="any" inputmode="decimal" placeholder="e.g. 1500.00"></td>
         <td>
-            <input type="text" class="form-control form-control-sm ha-note" maxlength="255" autocomplete="off">
+            <input type="text" class="form-control form-control-sm ha-note" maxlength="255" autocomplete="off" placeholder="e.g. Per consignment">
             <div class="rule-error d-none" role="alert"></div>
         </td>
         <td class="text-nowrap">

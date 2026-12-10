@@ -1,0 +1,229 @@
+<?php
+
+namespace App\Services\Chevron;
+
+use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronJob;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
+
+/**
+ * The information the headers of the bill prints show (context/plans/040): the one list of those fields, which of
+ * the 14 prints (General and the 13 formats) show each one, and the check that says what a bill would print blank.
+ *
+ * The prints read the bill in two ways. Most fields come from the bill's own saved copy of the job values
+ * (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at all.
+ * `tests/Feature/Chevron/BillHeaderFieldsTest` reads the print views and fails when this list and the views differ.
+ */
+final class BillHeaderFields
+{
+    /** The fields the check looks at, in the order of the General header table, then the fields only other formats print. */
+    public static function fields(): array
+    {
+        return [
+            ['key' => 'party_name', 'label' => 'Party Name', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Party Name', 'printedBy' => self::every()],
+            ['key' => 'party_address', 'label' => 'Address', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Party Address', 'printedBy' => self::every(), 'wide' => true],
+            ['key' => 'lc_no', 'label' => 'L.C No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'LC No', 'printedBy' => self::every(), 'extra' => 'lc_ref'],
+            ['key' => 'goods_description', 'label' => 'Description of Goods', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Goods Name', 'printedBy' => self::every(), 'copyKey' => 'goods_name', 'wide' => true],
+            ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'syngenta']],
+            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['general', 'aristopharma', 'bat', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
+            ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'syngenta']],
+            ['key' => 'etb_date', 'label' => 'ETB Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'ETB Date', 'printedBy' => ['general', 'aristopharma', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
+            ['key' => 'quantity', 'label' => 'Quantity', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Pack Quantity', 'printedBy' => self::every(), 'unit' => 'quantity_unit', 'unitDefault' => ''],
+            ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'radiant', 'reckitt', 'smc'])],
+            ['key' => 'gross_weight', 'label' => 'Weight', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Gross Weight', 'printedBy' => self::except(['smc']), 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
+            ['key' => 'invoice_no', 'label' => 'Invoice No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Invoice No', 'printedBy' => self::every()],
+            ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'printedBy' => self::every(), 'extra' => 'bl_ref'],
+            ['key' => 'invoice_date', 'label' => 'Invoice Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Invoice Date', 'printedBy' => self::except(['beximco', 'nuvista'])],
+            ['key' => 'be_no', 'label' => 'B.E No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/E No', 'printedBy' => self::every()],
+            ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'radiant', 'reckitt'])],
+            ['key' => 'be_date', 'label' => 'B.E Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'B/E Date', 'printedBy' => self::every()],
+            ['key' => 'currency_type', 'label' => 'Currency', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Currency', 'printedBy' => ['general', 'bat', 'beximco', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'nuvista', 'smc', 'syngenta']],
+            ['key' => 'currency_rate', 'label' => 'Currency Rate', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => ['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'smc', 'syngenta']],
+            ['key' => 'assessable_value', 'label' => 'Assessable Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Assessable Value', 'printedBy' => self::except(['bat'])],
+            ['key' => 'invoice_value_bdt', 'label' => 'Invoice Value BDT', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => self::except(['bat', 'beximco', 'everest', 'nuvista'])],
+            ['key' => 'net_weight', 'label' => 'Net Weight', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Net Weight', 'printedBy' => ['beximco', 'nuvista', 'smc'], 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
+            ['key' => 'no_of_container', 'label' => 'No. of Containers', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'No of Container', 'printedBy' => ['bat', 'beximco', 'nuvista', 'syngenta']],
+            ['key' => 'lca_no', 'label' => 'L.C.A.F No', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'LCA No', 'printedBy' => ['beximco', 'nuvista']],
+            ['key' => 'duty_amount', 'label' => 'Customs Duty BDT', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Duty/CD @', 'printedBy' => ['beximco', 'nuvista']],
+            ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['bat', 'dbl-pharma', 'healthcare-group', 'nevian']],
+            ['key' => 'berthing_date', 'label' => 'Berthing Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Berthing Date', 'printedBy' => ['nevian', 'syngenta'], 'fallback' => 'etb_date'],
+        ];
+    }
+
+    /**
+     * The values of a job as the bill form keeps them: the same keys and values the job search gives the form
+     * (without `id` and `text`).
+     *
+     * @return array<string, mixed>
+     */
+    public static function copyFromJob(ChevronJob $job): array
+    {
+        return [
+            'job_no'            => $job->job_no,
+            'party_name'        => $job->party_name,
+            'party_address'     => $job->party_address,
+            'goods_name'        => $job->goods_name,
+            'mate_code'         => $job->mate_code,
+            'po_no'             => $job->po_no,
+            'quantity'          => $job->pack_quantity,
+            'quantity_unit'     => $job->pack_unit,
+            'gross_weight'      => $job->gross_weight,
+            'gross_weight_unit' => $job->gross_weight_unit,
+            'lc_no'             => $job->lc_no,
+            'lc_ref'            => $job->lca_no,
+            'be_no'             => $job->be_no,
+            'be_date'           => $job->be_date?->format('Y-m-d'),
+            'invoice_no'        => $job->invoice_no,
+            'invoice_ref'       => $job->hbi_hawb_no,
+            'invoice_date'      => $job->invoice_date?->format('Y-m-d'),
+            'bl_no'             => $job->bl_no,
+            'bl_ref'            => $job->mbl_mawb_no,
+            'bl_date'           => $job->bl_date?->format('Y-m-d'),
+            'delivery_date'     => $job->delivery_date?->format('Y-m-d'),
+            'assessable_value'  => $job->assessable_value,
+            'invoice_value'     => $job->invoice_value_1,
+            'invoice_value_bdt' => $job->invoice_value_2,
+            'currency_type'     => $job->currency_type,
+            'currency_rate'     => $job->currency_rate,
+        ];
+    }
+
+    /**
+     * What the headers would print for this job on a bill: one entry for each field, in print order.
+     *
+     * Fields of source `bill` come from the bill's saved copy when the bill belongs to this job, else from the job
+     * as a new bill would copy it. Fields of source `job` always come from the live job, as the prints read them.
+     * `value` and `filled` are what is printed. `job_value` and `job_filled` are what the job has, so a field the
+     * bill's copy lacks but the job has can be told apart from a field that is empty everywhere.
+     *
+     * @return list<array{key: string, label: string, source: string, wide: bool, printed_by: list<string>, value: ?string, filled: bool, job_value: ?string, job_filled: bool, job_label: ?string}>
+     */
+    public static function check(ChevronJob $job, ?ChevronBill $bill): array
+    {
+        $jobCopy = self::copyFromJob($job);
+        $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
+
+        return array_map(function (array $field) use ($job, $jobCopy, $billCopy): array {
+            $fromJob = self::read($field, $job, $jobCopy, null);
+            $printed = $field['source'] === 'job' || ! $billCopy
+                ? $fromJob
+                : self::read($field, $job, $jobCopy, $billCopy);
+
+            return [
+                'key'        => $field['key'],
+                'label'      => $field['label'],
+                'source'     => $field['source'],
+                'wide'       => $field['wide'] ?? false,
+                'printed_by' => $field['printedBy'],
+                'value'      => $printed['value'],
+                'filled'     => $printed['filled'],
+                'job_value'  => $fromJob['value'],
+                'job_filled' => $fromJob['filled'],
+                'job_label'  => $field['jobLabel'],
+            ];
+        }, self::fields());
+    }
+
+    /**
+     * Whether a raw value prints as blank, by the rules of the prints: empty text, no date, a number that is empty or 0.
+     */
+    public static function isBlank(string $kind, mixed $raw): bool
+    {
+        return match ($kind) {
+            'number' => $raw === null || $raw === '' || (float) $raw <= 0,
+            default  => $raw === null || trim((string) $raw) === '',
+        };
+    }
+
+    /**
+     * One field read from one place: the bill copy (when given), else the job copy or the live job.
+     *
+     * @param  array<string, mixed>  $field
+     * @param  array<string, mixed>  $jobCopy
+     * @return array{value: ?string, filled: bool}
+     */
+    private static function read(array $field, ChevronJob $job, array $jobCopy, ?ChevronBill $bill): array
+    {
+        $raw = self::raw($field, $field['key'], $job, $jobCopy, $bill);
+
+        // Berthing Date prints the ETB Date when it has no value of its own.
+        if (isset($field['fallback']) && self::isBlank($field['kind'], $raw)) {
+            $raw = self::raw($field, $field['fallback'], $job, $jobCopy, $bill);
+        }
+
+        if (self::isBlank($field['kind'], $raw)) {
+            return ['value' => null, 'filled' => false];
+        }
+
+        return ['value' => self::show($field, $raw, $job, $jobCopy, $bill), 'filled' => true];
+    }
+
+    /**
+     * @param  array<string, mixed>  $field
+     * @param  array<string, mixed>  $jobCopy
+     */
+    private static function raw(array $field, string $column, ChevronJob $job, array $jobCopy, ?ChevronBill $bill): mixed
+    {
+        if ($field['source'] === 'job') {
+            return $job->{$column};
+        }
+
+        if ($bill) {
+            return $bill->{$column};
+        }
+
+        return $jobCopy[$field['copyKey'] ?? $column] ?? null;
+    }
+
+    /**
+     * The value as the print shows it: dates `d M Y`, numbers with two decimals and their unit, a reference after a slash.
+     *
+     * @param  array<string, mixed>  $field
+     * @param  array<string, mixed>  $jobCopy
+     */
+    private static function show(array $field, mixed $raw, ChevronJob $job, array $jobCopy, ?ChevronBill $bill): string
+    {
+        if ($field['kind'] === 'date') {
+            return ($raw instanceof CarbonInterface ? $raw : Carbon::parse($raw))->format('d M Y');
+        }
+
+        if ($field['kind'] === 'number') {
+            $unit = isset($field['unit'])
+                ? trim((string) (self::raw($field, $field['unit'], $job, $jobCopy, $bill) ?: $field['unitDefault']))
+                : '';
+
+            return trim(number_format((float) $raw, 2).' '.$unit);
+        }
+
+        $text = trim((string) $raw);
+
+        if (isset($field['extra'])) {
+            $extra = trim((string) self::raw($field, $field['extra'], $job, $jobCopy, $bill));
+            $text .= $extra !== '' ? ' / '.$extra : '';
+        }
+
+        return $text;
+    }
+
+    /**
+     * Every print: General and the 13 formats.
+     *
+     * @return list<string>
+     */
+    private static function every(): array
+    {
+        return array_keys(BillFormats::options());
+    }
+
+    /**
+     * Every print but the ones listed.
+     *
+     * @param  list<string>  $codes
+     * @return list<string>
+     */
+    private static function except(array $codes): array
+    {
+        return array_values(array_diff(self::every(), $codes));
+    }
+}

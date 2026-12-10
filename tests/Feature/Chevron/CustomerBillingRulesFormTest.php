@@ -31,7 +31,7 @@ class CustomerBillingRulesFormTest extends TestCase
 {
     private const TABLES = [
         'chevron_customer_head_amounts', 'chevron_customer_commission_rules',
-        'chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_branches',
+        'chevron_customer_bill_rules', 'chevron_customers', 'chevron_expense_heads', 'chevron_expense_categories', 'chevron_branches',
     ];
 
     protected function setUp(): void
@@ -42,9 +42,13 @@ class CustomerBillingRulesFormTest extends TestCase
         $this->createSchema();
         $this->signIn(1);
 
-        // 1 and 2 are active bill heads, 3 is not a bill head, 4 is turned off.
-        foreach ([['Customs Bill', 1, 1], ['Labour charge', 1, 1], ['Wharf rent', 0, 1], ['Old head', 1, 0]] as [$name, $isBill, $isActive]) {
-            DB::table('chevron_expense_heads')->insert(['name' => $name, 'is_bill' => $isBill, 'is_active' => $isActive]);
+        foreach (['Clearing', 'Labour', 'Storage'] as $name) {
+            DB::table('chevron_expense_categories')->insert(['name' => $name]);
+        }
+
+        // 1 and 2 are active bill heads (categories 1 and 2), 3 is not a bill head, 4 is turned off (both in category 3).
+        foreach ([['Customs Bill', 1, 1, 1], ['Labour charge', 1, 1, 2], ['Wharf rent', 0, 1, 3], ['Old head', 1, 0, 3]] as [$name, $isBill, $isActive, $categoryId]) {
+            DB::table('chevron_expense_heads')->insert(['name' => $name, 'expense_category_id' => $categoryId, 'is_bill' => $isBill, 'is_active' => $isActive]);
         }
     }
 
@@ -135,6 +139,21 @@ class CustomerBillingRulesFormTest extends TestCase
         $head = $customer->headAmounts()->get();
         $this->assertCount(1, $head);
         $this->assertSame(['LCL', 'x'], [$head[0]->case_label, $head[0]->note]);
+    }
+
+    public function test_a_fixed_charge_can_be_saved_without_an_amount(): void
+    {
+        $customer = $this->makeCustomer('Acme');
+
+        $this->saveRules($customer, [], [
+            ['expense_head_id' => 1, 'case_label' => '', 'amount' => '', 'note' => 'amount decided per job'],
+            ['expense_head_id' => 2, 'case_label' => 'LCL', 'amount' => '500', 'note' => ''],
+        ]);
+
+        $charges = $customer->headAmounts()->get();
+        $this->assertSame([1, 2], $charges->pluck('expense_head_id')->all());
+        $this->assertEquals([0, 500], $charges->pluck('amount')->map(fn ($amount) => (float) $amount)->all(), 'No amount is saved as 0.00.');
+        $this->assertSame('amount decided per job', $charges[0]->note);
     }
 
     public function test_the_commission_log_names_the_old_and_new_rule_in_words(): void
@@ -236,6 +255,8 @@ class CustomerBillingRulesFormTest extends TestCase
         $this->assertEquals([0.75, 0.5], array_map('floatval', array_column($data['commission_rules'], 'rate')));
         $this->assertCount(1, $data['head_amounts']);
         $this->assertSame('Labour charge', $data['head_amounts'][0]['expense_head']['name']);
+        $this->assertSame(2, $data['head_amounts'][0]['expense_head']['expense_category_id']);
+        $this->assertSame(['id' => 2, 'name' => 'Labour'], $data['head_amounts'][0]['expense_head']['expense_category']);
         $this->assertSame(['id', 'expense_head_id', 'case_label', 'amount', 'note', 'expense_head'], array_keys($data['head_amounts'][0]));
     }
 
@@ -325,7 +346,6 @@ class CustomerBillingRulesFormTest extends TestCase
             'a head that is not a bill head' => [[$row(['expense_head_id' => 3])], 'head_amounts.0.expense_head_id'],
             'a head that is turned off'      => [[$row(['expense_head_id' => 4])], 'head_amounts.0.expense_head_id'],
             'a head that does not exist'     => [[$row(['expense_head_id' => 99])], 'head_amounts.0.expense_head_id'],
-            'no amount'                      => [[$row(['amount' => ''])], 'head_amounts.0.amount'],
             'a negative amount'              => [[$row(['amount' => '-1'])], 'head_amounts.0.amount'],
             'three decimals'                 => [[$row(['amount' => '1.005'])], 'head_amounts.0.amount'],
             'the same head twice'            => [[$row(), $row()], 'head_amounts.1.expense_head_id'],
@@ -382,6 +402,8 @@ class CustomerBillingRulesFormTest extends TestCase
         // Heads 1 and 2 are active bill heads; 3 is not a bill head and 4 is turned off.
         $view = app(CustomerController::class)->index($this->resolved(IndexCustomerRequest::class, 'GET', []));
         $this->assertSame(['Customs Bill', 'Labour charge'], $view->getData()['billHeads']->pluck('name')->all());
+        $this->assertSame([1, 2], $view->getData()['billHeads']->pluck('expense_category_id')->all());
+        $this->assertSame(['Clearing', 'Labour'], $view->getData()['billCategories']->pluck('name')->all(), 'Only the categories of the active bill heads.');
 
         view()->share('errors', new ViewErrorBag);
         $html = $view->render();
@@ -397,6 +419,35 @@ class CustomerBillingRulesFormTest extends TestCase
         $this->assertStringContainsString('>Labour charge</option>', $template);
         $this->assertStringNotContainsString('Wharf rent', $template);
         $this->assertStringNotContainsString('Old head', $template);
+
+        // The category comes before the head. Each head knows its category, and the category box lists only the categories of those heads.
+        $this->assertStringContainsString('<option value="1" data-category="1">Customs Bill</option>', $template);
+        $this->assertStringContainsString('<option value="2" data-category="2">Labour charge</option>', $template);
+        $this->assertStringContainsString('<option value="1">Clearing</option>', $template);
+        $this->assertStringContainsString('<option value="2">Labour</option>', $template);
+        $this->assertStringNotContainsString('Storage', $template);
+        $this->assertLessThan(strpos($template, 'ha-head'), strpos($template, 'ha-category'));
+        $this->assertLessThan(strpos($html, '>Expense head</th>'), strpos($html, '>Expense category</th>'));
+
+        // Both boxes are select2, and the head box is narrowed by the category.
+        foreach (['.ha-category\').select2(', '.ha-head\').select2(', 'placeholder: \'Choose expense category\'', 'placeholder: \'Choose expense head\'', 'matcher: matchHead', '.head-amount-row .ha-category\', function', '.head-amount-row .ha-head\', function'] as $part) {
+            $this->assertStringContainsString($part, $html);
+        }
+
+        // Every typed field of the Bill Rules tab shows an example, in the commission, fixed charge and note rows.
+        foreach ([
+            'class="form-control cm-value" step="any" inputmode="decimal" placeholder="e.g. 0.25"',
+            'class="form-control form-control-sm cm-min" step="any" inputmode="decimal" placeholder="e.g. 3000"',
+            'placeholder="No limit"',
+            'class="form-control form-control-sm ha-case" list="billingCaseList" maxlength="100" autocomplete="off" placeholder="All bills"',
+            'placeholder="e.g. 1500.00"',
+            'placeholder="e.g. Per consignment"',
+            'placeholder="e.g. Labour charge"',
+            'placeholder="e.g. 300 per consignment"',
+            "attr('placeholder', isRate(\$row) ? 'e.g. 0.25' : 'e.g. 5000')",
+        ] as $placeholder) {
+            $this->assertStringContainsString($placeholder, $html);
+        }
 
         // The rules script is defined before the form script that calls it, and the form sends, fills and clears it.
         $this->assertLessThan(strpos($html, 'var table;'), strpos($html, 'window.billingRulesForm = (function'));
@@ -567,9 +618,15 @@ class CustomerBillingRulesFormTest extends TestCase
             $table->boolean('is_active')->default(true);
         });
 
+        Schema::create('chevron_expense_categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+
         Schema::create('chevron_expense_heads', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->unsignedBigInteger('expense_category_id')->nullable();
             $table->boolean('is_bill')->default(true);
             $table->boolean('is_active')->default(true);
         });
