@@ -21,12 +21,14 @@ use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -58,7 +60,7 @@ class FreightExportBookingController extends Controller
             $canManageExpense = $request->user()->hasPermission('freight.export-booking.expense-manage');
             $canManageTransport = $request->user()->hasPermission('freight.export-booking.transport-manage');
 
-            $query = NasFreightsFreightExportBooking::with(['customer', 'shippingCarrier', 'partyInvoices'])
+            $query = NasFreightsFreightExportBooking::with(['customer', 'shippingCarrier', 'partyInvoices', 'documents'])
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($request->status_filter, fn ($q, $s) => $q->where('status', $s))
                 ->when($fromDate, fn ($q) => $q->whereDate('booking_date', '>=', $fromDate))
@@ -76,7 +78,7 @@ class FreightExportBookingController extends Controller
 
                     return $dates->filter()->isEmpty() ? '—' : $dates->map(fn ($date) => $date ?? '—')->implode(', ');
                 })
-                ->addColumn('export_bl_no', fn ($r) => $r->export_bl_no ?? '—')
+                ->addColumn('export_bl_no', fn ($r) => $r->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL) ?: '—')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
                 ->addColumn('carrier', fn ($r) => $r->shippingCarrier?->name ?? '—')
                 ->addColumn('transport_amount', fn ($r) => $r->transport_amount > 0 ? number_format($r->transport_amount, 2) : '—')
@@ -120,7 +122,7 @@ class FreightExportBookingController extends Controller
                 ->filterColumn('party_bill_ref_no', fn ($q, $k) => $q->where('party_bill_ref_no', 'like', "%{$k}%"))
                 ->filterColumn('party_invoice_no', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_no', 'like', "%{$k}%")))
                 ->filterColumn('party_invoice_date', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_date', 'like', "%{$k}%")))
-                ->filterColumn('export_bl_no', fn ($q, $k) => $q->where('export_bl_no', 'like', "%{$k}%"))
+                ->filterColumn('export_bl_no', fn ($q, $k) => $q->whereHas('documents', fn ($s) => $s->where('doc_type', NasFreightsFreightExportBookingDocument::EXPORT_BL)->where('doc_no', 'like', "%{$k}%")))
                 ->rawColumns(['status_badge', 'action'])
                 ->make(true);
         }
@@ -149,6 +151,7 @@ class FreightExportBookingController extends Controller
             ]));
             $this->saveItems($exportBooking, $request->input('items', []));
             $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
+            $this->saveDocuments($exportBooking, $request);
 
             $this->logActivity($exportBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($exportBooking)]);
         });
@@ -159,14 +162,14 @@ class FreightExportBookingController extends Controller
 
     public function show(ShowFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
-        $exportBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'items', 'partyInvoices', 'transportItems', 'bills', 'expense.items.expenseHead']);
+        $exportBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'items', 'partyInvoices', 'documents', 'transportItems', 'bills', 'expense.items.expenseHead']);
 
         return view('nas-freights.freight-export-bookings.show', compact('exportBooking'));
     }
 
     public function edit(EditFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
-        $exportBooking->load(['items', 'partyInvoices', 'overseasAgent', 'shippingCarrier', 'transportItems', 'bills', 'expense.items.expenseHead']);
+        $exportBooking->load(['items', 'partyInvoices', 'documents', 'overseasAgent', 'shippingCarrier', 'transportItems', 'bills', 'expense.items.expenseHead']);
         $existingItems = $exportBooking->items->map(fn ($i) => [
             'item_type'          => $i->item_type,
             'container_size'     => $i->container_size,
@@ -208,6 +211,8 @@ class FreightExportBookingController extends Controller
             $this->saveItems($exportBooking, $request->input('items', []));
             $exportBooking->partyInvoices()->delete();
             $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
+            $exportBooking->documents()->delete();
+            $this->saveDocuments($exportBooking, $request);
 
             $this->logActivity($exportBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($exportBooking)));
         });
@@ -383,15 +388,7 @@ class FreightExportBookingController extends Controller
             'hs_codes'              => $this->normalizeHsCodes($request->input('hs_codes', [])),
             'vessel_name'           => $request->vessel_name ?: null,
             'voyage_no'             => $request->voyage_no ?: null,
-            'export_bl_no'          => $request->export_bl_no ?: null,
             'booking_note_no'       => $request->booking_note_no ?: null,
-            'bl_date'               => $request->bl_date ?: null,
-            'hawb_hbl_no'           => $request->hawb_hbl_no ?: null,
-            'hawb_hbl_date'         => $request->hawb_hbl_date ?: null,
-            'exp_no'                => $request->exp_no ?: null,
-            'exp_date'              => $request->exp_date ?: null,
-            'invoice_no'            => $request->invoice_no ?: null,
-            'invoice_date'          => $request->invoice_date ?: null,
             'lc_no'                 => $request->lc_no ?: null,
             'etd'                   => $request->etd ?: null,
             'eta'                   => $request->eta ?: null,
@@ -433,6 +430,26 @@ class FreightExportBookingController extends Controller
             ->unique(fn ($row) => $row['invoice_no'].'|'.$row['invoice_date'])
             ->values()
             ->each(fn ($row, $index) => $exportBooking->partyInvoices()->create($row + ['sort_order' => $index]));
+    }
+
+    /**
+     * Replace-all semantics: callers delete existing rows first on update.
+     * Saves the Export B/L, HAWB/HBL, EXP and S.B. rows of the form. A row needs a number or a
+     * date; exact duplicates (same number and date) are collapsed within one type.
+     */
+    private function saveDocuments(NasFreightsFreightExportBooking $exportBooking, Request $request): void
+    {
+        foreach (NasFreightsFreightExportBookingDocument::INPUT_KEYS as $type => $inputKey) {
+            collect($request->input($inputKey, []))
+                ->map(fn ($row) => [
+                    'doc_no'   => trim((string) ($row['no'] ?? '')) ?: null,
+                    'doc_date' => ($row['date'] ?? null) ?: null,
+                ])
+                ->filter(fn ($row) => $row['doc_no'] !== null || $row['doc_date'] !== null)
+                ->unique(fn ($row) => $row['doc_no'].'|'.$row['doc_date'])
+                ->values()
+                ->each(fn ($row, $index) => $exportBooking->documents()->create($row + ['doc_type' => $type, 'sort_order' => $index]));
+        }
     }
 
     private function saveItems(NasFreightsFreightExportBooking $exportBooking, array $items): void
@@ -479,10 +496,30 @@ class FreightExportBookingController extends Controller
     {
         $document = $document->fresh();
 
-        return $this->activityLogService->values($document) + [
+        return Arr::except($this->activityLogService->values($document), NasFreightsFreightExportBookingDocument::LEGACY_BOOKING_COLUMNS) + [
             'rows'     => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
             'invoices' => $this->activityLogService->lines($document->partyInvoices()->get(), ['invoice_no' => '', 'invoice_date' => '']),
-        ];
+        ] + $this->documentSnapshot($document);
+    }
+
+    /**
+     * The Export B/L, HAWB/HBL, EXP and S.B. rows as one readable line per type.
+     *
+     * @return array<string, string>
+     */
+    private function documentSnapshot(NasFreightsFreightExportBooking $document): array
+    {
+        $documents = $document->documents()->get();
+        $snapshot = [];
+
+        foreach (NasFreightsFreightExportBookingDocument::INPUT_KEYS as $type => $inputKey) {
+            $snapshot[$inputKey] = $this->activityLogService->lines(
+                $documents->where('doc_type', $type),
+                ['doc_no' => 'No', 'doc_date' => 'Date'],
+            );
+        }
+
+        return $snapshot;
     }
 
     /**

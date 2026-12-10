@@ -19,6 +19,7 @@ class FreightExportBookingBillPrintContainerTest extends TestCase
         $booking->setRelation('overseasAgent', null);
         $booking->setRelation('items', collect($items)->map(fn ($attributes) => new NasFreightsFreightExportBookingItem($attributes)));
         $booking->setRelation('partyInvoices', collect());
+        $booking->setRelation('documents', collect());
 
         $bill = new NasFreightsFreightExportBookingBill([
             'bill_no'          => 'BILL-0001',

@@ -195,6 +195,32 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->assertLogged('nas_freights_overseas_agent', 'CREATE', 'Created overseas agent: Quick Agent');
     }
 
+    public function test_export_booking_number_lists_are_logged_and_only_the_changed_list_is_in_the_update(): void
+    {
+        $customerId = DB::table('nas_freights_customers')->insertGetId(['name' => 'Shipper']);
+        $payload = ['booking_date' => '2026-11-29', 'customer_id' => $customerId, 'service_type' => 'Sea', 'currency' => 'USD', 'exchange_rate' => 100, 'status' => 'Draft',
+            'export_bls'           => [['no' => 'BL-1', 'date' => '2026-09-01']],
+            'exps'                 => [['no' => 'EXP-1', 'date' => null]],
+            'items'                => [['item_type' => 'container', 'container_size' => '20FT', 'quantity' => 2]]];
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $payload)->assertSessionHasNoErrors();
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
+        $attributes = $this->assertLogged('nas_freights_export_booking', 'CREATE', "Created booking: {$booking->export_booking_no}")->properties['attributes'];
+        $this->assertSame('No BL-1, Date 01-09-2026', $attributes['export_bls']);
+        $this->assertSame('No EXP-1', $attributes['exps']);
+
+        $changed = ['exps' => [['no' => 'EXP-1', 'date' => null], ['no' => 'EXP-2', 'date' => '2026-09-05']]] + $payload;
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking), $changed)->assertSessionHasNoErrors();
+        $activity = $this->assertLogged('nas_freights_export_booking', 'UPDATE', "Updated booking: {$booking->export_booking_no}");
+        $this->assertSame(['exps' => 'No EXP-1'], $activity->properties['old']);
+        $this->assertSame(['exps' => 'No EXP-1; No EXP-2, Date 05-09-2026'], $activity->properties['attributes']);
+
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking), ['export_bls' => []] + $changed)->assertSessionHasNoErrors();
+        $activity = $this->assertLogged('nas_freights_export_booking', 'UPDATE', "Updated booking: {$booking->export_booking_no}");
+        $this->assertSame(['export_bls' => 'No BL-1, Date 01-09-2026'], $activity->properties['old']);
+        $this->assertSame(['export_bls' => ''], $activity->properties['attributes']);
+    }
+
     public function test_export_booking_expense_transport_and_bill(): void
     {
         $booking = NasFreightsFreightExportBooking::create(['export_booking_no' => 'NASEXP2600001', 'branch_id' => 7]);

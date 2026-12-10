@@ -11,6 +11,7 @@ use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasFreights\NasFreightsExpenseHead;
 use App\Models\NasFreights\NasFreightsFreightBookingExpenseItem;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
@@ -74,8 +75,8 @@ class FreightExportBookingExpenseController extends Controller
                 'booking_type'          => 'export',
                 'booking_id'            => $exportBooking->id,
                 'booking_no'            => $exportBooking->export_booking_no,
-                'invoice_no'            => $exportBooking->invoice_no,
-                'bl_no'                 => $exportBooking->export_bl_no,
+                'invoice_no'            => $exportBooking->documentNumbers(NasFreightsFreightExportBookingDocument::SHIPPING_BILL, 100),
+                'bl_no'                 => $exportBooking->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL, 100),
                 'employee_id'           => $request->employee_id ?: null,
                 'branch_id'             => session('nas_freights_branch_id'),
                 'date'                  => $request->date,

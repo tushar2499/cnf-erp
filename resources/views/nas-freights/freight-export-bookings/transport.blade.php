@@ -166,10 +166,10 @@
                         <div class="info-value">{{ $exportBooking->salesperson->name }}</div>
                     </div>
                 @endif
-                @if($exportBooking->export_bl_no)
+                @if($exportBooking->documentNumbers('export_bl') !== '')
                     <div class="col-6 col-md-2">
                         <div class="info-label">Export B/L No</div>
-                        <div class="info-value">{{ $exportBooking->export_bl_no }}</div>
+                        <div class="info-value">{{ $exportBooking->documentNumbers('export_bl') }}</div>
                     </div>
                 @endif
                 @if($exportBooking->vessel_name)

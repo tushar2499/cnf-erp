@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class NasFreightsFreightExportBooking extends Model
@@ -22,9 +23,9 @@ class NasFreightsFreightExportBooking extends Model
         'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id',
         'booking_date', 'service_type', 'incoterms', 'currency', 'exchange_rate',
         'pol', 'pod', 'place_of_receipt', 'place_of_delivery',
-        'commodity_description', 'hs_codes', 'vessel_name', 'voyage_no', 'export_bl_no', 'bl_date', 'hawb_hbl_no', 'hawb_hbl_date', 'booking_note_no',
+        'commodity_description', 'hs_codes', 'vessel_name', 'voyage_no', 'booking_note_no',
         'transport_doc_type', 'transport_doc_no', 'transport_doc_date',
-        'exp_no', 'exp_date', 'invoice_no', 'invoice_date', 'lc_no',
+        'lc_no',
         'etd', 'eta', 'status', 'remarks', 'transport_amount',
     ];
 
@@ -37,10 +38,6 @@ class NasFreightsFreightExportBooking extends Model
             'exchange_rate'      => 'decimal:4',
             'etd'                => 'date',
             'eta'                => 'date',
-            'exp_date'           => 'date',
-            'invoice_date'       => 'date',
-            'bl_date'            => 'date',
-            'hawb_hbl_date'      => 'date',
             'transport_doc_date' => 'date',
         ];
     }
@@ -75,6 +72,45 @@ class NasFreightsFreightExportBooking extends Model
         return $this->hasMany(NasFreightsFreightExportBookingPartyInvoice::class, 'export_booking_id')
             ->orderBy('sort_order')
             ->orderBy('id');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightExportBookingDocument::class, 'export_booking_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    /**
+     * The saved rows of one document type (Export B/L, HAWB/HBL, EXP or S.B.), in typed order.
+     *
+     * @return Collection<int, NasFreightsFreightExportBookingDocument>
+     */
+    public function documentsOfType(string $type): Collection
+    {
+        return $this->documents->where('doc_type', $type)->values();
+    }
+
+    /**
+     * The numbers of one document type joined with ", " (rows without a number left out),
+     * cut to $limit characters when $limit is above 0.
+     */
+    public function documentNumbers(string $type, int $limit = 0): string
+    {
+        $numbers = $this->documentsOfType($type)->pluck('doc_no')->filter()->implode(', ');
+
+        return $limit > 0 ? mb_substr($numbers, 0, $limit) : $numbers;
+    }
+
+    /**
+     * The dates of one document type (rows without a date left out), formatted and joined with ", ".
+     */
+    public function documentDates(string $type, string $format = 'd.m.Y'): string
+    {
+        return $this->documentsOfType($type)
+            ->filter(fn ($document) => $document->doc_date !== null)
+            ->map(fn ($document) => $document->doc_date->format($format))
+            ->implode(', ');
     }
 
     public function transportItems(): HasMany

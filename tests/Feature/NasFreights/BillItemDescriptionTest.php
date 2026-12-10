@@ -102,6 +102,16 @@ class BillItemDescriptionTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('export_booking_id');
+            $table->string('doc_type', 20);
+            $table->string('doc_no')->nullable();
+            $table->date('doc_date')->nullable();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->timestamps();
+        });
+
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
             $table->string('export_booking_no')->unique();

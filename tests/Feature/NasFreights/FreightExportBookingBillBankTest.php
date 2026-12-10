@@ -101,6 +101,16 @@ class FreightExportBookingBillBankTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('export_booking_id');
+            $table->string('doc_type', 20);
+            $table->string('doc_no')->nullable();
+            $table->date('doc_date')->nullable();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->timestamps();
+        });
+
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
             $table->string('export_booking_no')->unique();
@@ -384,6 +394,105 @@ class FreightExportBookingBillBankTest extends TestCase
         $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => $otherInactive->id]))
             ->assertSessionHasErrors('bank_id');
         $this->assertSame($saved->id, $bill->fresh()->bank_id);
+    }
+
+    // ── Update: where the user lands (Save stays, Update Bill goes to the list) ──
+
+    public function test_update_with_the_save_button_stays_on_the_edit_page_with_a_message(): void
+    {
+        $bill = $this->createBill();
+
+        $this->put(
+            route('nas-freights.freight-export-booking-bills.update', $bill->id),
+            $this->billPayload($bill->export_booking_id, ['save_action' => 'stay'])
+        )
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('nas-freights.freight-export-booking-bills.edit', $bill->id))
+            ->assertSessionHas('success', 'Bill updated successfully.');
+    }
+
+    public function test_update_with_the_update_bill_button_goes_to_the_list(): void
+    {
+        $bill = $this->createBill();
+
+        $this->put(
+            route('nas-freights.freight-export-booking-bills.update', $bill->id),
+            $this->billPayload($bill->export_booking_id, ['save_action' => 'list'])
+        )
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('nas-freights.freight-export-booking-bills.index'))
+            ->assertSessionHas('success', 'Bill updated successfully.');
+    }
+
+    public function test_update_without_a_save_action_or_with_an_unknown_one_goes_to_the_list(): void
+    {
+        $bill = $this->createBill();
+        $url = route('nas-freights.freight-export-booking-bills.update', $bill->id);
+
+        $this->put($url, $this->billPayload($bill->export_booking_id))
+            ->assertRedirect(route('nas-freights.freight-export-booking-bills.index'));
+
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['save_action' => 'somewhere-else']))
+            ->assertRedirect(route('nas-freights.freight-export-booking-bills.index'));
+    }
+
+    public function test_both_save_buttons_save_the_same_bill_data(): void
+    {
+        $bill = $this->createBill();
+        $url = route('nas-freights.freight-export-booking-bills.update', $bill->id);
+
+        foreach (['stay', 'list'] as $action) {
+            $this->put($url, $this->billPayload($bill->export_booking_id, [
+                'save_action' => $action,
+                'vat_title'   => 'VAT 10%',
+                'vat_amount'  => 10,
+                'items'       => [['name' => 'Air Freight', 'amount' => 100], ['name' => 'Handling', 'amount' => 50]],
+            ]))->assertSessionHasNoErrors();
+
+            $fresh = $bill->fresh();
+            $this->assertEquals(150, $fresh->total_amount);
+            $this->assertEquals(10, $fresh->vat_amount);
+            $this->assertSame('VAT 10%', $fresh->vat_title);
+            $this->assertSame(2, $fresh->items()->count());
+        }
+    }
+
+    public function test_a_failed_save_stays_on_the_edit_page_with_errors_and_input(): void
+    {
+        $bill = $this->createBill();
+        $editUrl = route('nas-freights.freight-export-booking-bills.edit', $bill->id);
+
+        $this->from($editUrl)
+            ->put(
+                route('nas-freights.freight-export-booking-bills.update', $bill->id),
+                $this->billPayload($bill->export_booking_id, ['save_action' => 'stay', 'bill_date' => '', 'remarks' => 'kept text'])
+            )
+            ->assertRedirect($editUrl)
+            ->assertSessionHasErrors('bill_date')
+            ->assertSessionHasInput('remarks', 'kept text');
+    }
+
+    public function test_edit_page_shows_new_bill_link_for_its_booking_and_both_save_buttons(): void
+    {
+        $bill = $this->createBill();
+
+        $this->get(route('nas-freights.freight-export-booking-bills.edit', $bill->id))
+            ->assertOk()
+            ->assertSee(route('nas-freights.freight-export-booking-bills.create', ['booking_id' => $bill->export_booking_id]), false)
+            ->assertSee('New Bill')
+            ->assertSee('name="save_action" value="stay"', false)
+            ->assertSee('name="save_action" value="list"', false);
+    }
+
+    public function test_new_bill_page_opens_with_the_bills_booking_already_selected(): void
+    {
+        $bill = $this->createBill();
+
+        $this->get(route('nas-freights.freight-export-booking-bills.create', ['booking_id' => $bill->export_booking_id]))
+            ->assertOk()
+            ->assertViewHas('booking', fn ($booking) => $booking->id === $bill->export_booking_id)
+            ->assertSee('<option value="'.$bill->export_booking_id.'" selected>', false)
+            ->assertSee('EXP-0001');
     }
 
     public function test_edit_page_preselects_the_saved_bank_even_when_it_is_inactive(): void

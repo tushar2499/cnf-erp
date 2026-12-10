@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -656,7 +657,6 @@ class FreightExportBookingImportController extends Controller
                     'hs_codes'              => ($row['hs_codes'] ?? []) ?: null,
                     'vessel_name'           => $row['vessel_name'] ?? null,
                     'voyage_no'             => $row['voyage_no'] ?? null,
-                    'export_bl_no'          => $row['export_bl_no'] ?? null,
                     'booking_note_no'       => $row['booking_note_no'] ?? null,
                     'etd'                   => $row['etd'] ?? null,
                     'eta'                   => $row['eta'] ?? null,
@@ -664,6 +664,14 @@ class FreightExportBookingImportController extends Controller
                     'remarks'               => $row['remarks'] ?? null,
                     'transport_amount'      => collect($transportItems)->sum(fn ($t) => (float) ($t['amount'] ?? 0)),
                 ]);
+
+                if (filled($row['export_bl_no'] ?? null)) {
+                    $booking->documents()->create([
+                        'doc_type'   => NasFreightsFreightExportBookingDocument::EXPORT_BL,
+                        'doc_no'     => trim((string) $row['export_bl_no']),
+                        'sort_order' => 0,
+                    ]);
+                }
 
                 foreach ($row['items'] ?? [] as $item) {
                     $booking->items()->create([

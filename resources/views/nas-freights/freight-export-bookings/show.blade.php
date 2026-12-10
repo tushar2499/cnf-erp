@@ -199,24 +199,62 @@
 
         {{-- Group 6: Shipping & trade documents --}}
         <div class="row g-3 mb-3">
-            <div class="col-6 col-lg-3">
-                <div class="info-label">Export B/L No</div>
-                <div class="info-value fw-semibold">{{ $exportBooking->export_bl_no ?? '—' }}</div>
+            <div class="col-12 col-lg-6">
+                <div class="party-invoice-grid">
+                    <div class="info-label">Export B/L No</div>
+                    <div class="info-label">Export B/L Date</div>
+                    @forelse($exportBooking->documentsOfType('export_bl') as $document)
+                    <div class="info-value fw-semibold">{{ $document->doc_no ?? '—' }}</div>
+                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
+                    @empty
+                    <div class="info-value">—</div>
+                    <div class="info-value">—</div>
+                    @endforelse
+                </div>
             </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">Export B/L Date</div>
-                <div class="info-value">{{ $exportBooking->bl_date?->format('d M Y') ?? '—' }}</div>
-            </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">HAWB/HBL No</div>
-                <div class="info-value fw-semibold">{{ $exportBooking->hawb_hbl_no ?? '—' }}</div>
-            </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">HAWB/HBL Date</div>
-                <div class="info-value">{{ $exportBooking->hawb_hbl_date?->format('d M Y') ?? '—' }}</div>
+            <div class="col-12 col-lg-6">
+                <div class="party-invoice-grid">
+                    <div class="info-label">HAWB/HBL No</div>
+                    <div class="info-label">HAWB/HBL Date</div>
+                    @forelse($exportBooking->documentsOfType('hawb_hbl') as $document)
+                    <div class="info-value fw-semibold">{{ $document->doc_no ?? '—' }}</div>
+                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
+                    @empty
+                    <div class="info-value">—</div>
+                    <div class="info-value">—</div>
+                    @endforelse
+                </div>
             </div>
         </div>
         <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-6">
+                <div class="party-invoice-grid">
+                    <div class="info-label">EXP No</div>
+                    <div class="info-label">EXP Date</div>
+                    @forelse($exportBooking->documentsOfType('exp') as $document)
+                    <div class="info-value">{{ $document->doc_no ?? '—' }}</div>
+                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
+                    @empty
+                    <div class="info-value">—</div>
+                    <div class="info-value">—</div>
+                    @endforelse
+                </div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <div class="party-invoice-grid">
+                    <div class="info-label">S.B. No</div>
+                    <div class="info-label">S.B. Date</div>
+                    @forelse($exportBooking->documentsOfType('shipping_bill') as $document)
+                    <div class="info-value">{{ $document->doc_no ?? '—' }}</div>
+                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
+                    @empty
+                    <div class="info-value">—</div>
+                    <div class="info-value">—</div>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+        <div class="row g-3">
             <div class="col-6 col-lg-3">
                 <div class="info-label">Booking Note No</div>
                 <div class="info-value fw-semibold">{{ $exportBooking->booking_note_no ?? '—' }}</div>
@@ -224,24 +262,6 @@
             <div class="col-6 col-lg-3">
                 <div class="info-label">LC No</div>
                 <div class="info-value">{{ $exportBooking->lc_no ?? '—' }}</div>
-            </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">EXP No</div>
-                <div class="info-value">{{ $exportBooking->exp_no ?? '—' }}</div>
-            </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">EXP Date</div>
-                <div class="info-value">{{ $exportBooking->exp_date?->format('d M Y') ?? '—' }}</div>
-            </div>
-        </div>
-        <div class="row g-3">
-            <div class="col-6 col-lg-3">
-                <div class="info-label">S.B. No</div>
-                <div class="info-value">{{ $exportBooking->invoice_no ?? '—' }}</div>
-            </div>
-            <div class="col-6 col-lg-3">
-                <div class="info-label">S.B. Date</div>
-                <div class="info-value">{{ $exportBooking->invoice_date?->format('d M Y') ?? '—' }}</div>
             </div>
             <div class="col-12 col-lg-6">
                 <div class="info-label">Remarks</div>

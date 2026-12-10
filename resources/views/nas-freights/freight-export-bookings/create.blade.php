@@ -75,6 +75,23 @@
             font-size: .75rem;
         }
 
+        .ref-row-head,
+        .ref-row-item {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 34px;
+            gap: .5rem;
+        }
+
+        .ref-row-list {
+            display: grid;
+            gap: .4rem;
+        }
+
+        .ref-row-item .ref-action {
+            height: 28px;
+            font-size: .75rem;
+        }
+
         .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered {
             padding-right: 2rem;
             overflow: hidden;
@@ -110,7 +127,12 @@
                 <span class="ms-2 badge bg-light text-dark border">{{ $exportBooking->export_booking_no }}</span>
             @endif
         </div>
-        <div>
+        <div class="d-flex align-items-center gap-2">
+            @if ($exportBooking && auth()->user()?->hasPermission('freight.export-booking.view'))
+                <a href="{{ route('nas-freights.freight-export-bookings.show', $exportBooking->id) }}" class="btn btn-sm btn-outline-info">
+                    <i class="fa fa-eye me-1"></i> View
+                </a>
+            @endif
             <a href="{{ route('nas-freights.freight-export-bookings.index') }}" class="btn btn-sm btn-outline-secondary">
                 <i class="fa fa-arrow-left me-1"></i> Back To List
             </a>
@@ -378,31 +400,62 @@
                 </div>
 
                 {{-- Group 6: Shipping & trade documents --}}
+                @php
+                    $documentErrors = fn (string $key) => collect($errors->getMessages())
+                        ->filter(fn ($messages, $field) => $field === $key || str_starts_with($field, $key.'.'))
+                        ->flatten()
+                        ->unique()
+                        ->all();
+                @endphp
                 <div class="row g-2 mb-2">
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbExportBlNo">Export B/L No</label>
-                        <input type="text" id="fbExportBlNo" name="export_bl_no" class="form-control fb-input"
-                            value="{{ old('export_bl_no', $exportBooking?->export_bl_no) }}"
-                            placeholder="e.g. EXP024W-0001">
+                    <div class="col-12 col-lg-6">
+                        <div class="ref-row-head" aria-hidden="true">
+                            <span class="fb-label">Export B/L No</span>
+                            <span class="fb-label">Export B/L Date</span>
+                            <span></span>
+                        </div>
+                        <div id="exportBlList" class="ref-row-list" role="group" aria-label="Export B/L"></div>
+                        @foreach ($documentErrors('export_bls') as $message)
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @endforeach
                     </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbBlDate">Export B/L Date</label>
-                        <input type="date" id="fbBlDate" name="bl_date" class="form-control fb-input"
-                            value="{{ old('bl_date', $exportBooking?->bl_date?->format('Y-m-d')) }}">
-                    </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbHawbHblNo">HAWB/HBL No</label>
-                        <input type="text" id="fbHawbHblNo" name="hawb_hbl_no" class="form-control fb-input"
-                            value="{{ old('hawb_hbl_no', $exportBooking?->hawb_hbl_no) }}"
-                            placeholder="e.g. HBL-2024-0001">
-                    </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbHawbHblDate">HAWB/HBL Date</label>
-                        <input type="date" id="fbHawbHblDate" name="hawb_hbl_date" class="form-control fb-input"
-                            value="{{ old('hawb_hbl_date', $exportBooking?->hawb_hbl_date?->format('Y-m-d')) }}">
+                    <div class="col-12 col-lg-6">
+                        <div class="ref-row-head" aria-hidden="true">
+                            <span class="fb-label">HAWB/HBL No</span>
+                            <span class="fb-label">HAWB/HBL Date</span>
+                            <span></span>
+                        </div>
+                        <div id="hawbHblList" class="ref-row-list" role="group" aria-label="HAWB/HBL"></div>
+                        @foreach ($documentErrors('hawb_hbls') as $message)
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @endforeach
                     </div>
                 </div>
                 <div class="row g-2 mb-2">
+                    <div class="col-12 col-lg-6">
+                        <div class="ref-row-head" aria-hidden="true">
+                            <span class="fb-label">EXP No</span>
+                            <span class="fb-label">EXP Date</span>
+                            <span></span>
+                        </div>
+                        <div id="expList" class="ref-row-list" role="group" aria-label="EXP"></div>
+                        @foreach ($documentErrors('exps') as $message)
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @endforeach
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <div class="ref-row-head" aria-hidden="true">
+                            <span class="fb-label">S.B. No</span>
+                            <span class="fb-label">S.B. Date</span>
+                            <span></span>
+                        </div>
+                        <div id="shippingBillList" class="ref-row-list" role="group" aria-label="S.B."></div>
+                        @foreach ($documentErrors('shipping_bills') as $message)
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @endforeach
+                    </div>
+                </div>
+                <div class="row g-2">
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbBookingNoteNo">Booking Note No</label>
                         <input type="text" id="fbBookingNoteNo" name="booking_note_no" class="form-control fb-input"
@@ -414,29 +467,6 @@
                         <input type="text" id="fbLcNo" name="lc_no" class="form-control fb-input"
                             value="{{ old('lc_no', $exportBooking?->lc_no) }}" placeholder="e.g. LC-2024-0001">
                     </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbExpNo">EXP No</label>
-                        <input type="text" id="fbExpNo" name="exp_no" class="form-control fb-input"
-                            value="{{ old('exp_no', $exportBooking?->exp_no) }}" placeholder="e.g. EXP-2024-0001">
-                    </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbExpDate">EXP Date</label>
-                        <input type="date" id="fbExpDate" name="exp_date" class="form-control fb-input"
-                            value="{{ old('exp_date', $exportBooking?->exp_date?->format('Y-m-d')) }}">
-                    </div>
-                </div>
-                <div class="row g-2">
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbInvoiceNo">S.B. No</label>
-                        <input type="text" id="fbInvoiceNo" name="invoice_no" class="form-control fb-input"
-                            value="{{ old('invoice_no', $exportBooking?->invoice_no) }}"
-                            placeholder="e.g. SB-2024-0001">
-                    </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="fbInvoiceDate">S.B. Date</label>
-                        <input type="date" id="fbInvoiceDate" name="invoice_date" class="form-control fb-input"
-                            value="{{ old('invoice_date', $exportBooking?->invoice_date?->format('Y-m-d')) }}">
-                    </div>
                     <div class="col-12 col-lg-6">
                         <label class="fb-label" for="fbRemarks">Remarks</label>
                         <input type="text" id="fbRemarks" name="remarks" class="form-control fb-input"
@@ -444,7 +474,6 @@
                             placeholder="e.g. Customs clearance required">
                     </div>
                 </div>
-
             </div>
         </div>
 
@@ -514,6 +543,42 @@
                 placeholder="e.g. PI-2024-0001">
             <input type="date" name="party_invoices[0][date]" class="form-control fb-input pi-date">
             <button type="button" class="btn py-0 px-2 pi-action"></button>
+        </div>
+    </template>
+
+    <template id="exportBlTemplate">
+        <div class="ref-row-item">
+            <input type="text" name="export_bls[0][no]" class="form-control fb-input ref-no" maxlength="255"
+                placeholder="e.g. EXP024W-0001">
+            <input type="date" name="export_bls[0][date]" class="form-control fb-input ref-date">
+            <button type="button" class="btn py-0 px-2 ref-action"></button>
+        </div>
+    </template>
+
+    <template id="hawbHblTemplate">
+        <div class="ref-row-item">
+            <input type="text" name="hawb_hbls[0][no]" class="form-control fb-input ref-no" maxlength="255"
+                placeholder="e.g. HBL-2024-0001">
+            <input type="date" name="hawb_hbls[0][date]" class="form-control fb-input ref-date">
+            <button type="button" class="btn py-0 px-2 ref-action"></button>
+        </div>
+    </template>
+
+    <template id="expTemplate">
+        <div class="ref-row-item">
+            <input type="text" name="exps[0][no]" class="form-control fb-input ref-no" maxlength="255"
+                placeholder="e.g. EXP-2024-0001">
+            <input type="date" name="exps[0][date]" class="form-control fb-input ref-date">
+            <button type="button" class="btn py-0 px-2 ref-action"></button>
+        </div>
+    </template>
+
+    <template id="shippingBillTemplate">
+        <div class="ref-row-item">
+            <input type="text" name="shipping_bills[0][no]" class="form-control fb-input ref-no" maxlength="255"
+                placeholder="e.g. SB-2024-0001">
+            <input type="date" name="shipping_bills[0][date]" class="form-control fb-input ref-date">
+            <button type="button" class="btn py-0 px-2 ref-action"></button>
         </div>
     </template>
 
@@ -749,12 +814,51 @@
             'no'   => $invoice->invoice_no,
             'date' => $invoice->invoice_date?->format('Y-m-d'),
         ])->all() ?? []);
+
+        $savedDocuments = fn (string $type) => $exportBooking?->documentsOfType($type)->map(fn ($document) => [
+            'no'   => $document->doc_no,
+            'date' => $document->doc_date?->format('Y-m-d'),
+        ])->all() ?? [];
+        $existingExportBls = old('export_bls', $savedDocuments('export_bl'));
+        $existingHawbHbls = old('hawb_hbls', $savedDocuments('hawb_hbl'));
+        $existingExps = old('exps', $savedDocuments('exp'));
+        $existingShippingBills = old('shipping_bills', $savedDocuments('shipping_bill'));
     @endphp
     <script>
         var existingItems = @json($existingItems);
         var existingHsCodes = @json(old('hs_codes', $exportBooking?->hs_codes ?? []));
         var existingPartyInvoices = @json($existingPartyInvoices);
         var partyInvoiceErrorKeys = @json($errors->keys());
+        var documentErrorKeys = @json($errors->keys());
+        var referenceGroups = [{
+                name: 'export_bls',
+                label: 'Export B/L',
+                list: '#exportBlList',
+                template: 'exportBlTemplate',
+                rows: @json($existingExportBls)
+            },
+            {
+                name: 'hawb_hbls',
+                label: 'HAWB/HBL',
+                list: '#hawbHblList',
+                template: 'hawbHblTemplate',
+                rows: @json($existingHawbHbls)
+            },
+            {
+                name: 'exps',
+                label: 'EXP',
+                list: '#expList',
+                template: 'expTemplate',
+                rows: @json($existingExps)
+            },
+            {
+                name: 'shipping_bills',
+                label: 'S.B.',
+                list: '#shippingBillList',
+                template: 'shippingBillTemplate',
+                rows: @json($existingShippingBills)
+            }
+        ];
         var QUICK_STORE_CUSTOMER = '{{ route('nas-freights.freight-export-bookings.quick-store-customer') }}';
         var QUICK_STORE_AGENT = '{{ route('nas-freights.freight-export-bookings.quick-store-overseas-agent') }}';
 
@@ -870,6 +974,26 @@
             $(document).on('click', '.remove-party-invoice', function() {
                 $(this).closest('.party-invoice-item').remove();
                 reindexPartyInvoices();
+            });
+
+            referenceGroups.forEach(function(group) {
+                if (group.rows.length > 0) {
+                    group.rows.forEach(function(row) {
+                        addReferenceRow(group, row);
+                    });
+                } else {
+                    addReferenceRow(group);
+                }
+            });
+
+            $(document).on('click', '.add-reference-row', function() {
+                addReferenceRow(referenceGroupOf(this)).find('.ref-no').trigger('focus');
+            });
+
+            $(document).on('click', '.remove-reference-row', function() {
+                var group = referenceGroupOf(this);
+                $(this).closest('.ref-row-item').remove();
+                reindexReferenceRows(group);
             });
 
             if (existingHsCodes.length > 0) {
@@ -1092,6 +1216,52 @@
                 } else {
                     $action.removeClass('btn-success add-party-invoice').addClass('btn-outline-danger remove-party-invoice')
                         .attr({ title: 'Remove party invoice', 'aria-label': 'Remove party invoice ' + (i + 1) })
+                        .html('<i class="fa fa-times"></i>');
+                }
+            });
+        }
+
+        function referenceGroupOf(element) {
+            var name = $(element).closest('.ref-row-item').attr('data-group');
+
+            return referenceGroups.filter(function(group) {
+                return group.name === name;
+            })[0];
+        }
+
+        function addReferenceRow(group, data) {
+            var $item = $(document.getElementById(group.template).content.cloneNode(true).querySelector('.ref-row-item'));
+            $item.attr('data-group', group.name);
+            $item.find('.ref-no').val(data?.no || '');
+            $item.find('.ref-date').val(data?.date || '');
+            $(group.list).append($item);
+            reindexReferenceRows(group);
+            return $item;
+        }
+
+        function reindexReferenceRows(group) {
+            $(group.list + ' .ref-row-item').each(function(i) {
+                var $item = $(this);
+                var $action = $item.find('.ref-action');
+                var $no = $item.find('.ref-no').attr({
+                    name: group.name + '[' + i + '][no]',
+                    'aria-label': group.label + ' No ' + (i + 1)
+                });
+                var $date = $item.find('.ref-date').attr({
+                    name: group.name + '[' + i + '][date]',
+                    'aria-label': group.label + ' Date ' + (i + 1)
+                });
+
+                $no.toggleClass('is-invalid', documentErrorKeys.indexOf(group.name + '.' + i + '.no') !== -1);
+                $date.toggleClass('is-invalid', documentErrorKeys.indexOf(group.name + '.' + i + '.date') !== -1);
+
+                if (i === 0) {
+                    $action.removeClass('btn-outline-danger remove-reference-row').addClass('btn-success add-reference-row')
+                        .attr({ title: 'Add another ' + group.label, 'aria-label': 'Add another ' + group.label })
+                        .html('<i class="fa fa-plus"></i>');
+                } else {
+                    $action.removeClass('btn-success add-reference-row').addClass('btn-outline-danger remove-reference-row')
+                        .attr({ title: 'Remove ' + group.label, 'aria-label': 'Remove ' + group.label + ' ' + (i + 1) })
                         .html('<i class="fa fa-times"></i>');
                 }
             });

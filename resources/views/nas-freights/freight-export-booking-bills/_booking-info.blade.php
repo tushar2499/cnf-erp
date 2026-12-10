@@ -60,22 +60,22 @@
         <div class="info-label">POD</div>
         <div class="info-value">{{ $booking->pod ?? '—' }}</div>
     </div>
-    @if($booking->export_bl_no)
+    @if($booking->documentNumbers('export_bl') !== '')
     <div class="col-6">
         <div class="info-label">B/L No</div>
-        <div class="info-value fw-semibold">{{ $booking->export_bl_no }}</div>
+        <div class="info-value fw-semibold">{{ $booking->documentNumbers('export_bl') }}</div>
     </div>
     @endif
-    @if($booking->invoice_no)
+    @if($booking->documentNumbers('shipping_bill') !== '')
     <div class="col-6">
         <div class="info-label">S.B. No</div>
-        <div class="info-value">{{ $booking->invoice_no }}</div>
+        <div class="info-value">{{ $booking->documentNumbers('shipping_bill') }}</div>
     </div>
     @endif
-    @if($booking->exp_no)
+    @if($booking->documentNumbers('exp') !== '')
     <div class="col-6">
         <div class="info-label">EXP No</div>
-        <div class="info-value">{{ $booking->exp_no }}</div>
+        <div class="info-value">{{ $booking->documentNumbers('exp') }}</div>
     </div>
     @endif
     @if($booking->currency)

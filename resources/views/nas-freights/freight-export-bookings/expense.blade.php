@@ -164,16 +164,16 @@
                         @endif
                     </div>
                 </div>
-                @if($exportBooking->export_bl_no)
+                @if($exportBooking->documentNumbers('export_bl') !== '')
                     <div class="col-6 col-md-2">
                         <div class="info-label">Export B/L No</div>
-                        <div class="info-value">{{ $exportBooking->export_bl_no }}</div>
+                        <div class="info-value">{{ $exportBooking->documentNumbers('export_bl') }}</div>
                     </div>
                 @endif
-                @if($exportBooking->invoice_no)
+                @if($exportBooking->documentNumbers('shipping_bill') !== '')
                     <div class="col-6 col-md-2">
                         <div class="info-label">S.B. No</div>
-                        <div class="info-value">{{ $exportBooking->invoice_no }}</div>
+                        <div class="info-value">{{ $exportBooking->documentNumbers('shipping_bill') }}</div>
                     </div>
                 @endif
                 @if($exportBooking->salesperson)

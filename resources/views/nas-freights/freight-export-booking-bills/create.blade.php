@@ -115,12 +115,25 @@
                     <i class="fa fa-print me-1"></i> Print
                 </a>
             @endif
+            @if(auth()->user()->hasPermission('freight.export-booking-bill.create'))
+                {{-- Opens the new bill page with this bill's booking/job already selected --}}
+                <a href="{{ route('nas-freights.freight-export-booking-bills.create', ['booking_id' => $bill->export_booking_id]) }}"
+                   id="btnNewBill" class="btn btn-sm btn-outline-primary">
+                    <i class="fa fa-plus me-1"></i> New Bill
+                </a>
+            @endif
         @endif
         <a href="{{ route('nas-freights.freight-export-booking-bills.index') }}" class="btn btn-sm btn-outline-secondary">
             <i class="fa fa-arrow-left me-1"></i> Back To List
         </a>
     </div>
 </div>
+
+@if (session('success'))
+<div class="alert alert-success alert-dismissible fade show py-2 mb-3" role="status">
+    {{ session('success') }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+@endif
 
 @if($errors->any())
 <div class="alert alert-danger alert-dismissible fade show py-2 mb-3">
@@ -400,9 +413,21 @@
                     <a href="{{ route('nas-freights.freight-export-booking-bills.index') }}" class="btn btn-outline-secondary">
                         <i class="fa fa-times me-1"></i> Cancel
                     </a>
-                    <button type="submit" class="btn btn-success px-4">
-                        <i class="fa fa-save me-1"></i> {{ isset($bill) ? 'Update Bill' : 'Save Bill' }}
-                    </button>
+                    @if(isset($bill))
+                        {{-- First submit button = the one Enter triggers: it stays on the page, so it never loses the user's place --}}
+                        <button type="submit" name="save_action" value="stay" class="btn btn-outline-success px-4"
+                            title="Save and stay on this page">
+                            <i class="fa fa-floppy-disk me-1"></i> Save
+                        </button>
+                        <button type="submit" name="save_action" value="list" class="btn btn-success px-4"
+                            title="Save and go to the bill list">
+                            <i class="fa fa-save me-1"></i> Update Bill
+                        </button>
+                    @else
+                        <button type="submit" class="btn btn-success px-4">
+                            <i class="fa fa-save me-1"></i> Save Bill
+                        </button>
+                    @endif
                 </div>
             </div>
 
@@ -421,6 +446,10 @@ $(function () {
     var descriptionStoreUrl = '{{ route('nas-freights.settings.bill-item-descriptions.store') }}';
     var ADD_NEW             = '__add_new__';
     var isEditMode          = @json(isset($bill));
+    var formDirty           = false; // true once the user changes anything; cleared when the page has finished loading
+    var isSubmitting        = false; // edit page: one click sends one update
+
+    $('#billForm').on('input change', function () { formDirty = true; });
 
     // ── Prefill items from server (edit mode) ──
     var existingItems = @json(isset($bill) ? $bill->items->map(fn($i) => ['name' => $i->name, 'amount' => $i->amount]) : []);
@@ -784,6 +813,7 @@ $(function () {
     // ── Remove row ──
     $(document).on('click', '.btn-remove-row', function () {
         if ($('#itemsBody tr').length <= 1) return; // keep at least one
+        formDirty = true;
         var $row = $(this).closest('tr');
         destroyDescriptionSelect($row.find('.item-name'));
         $row.remove();
@@ -925,8 +955,50 @@ $(function () {
                 $duplicateRow.get(0).scrollIntoView({ behavior: 'smooth', block: 'center' });
                 $duplicateRow.find('.select2-selection, input.item-name').first().trigger('focus');
             });
+            return;
+        }
+
+        // Edit page: block a second submit and lock both save buttons. The lock runs on the next tick:
+        // a submit button disabled inside the event can be left out of the form data (save_action would be lost).
+        if (isEditMode) {
+            if (isSubmitting) {
+                e.preventDefault();
+                return;
+            }
+            isSubmitting = true;
+            formDirty = false;
+            setTimeout(function () { $('#billForm button[type="submit"]').prop('disabled', true); }, 0);
         }
     });
+
+    // Back button can restore this page from cache with the buttons still locked.
+    window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        isSubmitting = false;
+        $('#billForm button[type="submit"]').prop('disabled', false);
+    });
+
+    // ── New Bill link (edit page): ask before leaving a form that has unsaved changes ──
+    $('#btnNewBill').on('click', function (e) {
+        if (!formDirty) return;
+
+        e.preventDefault();
+        var url = this.href;
+        Swal.fire({
+            icon: 'warning',
+            title: 'Leave without saving?',
+            text: 'The changes on this bill are not saved yet.',
+            showCancelButton: true,
+            focusCancel: true,
+            confirmButtonText: 'Leave',
+            cancelButtonText: 'Stay'
+        }).then(function (result) {
+            if (result.isConfirmed) window.location.href = url;
+        });
+    });
+
+    // Everything above ran during page start-up (Select2 and row set-up fire change events): start clean.
+    formDirty = false;
 });
 </script>
 @endpush

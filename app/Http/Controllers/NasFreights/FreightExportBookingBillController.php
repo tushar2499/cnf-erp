@@ -94,7 +94,7 @@ class FreightExportBookingBillController extends Controller
         $existingBillTypes = [];
 
         if ($request->booking_id) {
-            $booking = NasFreightsFreightExportBooking::with(['customer', 'overseasAgent', 'shippingCarrier', 'items', 'bills', 'expense.items.expenseHead'])
+            $booking = NasFreightsFreightExportBooking::with(['customer', 'overseasAgent', 'shippingCarrier', 'items', 'documents', 'bills', 'expense.items.expenseHead'])
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->findOrFail($request->booking_id);
 
@@ -186,14 +186,14 @@ class FreightExportBookingBillController extends Controller
 
     public function show(ShowFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
-        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.shippingCarrier', 'exportBooking.expense.items.expenseHead', 'items', 'bank']);
+        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.shippingCarrier', 'exportBooking.documents', 'exportBooking.expense.items.expenseHead', 'items', 'bank']);
 
         return view('nas-freights.freight-export-booking-bills.show', compact('bill'));
     }
 
     public function edit(EditFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
-        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.shippingCarrier', 'exportBooking.items', 'exportBooking.expense.items.expenseHead', 'items']);
+        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.shippingCarrier', 'exportBooking.items', 'exportBooking.documents', 'exportBooking.expense.items.expenseHead', 'items']);
         $booking = $bill->exportBooking;
         $existingBillTypes = $booking->bills()
             ->where('id', '!=', $bill->id)
@@ -283,13 +283,17 @@ class FreightExportBookingBillController extends Controller
             $this->logActivity($bill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($bill)));
         });
 
-        return redirect()->route('nas-freights.freight-export-booking-bills.index')
-            ->with('success', 'Bill updated successfully.');
+        // The "Save" button sends save_action=stay: keep working on the same bill. Anything else goes to the list.
+        $destination = $request->input('save_action') === 'stay'
+        ? route('nas-freights.freight-export-booking-bills.edit', $bill->id)
+        : route('nas-freights.freight-export-booking-bills.index');
+
+        return redirect($destination)->with('success', 'Bill updated successfully.');
     }
 
     public function printView(PrintFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
-        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.items', 'exportBooking.partyInvoices', 'items', 'bank']);
+        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.items', 'exportBooking.partyInvoices', 'exportBooking.documents', 'items', 'bank']);
 
         return view('nas-freights.freight-export-booking-bills.print', compact('bill'));
     }

@@ -51,6 +51,7 @@ class FreightExportBookingBillBookingLinkTest extends TestCase
         $booking->setRelation('customer', null);
         $booking->setRelation('overseasAgent', null);
         $booking->setRelation('bills', collect());
+        $booking->setRelation('documents', collect());
 
         return $booking;
     }

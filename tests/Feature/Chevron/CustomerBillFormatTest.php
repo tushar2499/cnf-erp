@@ -104,7 +104,12 @@ class CustomerBillFormatTest extends AuditTestCase
             ->assertSee('<th>Bill Format</th>', false)
             ->assertSee("name: 'bill_format_name'", false)
             ->assertSee('<option value="">General (default)</option>', false)
+            ->assertSee("$('#customerModal').on('shown.bs.modal', initBillFormat);", false)
+            ->assertSee("$('#cusBillFormat').val(r.bill_format || '').trigger('change');", false)
             ->getContent();
+
+        $this->assertStringContainsString("const \$format = \$('#cusBillFormat');", $html);
+        $this->assertStringContainsString("dropdownParent: \$('#customerModal')", $html);
 
         foreach (BillFormats::assignable() as $code => $name) {
             $this->assertStringContainsString('<option value="'.$code.'">'.e($name).'</option>', $html);

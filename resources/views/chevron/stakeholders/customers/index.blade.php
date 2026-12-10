@@ -904,6 +904,25 @@
                 });
             }
 
+            function initBillFormat() {
+                const $format = $('#cusBillFormat');
+
+                if ($format.hasClass('select2-hidden-accessible')) {
+                    $format.select2('destroy');
+                }
+
+                $format.select2({
+                    theme: 'bootstrap-5',
+                    width: '100%',
+                    dropdownParent: $('#customerModal'),
+                    language: {
+                        noResults: function() {
+                            return 'No bill format found';
+                        },
+                    },
+                });
+            }
+
             $('#billRulesCopyFrom').on('select2:select', function(e) {
                 const sourceId = e.params.data.id;
                 const sourceName = e.params.data.text.replace(/\s*\(\d+\)$/, '').replace(/\.$/, '');
@@ -966,6 +985,7 @@
 
             // Its own handler: the branch box setup below must not decide whether this one runs.
             $('#customerModal').on('shown.bs.modal', initRuleSources);
+            $('#customerModal').on('shown.bs.modal', initBillFormat);
 
             $('#customerModal').on('shown.bs.modal', function() {
                 initSelect2();
@@ -1173,7 +1193,7 @@
                 $('#cusIdentityType').val('');
                 $('#cusStatus').val('Active');
                 $('#cusPayType').val('Cash');
-                $('#cusBillFormat').val('');
+                $('#cusBillFormat').val('').trigger('change');
                 $('#cusTaxscope').val('Exempted');
                 $('#cusDiscount, #cusCommission').val('0');
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
@@ -1230,7 +1250,7 @@
                     $('#cusPostalCode').val(r.postal_code);
                     $('#cusCusIdRef').val(r.customer_id_reference);
                     $('#cusPayType').val(r.pay_type);
-                    $('#cusBillFormat').val(r.bill_format || '');
+                    $('#cusBillFormat').val(r.bill_format || '').trigger('change');
                     $('#cusTaxscope').val(r.taxscope);
                     $('#cusDiscount').val(r.discount);
                     $('#cusCommission').val(r.commission);

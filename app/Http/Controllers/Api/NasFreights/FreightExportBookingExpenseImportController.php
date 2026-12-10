@@ -9,6 +9,7 @@ use App\Models\NasFreights\NasFreightsDesignation;
 use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasFreights\NasFreightsExpenseHead;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
@@ -521,7 +522,7 @@ class FreightExportBookingExpenseImportController extends Controller
     private function buildLookups(): array
     {
         $bookings = [];
-        foreach (NasFreightsFreightExportBooking::get(['id', 'export_booking_no', 'invoice_no', 'export_bl_no']) as $booking) {
+        foreach (NasFreightsFreightExportBooking::with('documents')->get(['id', 'export_booking_no']) as $booking) {
             $bookings[$this->bookingKey($booking->export_booking_no)][] = $booking;
         }
 
@@ -643,8 +644,8 @@ class FreightExportBookingExpenseImportController extends Controller
                 'booking_id'            => $booking?->id,
                 'matched_booking_no'    => $booking?->export_booking_no,
                 'matched_by'            => $resolved['matched_by'],
-                'invoice_no'            => $booking?->invoice_no,
-                'bl_no'                 => $booking?->export_bl_no,
+                'invoice_no'            => $booking?->documentNumbers(NasFreightsFreightExportBookingDocument::SHIPPING_BILL, 100),
+                'bl_no'                 => $booking?->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL, 100),
                 'status'                => 'new',
                 'reason'                => $resolved['reason'],
                 'expense_no'            => null,
@@ -843,8 +844,8 @@ class FreightExportBookingExpenseImportController extends Controller
                     'expense_no'            => NasFreightsFreightExportBookingExpense::generateExpenseNo(),
                     'booking_id'            => $booking->id,
                     'booking_no'            => mb_substr($booking->export_booking_no, 0, 100),
-                    'invoice_no'            => $booking->invoice_no,
-                    'bl_no'                 => $booking->export_bl_no,
+                    'invoice_no'            => $booking->documentNumbers(NasFreightsFreightExportBookingDocument::SHIPPING_BILL, 100),
+                    'bl_no'                 => $booking->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL, 100),
                     'employee_id'           => $this->employeeId($group['employee'], $booking->branch_id, $context),
                     'branch_id'             => $booking->branch_id,
                     'date'                  => $group['date'],

@@ -9,6 +9,7 @@
     $billTypes     = \App\Models\NasFreights\NasFreightsFreightExportBookingBill::billTypes();
     $billsByType   = $exportBooking->bills->sortBy('id')->groupBy('bill_type');
     $billsCreated  = $exportBooking->bills->count();
+    $billsTotalBdt = $exportBooking->bills->sum('total_bdt_amount');
 @endphp
 
 @if($canViewBill || $canPrintBill || $canEditBill || $canCreateBill || $canListBill)
@@ -115,6 +116,15 @@
                 @endforelse
                 @endforeach
             </tbody>
+            @if($billsCreated > 0)
+            <tfoot>
+                <tr id="bookingBillsTotalRow" style="background:#ecfeff; font-weight:700; border-top:2px solid #155e75;">
+                    <td colspan="3" class="text-end stack-hide">Total</td>
+                    <td class="text-end" style="color:#155e75;" data-label="Total (BDT)"><span class="cell-value">{{ number_format($billsTotalBdt, 2) }}</span></td>
+                    <td colspan="2" class="stack-hide"></td>
+                </tr>
+            </tfoot>
+            @endif
         </table>
     </div>
 </div>

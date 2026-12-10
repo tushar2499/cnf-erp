@@ -231,8 +231,30 @@
         $booking = $bill->exportBooking;
         $items   = $bill->items;
 
-        /* Cargo totals (weights normalised to KGS) */
+        /* Cargo totals: one weight unit on every weighed row → total keeps that unit; mixed units → total converted to KGS */
         $weightToKgs = ['KG' => 1, 'MT' => 1000, 'LB' => 0.45359237];
+        $weightUnitLabels = ['KG' => 'KGS', 'LB' => 'LBS'];
+        $weightTotal = function (string $column) use ($booking, $weightToKgs, $weightUnitLabels): array {
+            $rows  = $booking->items->filter(fn ($cargo) => (float) $cargo->{$column} > 0);
+            $units = $rows
+                ->map(fn ($cargo) => strtoupper(trim((string) $cargo->weight_unit)) ?: 'KG')
+                ->unique()
+                ->values();
+
+            if ($units->count() === 1) {
+                return [
+                    'value' => (float) $rows->sum(fn ($cargo) => (float) $cargo->{$column}),
+                    'unit'  => $weightUnitLabels[$units->first()] ?? $units->first(),
+                ];
+            }
+
+            return [
+                'value' => (float) $rows->sum(
+                    fn ($cargo) => (float) $cargo->{$column} * ($weightToKgs[strtoupper(trim((string) $cargo->weight_unit))] ?? 1)
+                ),
+                'unit'  => 'KGS',
+            ];
+        };
         /* Quantity = packages (package_qty, else quantity), totalled per package type (BAG, CARTON, CRATE …) */
         $quantityByType = $booking->items
             ->map(fn ($cargo) => [
@@ -242,12 +264,8 @@
             ->groupBy('type')
             ->map(fn ($rows) => $rows->sum('count'))
             ->filter(fn ($count) => $count > 0);
-        $totalKgs      = (float) $booking->items->sum(
-            fn ($cargo) => (float) $cargo->gross_weight * ($weightToKgs[strtoupper((string) $cargo->weight_unit)] ?? 1)
-        );
-        $totalChargeableKgs = (float) $booking->items->sum(
-            fn ($cargo) => (float) $cargo->chargeable_weight * ($weightToKgs[strtoupper((string) $cargo->weight_unit)] ?? 1)
-        );
+        $grossWeightTotal      = $weightTotal('gross_weight');
+        $chargeableWeightTotal = $weightTotal('chargeable_weight');
         $totalCbm      = (float) $booking->items->sum('volume_cbm');
 
         /* Containers: "CONTAINER NO/SIZE" per container row (e.g. 112233/40GP), comma-separated; rows without a container no. are skipped */
@@ -280,7 +298,8 @@
 
         $grandTotalBdt     = (float) ($bill->total_bdt_amount + $bill->vat_amount_bdt);
         $grandTotalForeign = (float) ($bill->total_amount + $bill->vat_amount);
-        $hasVat            = $bill->vat_amount > 0 || $bill->vat_title;
+        /* VAT shows only with an amount. Sub-Total shows only beside the VAT row: without VAT it would equal Total Amount. */
+        $hasVat            = (float) $bill->vat_amount > 0;
 
         /* Exchange rate line: bill's own rate when the bill is foreign; else the booking/job rate when the booking/job currency is not BDT */
         $bookingIsForeign = $booking->currency && $booking->currency !== 'BDT' && $booking->exchange_rate !== null;
@@ -311,9 +330,9 @@
         if ($paisaInt > 0) { $w .= ' and '.trim($hunds($paisaInt)).' Paisa'; }
         $amountInWords = $w.' Only';
 
-        /* Rowspan: items(≥1) + subtotal + (vat?) + total + (words? — customer only) */
+        /* Rowspan: items(≥1) + (subtotal + vat — only with VAT) + total + (words? — customer only) */
         $itemCount      = $items->count();
-        $totalRightRows = max($itemCount, 1) + 2 + ($hasVat ? 1 : 0) + ($showBdt ? 1 : 0);
+        $totalRightRows = max($itemCount, 1) + ($hasVat ? 2 : 0) + 1 + ($showBdt ? 1 : 0);
     @endphp
 
     <div class="page">
@@ -368,44 +387,47 @@
                 <tr>
                     <td rowspan="{{ $totalRightRows }}" style="vertical-align:top">
                         <table class="ship">
-                            @if($booking->invoice_no)
+                            @if($booking->documentNumbers('shipping_bill') !== '')
                             <tr>
                                 <td class="k">S.B. NO</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->invoice_no }}</td>
+                                <td>{{ $booking->documentNumbers('shipping_bill') }}</td>
                             </tr>
                             @endif
-                            @if($booking->invoice_date)
+                            @if($booking->documentDates('shipping_bill') !== '')
                             <tr>
                                 <td class="k">S.B. DATE</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->invoice_date->format('d.m.Y') }}</td>
+                                <td>{{ $booking->documentDates('shipping_bill') }}</td>
                             </tr>
                             @endif
-                            @if($booking->export_bl_no)
+                            @if($booking->documentNumbers('export_bl') !== '')
                             <tr>
                                 <td class="k">MAWB / B/L NO.</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->export_bl_no }}</td>
+                                <td>{{ $booking->documentNumbers('export_bl') }}</td>
                             </tr>
                             @endif
+                            @if($booking->documentDates('export_bl') !== '')
                             <tr>
                                 <td class="k">DATE</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->booking_date?->format('d.m.Y') ?? '—' }}</td>
+                                <td>{{ $booking->documentDates('export_bl') }}</td>
                             </tr>
-                            @if($booking->hawb_hbl_no)
+                            @endif
+
+                            @if($booking->documentNumbers('hawb_hbl') !== '')
                             <tr>
                                 <td class="k">HAWB/HBL NO</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->hawb_hbl_no }}</td>
+                                <td>{{ $booking->documentNumbers('hawb_hbl') }}</td>
                             </tr>
                             @endif
-                            @if($booking->hawb_hbl_date)
+                            @if($booking->documentDates('hawb_hbl') !== '')
                             <tr>
                                 <td class="k">HAWB/HBL DATE</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->hawb_hbl_date->format('d.m.Y') }}</td>
+                                <td>{{ $booking->documentDates('hawb_hbl') }}</td>
                             </tr>
                             @endif
                             @if($booking->pol)
@@ -440,18 +462,18 @@
                                 </td>
                             </tr>
                             @endif
-                            @if($totalKgs > 0)
+                            @if($grossWeightTotal['value'] > 0)
                             <tr>
                                 <td class="k">GROSS WEIGHT</td>
                                 <td class="sep">:</td>
-                                <td>{{ number_format($totalKgs) }} KGS</td>
+                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($grossWeightTotal['value'], 3, true) }} {{ $grossWeightTotal['unit'] }}</td>
                             </tr>
                             @endif
-                            @if($totalChargeableKgs > 0)
+                            @if($chargeableWeightTotal['value'] > 0)
                             <tr>
                                 <td class="k">CHARGEABLE WEIGHT</td>
                                 <td class="sep">:</td>
-                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($totalChargeableKgs, 3, true) }} KGS</td>
+                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($chargeableWeightTotal['value'], 3, true) }} {{ $chargeableWeightTotal['unit'] }}</td>
                             </tr>
                             @endif
                             @if($totalCbm > 0)
@@ -468,18 +490,18 @@
                                 <td>{{ $containerLabels->implode(', ') }}</td>
                             </tr>
                             @endif
-                            @if($booking->exp_no)
+                            @if($booking->documentNumbers('exp') !== '')
                             <tr>
                                 <td class="k">EXP NO</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->exp_no }}</td>
+                                <td>{{ $booking->documentNumbers('exp') }}</td>
                             </tr>
                             @endif
-                            @if($booking->exp_date)
+                            @if($booking->documentDates('exp') !== '')
                             <tr>
                                 <td class="k">EXP DATE</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->exp_date->format('d.m.Y') }}</td>
+                                <td>{{ $booking->documentDates('exp') }}</td>
                             </tr>
                             @endif
                             @if($booking->partyInvoices->isNotEmpty())
@@ -536,7 +558,8 @@
                 </tr>
                 @endforeach
 
-                {{-- Sub-Total --}}
+                {{-- Sub-Total + VAT: printed together, only when the bill has VAT --}}
+                @if($hasVat)
                 <tr>
                     <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;border-top:2px solid #000;">Sub-Total</td>
                     @if($showForeign)
@@ -547,8 +570,6 @@
                     @endif
                 </tr>
 
-                {{-- VAT row (conditional) --}}
-                @if($hasVat)
                 <tr>
                     <td style="padding:3px 5px;font-size:12.5px;text-align:right;border-top:1px solid #ddd;">{{ $bill->vat_title ?: 'VAT' }}</td>
                     @if($showForeign)
@@ -560,14 +581,15 @@
                 </tr>
                 @endif
 
-                {{-- Total Amount --}}
+                {{-- Total Amount (takes the heavy rule under the items when there is no Sub-Total row) --}}
+                @php $totalRule = $hasVat ? '1px solid #000' : '2px solid #000'; @endphp
                 <tr>
-                    <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;border-top:1px solid #000;"><strong>Total Amount</strong></td>
+                    <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;border-top:{{ $totalRule }};"><strong>Total Amount</strong></td>
                     @if($showForeign)
-                        <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;white-space:nowrap;border-top:1px solid #000;"><strong>{{ number_format($grandTotalForeign, 2) }}</strong></td>
+                        <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;white-space:nowrap;border-top:{{ $totalRule }};"><strong>{{ number_format($grandTotalForeign, 2) }}</strong></td>
                     @endif
                     @if($showBdt)
-                        <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;white-space:nowrap;border-top:1px solid #000;"><strong>{{ number_format($grandTotalBdt, 2) }}</strong></td>
+                        <td style="padding:3px 5px;font-weight:700;font-size:13px;text-align:right;white-space:nowrap;border-top:{{ $totalRule }};"><strong>{{ number_format($grandTotalBdt, 2) }}</strong></td>
                     @endif
                 </tr>
 

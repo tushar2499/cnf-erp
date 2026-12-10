@@ -18,6 +18,7 @@ use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightBookingExpense;
 use App\Models\NasFreights\NasFreightsFreightBookingExpenseItem;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Services\ActivityLogService;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
@@ -108,14 +109,15 @@ class FreightBookingExpenseController extends Controller
         if ($request->booking_id && $bookingType === 'export') {
             $booking = NasFreightsFreightExportBooking::where('id', $request->booking_id)
                 ->where('branch_id', session('nas_freights_branch_id'))
-                ->first(['id', 'export_booking_no', 'export_bl_no', 'invoice_no']);
+                ->with('documents')
+                ->first(['id', 'export_booking_no']);
 
             if ($booking) {
                 $prefillBooking = [
                     'id'                => $booking->id,
                     'booking_no'        => $booking->export_booking_no,
-                    'bl_no'             => $booking->export_bl_no,
-                    'invoice_no'        => $booking->invoice_no,
+                    'bl_no'             => $booking->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL, 100),
+                    'invoice_no'        => $booking->documentNumbers(NasFreightsFreightExportBookingDocument::SHIPPING_BILL, 100),
                     'invoice_value_usd' => null,
                 ];
             }
@@ -282,13 +284,14 @@ class FreightBookingExpenseController extends Controller
         if ($type === 'export') {
             $results = NasFreightsFreightExportBooking::where('branch_id', session('nas_freights_branch_id'))
                 ->where(fn ($s) => $s->where('export_booking_no', 'like', '%'.$q.'%'))
+                ->with('documents')
                 ->limit(20)
-                ->get(['id', 'export_booking_no', 'export_bl_no', 'invoice_no'])
+                ->get(['id', 'export_booking_no'])
                 ->map(fn ($b) => [
                     'id'                => $b->id,
                     'text'              => $b->export_booking_no,
-                    'bl_no'             => $b->export_bl_no,
-                    'invoice_no'        => $b->invoice_no,
+                    'bl_no'             => $b->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL, 100),
+                    'invoice_no'        => $b->documentNumbers(NasFreightsFreightExportBookingDocument::SHIPPING_BILL, 100),
                     'invoice_value_usd' => null,
                 ]);
         } else {

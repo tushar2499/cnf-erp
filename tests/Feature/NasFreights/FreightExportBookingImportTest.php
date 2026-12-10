@@ -87,6 +87,16 @@ class FreightExportBookingImportTest extends TestCase
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
+        Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('export_booking_id');
+            $table->string('doc_type', 20);
+            $table->string('doc_no')->nullable();
+            $table->date('doc_date')->nullable();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->timestamps();
+        });
+
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
             $table->string('export_booking_no')->unique();
@@ -281,6 +291,39 @@ class FreightExportBookingImportTest extends TestCase
         $this->assertSame(1, NasFreightsCustomer::count());
         $this->assertSame(1, NasFreightsOverseasAgent::count());
         $this->assertSame(1, NasFreightsShippingCarrier::count());
+    }
+
+    public function test_import_saves_the_export_bl_cell_as_the_first_export_bl_row(): void
+    {
+        $this->callImport('import', ['branch_id' => 1, 'file' => $this->workbook([$this->sampleRow()])])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1);
+
+        $booking = NasFreightsFreightExportBooking::where('export_booking_no', 'NASEXP26038')->firstOrFail();
+
+        $this->assertSame(
+            [['export_bl', '071-6006-1732', null, 0]],
+            $booking->documents->map(fn ($row) => [$row->doc_type, $row->doc_no, $row->doc_date?->toDateString(), $row->sort_order])->all()
+        );
+    }
+
+    public function test_import_adds_no_document_row_for_an_empty_export_bl_cell(): void
+    {
+        $this->callImport('import', ['branch_id' => 1, 'file' => $this->workbook([$this->sampleRow(['Export B/L No' => ''])])])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1);
+
+        $this->assertDatabaseCount('nas_freights_freight_export_booking_documents', 0);
+    }
+
+    public function test_importing_the_same_file_twice_adds_the_export_bl_row_only_once(): void
+    {
+        $file = fn () => $this->workbook([$this->sampleRow()]);
+
+        $this->callImport('import', ['branch_id' => 1, 'file' => $file()])->assertOk()->assertJsonPath('inserted', 1);
+        $this->callImport('import', ['branch_id' => 1, 'file' => $file()])->assertOk()->assertJsonPath('inserted', 0);
+
+        $this->assertDatabaseCount('nas_freights_freight_export_booking_documents', 1);
     }
 
     public function test_import_skips_existing_and_in_file_duplicates(): void

@@ -33,6 +33,16 @@ class FreightExportBookingExpenseImportTest extends TestCase
         $this->createActivityLogTable();
         $this->createCompaniesTable();
 
+        Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('export_booking_id');
+            $table->string('doc_type', 20);
+            $table->string('doc_no')->nullable();
+            $table->date('doc_date')->nullable();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->timestamps();
+        });
+
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
             $table->string('export_booking_no')->unique();
@@ -107,7 +117,10 @@ class FreightExportBookingExpenseImportTest extends TestCase
             $table->timestamps();
         });
 
-        $this->booking('NASEXP26038', ['invoice_no' => 'INV-38', 'export_bl_no' => 'BL-38']);
+        $withNumbers = $this->booking('NASEXP26038');
+        $withNumbers->documents()->create(['doc_type' => 'shipping_bill', 'doc_no' => 'INV-38', 'sort_order' => 0]);
+        $withNumbers->documents()->create(['doc_type' => 'export_bl', 'doc_no' => 'BL-38', 'sort_order' => 0]);
+        $withNumbers->documents()->create(['doc_type' => 'export_bl', 'doc_no' => 'BL-38B', 'sort_order' => 1]);
         $this->booking('NASEXP26059');
         $this->booking('NASEXP26017_PJ');
         $this->booking('NAS EXP26018');
@@ -282,7 +295,7 @@ class FreightExportBookingExpenseImportTest extends TestCase
         $this->assertSame('FBE000001', $expense->expense_no);
         $this->assertSame('export', $expense->booking_type);
         $this->assertSame('INV-38', $expense->invoice_no);
-        $this->assertSame('BL-38', $expense->bl_no);
+        $this->assertSame('BL-38, BL-38B', $expense->bl_no);
         $this->assertSame(1, $expense->branch_id);
         $this->assertSame('2026-08-12', $expense->date->toDateString());
         $this->assertEquals(1058, $expense->total_expense_amount);
