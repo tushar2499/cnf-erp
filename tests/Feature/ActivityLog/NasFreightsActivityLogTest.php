@@ -13,6 +13,7 @@ use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -195,30 +196,66 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->assertLogged('nas_freights_overseas_agent', 'CREATE', 'Created overseas agent: Quick Agent');
     }
 
-    public function test_export_booking_number_lists_are_logged_and_only_the_changed_list_is_in_the_update(): void
+    /**
+     * One Party Document as the export booking form posts it; a part left out posts empty values.
+     *
+     * @param  array<string, array{0: string, 1: string}>  $parts  part => [number, date]
+     * @return array<string, array{no: string, date: string}>
+     */
+    private function partyDocument(array $parts): array
+    {
+        return collect(array_keys(NasFreightsFreightExportBooking::PARTY_DOCUMENT_PARTS))
+            ->mapWithKeys(fn (string $part) => [$part => ['no' => $parts[$part][0] ?? '', 'date' => $parts[$part][1] ?? '']])
+            ->all();
+    }
+
+    public function test_export_booking_party_documents_are_logged_one_line_each_and_only_the_changed_one_is_in_the_update(): void
     {
         $customerId = DB::table('nas_freights_customers')->insertGetId(['name' => 'Shipper']);
         $payload = ['booking_date' => '2026-11-29', 'customer_id' => $customerId, 'service_type' => 'Sea', 'currency' => 'USD', 'exchange_rate' => 100, 'status' => 'Draft',
-            'export_bls'           => [['no' => 'BL-1', 'date' => '2026-09-01']],
-            'exps'                 => [['no' => 'EXP-1', 'date' => null]],
+            'party_documents'      => [$this->partyDocument(['export_bl' => ['BL-1', '2026-09-01'], 'exp' => ['EXP-1', '']])],
             'items'                => [['item_type' => 'container', 'container_size' => '20FT', 'quantity' => 2]]];
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $payload)->assertSessionHasNoErrors();
         $booking = NasFreightsFreightExportBooking::firstOrFail();
         $attributes = $this->assertLogged('nas_freights_export_booking', 'CREATE', "Created booking: {$booking->export_booking_no}")->properties['attributes'];
-        $this->assertSame('No BL-1, Date 01-09-2026', $attributes['export_bls']);
-        $this->assertSame('No EXP-1', $attributes['exps']);
+        $this->assertSame('Export B/L BL-1 (01-09-2026), EXP EXP-1', $attributes['party_document_1']);
+        $this->assertArrayNotHasKey('export_bls', $attributes);
+        $this->assertArrayNotHasKey('exps', $attributes);
 
-        $changed = ['exps' => [['no' => 'EXP-1', 'date' => null], ['no' => 'EXP-2', 'date' => '2026-09-05']]] + $payload;
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking), $changed)->assertSessionHasNoErrors();
+        $added = ['party_documents' => [
+            $this->partyDocument(['export_bl' => ['BL-1', '2026-09-01'], 'exp' => ['EXP-1', '']]),
+            $this->partyDocument(['party_invoice' => ['PI-2', '2026-09-05'], 'exp' => ['EXP-2', '']]),
+        ]] + $payload;
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking), $added)->assertSessionHasNoErrors();
         $activity = $this->assertLogged('nas_freights_export_booking', 'UPDATE', "Updated booking: {$booking->export_booking_no}");
-        $this->assertSame(['exps' => 'No EXP-1'], $activity->properties['old']);
-        $this->assertSame(['exps' => 'No EXP-1; No EXP-2, Date 05-09-2026'], $activity->properties['attributes']);
+        $this->assertSame([], $activity->properties['old']);
+        $this->assertSame(['party_document_2' => 'Party Invoice PI-2 (05-09-2026), EXP EXP-2'], $activity->properties['attributes']);
 
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking), ['export_bls' => []] + $changed)->assertSessionHasNoErrors();
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking), ['party_documents' => [$this->partyDocument([])]] + $added)->assertSessionHasNoErrors();
         $activity = $this->assertLogged('nas_freights_export_booking', 'UPDATE', "Updated booking: {$booking->export_booking_no}");
-        $this->assertSame(['export_bls' => 'No BL-1, Date 01-09-2026'], $activity->properties['old']);
-        $this->assertSame(['export_bls' => ''], $activity->properties['attributes']);
+        $this->assertSame([
+            'party_document_1' => 'Export B/L BL-1 (01-09-2026), EXP EXP-1',
+            'party_document_2' => 'Party Invoice PI-2 (05-09-2026), EXP EXP-2',
+        ], $activity->properties['old']);
+        $this->assertSame([], $activity->properties['attributes']);
+    }
+
+    public function test_an_update_without_the_party_documents_field_logs_no_party_document_change(): void
+    {
+        $customerId = DB::table('nas_freights_customers')->insertGetId(['name' => 'Shipper']);
+        $payload = ['booking_date' => '2026-11-29', 'customer_id' => $customerId, 'service_type' => 'Sea', 'currency' => 'USD', 'exchange_rate' => 100, 'status' => 'Draft',
+            'party_documents'      => [$this->partyDocument(['export_bl' => ['BL-1', '2026-09-01']])],
+            'items'                => [['item_type' => 'container', 'container_size' => '20FT', 'quantity' => 2]]];
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $payload)->assertSessionHasNoErrors();
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
+
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking), ['remarks' => 'changed'] + Arr::except($payload, ['party_documents']))->assertSessionHasNoErrors();
+
+        $activity = $this->assertLogged('nas_freights_export_booking', 'UPDATE', "Updated booking: {$booking->export_booking_no}");
+        $this->assertSame(['remarks' => 'changed'], $activity->properties['attributes']);
+        $this->assertSame(1, $booking->documents()->count(), 'The B/L row is still there.');
     }
 
     public function test_export_booking_expense_transport_and_bill(): void

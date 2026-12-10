@@ -36,6 +36,7 @@ class FreightExportBookingExpenseImportTest extends TestCase
         Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('export_booking_id');
+            $table->unsignedSmallInteger('party_document_no')->default(1);
             $table->string('doc_type', 20);
             $table->string('doc_no')->nullable();
             $table->date('doc_date')->nullable();

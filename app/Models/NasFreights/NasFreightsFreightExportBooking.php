@@ -4,6 +4,7 @@ namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,6 +15,20 @@ use Illuminate\Support\Facades\DB;
 class NasFreightsFreightExportBooking extends Model
 {
     use HasAuditUsers;
+
+    /**
+     * The five parts of a Party Document in screen order: part key => label.
+     * The Party Invoice part lives in the party invoice table, the other four in the documents table.
+     *
+     * @var array<string, string>
+     */
+    public const PARTY_DOCUMENT_PARTS = [
+        'party_invoice'                                        => 'Party Invoice',
+        NasFreightsFreightExportBookingDocument::EXPORT_BL     => 'Export B/L',
+        NasFreightsFreightExportBookingDocument::HAWB_HBL      => 'HAWB/HBL',
+        NasFreightsFreightExportBookingDocument::EXP           => 'EXP',
+        NasFreightsFreightExportBookingDocument::SHIPPING_BILL => 'S.B.',
+    ];
 
     protected $table = 'nas_freights_freight_export_bookings';
 
@@ -92,24 +107,68 @@ class NasFreightsFreightExportBooking extends Model
     }
 
     /**
-     * The numbers of one document type joined with ", " (rows without a number left out),
-     * cut to $limit characters when $limit is above 0.
+     * The Party Documents of this booking, in order. Each one holds the five parts that belong
+     * together: Party Invoice, Export B/L, HAWB/HBL, EXP and S.B. A part with no row is
+     * `['no' => null, 'date' => null]`.
+     *
+     * Rows are grouped by `party_document_no`. A row whose place is already taken (same number,
+     * same part) moves to the next number where that part is free, so no row is ever hidden.
+     * The result is renumbered 1, 2, 3 without gaps.
+     *
+     * @return Collection<int, array<string, array{no: ?string, date: ?CarbonInterface}>>
+     */
+    public function partyDocuments(): Collection
+    {
+        $slots = [];
+
+        $place = function (string $part, int $number, ?string $no, ?CarbonInterface $date) use (&$slots): void {
+            $number = max(1, $number);
+
+            while (isset($slots[$number][$part])) {
+                $number++;
+            }
+
+            $slots[$number][$part] = ['no' => $no, 'date' => $date];
+        };
+
+        foreach ($this->partyInvoices as $invoice) {
+            $place('party_invoice', (int) $invoice->party_document_no, $invoice->invoice_no, $invoice->invoice_date);
+        }
+
+        foreach ($this->documents as $document) {
+            if (array_key_exists($document->doc_type, self::PARTY_DOCUMENT_PARTS)) {
+                $place($document->doc_type, (int) $document->party_document_no, $document->doc_no, $document->doc_date);
+            }
+        }
+
+        ksort($slots);
+
+        return collect(array_values($slots))->map(fn (array $slot) => collect(self::PARTY_DOCUMENT_PARTS)
+            ->map(fn (string $label, string $part) => $slot[$part] ?? ['no' => null, 'date' => null])
+            ->all());
+    }
+
+    /**
+     * The numbers of one document type joined with ", " (rows without a number left out, each
+     * number once), cut to $limit characters when $limit is above 0.
      */
     public function documentNumbers(string $type, int $limit = 0): string
     {
-        $numbers = $this->documentsOfType($type)->pluck('doc_no')->filter()->implode(', ');
+        $numbers = $this->documentsOfType($type)->pluck('doc_no')->filter()->unique()->implode(', ');
 
         return $limit > 0 ? mb_substr($numbers, 0, $limit) : $numbers;
     }
 
     /**
-     * The dates of one document type (rows without a date left out), formatted and joined with ", ".
+     * The dates of one document type (rows without a date left out), formatted and joined with
+     * ", ", each date once.
      */
     public function documentDates(string $type, string $format = 'd.m.Y'): string
     {
         return $this->documentsOfType($type)
             ->filter(fn ($document) => $document->doc_date !== null)
             ->map(fn ($document) => $document->doc_date->format($format))
+            ->unique()
             ->implode(', ');
     }
 

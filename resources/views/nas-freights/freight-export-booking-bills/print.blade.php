@@ -508,14 +508,14 @@
                             <tr>
                                 <td class="k">INVOICE NO</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->partyInvoices->pluck('invoice_no')->implode(', ') }}</td>
+                                <td>{{ $booking->partyInvoices->pluck('invoice_no')->unique()->implode(', ') }}</td>
                             </tr>
                             @endif
                             @if($booking->partyInvoices->whereNotNull('invoice_date')->isNotEmpty())
                             <tr>
                                 <td class="k">INVOICE DATE</td>
                                 <td class="sep">:</td>
-                                <td>{{ $booking->partyInvoices->whereNotNull('invoice_date')->map(fn ($invoice) => $invoice->invoice_date->format('d.m.Y'))->implode(', ') }}</td>
+                                <td>{{ $booking->partyInvoices->whereNotNull('invoice_date')->map(fn ($invoice) => $invoice->invoice_date->format('d.m.Y'))->unique()->implode(', ') }}</td>
                             </tr>
                             @endif
                             @if(! $isOverseas && $booking->overseasAgent)

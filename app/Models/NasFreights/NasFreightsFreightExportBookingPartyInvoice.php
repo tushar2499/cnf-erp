@@ -9,7 +9,7 @@ class NasFreightsFreightExportBookingPartyInvoice extends Model
 {
     protected $table = 'nas_freights_freight_export_booking_party_invoices';
 
-    protected $fillable = ['export_booking_id', 'invoice_no', 'invoice_date', 'sort_order'];
+    protected $fillable = ['export_booking_id', 'party_document_no', 'invoice_no', 'invoice_date', 'sort_order'];
 
     protected function casts(): array
     {

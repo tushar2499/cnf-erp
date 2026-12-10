@@ -667,9 +667,10 @@ class FreightExportBookingImportController extends Controller
 
                 if (filled($row['export_bl_no'] ?? null)) {
                     $booking->documents()->create([
-                        'doc_type'   => NasFreightsFreightExportBookingDocument::EXPORT_BL,
-                        'doc_no'     => trim((string) $row['export_bl_no']),
-                        'sort_order' => 0,
+                        'party_document_no' => 1,
+                        'doc_type'          => NasFreightsFreightExportBookingDocument::EXPORT_BL,
+                        'doc_no'            => trim((string) $row['export_bl_no']),
+                        'sort_order'        => 0,
                     ]);
                 }
 

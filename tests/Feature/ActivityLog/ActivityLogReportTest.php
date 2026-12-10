@@ -160,6 +160,26 @@ class ActivityLogReportTest extends ActivityLogTestCase
         $this->assertArrayNotHasKey('properties', $row);
     }
 
+    public function test_an_old_export_booking_entry_with_flat_number_lists_still_reads(): void
+    {
+        $boss = $this->user('boss', super: true);
+        $this->entry($boss, [
+            'log_name'    => 'nas_freights_export_booking',
+            'event'       => 'UPDATE',
+            'description' => 'Updated booking: NASEXP2600001',
+            'properties'  => [
+                'old'        => ['export_bls' => 'No BL-1, Date 01-09-2026'],
+                'attributes' => ['export_bls' => ''],
+            ],
+        ]);
+
+        $this->actingAs($boss);
+
+        $this->assertSame([
+            ['field' => 'Export Bls', 'old' => 'No BL-1, Date 01-09-2026', 'new' => '—'],
+        ], $this->rows()->assertOk()->json('data.0.details'));
+    }
+
     public function test_text_typed_by_a_stranger_is_escaped(): void
     {
         $this->entry(null, ['event' => 'LOGIN_FAILED', 'properties' => ['attempted_login' => '<script>alert(1)</script>']]);

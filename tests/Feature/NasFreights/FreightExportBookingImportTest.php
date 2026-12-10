@@ -90,6 +90,7 @@ class FreightExportBookingImportTest extends TestCase
         Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('export_booking_id');
+            $table->unsignedSmallInteger('party_document_no')->default(1);
             $table->string('doc_type', 20);
             $table->string('doc_no')->nullable();
             $table->date('doc_date')->nullable();
@@ -305,6 +306,17 @@ class FreightExportBookingImportTest extends TestCase
             [['export_bl', '071-6006-1732', null, 0]],
             $booking->documents->map(fn ($row) => [$row->doc_type, $row->doc_no, $row->doc_date?->toDateString(), $row->sort_order])->all()
         );
+    }
+
+    public function test_import_puts_the_export_bl_cell_in_the_first_party_document(): void
+    {
+        $this->callImport('import', ['branch_id' => 1, 'file' => $this->workbook([$this->sampleRow()])])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1);
+
+        $booking = NasFreightsFreightExportBooking::where('export_booking_no', 'NASEXP26038')->firstOrFail();
+
+        $this->assertSame([['export_bl', '071-6006-1732', 1]], $booking->documents->map(fn ($row) => [$row->doc_type, $row->doc_no, $row->party_document_no])->all());
     }
 
     public function test_import_adds_no_document_row_for_an_empty_export_bl_cell(): void

@@ -3,7 +3,9 @@
 namespace Tests\Feature\NasFreights;
 
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
+use App\Models\NasFreights\NasFreightsFreightExportBookingPartyInvoice;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
@@ -166,6 +168,7 @@ class FreightExportBookingTest extends TestCase
         Schema::create('nas_freights_freight_export_booking_documents', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('export_booking_id');
+            $table->unsignedSmallInteger('party_document_no')->default(1);
             $table->string('doc_type', 20);
             $table->string('doc_no')->nullable();
             $table->date('doc_date')->nullable();
@@ -219,6 +222,7 @@ class FreightExportBookingTest extends TestCase
         Schema::create('nas_freights_freight_export_booking_party_invoices', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('export_booking_id');
+            $table->unsignedSmallInteger('party_document_no')->default(1);
             $table->string('invoice_no');
             $table->date('invoice_date')->nullable();
             $table->unsignedSmallInteger('sort_order')->default(0);
@@ -423,20 +427,69 @@ class FreightExportBookingTest extends TestCase
     }
 
     /**
-     * Saves Export B/L, HAWB/HBL, EXP and S.B. rows on a booking, in the given order.
+     * Saves Export B/L, HAWB/HBL, EXP and S.B. rows on a booking, in the given order. A row goes to
+     * the next free Party Document of its type unless a Party Document number is given.
      *
-     * @param  array<int, array{0: string, 1: ?string, 2: ?string}>  $rows  [type, number, date]
+     * @param  array<int, array{0: string, 1: ?string, 2: ?string, 3?: int}>  $rows  [type, number, date, Party Document no]
      */
     private function addDocuments(NasFreightsFreightExportBooking $booking, array $rows): void
     {
-        foreach ($rows as [$type, $number, $date]) {
+        foreach ($rows as $row) {
+            [$type, $number, $date] = $row;
+            $position = $booking->documents()->where('doc_type', $type)->count();
+
             $booking->documents()->create([
-                'doc_type'   => $type,
-                'doc_no'     => $number,
-                'doc_date'   => $date,
-                'sort_order' => $booking->documents()->where('doc_type', $type)->count(),
+                'doc_type'          => $type,
+                'doc_no'            => $number,
+                'doc_date'          => $date,
+                'party_document_no' => $row[3] ?? $position + 1,
+                'sort_order'        => $position,
             ]);
         }
+    }
+
+    /**
+     * Saves a Party Invoice row on a booking in the given Party Document.
+     */
+    private function addPartyInvoice(NasFreightsFreightExportBooking $booking, string $number, ?string $date, int $partyDocumentNo): void
+    {
+        $booking->partyInvoices()->create([
+            'invoice_no'        => $number,
+            'invoice_date'      => $date,
+            'party_document_no' => $partyDocumentNo,
+            'sort_order'        => $partyDocumentNo - 1,
+        ]);
+    }
+
+    /**
+     * One Party Document as the form posts it. Each part is [number, date]; a part left out posts
+     * empty values.
+     *
+     * @param  array<string, array{0: ?string, 1?: ?string}>  $parts
+     * @return array<string, array{no: ?string, date: ?string}>
+     */
+    private function partyDocument(array $parts): array
+    {
+        return collect(array_keys(NasFreightsFreightExportBooking::PARTY_DOCUMENT_PARTS))
+            ->mapWithKeys(fn (string $part) => [$part => ['no' => $parts[$part][0] ?? '', 'date' => $parts[$part][1] ?? '']])
+            ->all();
+    }
+
+    /**
+     * What the rows of a booking hold, one line per Party Document: `part:number|date` joined by ", ".
+     *
+     * @return array<int, string>
+     */
+    private function partyDocumentLines(NasFreightsFreightExportBooking $booking): array
+    {
+        $booking = $booking->fresh(['partyInvoices', 'documents']);
+
+        return $booking->partyDocuments()
+            ->map(fn (array $parts) => collect($parts)
+                ->filter(fn (array $pair) => $pair['no'] !== null || $pair['date'] !== null)
+                ->map(fn (array $pair, string $part) => $part.':'.$pair['no'].'|'.$pair['date']?->toDateString())
+                ->implode(', '))
+            ->all();
     }
 
     /**
@@ -451,7 +504,7 @@ class FreightExportBookingTest extends TestCase
             ...$this->partyBillFields(),
             'booking_date' => '2026-08-29',
             'service_type' => 'FCL',
-            'customer_id'  => $this->createCustomer(),
+            'customer_id'  => DB::table('nas_freights_customers')->value('id') ?? $this->createCustomer(),
             ...$extra,
         ];
     }
@@ -1427,10 +1480,12 @@ class FreightExportBookingTest extends TestCase
             'customer_id'        => $this->createCustomer(),
             'party_bill_ref_no'  => 'PB-0001',
             'party_bill_date'    => '2026-08-20',
-            'party_invoices'     => [['no' => 'PI-0001', 'date' => '2026-08-22']],
+            'party_documents'    => [$this->partyDocument([
+                'party_invoice' => ['PI-0001', '2026-08-22'],
+                'export_bl'     => ['CHT-456', ''],
+            ])],
             'pol'                => 'Chittagong',
             'pod'                => 'Hamburg',
-            'export_bls'         => [['no' => 'CHT-456', 'date' => '']],
             'booking_note_no'    => 'BN-7788',
             'etd'                => '2026-09-05',
             'eta'                => '2026-09-25',
@@ -1627,9 +1682,9 @@ class FreightExportBookingTest extends TestCase
             'service_type'       => 'FCL',
             'customer_id'        => $this->createCustomer(),
             'party_bill_date'    => 'not-a-date',
-            'party_invoices'     => [['no' => 'PI-1', 'date' => 'also-bad']],
+            'party_documents'    => [$this->partyDocument(['party_invoice' => ['PI-1', 'also-bad']])],
             'hs_codes'           => [str_repeat('9', 51)],
-        ])->assertSessionHasErrors(['party_bill_date', 'party_invoices.0.date', 'hs_codes.0']);
+        ])->assertSessionHasErrors(['party_bill_date', 'party_documents.0.party_invoice.date', 'hs_codes.0']);
 
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
     }
@@ -1669,7 +1724,7 @@ class FreightExportBookingTest extends TestCase
             'booking_date'       => '2026-08-29',
             'service_type'       => 'FCL',
             'booking_note_no'    => 'NEW-BN',
-            'party_invoices'     => [['no' => 'NEW-PI', 'date' => '2026-09-01']],
+            'party_documents'    => [$this->partyDocument(['party_invoice' => ['NEW-PI', '2026-09-01']])],
             'hs_codes'           => ['2222.22', '3333.33'],
             'items'              => [[
                 'item_type'    => 'package',
@@ -1712,17 +1767,21 @@ class FreightExportBookingTest extends TestCase
             'party_bill_date'   => '2026-08-20',
             'hs_codes'          => ['6109.10', '4203.21'],
         ]);
-        $booking->partyInvoices()->create(['invoice_no' => 'PI-0001', 'invoice_date' => '2026-08-22']);
-        $booking->partyInvoices()->create(['invoice_no' => 'PI-0002', 'invoice_date' => '2026-08-23', 'sort_order' => 1]);
+        $this->addPartyInvoice($booking, 'PI-0001', '2026-08-22', 1);
+        $this->addPartyInvoice($booking, 'PI-0002', '2026-08-23', 2);
 
         $response = $this->get(route('nas-freights.freight-export-bookings.edit', $booking->id));
 
         $response->assertOk()
-            ->assertSeeInOrder(['Party Bill Ref No', 'Party Bill Ref Date', 'Party Invoice No', 'Party Invoice Date'])
+            ->assertSeeInOrder(['Party Bill Ref No', 'Party Bill Ref Date'])
             ->assertSee('value="2026-08-20"', false)
-            ->assertSee('id="partyInvoiceList"', false)
-            ->assertSee('name="party_invoices[0][no]"', false)
-            ->assertSee('[{"no":"PI-0001","date":"2026-08-22"},{"no":"PI-0002","date":"2026-08-23"}]', false)
+            ->assertSee('id="partyDocumentList"', false)
+            ->assertSee('name="party_documents[0][party_invoice][no]"', false)
+            ->assertSee('value="PI-0001"', false)
+            ->assertSee('value="2026-08-22"', false)
+            ->assertSee('name="party_documents[1][party_invoice][no]"', false)
+            ->assertSee('value="PI-0002"', false)
+            ->assertSee('value="2026-08-23"', false)
             ->assertSeeInOrder(['Commodity Description', 'HS Code'])
             ->assertDontSee('Add More')
             ->assertSee('id="hsCodeList"', false)
@@ -1980,7 +2039,7 @@ class FreightExportBookingTest extends TestCase
             ->assertSee('Create Bill');
     }
 
-    public function test_booking_pages_label_the_shipping_bill_fields_as_sb_no_and_sb_date(): void
+    public function test_booking_pages_label_the_shipping_bill_part_as_sb(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -1993,16 +2052,15 @@ class FreightExportBookingTest extends TestCase
         ] as $url) {
             $html = $this->get($url)->assertOk()->getContent();
 
-            $this->assertStringContainsString('<span class="fb-label">S.B. No</span>', $html);
-            $this->assertStringContainsString('<span class="fb-label">S.B. Date</span>', $html);
-            $this->assertStringNotContainsString('<span class="fb-label">Invoice No</span>', $html);
-            $this->assertStringNotContainsString('<span class="fb-label">Invoice Date</span>', $html);
+            $this->assertStringContainsString('<label class="pd-row-label" for="pd0ShippingBillNo">S.B.</label>', $html);
+            $this->assertStringContainsString('aria-label="S.B. Date, Party Document 1"', $html);
+            $this->assertStringNotContainsString('>Invoice No</', $html);
+            $this->assertStringNotContainsString('>Invoice Date</', $html);
         }
 
         $this->get(route('nas-freights.freight-export-bookings.show', $booking->id))
             ->assertOk()
-            ->assertSee('S.B. No')
-            ->assertSee('S.B. Date')
+            ->assertSee('S.B.')
             ->assertSee('SB-2026-0001')
             ->assertSee('03 Sep 2026')
             ->assertDontSee('<div class="info-label">Invoice No</div>', false)
@@ -2014,8 +2072,8 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            'shipping_bills' => [['no' => 'SB-1', 'date' => 'nope']],
-        ]))->assertSessionHasErrors(['shipping_bills.0.date' => 'The S.B. Date field must be a valid date.']);
+            'party_documents' => [$this->partyDocument(['shipping_bill' => ['SB-1', 'nope']])],
+        ]))->assertSessionHasErrors(['party_documents.0.shipping_bill.date' => 'The Party Document 1 S.B. Date field must be a valid date.']);
     }
 
     public function test_edit_page_keeps_create_bill_when_both_bill_types_exist(): void
@@ -2223,10 +2281,12 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            'export_bls'     => [['no' => 'BL-1', 'date' => '2026-09-01']],
-            'exps'           => [['no' => 'EXP-2026-0001', 'date' => '2026-09-02']],
-            'shipping_bills' => [['no' => 'INV-2026-0001', 'date' => '2026-09-03']],
-            'lc_no'          => 'LC-2026-0001',
+            'party_documents' => [$this->partyDocument([
+                'export_bl'     => ['BL-1', '2026-09-01'],
+                'exp'           => ['EXP-2026-0001', '2026-09-02'],
+                'shipping_bill' => ['INV-2026-0001', '2026-09-03'],
+            ])],
+            'lc_no'           => 'LC-2026-0001',
         ]))->assertRedirect(route('nas-freights.freight-export-bookings.index'));
 
         $booking = NasFreightsFreightExportBooking::first();
@@ -2246,8 +2306,8 @@ class FreightExportBookingTest extends TestCase
         $this->addDocuments($booking, [['exp', 'OLD-EXP', null]]);
 
         $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
-            'exps'  => [['no' => 'NEW-EXP', 'date' => '']],
-            'lc_no' => '',
+            'party_documents' => [$this->partyDocument(['exp' => ['NEW-EXP', '']])],
+            'lc_no'           => '',
         ]))->assertRedirect();
 
         $booking = $booking->fresh();
@@ -2260,10 +2320,16 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            'export_bls'     => [['no' => 'BL-1', 'date' => 'nope']],
-            'exps'           => [['no' => 'EXP-1', 'date' => 'nope']],
-            'shipping_bills' => [['no' => 'SB-1', 'date' => 'nope']],
-        ]))->assertSessionHasErrors(['export_bls.0.date', 'exps.0.date', 'shipping_bills.0.date']);
+            'party_documents' => [$this->partyDocument([
+                'export_bl'     => ['BL-1', 'nope'],
+                'exp'           => ['EXP-1', 'nope'],
+                'shipping_bill' => ['SB-1', 'nope'],
+            ])],
+        ]))->assertSessionHasErrors([
+            'party_documents.0.export_bl.date',
+            'party_documents.0.exp.date',
+            'party_documents.0.shipping_bill.date',
+        ]);
     }
 
     public function test_edit_page_prefills_document_fields_without_group_headings(): void
@@ -2281,13 +2347,15 @@ class FreightExportBookingTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder([
                 'Booking/Job No', 'Customer (Exporter)', 'Party Bill Ref No', 'Shipping Carrier',
-                'Vessel Name', 'Commodity Description', 'HS Code', 'Export B/L No', 'EXP No', 'Remarks',
+                'Vessel Name', 'Commodity Description', 'HS Code', 'Party Documents', 'Export B/L', 'EXP', 'Remarks',
             ], false)
             ->assertDontSee('fb-group-title', false)
-            ->assertSee('{"no":"EXP-2026-0001","date":null}', false)
-            ->assertSee('{"no":"INV-2026-0001","date":"2026-09-03"}', false)
+            ->assertSee('value="EXP-2026-0001"', false)
+            ->assertSee('value="INV-2026-0001"', false)
+            ->assertSee('value="2026-09-03"', false)
             ->assertSee('value="LC-2026-0001"', false)
-            ->assertSee('{"no":"BL-1","date":"2026-09-01"}', false)
+            ->assertSee('value="BL-1"', false)
+            ->assertSee('value="2026-09-01"', false)
             ->assertSee('<label class="fb-label" for="fbBookingDate">', false)
             ->assertSee('id="fbBookingDate" name="booking_date"', false);
     }
@@ -2297,8 +2365,10 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            'export_bls' => [['no' => 'BL-1', 'date' => '2026-09-01']],
-            'hawb_hbls'  => [['no' => 'HBL-2026-0042', 'date' => '2026-09-04']],
+            'party_documents' => [$this->partyDocument([
+                'export_bl' => ['BL-1', '2026-09-01'],
+                'hawb_hbl'  => ['HBL-2026-0042', '2026-09-04'],
+            ])],
         ]))->assertRedirect(route('nas-freights.freight-export-bookings.index'));
 
         $booking = NasFreightsFreightExportBooking::first();
@@ -2315,7 +2385,7 @@ class FreightExportBookingTest extends TestCase
         $this->addDocuments($booking, [['hawb_hbl', 'OLD-HBL', '2026-09-04']]);
 
         $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
-            'hawb_hbls' => [['no' => 'NEW-HBL', 'date' => '']],
+            'party_documents' => [$this->partyDocument(['hawb_hbl' => ['NEW-HBL', '']])],
         ]))->assertRedirect();
 
         $row = $booking->fresh()->documentsOfType('hawb_hbl')->sole();
@@ -2328,8 +2398,8 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            'hawb_hbls' => [['no' => 'HBL-1', 'date' => 'nope']],
-        ]))->assertSessionHasErrors(['hawb_hbls.0.date']);
+            'party_documents' => [$this->partyDocument(['hawb_hbl' => ['HBL-1', 'nope']])],
+        ]))->assertSessionHasErrors(['party_documents.0.hawb_hbl.date']);
     }
 
     public function test_edit_page_shows_export_bl_date_and_hawb_hbl_fields_prefilled(): void
@@ -2344,11 +2414,13 @@ class FreightExportBookingTest extends TestCase
 
         $this->get(route('nas-freights.freight-export-bookings.edit', $booking->id))
             ->assertOk()
-            ->assertSeeInOrder(['Export B/L No', 'Export B/L Date', 'HAWB/HBL No', 'HAWB/HBL Date', 'Booking Note No'], false)
-            ->assertSee('id="hawbHblList"', false)
-            ->assertSee('name="hawb_hbls[0][no]"', false)
-            ->assertSee('{"no":"HBL-2026-0042","date":"2026-09-04"}', false)
-            ->assertSee('{"no":"EXP-BL-1","date":"2026-09-01"}', false);
+            ->assertSeeInOrder(['Export B/L', 'HAWB/HBL', 'Booking Note No'], false)
+            ->assertSee('id="pd0HawbHblNo"', false)
+            ->assertSee('name="party_documents[0][hawb_hbl][no]"', false)
+            ->assertSee('value="HBL-2026-0042"', false)
+            ->assertSee('value="2026-09-04"', false)
+            ->assertSee('value="EXP-BL-1"', false)
+            ->assertSee('value="2026-09-01"', false);
     }
 
     public function test_show_page_displays_export_bl_date_and_hawb_hbl_fields(): void
@@ -2363,7 +2435,7 @@ class FreightExportBookingTest extends TestCase
 
         $this->get(route('nas-freights.freight-export-bookings.show', $booking->id))
             ->assertOk()
-            ->assertSeeInOrder(['Export B/L Date', '01 Sep 2026', 'HAWB/HBL No', 'HAWB/HBL Date', 'HBL-2026-0042', '04 Sep 2026'], false);
+            ->assertSeeInOrder(['Export B/L', 'BL-7', '01 Sep 2026', 'HAWB/HBL', 'HBL-2026-0042', '04 Sep 2026'], false);
     }
 
     private function seedExpenseAndTransport(NasFreightsFreightExportBooking $booking): void
@@ -2528,7 +2600,7 @@ class FreightExportBookingTest extends TestCase
             'lc_no'             => 'LC-2026-0001',
             'remarks'           => 'Handle with care',
         ]);
-        $booking->partyInvoices()->create(['invoice_no' => 'PI-77', 'invoice_date' => '2026-09-04']);
+        $this->addPartyInvoice($booking, 'PI-77', '2026-09-04', 1);
         $this->addDocuments($booking, [
             ['export_bl', 'BL-2026-0001', '2026-09-01'],
             ['exp', 'EXP-2026-0001', null],
@@ -2540,12 +2612,12 @@ class FreightExportBookingTest extends TestCase
             ->assertSeeInOrder([
                 'Booking/Job No', 'Booking/Job Date', 'Service Type/Mode', 'Currency', 'Incoterms', 'Status',
                 'Customer (Exporter)', 'Overseas Agent / Consignee', 'Salesperson',
-                'Party Bill Ref No', 'Party Bill Ref Date', 'Party Invoice No', 'Party Invoice Date',
+                'Party Bill Ref No', 'Party Bill Ref Date',
                 'Shipping Carrier', 'Port of Loading (POL)', 'Port of Discharge (POD)', 'Place of Receipt',
                 'Vessel Name', 'Voyage No', 'ETD / Flight Date', 'ETA',
                 'Commodity Description', 'HS Code',
-                'Export B/L No', 'Export B/L Date', 'HAWB/HBL No', 'HAWB/HBL Date',
-                'EXP No', 'EXP Date', 'S.B. No', 'S.B. Date', 'Booking Note No', 'LC No', 'Remarks',
+                'Party Documents', 'Party Document 1', 'Party Invoice', 'Export B/L', 'HAWB/HBL',
+                'EXP', 'S.B.', 'Booking Note No', 'LC No', 'Remarks',
                 'Cargo / Shipment Details',
             ])
             ->assertSee('PB-77')
@@ -3032,92 +3104,107 @@ class FreightExportBookingTest extends TestCase
             ->assertDontSee('<th>Commodity</th>', false);
     }
 
-    public function test_store_saves_multiple_party_invoices_in_order_and_skips_blank_rows(): void
+    public function test_store_saves_party_documents_in_typed_order_and_skips_blank_ones(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->post(route('nas-freights.freight-export-bookings.store'), [
-            ...$this->partyBillFields(),
-            'booking_date'   => '2026-08-29',
-            'service_type'   => 'FCL',
-            'customer_id'    => $this->createCustomer(),
-            'party_invoices' => [
-                ['no' => ' PI-0001 ', 'date' => '2026-08-22'],
-                ['no' => '', 'date' => ''],
-                ['no' => 'PI-0002', 'date' => ''],
-                ['no' => 'PI-0001', 'date' => '2026-08-22'],
-                ['no' => 'PI-0003', 'date' => '2026-08-25'],
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => [' PI-0001 ', '2026-08-22']]),
+                $this->partyDocument([]),
+                $this->partyDocument(['party_invoice' => ['PI-0002', '']]),
+                $this->partyDocument(['party_invoice' => ['PI-0001', '2026-08-22']]),
+                $this->partyDocument(['party_invoice' => ['PI-0003', '2026-08-25']]),
             ],
-        ])->assertRedirect(route('nas-freights.freight-export-bookings.index'));
+        ]))->assertSessionHasNoErrors()->assertRedirect(route('nas-freights.freight-export-bookings.index'));
 
         $invoices = NasFreightsFreightExportBooking::first()->partyInvoices;
 
         $this->assertSame(['PI-0001', 'PI-0002', 'PI-0003'], $invoices->pluck('invoice_no')->all());
         $this->assertSame([0, 1, 2], $invoices->pluck('sort_order')->all());
+        $this->assertSame([1, 2, 3], $invoices->pluck('party_document_no')->all());
         $this->assertSame('2026-08-22', $invoices[0]->invoice_date->toDateString());
         $this->assertNull($invoices[1]->invoice_date);
         $this->assertSame('2026-08-25', $invoices[2]->invoice_date->toDateString());
     }
 
-    public function test_store_without_party_invoices_creates_none(): void
+    public function test_store_without_any_value_creates_no_party_rows(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->post(route('nas-freights.freight-export-bookings.store'), [
-            ...$this->partyBillFields(),
-            'booking_date'   => '2026-08-29',
-            'service_type'   => 'FCL',
-            'customer_id'    => $this->createCustomer(),
-            'party_invoices' => [['no' => '', 'date' => '']],
-        ])->assertRedirect(route('nas-freights.freight-export-bookings.index'));
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [$this->partyDocument([])],
+        ]))->assertSessionHasNoErrors()->assertRedirect(route('nas-freights.freight-export-bookings.index'));
 
         $this->assertDatabaseCount('nas_freights_freight_export_booking_party_invoices', 0);
+        $this->assertDatabaseCount('nas_freights_freight_export_booking_documents', 0);
     }
 
     public function test_store_rejects_party_invoice_date_without_invoice_no(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->post(route('nas-freights.freight-export-bookings.store'), [
-            ...$this->partyBillFields(),
-            'booking_date'   => '2026-08-29',
-            'service_type'   => 'FCL',
-            'customer_id'    => $this->createCustomer(),
-            'party_invoices' => [
-                ['no' => 'PI-1', 'date' => '2026-08-22'],
-                ['no' => '', 'date' => '2026-08-23'],
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-1', '2026-08-22']]),
+                $this->partyDocument(['party_invoice' => ['', '2026-08-23']]),
             ],
-        ])->assertSessionHasErrors(['party_invoices.1.no']);
+        ]))->assertSessionHasErrors(['party_documents.1.party_invoice.no']);
 
-        $this->assertSame(['party_invoices.1.no'], session('errors')->keys());
+        $this->assertSame(['party_documents.1.party_invoice.no'], session('errors')->keys());
 
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
     }
 
-    public function test_update_replaces_party_invoices_and_clears_them_when_none_submitted(): void
+    public function test_update_replaces_party_documents_and_clears_them_when_only_blank_ones_are_submitted(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $booking = $this->createBooking();
-        $booking->partyInvoices()->create(['invoice_no' => 'OLD-1', 'invoice_date' => '2026-01-01']);
-        $booking->partyInvoices()->create(['invoice_no' => 'OLD-2', 'sort_order' => 1]);
+        $this->addPartyInvoice($booking, 'OLD-1', '2026-01-01', 1);
+        $this->addPartyInvoice($booking, 'OLD-2', null, 2);
+        $this->addDocuments($booking, [['export_bl', 'OLD-BL', null]]);
 
-        $payload = [
-            ...$this->partyBillFields(),
-            'customer_id'  => $this->createCustomer(),
-            'booking_date' => '2026-08-29',
-            'service_type' => 'FCL',
-        ];
-
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $payload + [
-            'party_invoices' => [['no' => 'NEW-1', 'date' => '2026-02-02'], ['no' => 'NEW-2', 'date' => '']],
-        ])->assertRedirect();
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['NEW-1', '2026-02-02']]),
+                $this->partyDocument(['party_invoice' => ['NEW-2', '']]),
+            ],
+        ]))->assertRedirect();
 
         $this->assertSame(['NEW-1', 'NEW-2'], $booking->partyInvoices()->pluck('invoice_no')->all());
+        $this->assertSame(0, $booking->documents()->count(), 'The old B/L is gone: the form no longer carried it.');
 
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $payload)->assertRedirect();
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
+            'party_documents' => [$this->partyDocument([])],
+        ]))->assertRedirect();
 
         $this->assertSame(0, $booking->partyInvoices()->count());
+        $this->assertSame(0, $booking->documents()->count());
+    }
+
+    public function test_update_without_the_party_documents_field_leaves_every_row_alone(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 1);
+        $this->addDocuments($booking, [
+            ['export_bl', 'BL-1', '2026-09-01'],
+            ['exp', 'EXP-1', null],
+            ['exp', 'EXP-2', '2026-09-05'],
+        ]);
+        $before = $this->partyDocumentLines($booking);
+
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
+            'party_bill_ref_no' => 'CHANGED-REF',
+            'party_invoices'    => [['no' => 'STALE-FORM', 'date' => '']],
+            'export_bls'        => [['no' => 'STALE-BL', 'date' => '']],
+        ]))->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertSame('CHANGED-REF', $booking->fresh()->party_bill_ref_no);
+        $this->assertCount(2, $before);
+        $this->assertSame($before, $this->partyDocumentLines($booking));
     }
 
     /**
@@ -3176,17 +3263,33 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame(['GAMMA-3'], collect($this->listedPartyInvoiceRows(['global' => 'GAMMA']))->pluck('party_invoice_no')->all());
     }
 
-    public function test_show_page_lists_every_party_invoice_with_its_date(): void
+    public function test_show_page_lists_every_party_document_with_its_own_pairs(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $booking = $this->createBooking();
-        $booking->partyInvoices()->create(['invoice_no' => 'PI-0001', 'invoice_date' => '2026-08-22']);
-        $booking->partyInvoices()->create(['invoice_no' => 'PI-0002', 'invoice_date' => '2026-08-23', 'sort_order' => 1]);
+        $this->addPartyInvoice($booking, 'PI-0001', '2026-08-22', 1);
+        $this->addPartyInvoice($booking, 'PI-0002', '2026-08-23', 2);
 
         $this->get(route('nas-freights.freight-export-bookings.show', $booking->id))
             ->assertOk()
-            ->assertSeeInOrder(['Party Invoice No', 'Party Invoice Date', 'PI-0001', '22 Aug 2026', 'PI-0002', '23 Aug 2026']);
+            ->assertSeeInOrder([
+                'Party Document 1', 'Party Invoice', 'PI-0001', '22 Aug 2026',
+                'Party Document 2', 'Party Invoice', 'PI-0002', '23 Aug 2026',
+            ]);
+    }
+
+    public function test_show_page_of_a_booking_without_party_documents_shows_a_dash_and_no_card(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+
+        $this->get(route('nas-freights.freight-export-bookings.show', $booking->id))
+            ->assertOk()
+            ->assertSee('Party Documents')
+            ->assertDontSee('pd-view-card"', false)
+            ->assertDontSee('Party Document 1');
     }
 
     public function test_bill_print_lists_all_party_invoice_numbers_and_dates(): void
@@ -3212,18 +3315,107 @@ class FreightExportBookingTest extends TestCase
             ->assertSee('22.08.2026, 23.08.2026');
     }
 
-    public function test_create_page_renders_repeatable_party_invoice_rows(): void
+    private function createBillFor(NasFreightsFreightExportBooking $booking, string $billNo): NasFreightsFreightExportBookingBill
+    {
+        return $booking->bills()->create([
+            'bill_no'          => $billNo,
+            'bill_type'        => 'Customer',
+            'bill_date'        => '2026-11-08',
+            'currency'         => 'BDT',
+            'total_amount'     => 500,
+            'total_bdt_amount' => 500,
+            'status'           => 'Draft',
+        ]);
+    }
+
+    public function test_bill_print_of_one_party_document_prints_each_part_in_its_usual_row(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->get(route('nas-freights.freight-export-bookings.create'))
+        $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 1);
+        $this->addDocuments($booking, [
+            ['export_bl', 'BL-1', '2026-09-02'],
+            ['hawb_hbl', 'HB-1', '2026-09-03'],
+            ['exp', 'EXP-1', '2026-09-04'],
+            ['shipping_bill', 'SB-1', '2026-09-05'],
+        ]);
+        $bill = $this->createBillFor($booking, 'FEB-BILL-2026-0101');
+
+        $this->get(route('nas-freights.freight-export-booking-bills.print', $bill->id))
             ->assertOk()
-            ->assertSee('id="partyInvoiceList"', false)
-            ->assertSee('id="partyInvoiceTemplate"', false)
-            ->assertSee('name="party_invoices[0][no]"', false)
-            ->assertSee('name="party_invoices[0][date]"', false)
+            ->assertSeeInOrder([
+                'S.B. NO', 'SB-1', 'S.B. DATE', '05.09.2026',
+                'B/L NO', 'BL-1', '02.09.2026',
+                'HB-1', '03.09.2026',
+                'EXP NO', 'EXP-1', 'EXP DATE', '04.09.2026',
+                'INVOICE NO', 'PI-1', 'INVOICE DATE', '22.08.2026',
+            ]);
+    }
+
+    public function test_bill_print_of_two_party_documents_joins_in_order_and_prints_a_shared_value_once(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 1);
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 2);
+        $this->addDocuments($booking, [
+            ['export_bl', 'BL-X', '2026-09-02', 1],
+            ['export_bl', 'BL-X', '2026-09-02', 2],
+            ['shipping_bill', 'SB-1', '2026-09-05', 1],
+            ['shipping_bill', 'SB-2', '2026-09-06', 2],
+        ]);
+        $bill = $this->createBillFor($booking, 'FEB-BILL-2026-0102');
+
+        $this->get(route('nas-freights.freight-export-booking-bills.print', $bill->id))
+            ->assertOk()
+            ->assertSee('SB-1, SB-2')
+            ->assertSee('05.09.2026, 06.09.2026')
+            ->assertDontSee('BL-X, BL-X')
+            ->assertDontSee('02.09.2026, 02.09.2026')
+            ->assertDontSee('PI-1, PI-1')
+            ->assertDontSee('22.08.2026, 22.08.2026');
+    }
+
+    public function test_create_page_renders_one_empty_party_document_and_a_template_for_more(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $html = $this->get(route('nas-freights.freight-export-bookings.create'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Party Bill Ref No', 'Party Bill Ref Date', 'Party Documents', 'Add Party Document',
+                'Party Document', 'Party Invoice', 'Export B/L', 'HAWB/HBL', 'EXP', 'S.B.',
+                'Booking Note No', 'LC No', 'Remarks',
+            ], false)
+            ->assertSee('id="partyDocumentList"', false)
+            ->assertSee('id="partyDocumentTemplate"', false)
+            ->assertSee('id="addPartyDocument"', false)
+            ->assertSee('name="party_documents[0][party_invoice][no]"', false)
+            ->assertSee('name="party_documents[0][party_invoice][date]"', false)
+            ->assertSee('name="party_documents[0][export_bl][no]"', false)
+            ->assertSee('name="party_documents[0][hawb_hbl][no]"', false)
+            ->assertSee('name="party_documents[0][exp][date]"', false)
+            ->assertSee('name="party_documents[0][shipping_bill][date]"', false)
+            ->assertSee('name="party_documents[__INDEX__][export_bl][no]"', false)
+            ->assertSee('placeholder="e.g. PI-2024-0001"', false)
+            ->assertSee('placeholder="e.g. EXP024W-0001"', false)
+            ->assertSee('placeholder="e.g. HBL-2024-0001"', false)
+            ->assertSee('placeholder="e.g. EXP-2024-0001"', false)
+            ->assertSee('placeholder="e.g. SB-2024-0001"', false)
+            ->assertDontSee('name="party_invoices[', false)
+            ->assertDontSee('name="export_bls[', false)
+            ->assertDontSee('name="hawb_hbls[', false)
+            ->assertDontSee('name="exps[', false)
+            ->assertDontSee('name="shipping_bills[', false)
+            ->assertDontSee('name="export_bl_no"', false)
             ->assertDontSee('name="party_invoice_no"', false)
-            ->assertDontSee('name="party_invoice_date"', false);
+            ->assertDontSee('id="partyInvoiceList"', false)
+            ->getContent();
+
+        $this->assertSame(2, substr_count($html, 'class="pd-card"'), 'One card on the page and one in the template.');
+        $this->assertSame(0, substr_count($html, 'name="party_documents[1]'), 'A new booking starts with one Party Document.');
     }
 
     public function test_destroy_deletes_export_booking(): void
@@ -3245,111 +3437,199 @@ class FreightExportBookingTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string, 1: string, 2: string}>
+     * @return array<string, array{0: string, 1: string}>
      */
-    public static function documentGroups(): array
+    public static function documentParts(): array
     {
         return [
-            'Export B/L' => ['export_bls', 'export_bl', 'Export B/L'],
-            'HAWB/HBL'   => ['hawb_hbls', 'hawb_hbl', 'HAWB/HBL'],
-            'EXP'        => ['exps', 'exp', 'EXP'],
-            'S.B.'       => ['shipping_bills', 'shipping_bill', 'S.B.'],
+            'Export B/L' => ['export_bl', 'Export B/L'],
+            'HAWB/HBL'   => ['hawb_hbl', 'HAWB/HBL'],
+            'EXP'        => ['exp', 'EXP'],
+            'S.B.'       => ['shipping_bill', 'S.B.'],
         ];
     }
 
-    #[DataProvider('documentGroups')]
-    public function test_store_saves_rows_in_typed_order_skips_blank_rows_and_collapses_duplicates(string $inputKey, string $type): void
+    public function test_store_saves_one_party_document_with_all_five_parts(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            $inputKey => [
-                ['no' => ' A-1 ', 'date' => '2026-01-01'],
-                ['no' => '', 'date' => ''],
-                ['no' => 'A-2', 'date' => ''],
-                ['no' => 'A-1', 'date' => '2026-01-01'],
-                ['no' => 'A-3', 'date' => '2026-01-03'],
-            ],
+            'party_documents' => [$this->partyDocument([
+                'party_invoice' => [' PI-1 ', '2026-09-01'],
+                'export_bl'     => ['BL-1', '2026-09-02'],
+                'hawb_hbl'      => ['HB-1', '2026-09-03'],
+                'exp'           => ['EXP-1', '2026-09-04'],
+                'shipping_bill' => ['SB-1', '2026-09-05'],
+            ])],
         ]))->assertSessionHasNoErrors()->assertRedirect(route('nas-freights.freight-export-bookings.index'));
 
-        $rows = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($type);
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
 
-        $this->assertSame(['A-1', 'A-2', 'A-3'], $rows->pluck('doc_no')->all());
-        $this->assertSame([0, 1, 2], $rows->pluck('sort_order')->all());
-        $this->assertSame('2026-01-01', $rows[0]->doc_date->toDateString());
-        $this->assertNull($rows[1]->doc_date);
-        $this->assertSame('2026-01-03', $rows[2]->doc_date->toDateString());
-        $this->assertSame(3, NasFreightsFreightExportBookingDocument::count(), 'No row of another type is created.');
+        $this->assertSame([
+            'party_invoice:PI-1|2026-09-01, export_bl:BL-1|2026-09-02, hawb_hbl:HB-1|2026-09-03, exp:EXP-1|2026-09-04, shipping_bill:SB-1|2026-09-05',
+        ], $this->partyDocumentLines($booking));
+        $this->assertSame([1], $booking->partyInvoices()->pluck('party_document_no')->all());
+        $this->assertSame([1, 1, 1, 1], $booking->documents()->pluck('party_document_no')->all());
+        $this->assertSame([0, 0, 0, 0], $booking->documents()->pluck('sort_order')->all());
     }
 
-    #[DataProvider('documentGroups')]
-    public function test_store_keeps_a_date_without_a_number(string $inputKey, string $type): void
+    public function test_store_keeps_each_party_document_with_its_own_numbers(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            $inputKey => [['no' => '', 'date' => '2026-02-02']],
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-A'], 'export_bl' => ['BL-X'], 'shipping_bill' => ['SB-1']]),
+                $this->partyDocument(['party_invoice' => ['PI-B'], 'export_bl' => ['BL-Y'], 'shipping_bill' => ['SB-2']]),
+            ],
         ]))->assertSessionHasNoErrors();
 
-        $row = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($type)->sole();
+        $this->assertSame([
+            'party_invoice:PI-A|, export_bl:BL-X|, shipping_bill:SB-1|',
+            'party_invoice:PI-B|, export_bl:BL-Y|, shipping_bill:SB-2|',
+        ], $this->partyDocumentLines(NasFreightsFreightExportBooking::firstOrFail()));
+    }
+
+    public function test_a_party_document_without_an_sb_keeps_its_place(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-A'], 'shipping_bill' => ['SB-1']]),
+                $this->partyDocument(['party_invoice' => ['PI-B']]),
+                $this->partyDocument(['party_invoice' => ['PI-C'], 'shipping_bill' => ['SB-3']]),
+            ],
+        ]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
+
+        $this->assertSame([
+            'party_invoice:PI-A|, shipping_bill:SB-1|',
+            'party_invoice:PI-B|',
+            'party_invoice:PI-C|, shipping_bill:SB-3|',
+        ], $this->partyDocumentLines($booking));
+        $this->assertSame([1, 3], $booking->documents()->pluck('party_document_no')->all());
+    }
+
+    public function test_store_closes_the_gap_left_by_a_blank_party_document(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-A'], 'exp' => ['EXP-A']]),
+                $this->partyDocument([]),
+                $this->partyDocument(['party_invoice' => ['PI-C'], 'exp' => ['EXP-C']]),
+            ],
+        ]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
+
+        $this->assertSame([1, 2], $booking->partyInvoices()->pluck('party_document_no')->all());
+        $this->assertSame([1, 2], $booking->documents()->pluck('party_document_no')->all());
+    }
+
+    public function test_store_drops_an_identical_party_document_but_keeps_a_bl_shared_by_two(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-A', '2026-09-01'], 'export_bl' => ['BL-X', '2026-09-02']]),
+                $this->partyDocument(['party_invoice' => ['PI-A', '2026-09-01'], 'export_bl' => ['BL-X', '2026-09-02']]),
+                $this->partyDocument(['party_invoice' => ['PI-B', '2026-09-05'], 'export_bl' => ['BL-X', '2026-09-02']]),
+            ],
+        ]))->assertSessionHasNoErrors();
+
+        $booking = NasFreightsFreightExportBooking::firstOrFail();
+
+        $this->assertSame([
+            'party_invoice:PI-A|2026-09-01, export_bl:BL-X|2026-09-02',
+            'party_invoice:PI-B|2026-09-05, export_bl:BL-X|2026-09-02',
+        ], $this->partyDocumentLines($booking));
+        $this->assertSame(2, $booking->documents()->count());
+    }
+
+    #[DataProvider('documentParts')]
+    public function test_store_saves_a_part_with_its_number_and_date_and_creates_no_other_part(string $part): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [$this->partyDocument([$part => [' A-1 ', '2026-01-01']])],
+        ]))->assertSessionHasNoErrors()->assertRedirect(route('nas-freights.freight-export-bookings.index'));
+
+        $row = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($part)->sole();
+
+        $this->assertSame('A-1', $row->doc_no);
+        $this->assertSame('2026-01-01', $row->doc_date->toDateString());
+        $this->assertSame(1, $row->party_document_no);
+        $this->assertSame(1, NasFreightsFreightExportBookingDocument::count(), 'No row of another type is created.');
+        $this->assertSame(0, NasFreightsFreightExportBookingPartyInvoice::count());
+    }
+
+    #[DataProvider('documentParts')]
+    public function test_store_keeps_a_date_without_a_number(string $part): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_documents' => [$this->partyDocument([$part => ['', '2026-02-02']])],
+        ]))->assertSessionHasNoErrors();
+
+        $row = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($part)->sole();
 
         $this->assertNull($row->doc_no);
         $this->assertSame('2026-02-02', $row->doc_date->toDateString());
     }
 
-    #[DataProvider('documentGroups')]
-    public function test_store_keeps_the_same_number_with_different_dates(string $inputKey, string $type): void
+    #[DataProvider('documentParts')]
+    public function test_store_keeps_the_same_number_in_two_party_documents(string $part): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            $inputKey => [['no' => 'X-1', 'date' => '2026-03-01'], ['no' => 'X-1', 'date' => '2026-03-02']],
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-1'], $part => ['X-1', '2026-03-01']]),
+                $this->partyDocument(['party_invoice' => ['PI-2'], $part => ['X-1', '2026-03-01']]),
+            ],
         ]))->assertSessionHasNoErrors();
 
-        $rows = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($type);
+        $rows = NasFreightsFreightExportBooking::firstOrFail()->documentsOfType($part);
 
         $this->assertSame(['X-1', 'X-1'], $rows->pluck('doc_no')->all());
-        $this->assertSame(['2026-03-01', '2026-03-02'], $rows->map(fn ($row) => $row->doc_date->toDateString())->all());
+        $this->assertSame([1, 2], $rows->pluck('party_document_no')->all());
     }
 
-    #[DataProvider('documentGroups')]
-    public function test_store_without_rows_creates_none(string $inputKey): void
+    #[DataProvider('documentParts')]
+    public function test_store_reports_a_bad_date_with_the_party_document_and_part_label(string $part, string $label): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            $inputKey => [['no' => '', 'date' => '']],
-        ]))->assertSessionHasNoErrors();
-
-        $this->assertDatabaseCount('nas_freights_freight_export_booking_documents', 0);
-    }
-
-    #[DataProvider('documentGroups')]
-    public function test_store_reports_a_bad_date_with_the_group_label(string $inputKey, string $type, string $label): void
-    {
-        $this->withSession($this->sessionWithBranch());
-
-        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
-            $inputKey => [['no' => 'A-1', 'date' => 'nope']],
-        ]))->assertSessionHasErrors([$inputKey.'.0.date' => "The {$label} Date field must be a valid date."]);
+            'party_documents' => [
+                $this->partyDocument(['party_invoice' => ['PI-1']]),
+                $this->partyDocument([$part => ['A-1', 'nope']]),
+            ],
+        ]))->assertSessionHasErrors(["party_documents.1.{$part}.date" => "The Party Document 2 {$label} Date field must be a valid date."]);
 
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
     }
 
-    #[DataProvider('documentGroups')]
-    public function test_store_rejects_more_than_fifty_rows(string $inputKey): void
+    public function test_store_rejects_more_than_fifty_party_documents(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $rows = array_map(fn (int $number) => ['no' => "N-{$number}", 'date' => ''], range(1, 51));
+        $cards = array_map(fn (int $number) => $this->partyDocument(['party_invoice' => ["PI-{$number}"]]), range(1, 51));
 
-        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([$inputKey => $rows]))
-            ->assertSessionHasErrors([$inputKey]);
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload(['party_documents' => $cards]))
+            ->assertSessionHasErrors(['party_documents']);
 
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
     }
 
-    public function test_update_replaces_the_rows_of_every_group_and_clears_empty_groups(): void
+    public function test_update_replaces_the_parts_of_every_party_document_and_clears_blank_ones(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -3360,21 +3640,22 @@ class FreightExportBookingTest extends TestCase
             ['exp', 'OLD-EXP', null],
             ['shipping_bill', 'OLD-SB', null],
         ]);
-        $payload = $this->bookingPayload();
 
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $payload + [
-            'export_bls'     => [['no' => 'NEW-BL-1', 'date' => '2026-02-01'], ['no' => 'NEW-BL-2', 'date' => '']],
-            'hawb_hbls'      => [['no' => 'OLD-HB', 'date' => '']],
-            'shipping_bills' => [['no' => '', 'date' => '']],
-        ])->assertRedirect();
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
+            'party_documents' => [
+                $this->partyDocument(['export_bl' => ['NEW-BL-1', '2026-02-01'], 'hawb_hbl' => ['OLD-HB', '']]),
+                $this->partyDocument(['export_bl' => ['NEW-BL-2', '']]),
+            ],
+        ]))->assertSessionHasNoErrors()->assertRedirect();
 
-        $booking = $booking->fresh();
-        $this->assertSame(['NEW-BL-1', 'NEW-BL-2'], $booking->documentsOfType('export_bl')->pluck('doc_no')->all());
-        $this->assertSame(['OLD-HB'], $booking->documentsOfType('hawb_hbl')->pluck('doc_no')->all());
-        $this->assertSame([], $booking->documentsOfType('exp')->all());
-        $this->assertSame([], $booking->documentsOfType('shipping_bill')->all());
+        $this->assertSame([
+            'export_bl:NEW-BL-1|2026-02-01, hawb_hbl:OLD-HB|',
+            'export_bl:NEW-BL-2|',
+        ], $this->partyDocumentLines($booking));
 
-        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $payload)->assertRedirect();
+        $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
+            'party_documents' => [$this->partyDocument([])],
+        ]))->assertRedirect();
 
         $this->assertSame(0, $booking->documents()->count());
     }
@@ -3388,100 +3669,132 @@ class FreightExportBookingTest extends TestCase
         $booking = $this->createBooking();
 
         $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
-            'export_bls' => [['no' => 'MINE', 'date' => '']],
+            'party_documents' => [$this->partyDocument(['export_bl' => ['MINE', '']])],
         ]))->assertRedirect();
 
         $this->assertSame(['OTHER-BL'], $other->fresh()->documentsOfType('export_bl')->pluck('doc_no')->all());
     }
 
-    public function test_saving_an_old_booking_again_without_changes_keeps_every_number_and_date(): void
+    public function test_saving_an_old_booking_again_with_what_its_edit_page_shows_keeps_every_number_and_date(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 1);
         $this->addDocuments($booking, [
             ['export_bl', 'A,B', '2026-01-01'],
             ['export_bl', null, '2026-08-19'],
             ['hawb_hbl', 'INV NO : EXP/WPL-01/04-26', null],
             ['exp', 'EXP-1', '2026-09-02'],
+            ['exp', 'EXP-2', null],
             ['shipping_bill', 'SB-1', '2026-09-03'],
         ]);
-        $snapshot = fn () => $booking->documents()->get()
-            ->map(fn ($row) => [$row->doc_type, $row->doc_no, $row->doc_date?->toDateString(), $row->sort_order])
+        $rows = fn () => $booking->documents()->get()
+            ->map(fn ($row) => [$row->doc_type, $row->doc_no, $row->doc_date?->toDateString()])
+            ->merge($booking->partyInvoices()->get()->map(fn ($row) => ['party_invoice', $row->invoice_no, $row->invoice_date?->toDateString()]))
             ->sortBy(fn (array $row) => json_encode($row))
             ->values()
             ->all();
-        $before = $snapshot();
+        $before = $rows();
+        $linesBefore = $this->partyDocumentLines($booking);
+
+        $shown = $booking->fresh(['partyInvoices', 'documents'])->partyDocuments()
+            ->map(fn (array $parts) => collect($parts)
+                ->map(fn (array $pair) => ['no' => $pair['no'], 'date' => $pair['date']?->format('Y-m-d')])
+                ->all())
+            ->all();
 
         $this->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
-            'export_bls'     => [['no' => 'A,B', 'date' => '2026-01-01'], ['no' => '', 'date' => '2026-08-19']],
-            'hawb_hbls'      => [['no' => 'INV NO : EXP/WPL-01/04-26', 'date' => '']],
-            'exps'           => [['no' => 'EXP-1', 'date' => '2026-09-02']],
-            'shipping_bills' => [['no' => 'SB-1', 'date' => '2026-09-03']],
+            'party_documents' => $shown,
         ]))->assertSessionHasNoErrors()->assertRedirect();
 
-        $this->assertSame($before, $snapshot());
+        $this->assertCount(2, $linesBefore);
+        $this->assertSame($before, $rows());
+        $this->assertSame($linesBefore, $this->partyDocumentLines($booking));
     }
 
-    public function test_create_page_renders_four_repeatable_document_lists(): void
+    public function test_party_documents_pair_rows_by_number_and_never_hide_a_row(): void
+    {
+        $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', null, 1);
+        $this->addDocuments($booking, [
+            ['export_bl', 'BL-1', '2026-09-01', 1],
+            ['export_bl', 'BL-2', null, 1],
+            ['export_bl', null, '2026-08-19', 0],
+            ['shipping_bill', 'SB-2', null, 2],
+        ]);
+
+        $this->assertSame([
+            'party_invoice:PI-1|, export_bl:BL-1|2026-09-01',
+            'export_bl:BL-2|, shipping_bill:SB-2|',
+            'export_bl:|2026-08-19',
+        ], $this->partyDocumentLines($booking));
+    }
+
+    public function test_joined_numbers_and_dates_show_each_value_once(): void
+    {
+        $booking = $this->createBooking();
+        $this->addDocuments($booking, [
+            ['export_bl', 'BL-X', '2026-09-02', 1],
+            ['export_bl', 'BL-X', '2026-09-02', 2],
+            ['export_bl', 'BL-Y', '2026-09-09', 3],
+        ]);
+        $booking = $booking->fresh('documents');
+
+        $this->assertSame('BL-X, BL-Y', $booking->documentNumbers('export_bl'));
+        $this->assertSame('02.09.2026, 09.09.2026', $booking->documentDates('export_bl'));
+        $this->assertSame('BL-X, BL', $booking->documentNumbers('export_bl', 8));
+    }
+
+    public function test_create_page_keeps_one_party_document_when_saved_with_the_old_field_names(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $this->get(route('nas-freights.freight-export-bookings.create'))
-            ->assertOk()
-            ->assertSeeInOrder([
-                'Export B/L No', 'Export B/L Date', 'HAWB/HBL No', 'HAWB/HBL Date',
-                'EXP No', 'EXP Date', 'S.B. No', 'S.B. Date', 'Booking Note No', 'LC No', 'Remarks',
-            ], false)
-            ->assertSee('id="exportBlList"', false)
-            ->assertSee('id="hawbHblList"', false)
-            ->assertSee('id="expList"', false)
-            ->assertSee('id="shippingBillList"', false)
-            ->assertSee('id="exportBlTemplate"', false)
-            ->assertSee('id="hawbHblTemplate"', false)
-            ->assertSee('id="expTemplate"', false)
-            ->assertSee('id="shippingBillTemplate"', false)
-            ->assertSee('name="export_bls[0][no]"', false)
-            ->assertSee('name="export_bls[0][date]"', false)
-            ->assertSee('name="hawb_hbls[0][no]"', false)
-            ->assertSee('name="exps[0][no]"', false)
-            ->assertSee('name="shipping_bills[0][date]"', false)
-            ->assertSee('placeholder="e.g. EXP024W-0001"', false)
-            ->assertSee('placeholder="e.g. HBL-2024-0001"', false)
-            ->assertSee('placeholder="e.g. EXP-2024-0001"', false)
-            ->assertSee('placeholder="e.g. SB-2024-0001"', false)
-            ->assertDontSee('name="export_bl_no"', false)
-            ->assertDontSee('name="bl_date"', false)
-            ->assertDontSee('name="hawb_hbl_no"', false)
-            ->assertDontSee('name="hawb_hbl_date"', false)
-            ->assertDontSee('name="exp_no"', false)
-            ->assertDontSee('name="exp_date"', false)
-            ->assertDontSee('name="invoice_no"', false)
-            ->assertDontSee('name="invoice_date"', false);
+        $this->post(route('nas-freights.freight-export-bookings.store'), $this->bookingPayload([
+            'party_invoices' => [['no' => 'STALE-PI', 'date' => '']],
+            'export_bls'     => [['no' => 'STALE-BL', 'date' => '']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('nas_freights_freight_export_booking_party_invoices', 0);
+        $this->assertDatabaseCount('nas_freights_freight_export_booking_documents', 0);
     }
 
-    public function test_edit_page_passes_every_saved_row_including_a_date_only_row(): void
+    public function test_edit_page_renders_every_saved_party_document_including_a_date_only_part(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $booking = $this->createBooking();
+        $this->addPartyInvoice($booking, 'PI-1', '2026-08-22', 1);
+        $this->addPartyInvoice($booking, 'PI-2', null, 2);
         $this->addDocuments($booking, [
-            ['export_bl', 'BL-1', '2026-09-01'],
-            ['export_bl', null, '2026-08-19'],
-            ['hawb_hbl', 'HB-1', '2026-09-04'],
-            ['exp', 'EXP-1', null],
-            ['shipping_bill', 'SB-1', '2026-09-03'],
+            ['export_bl', 'BL-1', '2026-09-01', 1],
+            ['export_bl', null, '2026-08-19', 2],
+            ['hawb_hbl', 'HB-1', '2026-09-04', 1],
+            ['exp', 'EXP-1', null, 1],
+            ['shipping_bill', 'SB-2', '2026-09-03', 2],
         ]);
 
-        $this->get(route('nas-freights.freight-export-bookings.edit', $booking->id))
+        $html = $this->get(route('nas-freights.freight-export-bookings.edit', $booking->id))
             ->assertOk()
-            ->assertSee('[{"no":"BL-1","date":"2026-09-01"},{"no":null,"date":"2026-08-19"}]', false)
-            ->assertSee('[{"no":"HB-1","date":"2026-09-04"}]', false)
-            ->assertSee('[{"no":"EXP-1","date":null}]', false)
-            ->assertSee('[{"no":"SB-1","date":"2026-09-03"}]', false);
+            ->assertSee('Party Document <span class="pd-number">1</span>', false)
+            ->assertSee('Party Document <span class="pd-number">2</span>', false)
+            ->assertSee('name="party_documents[0][party_invoice][no]"', false)
+            ->assertSee('name="party_documents[1][export_bl][date]"', false)
+            ->assertSee('value="PI-1"', false)
+            ->assertSee('value="PI-2"', false)
+            ->assertSee('value="BL-1"', false)
+            ->assertSee('value="2026-08-19"', false)
+            ->assertSee('value="HB-1"', false)
+            ->assertSee('value="EXP-1"', false)
+            ->assertSee('value="SB-2"', false)
+            ->assertSee('value="2026-09-03"', false)
+            ->getContent();
+
+        $this->assertSame(3, substr_count($html, 'class="pd-card"'), 'Two Party Documents and the template.');
+        $this->assertMatchesRegularExpression('/id="pd1ExportBlNo"[^>]*value=""/s', $html);
     }
 
-    public function test_edit_page_repopulates_the_rows_and_shows_the_error_after_a_failed_save(): void
+    public function test_edit_page_rebuilds_the_party_documents_and_shows_the_error_in_its_own_card_after_a_failed_save(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -3490,38 +3803,48 @@ class FreightExportBookingTest extends TestCase
 
         $this->from($editUrl)
             ->put(route('nas-freights.freight-export-bookings.update', $booking->id), $this->bookingPayload([
-                'export_bls' => [['no' => 'BL-X', 'date' => 'nope']],
+                'party_documents' => [
+                    $this->partyDocument(['party_invoice' => ['PI-OK'], 'shipping_bill' => ['SB-OK']]),
+                    $this->partyDocument(['export_bl' => ['BL-X', 'nope']]),
+                ],
             ]))
             ->assertRedirect($editUrl)
-            ->assertSessionHasErrors(['export_bls.0.date']);
+            ->assertSessionHasErrors(['party_documents.1.export_bl.date']);
 
-        $this->get($editUrl)
+        $html = $this->get($editUrl)
             ->assertOk()
-            ->assertSee('[{"no":"BL-X","date":"nope"}]', false)
-            ->assertSee('<div class="invalid-feedback d-block">The Export B/L Date field must be a valid date.</div>', false);
+            ->assertSee('value="PI-OK"', false)
+            ->assertSee('value="SB-OK"', false)
+            ->assertSee('value="BL-X"', false)
+            ->assertSee('<div class="invalid-feedback d-block">The Party Document 2 Export B/L Date field must be a valid date.</div>', false)
+            ->getContent();
+
+        $this->assertSame(1, substr_count($html, 'invalid-feedback d-block">The Party Document'), 'The message shows once, in the second card.');
+        $this->assertMatchesRegularExpression('/id="pd1ExportBlDate"[^>]*class="[^"]*is-invalid/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="pd0ExportBlDate"[^>]*class="[^"]*is-invalid/s', $html);
     }
 
-    public function test_show_page_lists_every_pair_of_each_group(): void
+    public function test_show_page_lists_every_pair_of_each_party_document(): void
     {
         $this->withSession($this->sessionWithBranch());
 
         $booking = $this->createBooking();
         $this->addDocuments($booking, [
-            ['export_bl', 'BL-1', '2026-09-01'],
-            ['export_bl', 'BL-2', '2026-09-02'],
-            ['export_bl', null, '2026-08-19'],
-            ['hawb_hbl', 'HB-1', '2026-09-04'],
-            ['exp', 'EXP-1', null],
-            ['shipping_bill', 'SB-1', '2026-09-03'],
+            ['export_bl', 'BL-1', '2026-09-01', 1],
+            ['export_bl', 'BL-2', '2026-09-02', 2],
+            ['export_bl', null, '2026-08-19', 3],
+            ['hawb_hbl', 'HB-1', '2026-09-04', 1],
+            ['exp', 'EXP-1', null, 1],
+            ['shipping_bill', 'SB-1', '2026-09-03', 1],
         ]);
 
         $this->get(route('nas-freights.freight-export-bookings.show', $booking->id))
             ->assertOk()
             ->assertSeeInOrder([
-                'Export B/L No', 'Export B/L Date', 'BL-1', '01 Sep 2026', 'BL-2', '02 Sep 2026', '19 Aug 2026',
-                'HAWB/HBL No', 'HB-1', '04 Sep 2026',
-                'EXP No', 'EXP-1',
-                'S.B. No', 'SB-1', '03 Sep 2026',
+                'Party Document 1', 'Export B/L', 'BL-1', '01 Sep 2026', 'HAWB/HBL', 'HB-1', '04 Sep 2026',
+                'EXP', 'EXP-1', 'S.B.', 'SB-1', '03 Sep 2026',
+                'Party Document 2', 'Export B/L', 'BL-2', '02 Sep 2026',
+                'Party Document 3', 'Export B/L', '19 Aug 2026',
             ]);
     }
 

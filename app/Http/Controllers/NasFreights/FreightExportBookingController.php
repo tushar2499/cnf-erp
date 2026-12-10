@@ -150,8 +150,7 @@ class FreightExportBookingController extends Controller
                 'updated_by' => auth()->id(),
             ]));
             $this->saveItems($exportBooking, $request->input('items', []));
-            $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
-            $this->saveDocuments($exportBooking, $request);
+            $this->savePartyDocuments($exportBooking, $request->input('party_documents', []));
 
             $this->logActivity($exportBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($exportBooking)]);
         });
@@ -209,10 +208,14 @@ class FreightExportBookingController extends Controller
             $exportBooking->touch();
             $exportBooking->items()->delete();
             $this->saveItems($exportBooking, $request->input('items', []));
-            $exportBooking->partyInvoices()->delete();
-            $this->savePartyInvoices($exportBooking, $request->input('party_invoices', []));
-            $exportBooking->documents()->delete();
-            $this->saveDocuments($exportBooking, $request);
+
+            // The form always posts every Party Document field, even when empty. A request without the
+            // key (a form opened before Party Documents existed) must leave the saved rows alone.
+            if ($request->has('party_documents')) {
+                $exportBooking->partyInvoices()->delete();
+                $exportBooking->documents()->delete();
+                $this->savePartyDocuments($exportBooking, $request->input('party_documents', []));
+            }
 
             $this->logActivity($exportBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($exportBooking)));
         });
@@ -415,41 +418,60 @@ class FreightExportBookingController extends Controller
 
     /**
      * Replace-all semantics: callers delete existing rows first on update.
-     * Rows without an invoice no are skipped; exact duplicates are collapsed.
+     * Saves the Party Documents of the form. One Party Document is a Party Invoice plus an Export
+     * B/L, HAWB/HBL, EXP and S.B., each with a number and a date. A Party Invoice needs a number;
+     * the other four need a number or a date. A Party Document with nothing left is skipped and
+     * one identical to an earlier one is dropped; the same B/L in two different Party Documents
+     * is kept in both. The saved ones are numbered 1, 2, 3 in typed order and every row carries
+     * its number, so a row can always be traced to its Party Document.
      *
-     * @param  array<int, array{no?: mixed, date?: mixed}>  $rows
+     * @param  array<int, array<string, array{no?: mixed, date?: mixed}>>  $partyDocuments
      */
-    private function savePartyInvoices(NasFreightsFreightExportBooking $exportBooking, array $rows): void
+    private function savePartyDocuments(NasFreightsFreightExportBooking $exportBooking, array $partyDocuments): void
     {
-        collect($rows)
-            ->map(fn ($row) => [
-                'invoice_no'   => trim((string) ($row['no'] ?? '')),
-                'invoice_date' => ($row['date'] ?? null) ?: null,
-            ])
-            ->filter(fn ($row) => $row['invoice_no'] !== '')
-            ->unique(fn ($row) => $row['invoice_no'].'|'.$row['invoice_date'])
+        collect($partyDocuments)
+            ->map(fn ($partyDocument) => $this->partyDocumentParts((array) $partyDocument))
+            ->filter()
+            ->unique(fn (array $parts) => json_encode($parts))
             ->values()
-            ->each(fn ($row, $index) => $exportBooking->partyInvoices()->create($row + ['sort_order' => $index]));
+            ->each(function (array $parts, int $index) use ($exportBooking) {
+                $position = ['party_document_no' => $index + 1, 'sort_order' => $index];
+
+                foreach ($parts as $part => $pair) {
+                    if ($part === 'party_invoice') {
+                        $exportBooking->partyInvoices()->create($position + ['invoice_no' => $pair['no'], 'invoice_date' => $pair['date']]);
+
+                        continue;
+                    }
+
+                    $exportBooking->documents()->create($position + ['doc_type' => $part, 'doc_no' => $pair['no'], 'doc_date' => $pair['date']]);
+                }
+            });
     }
 
     /**
-     * Replace-all semantics: callers delete existing rows first on update.
-     * Saves the Export B/L, HAWB/HBL, EXP and S.B. rows of the form. A row needs a number or a
-     * date; exact duplicates (same number and date) are collapsed within one type.
+     * The parts of one posted Party Document that hold a value, keyed by part.
+     *
+     * @param  array<string, mixed>  $partyDocument
+     * @return array<string, array{no: ?string, date: mixed}>
      */
-    private function saveDocuments(NasFreightsFreightExportBooking $exportBooking, Request $request): void
+    private function partyDocumentParts(array $partyDocument): array
     {
-        foreach (NasFreightsFreightExportBookingDocument::INPUT_KEYS as $type => $inputKey) {
-            collect($request->input($inputKey, []))
-                ->map(fn ($row) => [
-                    'doc_no'   => trim((string) ($row['no'] ?? '')) ?: null,
-                    'doc_date' => ($row['date'] ?? null) ?: null,
-                ])
-                ->filter(fn ($row) => $row['doc_no'] !== null || $row['doc_date'] !== null)
-                ->unique(fn ($row) => $row['doc_no'].'|'.$row['doc_date'])
-                ->values()
-                ->each(fn ($row, $index) => $exportBooking->documents()->create($row + ['doc_type' => $type, 'sort_order' => $index]));
+        $parts = [];
+
+        foreach (array_keys(NasFreightsFreightExportBooking::PARTY_DOCUMENT_PARTS) as $part) {
+            $pair = (array) ($partyDocument[$part] ?? []);
+            $number = trim((string) ($pair['no'] ?? ''));
+            $number = $number === '' ? null : $number;
+            $date = ($pair['date'] ?? null) ?: null;
+            $dateAloneIsEnough = $part !== 'party_invoice';
+
+            if ($number !== null || ($date !== null && $dateAloneIsEnough)) {
+                $parts[$part] = ['no' => $number, 'date' => $date];
+            }
         }
+
+        return $parts;
     }
 
     private function saveItems(NasFreightsFreightExportBooking $exportBooking, array $items): void
@@ -497,26 +519,28 @@ class FreightExportBookingController extends Controller
         $document = $document->fresh();
 
         return Arr::except($this->activityLogService->values($document), NasFreightsFreightExportBookingDocument::LEGACY_BOOKING_COLUMNS) + [
-            'rows'     => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
-            'invoices' => $this->activityLogService->lines($document->partyInvoices()->get(), ['invoice_no' => '', 'invoice_date' => '']),
-        ] + $this->documentSnapshot($document);
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'container_no' => '', 'package_type' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
+        ] + $this->partyDocumentSnapshot($document);
     }
 
     /**
-     * The Export B/L, HAWB/HBL, EXP and S.B. rows as one readable line per type.
+     * One readable line per Party Document, for example
+     * `Party Invoice PI-1 (01-09-2026), Export B/L BL-1, S.B. SB-1 (03-09-2026)`.
      *
      * @return array<string, string>
      */
-    private function documentSnapshot(NasFreightsFreightExportBooking $document): array
+    private function partyDocumentSnapshot(NasFreightsFreightExportBooking $document): array
     {
-        $documents = $document->documents()->get();
+        $document->load(['partyInvoices', 'documents']);
         $snapshot = [];
 
-        foreach (NasFreightsFreightExportBookingDocument::INPUT_KEYS as $type => $inputKey) {
-            $snapshot[$inputKey] = $this->activityLogService->lines(
-                $documents->where('doc_type', $type),
-                ['doc_no' => 'No', 'doc_date' => 'Date'],
-            );
+        foreach ($document->partyDocuments() as $index => $parts) {
+            $snapshot['party_document_'.($index + 1)] = collect($parts)
+                ->map(fn (array $pair, string $part) => $pair['no'] === null && $pair['date'] === null
+                    ? null
+                    : trim(NasFreightsFreightExportBooking::PARTY_DOCUMENT_PARTS[$part].' '.$pair['no'].($pair['date'] ? ' ('.$pair['date']->format('d-m-Y').')' : '')))
+                ->filter()
+                ->implode(', ');
         }
 
         return $snapshot;

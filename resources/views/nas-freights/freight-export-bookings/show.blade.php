@@ -7,7 +7,11 @@
 .info-label  { font-size:.68rem; font-weight:700; color:#5b6785; text-transform:uppercase; letter-spacing:.04em; margin-bottom:.1rem; }
 .info-value  { font-size:.82rem; color:#1e293b; overflow-wrap:anywhere; }
 .info-sub    { font-size:.7rem; color:#5b6785; }
-.party-invoice-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:1rem; row-gap:.2rem; }
+.pd-view-list  { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.75rem; }
+.pd-view-card  { border:1px solid #dee2e6; border-radius:.35rem; padding:.5rem .75rem .6rem; }
+.pd-view-title { font-size:.75rem; font-weight:700; color:#0a4f3c; padding-bottom:.3rem; margin-bottom:.4rem; border-bottom:1px solid #e9ecef; }
+.pd-view-grid  { display:grid; grid-template-columns:6rem minmax(0, 1fr) minmax(0, 1fr); column-gap:.75rem; row-gap:.25rem; align-items:baseline; }
+@media (max-width: 991.98px) { .pd-view-list { grid-template-columns:minmax(0, 1fr); } }
 .section-card { border:1px solid #dee2e6; border-radius:.35rem; margin-bottom:.9rem; }
 .form-header  { background:linear-gradient(135deg,#0a4f3c,#14b8a6); color:#fff; padding:.45rem .9rem; border-radius:.35rem .35rem 0 0; font-weight:600; font-size:.78rem; }
 .section-body { padding:.65rem .85rem; }
@@ -119,19 +123,6 @@
                 <div class="info-label">Party Bill Ref Date</div>
                 <div class="info-value">{{ $exportBooking->party_bill_date?->format('d M Y') ?? '—' }}</div>
             </div>
-            <div class="col-12 col-lg-6">
-                <div class="party-invoice-grid">
-                    <div class="info-label">Party Invoice No</div>
-                    <div class="info-label">Party Invoice Date</div>
-                    @forelse($exportBooking->partyInvoices as $partyInvoice)
-                    <div class="info-value">{{ $partyInvoice->invoice_no }}</div>
-                    <div class="info-value">{{ $partyInvoice->invoice_date?->format('d M Y') ?? '—' }}</div>
-                    @empty
-                    <div class="info-value">—</div>
-                    <div class="info-value">—</div>
-                    @endforelse
-                </div>
-            </div>
         </div>
 
         {{-- Group 4: Shipment & route --}}
@@ -197,63 +188,45 @@
             </div>
         </div>
 
-        {{-- Group 6: Shipping & trade documents --}}
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-6">
-                <div class="party-invoice-grid">
-                    <div class="info-label">Export B/L No</div>
-                    <div class="info-label">Export B/L Date</div>
-                    @forelse($exportBooking->documentsOfType('export_bl') as $document)
-                    <div class="info-value fw-semibold">{{ $document->doc_no ?? '—' }}</div>
-                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
-                    @empty
-                    <div class="info-value">—</div>
-                    <div class="info-value">—</div>
-                    @endforelse
+        {{-- Group 6: Party Documents (Party Invoice, Export B/L, HAWB/HBL, EXP and S.B. kept together) --}}
+        <div class="info-label mb-1">Party Documents</div>
+        @php $partyDocuments = $exportBooking->partyDocuments(); @endphp
+        @if($partyDocuments->isEmpty())
+        <div class="info-value mb-3">—</div>
+        @else
+        <div class="pd-view-list mb-3">
+            @foreach($partyDocuments as $partyDocument)
+            <div class="pd-view-card">
+                <div class="pd-view-title">Party Document {{ $loop->iteration }}</div>
+                <div class="pd-view-grid">
+                    <span></span>
+                    <span class="info-label">No</span>
+                    <span class="info-label">Date</span>
+
+                    <span class="info-label">Party Invoice</span>
+                    <span class="info-value">{{ $partyDocument['party_invoice']['no'] ?? '—' }}</span>
+                    <span class="info-value">{{ $partyDocument['party_invoice']['date']?->format('d M Y') ?? '—' }}</span>
+
+                    <span class="info-label">Export B/L</span>
+                    <span class="info-value fw-semibold">{{ $partyDocument['export_bl']['no'] ?? '—' }}</span>
+                    <span class="info-value">{{ $partyDocument['export_bl']['date']?->format('d M Y') ?? '—' }}</span>
+
+                    <span class="info-label">HAWB/HBL</span>
+                    <span class="info-value fw-semibold">{{ $partyDocument['hawb_hbl']['no'] ?? '—' }}</span>
+                    <span class="info-value">{{ $partyDocument['hawb_hbl']['date']?->format('d M Y') ?? '—' }}</span>
+
+                    <span class="info-label">EXP</span>
+                    <span class="info-value">{{ $partyDocument['exp']['no'] ?? '—' }}</span>
+                    <span class="info-value">{{ $partyDocument['exp']['date']?->format('d M Y') ?? '—' }}</span>
+
+                    <span class="info-label">S.B.</span>
+                    <span class="info-value">{{ $partyDocument['shipping_bill']['no'] ?? '—' }}</span>
+                    <span class="info-value">{{ $partyDocument['shipping_bill']['date']?->format('d M Y') ?? '—' }}</span>
                 </div>
             </div>
-            <div class="col-12 col-lg-6">
-                <div class="party-invoice-grid">
-                    <div class="info-label">HAWB/HBL No</div>
-                    <div class="info-label">HAWB/HBL Date</div>
-                    @forelse($exportBooking->documentsOfType('hawb_hbl') as $document)
-                    <div class="info-value fw-semibold">{{ $document->doc_no ?? '—' }}</div>
-                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
-                    @empty
-                    <div class="info-value">—</div>
-                    <div class="info-value">—</div>
-                    @endforelse
-                </div>
-            </div>
+            @endforeach
         </div>
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-6">
-                <div class="party-invoice-grid">
-                    <div class="info-label">EXP No</div>
-                    <div class="info-label">EXP Date</div>
-                    @forelse($exportBooking->documentsOfType('exp') as $document)
-                    <div class="info-value">{{ $document->doc_no ?? '—' }}</div>
-                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
-                    @empty
-                    <div class="info-value">—</div>
-                    <div class="info-value">—</div>
-                    @endforelse
-                </div>
-            </div>
-            <div class="col-12 col-lg-6">
-                <div class="party-invoice-grid">
-                    <div class="info-label">S.B. No</div>
-                    <div class="info-label">S.B. Date</div>
-                    @forelse($exportBooking->documentsOfType('shipping_bill') as $document)
-                    <div class="info-value">{{ $document->doc_no ?? '—' }}</div>
-                    <div class="info-value">{{ $document->doc_date?->format('d M Y') ?? '—' }}</div>
-                    @empty
-                    <div class="info-value">—</div>
-                    <div class="info-value">—</div>
-                    @endforelse
-                </div>
-            </div>
-        </div>
+        @endif
         <div class="row g-3">
             <div class="col-6 col-lg-3">
                 <div class="info-label">Booking Note No</div>
