@@ -269,18 +269,28 @@ class BillController extends Controller
         $inWords = NumberHelper::amountInWords((float) $bill->due_amount);
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
 
-        return view($this->printView($request, $bill), compact('bill', 'grouped', 'inWords', 'advanceCollections'));
+        $customerFormat = BillFormats::printedCode($bill->customer?->bill_format);
+        $activeFormat = $this->printFormat($request, $bill);
+        $formatChosen = $request->query->has('format');
+
+        return view(
+            BillFormats::viewFor($activeFormat),
+            compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen')
+        );
     }
 
     /**
-     * The view that prints the bill: the format in the address (`?format=`, to look at a bill in another format),
-     * else the format of the bill's customer, else General (context/plans/035).
+     * The format the bill prints in: the one in the address (`?format=`, a format code or `general`), else the
+     * format of the bill's customer, else General (context/plans/035 and 038). The address value is checked
+     * against the list before it is used, so an unknown or odd value is ignored. The result is the format that
+     * is really on paper: a code with no view comes out as `general`.
      */
-    private function printView(Request $request, ChevronBill $bill): string
+    private function printFormat(Request $request, ChevronBill $bill): string
     {
         $requested = $request->query('format');
+        $askedFor = $requested === BillFormats::GENERAL || BillFormats::isAssignable($requested);
 
-        return BillFormats::viewFor(BillFormats::isAssignable($requested) ? $requested : $bill->customer?->bill_format);
+        return BillFormats::printedCode($askedFor ? $requested : $bill->customer?->bill_format);
     }
 
     /**

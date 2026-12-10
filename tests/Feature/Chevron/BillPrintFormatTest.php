@@ -125,7 +125,7 @@ class BillPrintFormatTest extends AuditTestCase
     {
         $bill = $this->bill(array_key_first(BillFormats::assignable()));
 
-        foreach (['nonsense', '../x', '', 'general'] as $format) {
+        foreach (['nonsense', '../x', '', 'GENERAL'] as $format) {
             $this->print($bill, ['format' => $format])->assertOk()
                 ->assertViewIs('chevron.cnf.bills.formats.'.array_key_first(BillFormats::assignable()));
         }
@@ -134,6 +134,140 @@ class BillPrintFormatTest extends AuditTestCase
         foreach (['nonsense', '../x', '..%2Fx'] as $format) {
             $this->print($noFormat, ['format' => $format])->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW);
         }
+        $this->print($noFormat, ['format' => [array_key_first(BillFormats::assignable())]])->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW);
+    }
+
+    public function test_the_address_can_ask_for_general_for_one_print(): void
+    {
+        $code = array_key_first(BillFormats::assignable());
+        $withFormat = $this->bill($code);
+        $noCustomer = $this->bill(null, bill: ['bill_no' => '0003/EXA/CTG/2026', 'bill_serial' => 3]);
+
+        $this->print($withFormat, ['format' => BillFormats::GENERAL])->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW);
+        $this->print($noCustomer, ['format' => BillFormats::GENERAL])->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW);
+        $this->print($withFormat)->assertViewIs('chevron.cnf.bills.formats.'.$code);
+    }
+
+    public function test_the_prints_to_choose_from_are_general_then_every_format(): void
+    {
+        $this->assertSame(['general' => 'General'] + BillFormats::assignable(), BillFormats::options());
+        $this->assertSame(1 + count(BillFormats::assignable()), count(BillFormats::options()));
+        $this->assertSame(BillFormats::GENERAL, array_key_first(BillFormats::options()));
+
+        $this->assertArrayNotHasKey(BillFormats::GENERAL, BillFormats::assignable(), 'general is a reserved word, never a format code.');
+        $this->assertFalse(view()->exists('chevron.cnf.bills.formats.'.BillFormats::GENERAL));
+
+        foreach ([null, '', 'nonsense', '../../secret', 'general', 'GENERAL'] as $code) {
+            $this->assertSame(BillFormats::GENERAL, BillFormats::printedCode($code));
+        }
+        foreach (array_keys(BillFormats::assignable()) as $code) {
+            $this->assertSame($code, BillFormats::printedCode($code));
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function prints(): array
+    {
+        return collect(array_keys(BillFormats::options()))->mapWithKeys(fn (string $code) => [$code => [$code]])->all();
+    }
+
+    #[DataProvider('prints')]
+    public function test_every_print_has_the_format_dropdown_with_the_print_on_screen_selected(string $code): void
+    {
+        $bill = $this->bill(null, customer: true);
+        $html = $this->print($bill, ['format' => $code])->assertOk()->getContent();
+
+        $this->assertStringContainsString('<label for="printFormat">Print format</label>', $html);
+        $this->assertStringContainsString('<select id="printFormat" name="format"', $html);
+        $this->assertStringContainsString('<form method="get" action="'.route('chevron.cnf.bills.print', $bill->id).'" class="format-picker">', $html);
+        $this->assertSame(count(BillFormats::options()), substr_count($html, '<option value='), "{$code}: one option for General and each format.");
+        $this->assertSame(1, substr_count($html, ' selected>'), "{$code}: exactly one option is selected.");
+        $this->assertMatchesRegularExpression(
+            '/<option value="'.preg_quote($code, '/').'" selected>'.preg_quote(e(BillFormats::options()[$code]), '/').'( \(customer\'s format\))?<\/option>/',
+            $html
+        );
+
+        foreach (BillFormats::options() as $optionCode => $name) {
+            $this->assertStringContainsString('<option value="'.$optionCode.'"', $html);
+        }
+    }
+
+    #[DataProvider('prints')]
+    public function test_the_dropdown_opens_on_the_format_of_the_customer_and_marks_it(string $code): void
+    {
+        $bill = $code === BillFormats::GENERAL ? $this->bill(null, customer: true) : $this->bill($code);
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/<option value="'.preg_quote($code, '/').'" selected>'.preg_quote(e(BillFormats::options()[$code]), '/').' \(customer\'s format\)<\/option>/',
+            $html
+        );
+        $this->assertSame(1, substr_count($html, "(customer's format)"));
+    }
+
+    public function test_the_dropdown_follows_the_address_and_still_marks_the_format_of_the_customer(): void
+    {
+        $html = $this->print($this->bill('beximco'), ['format' => 'smc'])->assertOk()->getContent();
+
+        $this->assertStringContainsString('<option value="smc" selected>SMC</option>', $html);
+        $this->assertMatchesRegularExpression('/<option value="beximco"\s*>Beximco \(customer\'s format\)<\/option>/', $html);
+        $this->assertSame(1, substr_count($html, ' selected>'));
+        $this->assertSame(1, substr_count($html, "(customer's format)"));
+    }
+
+    public function test_a_bill_with_no_customer_or_no_format_marks_general_as_the_format_of_the_customer(): void
+    {
+        $noCustomer = $this->bill(null, bill: ['bill_no' => '0004/EXA/CTG/2026', 'bill_serial' => 4]);
+
+        foreach ([$noCustomer, $this->bill(null, customer: true)] as $bill) {
+            $html = $this->print($bill)->assertOk()->getContent();
+
+            $this->assertStringContainsString('<option value="general" selected>General (customer\'s format)</option>', $html);
+            $this->assertSame(1, substr_count($html, "(customer's format)"));
+        }
+    }
+
+    public function test_a_stored_format_with_no_view_shows_general_in_the_dropdown(): void
+    {
+        $html = $this->print($this->bill('nonsense'))->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW)->getContent();
+
+        $this->assertStringContainsString('<option value="general" selected>General (customer\'s format)</option>', $html);
+        $this->assertStringNotContainsString('nonsense', $html);
+    }
+
+    #[DataProvider('prints')]
+    public function test_the_dropdown_is_in_the_toolbar_that_is_hidden_when_printing(string $code): void
+    {
+        $html = $this->print($this->bill(null, customer: true), ['format' => $code])->assertOk()->getContent();
+
+        $this->assertSame(1, substr_count($html, 'id="printFormat"'));
+        $this->assertSame(1, preg_match('/<div class="no-print">(.*?)<\/div>/s', $html, $toolbar), "{$code}: the toolbar is one block.");
+        $this->assertStringContainsString('class="btn-print"', $toolbar[1]);
+        $this->assertStringContainsString('class="btn-back"', $toolbar[1]);
+        $this->assertStringContainsString('id="printFormat"', $toolbar[1]);
+        $this->assertMatchesRegularExpression('/@media print\s*\{[^}]*\.no-print\s*\{\s*display:\s*none\s*!important/', $html);
+    }
+
+    public function test_the_dropdown_adds_no_page_rule_and_no_script_that_prints(): void
+    {
+        $partial = (string) file_get_contents(resource_path('views/chevron/cnf/bills/_format-picker.blade.php'));
+        $code = preg_replace('/\{\{--.*?--\}\}/s', '', $partial);
+
+        $this->assertStringNotContainsString('@page', $code);
+        $this->assertStringNotContainsString('window.print', $code);
+        $this->assertStringNotContainsString('onload', $code);
+        $this->assertStringNotContainsString('afterprint', $code);
+    }
+
+    public function test_the_dropdown_takes_the_focus_only_after_a_format_was_chosen(): void
+    {
+        $bill = $this->bill('beximco');
+
+        $this->assertStringNotContainsString('autofocus', $this->print($bill)->assertOk()->getContent());
+        $this->assertStringContainsString('autofocus', $this->print($bill, ['format' => 'smc'])->assertOk()->getContent());
+        $this->assertStringContainsString('autofocus', $this->print($bill, ['format' => 'general'])->assertOk()->getContent());
     }
 
     /**

@@ -12,6 +12,9 @@ final class BillFormats
     /** The print of a bill whose customer has no format. */
     public const GENERAL_VIEW = 'chevron.cnf.bills.print';
 
+    /** The address value (`?format=general`) that asks for the General print. Never a format code. */
+    public const GENERAL = 'general';
+
     /**
      * The formats a customer can pick, code => name, in the order of the dropdown. General is not in the list:
      * it is "no format". To add a format, add a line here and a view named after the code.
@@ -38,6 +41,17 @@ final class BillFormats
     }
 
     /**
+     * The prints the user can choose on the print page, code => name: General first, then every format.
+     * Plan 038.
+     *
+     * @return array<string, string>
+     */
+    public static function options(): array
+    {
+        return [self::GENERAL => 'General'] + self::assignable();
+    }
+
+    /**
      * The name shown for a code, General for an empty or unknown one.
      */
     public static function name(?string $code): string
@@ -48,6 +62,15 @@ final class BillFormats
     public static function isAssignable(mixed $code): bool
     {
         return is_string($code) && array_key_exists($code, self::assignable());
+    }
+
+    /**
+     * The code of the print a code really gives: the code itself when it is a format with a view, else `general`.
+     * The print page shows this, never the raw input (plan 038).
+     */
+    public static function printedCode(?string $code): string
+    {
+        return self::viewFor($code) === self::GENERAL_VIEW ? self::GENERAL : (string) $code;
     }
 
     /**
