@@ -40,7 +40,7 @@
                 <input type="date" id="fldToDate" class="form-control form-control-sm" value="{{ date('Y-m-d') }}" required>
             </div>
             <div class="col-md-3">
-                <label class="form-label">Customer</label>
+                <label class="form-label">Customer <span class="req">*</span></label>
                 <select id="fldCustomer" class="form-select form-select-sm select2-customer" style="width:100%">
                     <option value="">Enter (Code or Name) minimum 3 character</option>
                 </select>

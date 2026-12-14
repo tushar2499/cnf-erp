@@ -6,8 +6,9 @@
 <style>
 .info-label { font-size:.78rem; color:#6b7280; font-weight:600; }
 .info-val   { font-size:.83rem; font-weight:500; }
-#itemsTable th { background:#1a6b60; color:#fff; font-size:.75rem; padding:.35rem .5rem; white-space:nowrap; }
-#itemsTable td { font-size:.78rem; padding:.35rem .5rem; white-space:nowrap; vertical-align:middle; }
+#itemsTable th { background:#1a6b60; color:#fff; font-size:.75rem; padding:.35rem .4rem; vertical-align:middle; }
+#itemsTable td { font-size:.78rem; padding:.35rem .4rem; white-space:nowrap; vertical-align:middle; font-variant-numeric:tabular-nums; }
+#itemsTable td.wrap { white-space:normal; min-width:8rem; }
 #itemsTable tfoot td { background:#e8f4f1; font-weight:700; font-size:.8rem; }
 </style>
 @endpush
@@ -93,54 +94,53 @@
 
 <div class="card">
     <div class="card-header" style="background:#0c2340;color:#fff;">
-        <i class="fa fa-list me-2"></i> Items ({{ $supplierBill->items->count() }})
+        <i class="fa fa-list me-2"></i> Supplier Payment Order ({{ $paymentOrderRows->count() }})
     </div>
     <div class="card-body p-0">
         <div style="overflow-x:auto">
             <table class="table table-bordered table-hover table-striped mb-0" id="itemsTable">
                 <thead>
                     <tr>
-                        <th>#</th>
-                        <th>Date</th>
-                        <th>Entry Date</th>
-                        <th>Item Code</th>
-                        <th>Item Name</th>
+                        <th class="text-center">SL</th>
+                        <th>Supplier Name</th>
+                        <th>Payment Order No</th>
+                        <th>Job No</th>
+                        <th class="text-center">Delivery Date</th>
+                        <th>Cover Van No</th>
                         <th>Location</th>
-                        <th class="text-end">B.Qty</th>
-                        <th class="text-end">D.Qty</th>
-                        <th class="text-end">Due Qty</th>
-                        <th class="text-end">Price</th>
-                        <th class="text-end">Demurrage Day</th>
-                        <th class="text-end">Demurrage Amt</th>
-                        <th class="text-end">Line Amount</th>
-                        <th>Notes</th>
+                        <th class="text-center">NOD</th>
+                        <th class="text-end">Rate</th>
+                        <th class="text-center">Dem. Days</th>
+                        <th class="text-end">Dem. Amount</th>
+                        <th class="text-end">Total Amount</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($supplierBill->items as $i => $item)
+                    @foreach($paymentOrderRows as $i => $row)
                     <tr>
-                        <td>{{ $i + 1 }}</td>
-                        <td>{{ $item->booking_date ? \Carbon\Carbon::parse($item->booking_date)->format('d-M-Y') : '—' }}</td>
-                        <td>{{ $item->entry_date   ? \Carbon\Carbon::parse($item->entry_date)->format('d-M-Y')   : '—' }}</td>
-                        <td>{{ $item->item_code }}</td>
-                        <td>{{ $item->item_name }}</td>
-                        <td>{{ $item->location }}</td>
-                        <td class="text-end">{{ number_format($item->b_qty, 2) }}</td>
-                        <td class="text-end">{{ number_format($item->d_qty, 2) }}</td>
-                        <td class="text-end">{{ number_format($item->due_qty, 2) }}</td>
-                        <td class="text-end">{{ number_format($item->price, 2) }}</td>
-                        <td class="text-end">{{ number_format((float)($item->demurrage_day ?? 0), 2) }}</td>
-                        <td class="text-end">{{ number_format((float)($item->demurrage_amount ?? 0), 2) }}</td>
-                        <td class="text-end fw-bold">{{ number_format($item->line_amount, 2) }}</td>
-                        <td>{{ $item->notes }}</td>
+                        <td class="text-center">{{ $i + 1 }}</td>
+                        <td class="wrap">{{ $row->supplier_name ?: '—' }}</td>
+                        <td>{{ $row->pay_order_no }}</td>
+                        <td>{{ $row->job_no ?? '—' }}</td>
+                        <td class="text-center">{{ $row->delivery_date ? \Carbon\Carbon::parse($row->delivery_date)->format('d M Y') : '—' }}</td>
+                        <td>{{ $row->cover_van_no ?? '—' }}</td>
+                        <td class="wrap">{{ $row->location ?? '—' }}</td>
+                        <td class="text-center">{{ number_format($row->nod, 2) }}</td>
+                        <td class="text-end">{{ number_format($row->rate, 2) }}</td>
+                        <td class="text-center">{{ number_format((float) ($row->demurrage_days ?? 0), 2) }}</td>
+                        <td class="text-end">{{ number_format((float) ($row->demurrage_amount ?? 0), 2) }}</td>
+                        <td class="text-end fw-bold">{{ number_format($row->total_amount, 2) }}</td>
                     </tr>
                     @endforeach
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="12" class="text-end">Total Amount:</td>
-                        <td class="text-end text-success">{{ number_format($supplierBill->total_amount, 2) }}</td>
-                        <td></td>
+                        <td colspan="7" class="text-end">Total</td>
+                        <td class="text-center">{{ number_format($paymentOrderRows->sum('nod'), 2) }}</td>
+                        <td class="text-end">{{ number_format($paymentOrderRows->sum('rate'), 2) }}</td>
+                        <td class="text-center">{{ $paymentOrderRows->sum('demurrage_days') }}</td>
+                        <td class="text-end">{{ number_format($paymentOrderRows->sum('demurrage_amount'), 2) }}</td>
+                        <td class="text-end text-success">{{ number_format($paymentOrderRows->sum('total_amount'), 2) }}</td>
                     </tr>
                 </tfoot>
             </table>

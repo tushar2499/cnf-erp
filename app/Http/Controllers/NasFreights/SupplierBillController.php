@@ -29,6 +29,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class SupplierBillController extends Controller
 {
+    private const PAYMENT_ORDER_VIEW = 'nas_freights_transport_supplier_payment_order_view';
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     public function index(IndexSupplierBillRequest $request)
@@ -189,9 +191,12 @@ class SupplierBillController extends Controller
 
     public function show(ShowSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
-        $supplierBill->load('items');
+        $paymentOrderRows = DB::table(self::PAYMENT_ORDER_VIEW)
+            ->where('bill_id', $supplierBill->id)
+            ->orderBy('id')
+            ->get();
 
-        return view('nas-freights.supplier-bills.show', compact('supplierBill'));
+        return view('nas-freights.supplier-bills.show', compact('supplierBill', 'paymentOrderRows'));
     }
 
     public function printView(PrintSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
