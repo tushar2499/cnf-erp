@@ -88,8 +88,8 @@ class BillNumberTest extends AuditTestCase
 
     public function test_a_bill_without_a_linked_customer_uses_the_initials_of_the_party_name(): void
     {
-        $this->saveBill(null, ['party_name' => 'Delta Food Mills']);
-        $this->saveBill(null, ['party_name' => '']);
+        $this->saveBill($this->jobWithoutCustomer('Delta Food Mills'));
+        $this->saveBill($this->jobWithoutCustomer(''));
 
         $this->assertSame(['0001/DFM/CTG/2026', '0002/CUS/CTG/2026'], ChevronBill::orderBy('id')->pluck('bill_no')->all());
     }
@@ -108,12 +108,18 @@ class BillNumberTest extends AuditTestCase
         $this->assertSame(1, (int) $bill->fresh()->bill_serial);
     }
 
-    public function test_an_edit_of_a_bill_without_a_customer_follows_the_party_name(): void
+    public function test_an_edit_of_a_bill_without_a_customer_follows_the_party_of_a_new_job(): void
     {
-        $this->saveBill(null, ['party_name' => 'Delta Food Mills']);
+        $job = $this->jobWithoutCustomer('Delta Food Mills');
+        $this->saveBill($job);
         $bill = ChevronBill::sole();
 
-        $this->put(route('chevron.cnf.bills.update', $bill), $this->payload(null, ['party_name' => 'Echo Textile']))->assertSessionHasNoErrors();
+        // Renaming the party on the job is no change of job: the number stays.
+        DB::table('chevron_jobs')->where('id', $job['id'])->update(['party_name' => 'Renamed Mills']);
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($job))->assertSessionHasNoErrors();
+        $this->assertSame('0001/DFM/CTG/2026', $bill->fresh()->bill_no);
+
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($this->jobWithoutCustomer('Echo Textile')))->assertSessionHasNoErrors();
 
         $this->assertSame('0001/ET/CTG/2026', $bill->fresh()->bill_no);
     }
@@ -140,6 +146,8 @@ class BillNumberTest extends AuditTestCase
 
     public function test_the_migration_renumbers_old_bills_and_their_vouchers_and_can_be_undone(): void
     {
+        // The migration is older than the one that dropped this column (context/plans/043).
+        Schema::table('chevron_bills', fn (Blueprint $table) => $table->string('party_name')->nullable());
         $customer = ChevronCustomer::create(['customer_id' => 'C1', 'name' => 'Example Co. Ltd']);
         $old = fn (array $row) => DB::table('chevron_bills')->insertGetId($row + ['updated_at' => '2026-01-01 00:00:00']);
         $first = $old(['bill_no' => 'BIL000001', 'branch_id' => self::CHITTAGONG, 'customer_id' => $customer->id, 'bill_date' => '2025-03-01']);
@@ -184,7 +192,7 @@ class BillNumberTest extends AuditTestCase
     /**
      * A job of a customer of that name, in a branch.
      *
-     * @return array{id: int, job_no: string, party_name: string}
+     * @return array{id: int}
      */
     private function job(string $customerName, int $branchId = self::CHITTAGONG): array
     {
@@ -193,29 +201,41 @@ class BillNumberTest extends AuditTestCase
         $jobNo = 'JOB-'.(DB::table('chevron_jobs')->count() + 1);
         $id = DB::table('chevron_jobs')->insertGetId(['job_no' => $jobNo, 'party_name' => $customerName, 'customer_id' => $customer->id, 'branch_id' => $branchId]);
 
-        return ['id' => $id, 'job_no' => $jobNo, 'party_name' => $customerName];
+        return ['id' => $id];
     }
 
     /**
-     * @param  array{id: int, job_no: string, party_name: string}|null  $job
+     * A job with a party name that is no customer's, in the Chittagong branch.
+     *
+     * @return array{id: int}
+     */
+    private function jobWithoutCustomer(string $partyName): array
+    {
+        $jobNo = 'JOB-'.(DB::table('chevron_jobs')->count() + 1);
+
+        return ['id' => DB::table('chevron_jobs')->insertGetId(['job_no' => $jobNo, 'party_name' => $partyName, 'branch_id' => self::CHITTAGONG])];
+    }
+
+    /**
+     * @param  array{id: int}  $job
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
      */
-    private function payload(?array $job, array $overrides = []): array
+    private function payload(array $job, array $overrides = []): array
     {
         return $overrides + [
             'bill_type'     => 'C&F', 'bill_date' => '2026-12-08',
-            'job_id'        => $job['id'] ?? null, 'job_no' => $job['job_no'] ?? 'TYPED-1', 'party_name' => $job['party_name'] ?? null,
+            'job_id'        => $job['id'],
             'commission_on' => 'ASSESSABLE', 'advance_amount' => 0,
             'rows'          => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => 500, 'note' => 'Fee']],
         ];
     }
 
     /**
-     * @param  array{id: int, job_no: string, party_name: string}|null  $job
+     * @param  array{id: int}  $job
      * @param  array<string, mixed>  $overrides
      */
-    private function saveBill(?array $job, array $overrides = []): void
+    private function saveBill(array $job, array $overrides = []): void
     {
         $this->post(route('chevron.cnf.bills.store'), $this->payload($job, $overrides))->assertSessionHasNoErrors()->assertRedirect();
     }

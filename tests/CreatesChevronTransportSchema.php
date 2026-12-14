@@ -124,7 +124,6 @@ trait CreatesChevronTransportSchema
             $table->string('expense_no')->unique();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->date('date');
             $table->decimal('total_expense_amount', 15, 2)->default(0);

@@ -53,6 +53,8 @@ class JobCostTransferSource extends AccountingSource
     public function entries(CarbonInterface $from, CarbonInterface $to): Collection
     {
         $bills = DB::table('chevron_bills as b')
+            ->leftJoin('chevron_jobs as j', 'j.id', '=', 'b.job_id')
+            ->leftJoin('chevron_customers as c', 'c.id', '=', 'b.customer_id')
             ->whereBetween('b.bill_date', self::range($from, $to))
             ->whereNotNull('b.job_id')
             ->whereExists(fn (Builder $q) => $this->postedVoucherOf($q, 'b'))
@@ -63,7 +65,7 @@ class JobCostTransferSource extends AccountingSource
                 ->where(fn (Builder $w) => $w->whereColumn('earlier.bill_date', '<', 'b.bill_date')
                     ->orWhere(fn (Builder $same) => $same->whereColumn('earlier.bill_date', 'b.bill_date')->whereColumn('earlier.id', '<', 'b.id'))))
             ->orderBy('b.bill_date')->orderBy('b.id')
-            ->get(['b.id', 'b.bill_no', 'b.branch_id', 'b.bill_date', 'b.job_id', 'b.job_no', 'b.party_name']);
+            ->get(['b.id', 'b.bill_no', 'b.branch_id', 'b.bill_date', 'b.job_id', 'j.job_no', DB::raw('COALESCE(c.name, j.party_name) as party_name')]);
 
         $jobIds = $bills->pluck('job_id');
         $costs = $this->jobCosts->expenseRows($jobIds);

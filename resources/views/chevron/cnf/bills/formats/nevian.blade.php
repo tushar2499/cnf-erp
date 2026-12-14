@@ -291,7 +291,7 @@ BIN:000002089-0102</td>
     <tr class="all">
         <td colspan="2" class="name">Total (A+B+C)</td>
         <td></td>
-        <td class="num">{{ $moneyOrDash($bill->items->reject($isVat)->sum('amount') + $commission) }}</td>
+        <td class="num">{{ $moneyOrDash(($bill->items->isEmpty() ? (float) $bill->sub_total : $bill->items->reject($isVat)->sum('amount')) + $commission) }}</td>
         <td></td>
         <td class="num">{{ $moneyOrDash($bill->items->filter($isVat)->sum('amount')) }}</td>
         <td class="num last">{{ $moneyOrDash($bill->total_payable) }}</td>

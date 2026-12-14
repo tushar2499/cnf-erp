@@ -483,7 +483,7 @@ class TransportJobExpenseImportController extends Controller
         });
 
         $existingExpenses = [];
-        foreach (DB::table('chevron_job_expenses')->where('branch_id', self::BRANCH_ID)->select('job_no', 'date')->cursor() as $expense) {
+        foreach (DB::table('chevron_job_expenses as e')->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')->where('e.branch_id', self::BRANCH_ID)->select('j.job_no', 'e.date')->cursor() as $expense) {
             $existingExpenses[strtolower(trim((string) $expense->job_no)).'|'.$expense->date] = true;
         }
 
@@ -549,7 +549,6 @@ class TransportJobExpenseImportController extends Controller
                             'expense_no'            => 'EXP'.str_pad((string) $expenseCounter++, 6, '0', STR_PAD_LEFT),
                             'branch_id'             => self::BRANCH_ID,
                             'job_id'                => $group['job_id'],
-                            'job_no'                => $group['job_no'],
                             'employee_id'           => $employeeId,
                             'date'                  => $group['date'],
                             'total_expense_amount'  => $group['total_amount'],
@@ -609,7 +608,7 @@ class TransportJobExpenseImportController extends Controller
         $jobNos = array_values(array_unique(array_column($groups, 'job_no')));
 
         $taken = [];
-        foreach (DB::table('chevron_job_expenses')->where('branch_id', self::BRANCH_ID)->whereIn('job_no', $jobNos)->select('job_no', 'date')->get() as $expense) {
+        foreach (DB::table('chevron_job_expenses as e')->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')->where('e.branch_id', self::BRANCH_ID)->whereIn('j.job_no', $jobNos)->select('j.job_no', 'e.date')->get() as $expense) {
             $taken[strtolower(trim((string) $expense->job_no)).'|'.$expense->date] = true;
         }
 

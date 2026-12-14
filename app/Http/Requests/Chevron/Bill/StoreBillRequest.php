@@ -22,8 +22,7 @@ class StoreBillRequest extends FormRequest
 
         return [
             'bill_date'                  => ['required', 'date'],
-            'job_id'                     => ['nullable', Rule::exists('chevron_jobs', 'id')],
-            'job_no'                     => ['required', 'string'],
+            'job_id'                     => ['required', Rule::exists('chevron_jobs', 'id')],
             'advance_amount'             => $amount,
             'assessable_value'           => $amount,
             'invoice_value_bdt'          => $amount,
@@ -33,7 +32,8 @@ class StoreBillRequest extends FormRequest
             'commission_amount'          => $amount,
             'less_customs_duty_tax'      => $amount,
             'income_tax_cnf_com'         => $amount,
-            'rows'                       => ['required', 'array', 'min:1'],
+            'rows'                       => ['nullable', 'array'],
+            'sub_total'                  => $amount,
             'rows.*.expense_category_id' => ['nullable', Rule::exists('chevron_expense_categories', 'id')],
             'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')],
             'rows.*.amount'              => $amount,
@@ -54,11 +54,16 @@ class StoreBillRequest extends FormRequest
         ];
     }
 
-    public function messages(): array
+    /**
+     * A bill may have no item at all: it is then saved by its sub total. Rows that are all blank count as none.
+     */
+    protected function prepareForValidation(): void
     {
-        return [
-            'rows.required' => 'Add at least one bill item.',
-        ];
+        $rows = $this->input('rows') ?? [];
+
+        if (is_array($rows) && ! collect($rows)->contains(fn ($row) => is_array($row) && $this->isBillItem($row))) {
+            $this->merge(['rows' => []]);
+        }
     }
 
     /**
@@ -68,11 +73,12 @@ class StoreBillRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                $hasItem = collect((array) $this->input('rows', []))
-                    ->contains(fn ($row) => is_array($row) && $this->isBillItem($row));
+                if ($validator->errors()->hasAny(['rows', 'sub_total']) || (array) $this->input('rows', []) !== [] || $this->mayHaveNoAmount()) {
+                    return;
+                }
 
-                if (! $hasItem && ! $validator->errors()->has('rows')) {
-                    $validator->errors()->add('rows', 'Add at least one bill item.');
+                if (round((float) $this->input('sub_total'), 2) <= 0) {
+                    $validator->errors()->add('sub_total', 'Add a bill item or enter the sub total.');
                 }
             },
             function (Validator $validator): void {
@@ -104,6 +110,14 @@ class StoreBillRequest extends FormRequest
                 }
             },
         ];
+    }
+
+    /**
+     * A new bill always needs a bill item or a sub total above 0.
+     */
+    protected function mayHaveNoAmount(): bool
+    {
+        return false;
     }
 
     protected function failedAuthorization(): void

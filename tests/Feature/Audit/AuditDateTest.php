@@ -34,8 +34,9 @@ class AuditDateTest extends AuditTestCase
     public function test_editing_only_the_rows_of_a_bill_moves_its_date(): void
     {
         $this->signIn('karim', 1, 'chevron-lines', 'cnf', 'active_branch_id', 1);
+        DB::table('chevron_jobs')->insert(['id' => 1, 'job_no' => 'JOB-1', 'party_name' => 'Acme', 'branch_id' => 1]);
         $payload = fn (string $note) => [
-            'bill_type'       => 'C&F', 'bill_date' => '2026-11-01', 'job_no' => 'JOB-1', 'party_name' => 'Acme', 'commission_on' => 'ASSESSABLE',
+            'bill_type'       => 'C&F', 'bill_date' => '2026-11-01', 'job_id' => 1, 'commission_on' => 'ASSESSABLE',
             'commission_rate' => 0, 'assessable_value' => 0, 'advance_amount' => 0,
             'rows'            => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => 500, 'note' => $note]],
         ];

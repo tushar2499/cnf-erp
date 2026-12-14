@@ -5,7 +5,7 @@
     <button type="button" class="hdr-toggle" id="headerToggle" aria-expanded="false" aria-controls="headerBody">
         <span class="hdr-icon" aria-hidden="true"><i class="fa fa-file-alt"></i></span>
         <span class="visually-hidden">Print header details of job </span>
-        <span id="headerTitle">{{ old('job_no', $bill?->job_no) }}</span>
+        <span id="headerTitle">{{ $selectedJob?->job_no }}</span>
         <span class="hdr-toggle-end">
             <span id="headerSpinner" class="spinner-border spinner-border-sm d-none" role="status">
                 <span class="visually-hidden">Loading print header details</span>

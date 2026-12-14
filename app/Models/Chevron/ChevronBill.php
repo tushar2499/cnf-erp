@@ -27,7 +27,7 @@ class ChevronBill extends Model
 
     protected $fillable = [
         'bill_no', 'bill_serial', 'branch_id', 'bill_type', 'bill_date', 'delivery_date',
-        'job_id', 'customer_id', 'job_no', 'party_name', 'party_address',
+        'job_id', 'customer_id',
         'goods_description', 'mate_code', 'po_no',
         'quantity', 'quantity_unit', 'quantity_remark',
         'gross_weight', 'gross_weight_unit',
@@ -63,6 +63,43 @@ class ChevronBill extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(ChevronCustomer::class, 'customer_id');
+    }
+
+    /**
+     * The number of the bill's job. The bill keeps no copy of it (context/plans/043).
+     */
+    protected function jobNo(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->job?->job_no);
+    }
+
+    /**
+     * Who the bill is to: its customer, else the party named on the job.
+     */
+    protected function partyName(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->customer ? $this->customer->name : $this->job?->party_name);
+    }
+
+    /**
+     * The customer's address. Without one, the job's address, when the job is for the same party.
+     */
+    protected function partyAddress(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $customer = $this->customer;
+
+            if (filled($customer?->address)) {
+                return $customer->address;
+            }
+
+            $job = $this->job;
+            $sameParty = $job && (! $customer || ($job->customer_id
+                ? (int) $job->customer_id === (int) $customer->id
+                : $job->party_name === $customer->name));
+
+            return $sameParty ? $job->party_address : null;
+        });
     }
 
     public static function billTypes(): array

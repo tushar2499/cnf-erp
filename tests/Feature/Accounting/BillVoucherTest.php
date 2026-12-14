@@ -20,9 +20,11 @@ use App\Services\Accounting\Sources\Chevron;
 use App\Services\Accounting\Sources\SourceRegistry;
 use App\Services\Accounting\VoucherService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
 
@@ -145,6 +147,16 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertSame([[$this->receivableCode(), 1250.0, 0.0], [$this->salesCode(), 0.0, 1250.0]], $this->postedLines());
     }
 
+    public function test_a_bill_without_rows_is_previewed_and_posted_by_its_sub_total(): void
+    {
+        $bill = $this->bill([], ['sub_total' => 500, 'total_payable' => 500, 'net_payable' => 500, 'due_amount' => 500]);
+
+        $this->previewVoucher($bill)->assertOk()->assertJson(['problems' => []]);
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([[$this->receivableCode(), 500.0, 0.0], [$this->salesCode(), 0.0, 500.0]], $this->postedLines());
+    }
+
     public function test_posting_needs_no_posting_rule_and_ignores_one(): void
     {
         $this->assertSame(0, AccTransactionMapping::count());
@@ -177,12 +189,12 @@ class BillVoucherTest extends AccountingTestCase
     public function test_the_bill_migration_links_every_bill_that_has_no_customer(): void
     {
         DB::table('chevron_jobs')->insert(['id' => 14, 'job_no' => 'JOB-14', 'party_name' => 'ABC Traders', 'customer_id' => null]);
-        $byJobNo = $this->bill([100], ['job_id' => null, 'customer_id' => null]);
-        $byJobId = $this->bill([100], ['customer_id' => null]);
-        $byJobParty = $this->bill([100], ['job_id' => 14, 'job_no' => 'JOB-14', 'customer_id' => null, 'party_name' => 'Old copy']);
-        $byOwnParty = $this->bill([100], ['job_id' => null, 'job_no' => null, 'customer_id' => null]);
-        $gone = $this->bill([100], ['customer_id' => 9999]);
-        $withAdvance = $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]);
+        $byJobNo = $this->legacyBill(['job_id' => null, 'customer_id' => null]);
+        $byJobId = $this->legacyBill(['customer_id' => null]);
+        $byJobParty = $this->legacyBill(['job_id' => 14, 'job_no' => 'JOB-14', 'customer_id' => null, 'party_name' => 'Old copy']);
+        $byOwnParty = $this->legacyBill(['job_id' => null, 'job_no' => null, 'customer_id' => null]);
+        $gone = $this->legacyBill(['customer_id' => 9999]);
+        $withAdvance = $this->legacyBill(['customer_id' => null, 'advance_amount' => 10]);
         $this->postVoucher($byJobNo)->assertUnprocessable()->assertJsonPath(
             'message',
             'No customer is linked to this bill. Link a customer to the job, then save the bill again.',
@@ -215,11 +227,11 @@ class BillVoucherTest extends AccountingTestCase
         $unlinked = ['job_id' => null, 'customer_id' => null, 'party_name' => 'Nobody'];
 
         $cases = [
-            'job number matches no job'              => [$this->bill([100], ['job_no' => 'JOB-MISSING'] + $unlinked), null, null],
-            'job number matches two jobs'            => [$this->bill([100], ['job_no' => 'JOB-TWICE'] + $unlinked), null, null],
-            'job has no customer, name matches none' => [$this->bill([100], ['job_id' => 13, 'job_no' => 'JOB-NO-CUSTOMER', 'customer_id' => null, 'party_name' => 'ABC Traders']), 13, null],
-            'party name shared by two customers'     => [$this->bill([100], ['job_no' => null, 'party_name' => 'Twin'] + $unlinked), null, null],
-            'bill already has another customer'      => [$this->bill([100], ['customer_id' => $other->id]), 10, $other->id],
+            'job number matches no job'              => [$this->legacyBill(['job_no' => 'JOB-MISSING'] + $unlinked), null, null],
+            'job number matches two jobs'            => [$this->legacyBill(['job_no' => 'JOB-TWICE'] + $unlinked), null, null],
+            'job has no customer, name matches none' => [$this->legacyBill(['job_id' => 13, 'job_no' => 'JOB-NO-CUSTOMER', 'customer_id' => null, 'party_name' => 'ABC Traders']), 13, null],
+            'party name shared by two customers'     => [$this->legacyBill(['job_no' => null, 'party_name' => 'Twin'] + $unlinked), null, null],
+            'bill already has another customer'      => [$this->legacyBill(['customer_id' => $other->id]), 10, $other->id],
         ];
 
         $migration = require database_path('migrations/2026_12_02_113516_link_legacy_bill_to_job_and_customer.php');
@@ -719,6 +731,207 @@ class BillVoucherTest extends AccountingTestCase
             ->assertSee('.btn-post-voucher', false);
     }
 
+    public function test_the_list_totals_cover_every_matching_bill_not_only_the_page(): void
+    {
+        $this->bill([1000], ['advance_amount' => 300, 'received_amount' => 100]);
+        $this->bill([500.5]);
+        $this->bill([200], ['bill_type' => 'Advance']);
+        $totals = [
+            'sub_total'       => '1,700.50', 'net_payable' => '1,700.50', 'advance_amount' => '300.00',
+            'due_amount'      => '1,400.50', 'received_amount' => '100.00', 'balance' => '1,300.50',
+        ];
+
+        foreach ([0, 2] as $start) {
+            $page = $this->listResponse(query: ['start' => $start, 'length' => 1]);
+
+            $this->assertCount(1, $page['data']);
+            $this->assertSame($totals, $page['totals']);
+        }
+    }
+
+    public function test_the_list_totals_follow_the_filters_and_the_branch(): void
+    {
+        DB::table('chevron_jobs')->insert(['id' => 20, 'job_no' => 'JOB-20', 'customer_id' => $this->customer->id, 'branch_id' => $this->office->id]);
+        $posted = $this->bill([100]);
+        $this->bill([40], ['job_id' => 20]);
+        $this->bill([9000], ['branch_id' => $this->port->id]);
+        $this->postVoucher($posted)->assertOk();
+
+        foreach ([
+            'every bill of the branch' => [[], [], '140.00'],
+            'job number'               => [['job_no' => 'JOB-20'], [], '40.00'],
+            'voucher posted'           => [['voucher' => 'posted'], [], '100.00'],
+            'global search'            => [[], ['search' => ['value' => 'BIL000002']], '40.00'],
+            'no match'                 => [['job_no' => 'NOPE'], [], '0.00'],
+        ] as $case => [$filters, $query, $total]) {
+            $totals = $this->listResponse($filters, query: $query)['totals'];
+
+            $this->assertSame([$total, $total], [$totals['sub_total'], $totals['balance']], $case);
+        }
+    }
+
+    public function test_the_list_finds_a_party_name_typed_with_single_spaces(): void
+    {
+        // Imported names hold runs of spaces, which the screen shows as one.
+        $this->bill([100], ['customer_id' => $this->chevronCustomer('SMC  ENTERPRISE   LTD.')->id]);
+        $this->bill([100], ['customer_id' => $this->chevronCustomer('RENATA PLC.')->id]);
+        // No customer: the party name is the job's.
+        DB::table('chevron_jobs')->insert(['id' => 30, 'job_no' => 'JOB-30', 'party_name' => 'Walk In Traders', 'branch_id' => $this->office->id]);
+        $this->bill([100], ['job_id' => 30, 'customer_id' => null]);
+        $found = fn (array $filters, array $query = []): array => array_column(
+            $this->listResponse($filters, query: $query)['data'],
+            'bill_no',
+        );
+
+        foreach (['SMC ENTERPRISE', 'smc enterprise ltd.', '  Enterprise   LTD ', 'SMC  ENTERPRISE   LTD.'] as $typed) {
+            $this->assertSame(['BIL000001'], $found(['party_name' => $typed]), $typed);
+        }
+
+        $this->assertSame(['BIL000002'], $found(['party_name' => 'renata']));
+        $this->assertSame([], $found(['party_name' => 'LTD ENTERPRISE']));
+        $this->assertSame(['BIL000001'], $found([], ['search' => ['value' => 'SMC ENTERPRISE']]));
+        $this->assertSame(['BIL000003'], $found(['party_name' => 'walk in']));
+        $this->assertSame(['BIL000003'], $found(['job_no' => 'JOB-30']));
+    }
+
+    public function test_the_list_shows_and_sorts_by_the_job_number_and_the_party_name(): void
+    {
+        DB::table('chevron_jobs')->insert([
+            ['id' => 31, 'job_no' => 'JOB-31', 'party_name' => 'Cargo House', 'branch_id' => $this->office->id],
+            ['id' => 5, 'job_no' => 'JOB-05', 'party_name' => 'Old Job Name', 'branch_id' => $this->office->id],
+        ]);
+        $this->bill([100]);
+        $this->bill([100], ['job_id' => 31, 'customer_id' => null]);
+        $this->bill([100], ['job_id' => 5, 'customer_id' => $this->chevronCustomer('Delta Mills')->id]);
+
+        $listed = fn (string $sort, string $direction): array => array_map(
+            fn (array $row) => [$row['job_no'], $row['party_name']],
+            $this->listResponse(sort: $sort, direction: $direction)['data'],
+        );
+
+        $byNumber = [['JOB-05', 'Delta Mills'], ['JOB-10', 'ABC Traders'], ['JOB-31', 'Cargo House']];
+        $byName = [['JOB-10', 'ABC Traders'], ['JOB-31', 'Cargo House'], ['JOB-05', 'Delta Mills']];
+
+        $this->assertSame($byNumber, $listed('job_no', 'asc'));
+        $this->assertSame(array_reverse($byNumber), $listed('job_no', 'desc'));
+        $this->assertSame($byName, $listed('party_name', 'asc'));
+        $this->assertSame(array_reverse($byName), $listed('party_name', 'desc'));
+        $this->assertArrayNotHasKey('customer', $this->listResponse()['data'][0]);
+    }
+
+    public function test_a_bill_reads_its_job_number_and_party_from_the_job_and_the_customer(): void
+    {
+        $customer = $this->chevronCustomer('Delta Mills');
+        $customer->update(['address' => 'Delta Road']);
+        DB::table('chevron_jobs')->insert(['id' => 40, 'job_no' => 'JOB-40', 'party_name' => 'Job Party', 'party_address' => 'Job Road', 'customer_id' => $customer->id]);
+
+        $bill = $this->bill([100], ['job_id' => 40, 'customer_id' => $customer->id]);
+        $this->assertSame(['JOB-40', 'Delta Mills', 'Delta Road'], [$bill->job_no, $bill->party_name, $bill->party_address]);
+
+        // A renamed customer shows on the saved bill.
+        $customer->update(['name' => 'Delta Mills Ltd', 'address' => null]);
+        $bill = $bill->fresh();
+        $this->assertSame(['Delta Mills Ltd', 'Job Road'], [$bill->party_name, $bill->party_address]);
+
+        // The job's address is not used for another party.
+        $bill->update(['customer_id' => $this->customer->id]);
+        $this->assertNull($bill->fresh()->party_address);
+
+        $bill->update(['customer_id' => null]);
+        $this->assertSame(['Job Party', 'Job Road'], [$bill->fresh()->party_name, $bill->fresh()->party_address]);
+    }
+
+    public function test_the_migrations_keep_the_address_on_the_customer_and_drop_the_three_columns(): void
+    {
+        $blank = $this->chevronCustomer('Blank Address Ltd');
+        $filled = $this->chevronCustomer('Filled Address Ltd');
+        $filled->update(['address' => 'Kept']);
+        DB::table('chevron_jobs')->where('id', 10)->update(['party_address' => 'Job Road']);
+        $old = $this->legacyBill(['customer_id' => $blank->id, 'party_name' => $blank->name]);
+        $new = $this->legacyBill(['customer_id' => $blank->id, 'party_name' => $blank->name]);
+        $other = $this->legacyBill(['customer_id' => $filled->id, 'party_name' => $filled->name]);
+        // No customer, and the same name and address as its job: nothing to lose.
+        $walkIn = $this->legacyBill(['customer_id' => null]);
+        Schema::table('chevron_bills', fn (Blueprint $table) => $table->text('party_address')->nullable());
+        foreach ([[$old, '2026-11-01', 'Old Road'], [$new, '2026-11-02', 'New Road'], [$other, '2026-11-02', 'Bill Road'], [$walkIn, '2026-11-02', 'Job Road']] as [$bill, $date, $address]) {
+            DB::table('chevron_bills')->where('id', $bill->id)->update(['bill_date' => $date, 'party_address' => $address]);
+        }
+
+        $fill = require database_path('migrations/2026_12_14_132336_fill_empty_chevron_customer_addresses_from_bills.php');
+        $fill->up();
+
+        $this->assertSame(['New Road', 'Kept'], [$blank->fresh()->address, $filled->fresh()->address]);
+
+        $remove = require database_path('migrations/2026_12_14_132337_remove_job_and_party_columns_from_chevron_bills_table.php');
+        $listed = function () use ($remove): string {
+            try {
+                $remove->up();
+            } catch (\RuntimeException $exception) {
+                $this->assertTrue(Schema::hasColumn('chevron_bills', 'job_no'));
+
+                return Str::after($exception->getMessage(), 'migrate again: ');
+            }
+            $this->fail('A value that would be lost must stop the migration.');
+        };
+        $set = fn (ChevronBill $bill, array $values) => DB::table('chevron_bills')->where('id', $bill->id)->update($values);
+
+        // An address the customer does not have.
+        $this->assertSame("{$old->bill_no}, {$other->bill_no}", $listed());
+        $set($old, ['party_address' => 'New Road']);
+        $set($other, ['party_address' => 'Kept']);
+
+        $set($new, ['party_name' => 'Someone Else']);
+        $this->assertSame($new->bill_no, $listed());
+        $set($new, ['party_name' => $blank->name]);
+
+        // A job number with no job.
+        $set($old, ['job_id' => null]);
+        $this->assertSame($old->bill_no, $listed());
+        $set($old, ['job_id' => 10]);
+
+        $remove->up();
+        $this->assertFalse(Schema::hasColumn('chevron_bills', 'job_no'));
+        $this->assertFalse(Schema::hasColumn('chevron_bills', 'party_name'));
+        $this->assertFalse(Schema::hasColumn('chevron_bills', 'party_address'));
+        $this->assertSame('JOB-10', DB::table('chevron_job_bill_view')->where('bill_id', $new->id)->value('job_no'));
+        $this->assertSame('Blank Address Ltd', DB::table('chevron_job_bill_view')->where('bill_id', $new->id)->value('party_name'));
+
+        $remove->down();
+        $this->assertSame(
+            ['JOB-10', 'Blank Address Ltd', 'New Road'],
+            array_values((array) DB::table('chevron_bills')->where('id', $new->id)->first(['job_no', 'party_name', 'party_address'])),
+        );
+    }
+
+    public function test_the_list_is_newest_first_and_sorts_by_the_clicked_column(): void
+    {
+        $this->bill([200]);
+        $this->bill([300]);
+        $this->bill([100]);
+        // Same amount as the second bill: the later one comes first.
+        $this->bill([300]);
+
+        foreach ([
+            'newest first' => [null, 'asc', [4, 3, 2, 1]],
+            'amount up'    => ['sub_total', 'asc', [3, 1, 4, 2]],
+            'amount down'  => ['sub_total', 'desc', [4, 2, 1, 3]],
+            'number up'    => ['bill_no', 'asc', [1, 2, 3, 4]],
+        ] as $case => [$column, $direction, $numbers]) {
+            $this->assertSame(
+                array_map(fn (int $number) => "BIL00000{$number}", $numbers),
+                array_column($this->listResponse(sort: $column, direction: $direction)['data'], 'bill_no'),
+                $case,
+            );
+        }
+
+        $page = $this->asChevron()->get(route('chevron.cnf.bills.index'))->assertOk();
+
+        foreach (['sub_total', 'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'balance'] as $column) {
+            // Once under the heading and once in the Total row.
+            $this->assertSame(2, substr_count($page->getContent(), 'data-total="'.$column.'"'), $column);
+        }
+    }
+
     public function test_the_view_page_offers_posting_and_then_shows_the_voucher_and_the_lock(): void
     {
         $bill = $this->bill([100]);
@@ -773,10 +986,10 @@ class BillVoucherTest extends AccountingTestCase
         $store = route('chevron.cnf.bills.store');
 
         $this->asChevron()->get(route('chevron.cnf.bills.create'))->assertOk()->assertSee('No job found in this branch.');
-        $this->asChevron()->post($store, ['job_id' => 20, 'job_no' => 'JOB-20'] + $this->payload(500))
+        $this->asChevron()->post($store, ['job_id' => 20] + $this->payload(500))
             ->assertSessionHasErrors(['job_id' => 'This job belongs to another branch. Only the main branch can bill it.']);
-        // A job number alone names the job too: the job bill report reads it.
-        $this->asChevron()->post($store, ['job_id' => null, 'job_no' => 'JOB-20'] + $this->payload(500))
+        // A bill needs a job.
+        $this->asChevron()->post($store, ['job_id' => null] + $this->payload(500))
             ->assertSessionHasErrors('job_id');
 
         $this->assertSame(0, ChevronBill::count());
@@ -788,7 +1001,7 @@ class BillVoucherTest extends AccountingTestCase
         $this->office->update(['is_main' => true]);
 
         $this->asChevron()->get(route('chevron.cnf.bills.create'))->assertOk()->assertDontSee('No job found in this branch.');
-        // The job number saved is the job's own, whatever the browser sends.
+        // The job number is the job's own, whatever the browser sends.
         $this->asChevron()->post(route('chevron.cnf.bills.store'), ['job_id' => 20, 'job_no' => 'JOB-10'] + $this->payload(500))
             ->assertSessionHasNoErrors();
 
@@ -801,13 +1014,14 @@ class BillVoucherTest extends AccountingTestCase
         $this->portJob(20);
         $this->portJob(21);
         // Made while Head Office was the main branch. It is not main now.
-        $bill = $this->bill([100], ['job_id' => 20, 'job_no' => 'JOB-20']);
-        $unlinked = $this->bill([100], ['job_id' => null, 'job_no' => 'JOB-20']);
+        $bill = $this->bill([100], ['job_id' => 20]);
+        $unlinked = $this->bill([100], ['job_id' => null]);
         $update = fn (ChevronBill $saved) => route('chevron.cnf.bills.update', $saved->id);
 
-        $this->asChevron()->put($update($bill), ['job_id' => 20, 'job_no' => 'JOB-20'] + $this->payload(200))->assertSessionHasNoErrors();
-        $this->asChevron()->put($update($unlinked), ['job_id' => null, 'job_no' => 'JOB-20'] + $this->payload(200))->assertSessionHasNoErrors();
-        $this->asChevron()->put($update($bill), ['job_id' => 21, 'job_no' => 'JOB-21'] + $this->payload(300))->assertSessionHasErrors('job_id');
+        $this->asChevron()->put($update($bill), ['job_id' => 20] + $this->payload(200))->assertSessionHasNoErrors();
+        // An old bill with no job has to be given one.
+        $this->asChevron()->put($update($unlinked), ['job_id' => null] + $this->payload(200))->assertSessionHasErrors('job_id');
+        $this->asChevron()->put($update($bill), ['job_id' => 21] + $this->payload(300))->assertSessionHasErrors('job_id');
 
         $this->assertSame([20, 'JOB-20'], [(int) $bill->fresh()->job_id, $bill->fresh()->job_no]);
         $this->assertEquals(200, $bill->fresh()->sub_total);
@@ -954,7 +1168,7 @@ class BillVoucherTest extends AccountingTestCase
         $bill = ChevronBill::create($overrides + [
             'bill_no'               => 'BIL'.str_pad((string) (ChevronBill::count() + 1), 6, '0', STR_PAD_LEFT),
             'branch_id'             => $this->office->id, 'bill_type' => 'C&F', 'bill_date' => '2026-11-19',
-            'job_id'                => 10, 'job_no' => 'JOB-10', 'customer_id' => $this->customer->id, 'party_name' => 'ABC Traders',
+            'job_id'                => 10, 'customer_id' => $this->customer->id,
             'sub_total'             => $subTotal, 'commission_amount' => 0, 'total_payable' => $total, 'net_payable' => $total,
             'less_customs_duty_tax' => 0, 'income_tax_cnf_com' => 0, 'advance_amount' => 0,
             'due_amount'            => $total - ($overrides['advance_amount'] ?? 0), 'received_amount' => 0, 'status' => 'Active',
@@ -967,6 +1181,28 @@ class BillVoucherTest extends AccountingTestCase
     }
 
     /**
+     * A bill as it was before its job number and party columns were dropped (context/plans/043), for the migration
+     * that read them.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    private function legacyBill(array $overrides = []): ChevronBill
+    {
+        if (! Schema::hasColumn('chevron_bills', 'job_no')) {
+            Schema::table('chevron_bills', function (Blueprint $table) {
+                $table->string('job_no')->nullable();
+                $table->string('party_name')->nullable();
+            });
+        }
+
+        $old = $overrides + ['job_no' => 'JOB-10', 'party_name' => 'ABC Traders'];
+        $bill = $this->bill([100], Arr::except($overrides, ['job_no', 'party_name']));
+        DB::table('chevron_bills')->where('id', $bill->id)->update(Arr::only($old, ['job_no', 'party_name']));
+
+        return $bill->fresh();
+    }
+
+    /**
      * The bill form with one charge row.
      *
      * @return array<string, mixed>
@@ -974,7 +1210,7 @@ class BillVoucherTest extends AccountingTestCase
     private function payload(int $amount): array
     {
         return [
-            'bill_date'     => '2026-11-19', 'job_id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders', 'bill_type' => 'C&F',
+            'bill_date'     => '2026-11-19', 'job_id' => 10, 'bill_type' => 'C&F',
             'commission_on' => 'MINIMUM', 'commission_amount' => 0, 'advance_amount' => 0,
             'rows'          => [['expense_category_id' => 1, 'expense_head_id' => '', 'rate' => '', 'qty' => '', 'amount' => $amount, 'note' => '']],
         ];
@@ -1024,6 +1260,28 @@ class BillVoucherTest extends AccountingTestCase
     }
 
     /**
+     * The list's AJAX answer, asked the way the table asks it.
+     *
+     * @param  array<string, string>  $filters  column name => column search value
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    private function listResponse(array $filters = [], ?string $sort = null, string $direction = 'asc', array $query = []): array
+    {
+        $names = ['voucher', 'bill_no', 'job_no', 'party_name', 'sub_total'];
+        $columns = array_map(fn (string $name) => [
+            'data'      => $name, 'name' => $name, 'searchable' => $name === 'sub_total' ? 'false' : 'true',
+            'orderable' => 'true', 'search' => ['value' => $filters[$name] ?? ''],
+        ], $names);
+        $order = $sort === null ? [] : ['order' => [['column' => array_search($sort, $names, true), 'dir' => $direction]]];
+
+        return $this->asChevron()
+            ->get(route('chevron.cnf.bills.index', $query + $order + ['draw' => 1, 'start' => 0, 'length' => 50, 'columns' => $columns]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json();
+    }
+
+    /**
      * @return list<array{string, float, float}> code, debit, credit of the posted voucher
      */
     private function postedLines(): array
@@ -1065,6 +1323,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->id();
             $table->string('job_no')->nullable();
             $table->string('party_name')->nullable();
+            $table->string('party_address')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->timestamps();
@@ -1101,7 +1360,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->id();
             $table->unsignedInteger('bill_serial')->nullable();
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address', 'goods_description',
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'goods_description',
                 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit', 'lc_no',
                 'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date',
                 'currency_type', 'remarks', 'commission_on', 'billing_case', 'status',

@@ -198,6 +198,27 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(700, ChevronCustomer::findOrFail(8)->advance_balance);
     }
 
+    public function test_an_edit_that_keeps_its_job_keeps_the_customer_saved_on_the_bill(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $this->makeCustomer(8, 'Beta');
+        $this->receiveAdvance(1000, 8, 'Beta');
+        $this->storeBill($this->billPayload($job, 1200, 0));
+        $bill = ChevronBill::firstOrFail();
+        // An imported bill carries the customer it was billed to.
+        $bill->update(['customer_id' => 8]);
+
+        $info = app(BillController::class)
+            ->advanceInfo(IndexBillRequest::create('/', 'GET', ['job_id' => $job->id, 'bill_id' => $bill->id]))
+            ->getData(true);
+        $this->assertSame(8, $info['customer_id']);
+
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 1200, 300));
+
+        $this->assertSame(8, (int) $bill->fresh()->customer_id);
+        $this->assertEquals(700, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 8));
+    }
+
     public function test_deleting_a_bill_returns_its_advance_to_the_customer(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
@@ -819,7 +840,7 @@ class BillAdvanceTest extends TestCase
             $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address',
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
                 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',

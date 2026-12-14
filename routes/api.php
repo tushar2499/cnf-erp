@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\EmployeeImportController;
+use App\Http\Controllers\Api\Chevron\BillStatementImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseSheetImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseStatementImportController;
@@ -25,6 +26,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
     Route::prefix('chevron')->group(function () {
         Route::post('/customers/import/preview', [CustomerImportController::class, 'preview']);
         Route::post('/customers/import', [CustomerImportController::class, 'import']);
+
+        Route::post('/bills/import/preview', [BillStatementImportController::class, 'preview']);
+        Route::post('/bills/import', [BillStatementImportController::class, 'import']);
 
         Route::post('/jobs/import/preview', [JobImportController::class, 'preview']);
         Route::post('/jobs/import', [JobImportController::class, 'import']);

@@ -218,7 +218,7 @@ class CnfJobController extends Controller
 
         $rows = ChevronJobExpense::with(['employee:id,name', 'items.expenseHead:id,name'])
             ->where('branch_id', $job->branch_id)
-            ->where(fn ($q) => $q->where('job_id', $job->id)->orWhere('job_no', $job->job_no))
+            ->where('job_id', $job->id)
             ->orderBy('date')
             ->orderBy('id')
             ->get()
@@ -369,7 +369,7 @@ class CnfJobController extends Controller
             ];
         }
 
-        $expenses = ChevronJobExpense::where(fn ($q) => $q->where('job_id', $job->id)->orWhere('job_no', $job->job_no));
+        $expenses = ChevronJobExpense::where('job_id', $job->id);
         $expenseTotal = $expenses->count();
 
         if ($expenseTotal > 0) {
@@ -387,7 +387,7 @@ class CnfJobController extends Controller
             ];
         }
 
-        $bills = ChevronBill::where(fn ($q) => $q->where('job_id', $job->id)->orWhere('job_no', $job->job_no));
+        $bills = ChevronBill::where('job_id', $job->id);
         $billTotal = $bills->count();
 
         if ($billTotal > 0) {

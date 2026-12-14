@@ -25,14 +25,19 @@ class JobCostTransferSourceTest extends AccountingTestCase
     {
         parent::setUp();
 
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no');
+            $table->string('party_name');
+        });
+        DB::table('chevron_jobs')->insert(['id' => 10, 'job_no' => 'JOB-10', 'party_name' => 'ABC Traders']);
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('bill_no');
             $table->date('bill_date');
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
-            $table->string('party_name')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->string('status');
             $table->timestamps();
         });
@@ -86,8 +91,8 @@ class JobCostTransferSourceTest extends AccountingTestCase
     private function bill(array $overrides = [], bool $posted = true): int
     {
         $id = DB::table('chevron_bills')->insertGetId($overrides + [
-            'branch_id'  => 1, 'bill_no' => 'BILL-1', 'bill_date' => '2026-11-20', 'job_id' => 10, 'job_no' => 'JOB-10',
-            'party_name' => 'ABC Traders', 'status' => 'Active', 'created_at' => '2026-11-20 10:00:00', 'updated_at' => '2026-11-20 10:00:00',
+            'branch_id'  => 1, 'bill_no' => 'BILL-1', 'bill_date' => '2026-11-20', 'job_id' => 10,
+            'status'     => 'Active', 'created_at' => '2026-11-20 10:00:00', 'updated_at' => '2026-11-20 10:00:00',
         ]);
         if ($posted) {
             $this->billVoucher($id, $overrides['updated_at'] ?? '2026-11-20 10:00:00');

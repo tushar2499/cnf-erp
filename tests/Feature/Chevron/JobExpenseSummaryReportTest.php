@@ -9,6 +9,7 @@ use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Employee;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -38,6 +39,7 @@ class JobExpenseSummaryReportTest extends TestCase
     {
         Schema::dropIfExists('chevron_job_expense_items');
         Schema::dropIfExists('chevron_job_expenses');
+        Schema::dropIfExists('chevron_jobs');
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('employee_branch_access');
         Schema::dropIfExists('employees');
@@ -162,7 +164,7 @@ class JobExpenseSummaryReportTest extends TestCase
         $expense = ChevronJobExpense::create([
             'expense_no'  => $expenseNo,
             'branch_id'   => $branchId,
-            'job_no'      => 'JOB-'.str_replace('EXP', '', $expenseNo),
+            'job_id'      => DB::table('chevron_jobs')->insertGetId(['job_no' => 'JOB-'.str_replace('EXP', '', $expenseNo)]),
             'employee_id' => $employeeId ?? $this->employee->id,
             'date'        => '2026-10-01',
             'status'      => 'Draft',
@@ -219,12 +221,16 @@ class JobExpenseSummaryReportTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no')->nullable();
+        });
+
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('expense_no');
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->string('be_no')->nullable();
             $table->string('invoice_no')->nullable();

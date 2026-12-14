@@ -38,13 +38,17 @@ class JobExpenseController extends Controller
     public function index(IndexJobExpenseRequest $request)
     {
         if ($request->ajax()) {
-            $query = ChevronJobExpense::with(['employee', 'job:id,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
-                ->where('branch_id', session('active_branch_id'))
-                ->latest();
+            $query = ChevronJobExpense::with(['employee', 'job:id,job_no,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
+                ->where('branch_id', session('active_branch_id'));
 
-            return DataTables::of($query)
+            $dataTable = DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('date', fn ($r) => $r->date?->format('d M Y') ?? '—')
+                ->addColumn('job_no', fn ($r) => $r->job_no)
+                ->filterColumn('job_no', fn (Builder $builder, string $keyword) => $builder
+                    ->whereHas('job', fn (Builder $job) => $job->where('job_no', 'like', "%{$keyword}%")))
+                ->orderColumn('job_no', fn (Builder $builder, string $direction) => $builder
+                    ->orderBy(ChevronJob::select('job_no')->whereColumn('chevron_jobs.id', 'chevron_job_expenses.job_id'), $direction))
                 ->addColumn('employee_name', fn ($r) => $r->employee?->name ?? '—')
                 ->addColumn('customer_name', fn ($r) => $r->job?->party_name ?: '—')
                 ->addColumn('total_expense_amount_fmt', fn ($r) => number_format($r->total_expense_amount, 2))
@@ -61,11 +65,30 @@ class JobExpenseController extends Controller
                 ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
                 ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->filterColumn('status', fn (Builder $builder, string $keyword) => $builder->where('status', $keyword))
-                ->rawColumns(['status_badge', 'voucher', 'action'])
-                ->make(true);
+                ->orderColumn('employee_name', fn (Builder $builder, string $direction) => $builder->orderBy(
+                    Employee::select('name')->whereColumn('employees.id', 'chevron_job_expenses.employee_id'),
+                    $direction,
+                ))
+                ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered))
+                ->rawColumns(['status_badge', 'voucher', 'action']);
+
+            // After the column the user sorted by: newest first, and equal rows keep their order from page to page.
+            $dataTable->getFilteredQuery()->latest()->orderByDesc('id');
+
+            return $dataTable->make(true);
         }
 
         return view('chevron.cnf.job-expenses.index');
+    }
+
+    /**
+     * The job the form shows as chosen: the one sent back after a failed save, else the expense's.
+     */
+    private function selectedJob(?ChevronJobExpense $expense): ?ChevronJob
+    {
+        $jobId = (int) old('job_id', $expense?->job_id);
+
+        return $jobId ? ChevronJob::find($jobId) : null;
     }
 
     public function create(CreateJobExpenseRequest $request)
@@ -82,6 +105,7 @@ class JobExpenseController extends Controller
 
         return view('chevron.cnf.job-expenses.create', [
             'expense'          => null,
+            'selectedJob'      => $this->selectedJob(null),
             'expenseHeads'     => $heads,
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
@@ -113,7 +137,6 @@ class JobExpenseController extends Controller
                 'expense_no'        => ChevronJobExpense::generateExpenseNo(),
                 'branch_id'         => session('active_branch_id'),
                 'job_id'            => $job->id,
-                'job_no'            => $job->job_no,
                 'employee_id'       => $request->employee_id,
                 'be_no'             => $request->be_no,
                 'invoice_no'        => $request->invoice_no,
@@ -146,7 +169,7 @@ class JobExpenseController extends Controller
         $isOwnBranch = (int) $jobExpense->branch_id === $branchId;
 
         $jobExpense->load([
-            'employee', 'job:id,party_name', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
+            'employee', 'job:id,job_no,party_name', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
             'postedVouchers.lines.account', 'postedVouchers.creator',
         ]);
 
@@ -180,6 +203,7 @@ class JobExpenseController extends Controller
 
         return view('chevron.cnf.job-expenses.create', [
             'expense'          => $jobExpense,
+            'selectedJob'      => $this->selectedJob($jobExpense),
             'expenseHeads'     => $heads,
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
@@ -219,7 +243,6 @@ class JobExpenseController extends Controller
 
             $expense->update([
                 'job_id'            => $job->id,
-                'job_no'            => $job->job_no,
                 'employee_id'       => $request->employee_id,
                 'be_no'             => $request->be_no,
                 'invoice_no'        => $request->invoice_no,
@@ -377,7 +400,8 @@ class JobExpenseController extends Controller
     {
         $expense = $expense->fresh(['items.expenseHead', 'employee']);
 
-        return $this->activityLogService->values($expense) + [
+        // The job number is not a column of the expense: the log still shows which job it was.
+        return $this->activityLogService->values($expense) + array_filter(['job_no' => $expense->job_no], 'filled') + [
             'employee' => $expense->employee?->name,
             'rows'     => $expense->items
                 ->map(fn ($item) => ($item->expenseHead?->name ?? 'Row')." [{$item->receiptable}] "
@@ -473,6 +497,24 @@ class JobExpenseController extends Controller
                 'note'            => $row['note'] ?? null,
             ]);
         }
+    }
+
+    /**
+     * Totals of every expense the list filters match, not only the page on screen.
+     *
+     * @return array{expense: string, approved: string}
+     */
+    private function listTotals(Builder $filtered): array
+    {
+        // The filtered query still has the list's order and page offset.
+        $totals = (clone $filtered)->toBase()->reorder()->offset(0)
+            ->selectRaw('SUM(total_expense_amount) as expense, SUM(total_approved_amount) as approved')
+            ->first();
+
+        return [
+            'expense'  => number_format((float) $totals->expense, 2),
+            'approved' => number_format((float) $totals->approved, 2),
+        ];
     }
 
     /**

@@ -150,6 +150,7 @@ class AdvanceBalanceController extends Controller
         $billDebits = ChevronBill::where('branch_id', $branchId)
             ->where('customer_id', $partyId)
             ->where('advance_amount', '>', 0)
+            ->with('job:id,job_no')
             ->get()
             ->map(fn (ChevronBill $bill) => [
                 'sort'      => $bill->bill_date?->format('Y-m-d').'-'.str_pad((string) $bill->id, 10, '0', STR_PAD_LEFT).'-1',

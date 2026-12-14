@@ -1,11 +1,12 @@
 {{-- Left side: the job, its print header details and its job expenses --}}
 @php
     $selectedJobId = old('job_id', $bill?->job_id);
+    // The saved bill shows its own party while the job is unchanged; another job shows its own
+    $selectedParty = $bill && (int) $bill->job_id === (int) $selectedJobId ? $bill->party_name : ($selectedJob?->customer?->name ?? $selectedJob?->party_name);
 
     // Filled from the selected job and saved with the bill as its own copy. Shown in the print header block (#headerCheck).
     $jobFields = [
         'delivery_date'     => ['deliveryDate', old('delivery_date', $bill?->delivery_date?->format('Y-m-d'))],
-        'party_name'        => ['partyName', old('party_name', $bill?->party_name)],
         'goods_description' => ['goodsDesc', old('goods_description', $bill?->goods_description)],
         'mate_code'         => ['mateCode', old('mate_code', $bill?->mate_code)],
         'po_no'             => ['poNo', old('po_no', $bill?->po_no)],
@@ -41,17 +42,16 @@
             <select name="job_id" id="jobSelect" class="form-select bill-input" style="width:100%">
                 @if ($selectedJobId)
                     <option value="{{ $selectedJobId }}" selected>
-                        {{ old('job_no', $bill?->job_no) }} — {{ old('party_name', $bill?->party_name) }}
+                        {{ $selectedJob?->job_no }} — {{ $selectedParty }}
                     </option>
                 @endif
             </select>
-            <input type="hidden" name="job_no" id="jobNo" value="{{ old('job_no', $bill?->job_no) }}">
+            {{-- For the script only: the bill keeps no job number of its own --}}
+            <input type="hidden" id="jobNo" value="{{ $selectedJob?->job_no }}">
 
             @foreach ($jobFields as $name => [$id, $value])
                 <input type="hidden" name="{{ $name }}" id="{{ $id }}" value="{{ $value }}">
             @endforeach
-            {{-- A textarea, so the address keeps its line breaks --}}
-            <textarea name="party_address" id="partyAddress" class="d-none" readonly>{{ old('party_address', $bill?->party_address) }}</textarea>
 
             @include('chevron.cnf.bills._header-check')
         </div>

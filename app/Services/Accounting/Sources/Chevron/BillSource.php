@@ -46,7 +46,7 @@ class BillSource extends AccountingSource
             ->leftJoin('chevron_customers as c', 'c.id', '=', DB::raw('COALESCE(b.customer_id, j.customer_id)'))
             ->whereBetween('b.bill_date', self::range($from, $to))
             ->orderBy('b.bill_date')->orderBy('b.id')
-            ->get(['b.*', DB::raw('COALESCE(b.customer_id, j.customer_id) as customer_id'), 'c.name as customer_name']);
+            ->get(['b.*', DB::raw('COALESCE(b.customer_id, j.customer_id) as customer_id'), 'c.name as customer_name', 'j.job_no', 'j.party_name as job_party_name']);
 
         $items = DB::table('chevron_bill_items')
             ->whereIn('bill_id', $bills->pluck('id'))
@@ -54,7 +54,7 @@ class BillSource extends AccountingSource
             ->groupBy('bill_id');
 
         return $bills->map(function ($bill) use ($items) {
-            $party = $bill->customer_name ?: $bill->party_name;
+            $party = $bill->customer_name ?: $bill->job_party_name;
             $entry = $this->entry($bill, (string) $bill->id, $bill->bill_date, $bill->bill_no, $bill->branch_id,
                 'customer', $bill->customer_id, $party, "{$bill->bill_type} bill {$bill->bill_no} — job {$bill->job_no} — {$party}");
 

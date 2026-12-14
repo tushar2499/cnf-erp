@@ -381,7 +381,7 @@ class ReportService
                 })
                 ->whereIn('v.id', $chunk)
                 ->orderBy('v.id')
-                ->selectRaw('v.id as voucher_id, COALESCE(b.job_no, bj.job_no, e.job_no, ej.job_no, j.job_no) as job_no')
+                ->selectRaw('v.id as voucher_id, COALESCE(bj.job_no, ej.job_no, j.job_no) as job_no')
                 ->each(function ($row) use (&$jobNumbers) {
                     if ($row->job_no) {
                         $jobNumbers[$row->voucher_id] = $row->job_no;

@@ -84,11 +84,10 @@
                         <div class="col-12">
                             <label class="form-label">Job No <span class="req">*</span></label>
                             <select id="jobSelect" class="form-select form-select-sm w-100">
-                                @if(old('job_no', $expense?->job_no))
-                                    <option value="{{ old('job_id', $expense?->job_id) }}" selected>{{ old('job_no', $expense?->job_no) }}</option>
+                                @if($selectedJob)
+                                    <option value="{{ $selectedJob->id }}" selected>{{ $selectedJob->job_no }}</option>
                                 @endif
                             </select>
-                            <input type="hidden" name="job_no" id="jobNo" value="{{ old('job_no', $expense?->job_no) }}">
                         </div>
                         <div class="col-12">
                             <label class="form-label">B/E No</label>
@@ -268,13 +267,12 @@ $(function () {
     }).on('select2:select', function (e) {
         var d = e.params.data;
         $('#jobId').val(d.id);
-        $('#jobNo').val(d.text);
         $('#beNo').val(d.be_no || '');
         $('#invoiceNo').val(d.invoice_no || '');
         $('#invoiceValueUsd').val(d.invoice_value_usd || '');
         $('#blNo').val(d.bl_no || '');
     }).on('select2:clear', function () {
-        $('#jobId, #jobNo').val('');
+        $('#jobId').val('');
         $('#beNo, #invoiceNo, #invoiceValueUsd, #blNo').val('');
     });
 

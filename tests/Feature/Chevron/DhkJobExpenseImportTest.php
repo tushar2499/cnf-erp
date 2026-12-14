@@ -105,7 +105,6 @@ class DhkJobExpenseImportTest extends TestCase
             $table->string('expense_no')->unique();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->date('date');
             $table->decimal('total_expense_amount', 15, 2)->default(0);
@@ -205,7 +204,7 @@ class DhkJobExpenseImportTest extends TestCase
         ]);
         $this->assertDatabaseHas('chevron_customers', ['name' => 'RENATA PLC.']);
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'                => 'CF_IMDK-2026-000001',
+            'job_id'                => $this->jobId('CF_IMDK-2026-000001'),
             'branch_id'             => 5,
             'employee_id'           => $employee->id,
             'date'                  => '2026-01-04',
@@ -214,7 +213,7 @@ class DhkJobExpenseImportTest extends TestCase
             'status'                => 'Approved',
         ]);
 
-        $expenseId = DB::table('chevron_job_expenses')->where('job_no', 'CF_IMDK-2026-000001')->value('id');
+        $expenseId = DB::table('chevron_job_expenses')->where('job_id', $this->jobId('CF_IMDK-2026-000001'))->value('id');
         $this->assertSame(2, DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->count());
         $this->assertSame(1, DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->where('receiptable', 'Yes')->count());
     }
@@ -243,7 +242,7 @@ class DhkJobExpenseImportTest extends TestCase
         $this->assertSame(1, ChevronJob::where('job_no', 'CF_IMDK-2026-000001')->count(), 'Existing job must not be duplicated');
         $this->assertDatabaseHas('chevron_expense_heads', ['name' => 'BRAND NEW HEAD']);
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'    => 'CF_IMDK-2026-000001',
+            'job_id'    => $this->jobId('CF_IMDK-2026-000001'),
             'branch_id' => 5,
         ]);
     }
@@ -282,7 +281,7 @@ class DhkJobExpenseImportTest extends TestCase
             ->assertJsonPath('new_employees', 0);
 
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'      => 'CF_IMDK-2026-000010',
+            'job_id'      => $this->jobId('CF_IMDK-2026-000010'),
             'employee_id' => $employee->id,
         ]);
     }
@@ -360,7 +359,7 @@ class DhkJobExpenseImportTest extends TestCase
 
         $this->assertSame(1, ChevronJob::where('job_no', 'CF_IMDK-2026-000001')->count(), 'Jobs must not be duplicated by expense import');
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'    => 'CF_IMDK-2026-000001',
+            'job_id'    => $this->jobId('CF_IMDK-2026-000001'),
             'branch_id' => 5,
         ]);
     }
@@ -381,11 +380,11 @@ class DhkJobExpenseImportTest extends TestCase
             ->assertJsonPath('inserted_items', 2);
 
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'                => 'CF_IMDK-2026-000001',
+            'job_id'                => $this->jobId('CF_IMDK-2026-000001'),
             'total_expense_amount'  => 6045.36,
             'total_approved_amount' => 6045.36,
         ]);
-        $expenseId = DB::table('chevron_job_expenses')->where('job_no', 'CF_IMDK-2026-000001')->value('id');
+        $expenseId = DB::table('chevron_job_expenses')->where('job_id', $this->jobId('CF_IMDK-2026-000001'))->value('id');
         $this->assertEqualsWithDelta(6045.36, (float) DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->sum('expense_amount'), 0.001);
     }
 
@@ -401,5 +400,10 @@ class DhkJobExpenseImportTest extends TestCase
         $this->postJson('/api/chevron/job-expenses/import')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('file');
+    }
+
+    private function jobId(string $jobNo): int
+    {
+        return (int) DB::table('chevron_jobs')->where('job_no', $jobNo)->value('id');
     }
 }

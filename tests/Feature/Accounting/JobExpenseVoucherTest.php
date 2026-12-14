@@ -348,13 +348,79 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertStringNotContainsString('btn-post-voucher', $without[$open->expense_no]['action']);
     }
 
+    public function test_the_list_totals_cover_every_matching_expense_not_only_the_page(): void
+    {
+        $this->expense([[3000, 3000, 'Yes']], ['expense_no' => 'EXP000001']);
+        $this->expense([[500.5, 400, 'No']], ['expense_no' => 'EXP000002']);
+        $this->expense([[100, 0, 'No']], ['expense_no' => 'EXP000003']);
+        $totals = ['expense' => '3,600.50', 'approved' => '3,400.00'];
+
+        foreach ([0, 2] as $start) {
+            $page = $this->listResponse(query: ['start' => $start, 'length' => 1]);
+
+            $this->assertCount(1, $page['data']);
+            $this->assertSame($totals, $page['totals']);
+        }
+    }
+
+    public function test_the_list_totals_follow_the_filters_and_the_branch(): void
+    {
+        $posted = $this->expense([[3000, 3000, 'Yes']], ['expense_no' => 'EXP000001']);
+        DB::table('chevron_jobs')->insert(['id' => 20, 'job_no' => 'JOB-20', 'branch_id' => $this->office->id]);
+        $this->expense([[500, 400, 'No']], ['expense_no' => 'EXP000002', 'job_id' => 20]);
+        $this->expense([[100, 0, 'No']], ['expense_no' => 'EXP000003']);
+        $this->expense([[9000, 9000, 'Yes']], ['expense_no' => 'EXP000004', 'branch_id' => $this->port->id]);
+        $this->postVoucher($posted)->assertOk();
+
+        $this->assertSame(['expense' => '3,600.00', 'approved' => '3,400.00'], $this->listResponse()['totals']);
+
+        foreach ([
+            'job number'     => [['job_no' => 'JOB-20'], [], '500.00', '400.00'],
+            'status'         => [['status' => 'Draft'], [], '100.00', '0.00'],
+            'voucher posted' => [['voucher' => 'posted'], [], '3,000.00', '3,000.00'],
+            'global search'  => [[], ['search' => ['value' => 'EXP000002']], '500.00', '400.00'],
+            'no match'       => [['job_no' => 'NOPE'], [], '0.00', '0.00'],
+        ] as $case => [$filters, $query, $expense, $approved]) {
+            $this->assertSame(
+                ['expense' => $expense, 'approved' => $approved],
+                $this->listResponse($filters, query: $query)['totals'],
+                $case,
+            );
+        }
+    }
+
+    public function test_the_list_is_newest_first_and_sorts_by_the_clicked_column(): void
+    {
+        DB::table('employees')->insert(['id' => 6, 'code' => 'E6', 'name' => 'Abdul Karim']);
+        $this->expense([[100, 100, 'Yes']], ['expense_no' => 'EXP000001', 'created_at' => '2026-11-19 10:00:00']);
+        $this->expense([[200, 200, 'Yes']], ['expense_no' => 'EXP000002', 'created_at' => '2026-11-21 10:00:00']);
+        // EXP000003 and EXP000004 share amount and moment, as imported rows do: the later id comes first.
+        $this->expense([[300, 300, 'Yes']], ['expense_no' => 'EXP000003', 'created_at' => '2026-11-20 10:00:00', 'employee_id' => 6]);
+        $this->expense([[300, 300, 'Yes']], ['expense_no' => 'EXP000004', 'created_at' => '2026-11-20 10:00:00']);
+
+        foreach ([
+            'newest first'    => [null, 'asc', [2, 4, 3, 1]],
+            'amount up'       => ['total_expense_amount', 'asc', [1, 2, 4, 3]],
+            'amount down'     => ['total_expense_amount', 'desc', [4, 3, 2, 1]],
+            'employee A to Z' => ['employee_name', 'asc', [3, 2, 4, 1]],
+            'employee Z to A' => ['employee_name', 'desc', [2, 4, 1, 3]],
+        ] as $case => [$column, $direction, $numbers]) {
+            $this->assertSame(
+                array_map(fn (int $number) => "EXP00000{$number}", $numbers),
+                array_column($this->listResponse(sort: $column, direction: $direction)['data'], 'expense_no'),
+                $case,
+            );
+        }
+    }
+
     public function test_the_list_and_edit_pages_render(): void
     {
         $expense = $this->expense();
 
         $this->asChevron()->get(route('chevron.cnf.job-expenses.index'))->assertOk()
             ->assertSee('Filter by voucher')
-            ->assertSee('.btn-post-voucher', false);
+            ->assertSee('.btn-post-voucher', false)
+            ->assertSee(['id="headTotalExpense"', 'id="headTotalApproved"', 'id="footTotalExpense"', 'id="footTotalApproved"'], false);
 
         $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()->assertSee('EXP000001');
     }
@@ -618,7 +684,7 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertSame(['JOB-20'], $this->searchedJobs($this->port));
         $this->asChevron()->get(route('chevron.cnf.job-expenses.create'))->assertOk()->assertDontSee('No job found in this branch.');
         // The job number saved is the job's own, whatever the browser sends.
-        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), ['job_id' => 20, 'job_no' => 'JOB-10'] + $this->payload(500))
+        $this->asChevron()->post(route('chevron.cnf.job-expenses.store'), ['job_id' => 20] + $this->payload(500))
             ->assertSessionHasNoErrors();
 
         $expense = ChevronJobExpense::sole();
@@ -630,7 +696,7 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->portJob(20);
         $this->portJob(21);
         // Made while Head Office was the main branch. It is not main now.
-        $expense = $this->expense(overrides: ['job_id' => 20, 'job_no' => 'JOB-20']);
+        $expense = $this->expense(overrides: ['job_id' => 20]);
         $update = route('chevron.cnf.job-expenses.update', $expense->id);
 
         $this->asChevron()->put($update, ['job_id' => 20] + $this->payload(800))->assertSessionHas('success');
@@ -682,7 +748,7 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $approved = array_sum(array_column($items, 1));
 
         $id = DB::table('chevron_job_expenses')->insertGetId($overrides + [
-            'expense_no'           => 'EXP000001', 'branch_id' => $this->office->id, 'job_id' => 10, 'job_no' => 'JOB-10', 'employee_id' => 5,
+            'expense_no'           => 'EXP000001', 'branch_id' => $this->office->id, 'job_id' => 10, 'employee_id' => 5,
             'date'                 => '2026-11-19', 'status' => $approved > 0 ? 'Approved' : 'Draft',
             'total_expense_amount' => array_sum(array_column($items, 0)), 'total_approved_amount' => $approved,
             'created_at'           => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
@@ -706,7 +772,7 @@ class JobExpenseVoucherTest extends AccountingTestCase
     private function payload(int $amount): array
     {
         return [
-            'job_id' => 10, 'job_no' => 'JOB-10', 'employee_id' => 5, 'date' => '2026-11-19',
+            'job_id' => 10, 'employee_id' => 5, 'date' => '2026-11-19',
             'rows'   => [[
                 'expense_head_id' => 1, 'receiptable' => 'Yes', 'expense_amount' => $amount,
                 'approved_amount' => $amount, 'expense_date' => '2026-11-19',
@@ -755,6 +821,28 @@ class JobExpenseVoucherTest extends AccountingTestCase
             ->get(route('chevron.cnf.job-expenses.index', $query + ['draw' => 1, 'start' => 0, 'length' => 50]), ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()
             ->json('data');
+    }
+
+    /**
+     * The list's AJAX answer, asked the way the table asks it.
+     *
+     * @param  array<string, string>  $filters  column name => column search value
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    private function listResponse(array $filters = [], ?string $sort = null, string $direction = 'asc', array $query = []): array
+    {
+        $names = ['voucher', 'expense_no', 'job_no', 'employee_name', 'total_expense_amount', 'status'];
+        $columns = array_map(fn (string $name) => [
+            'data'      => $name, 'name' => $name, 'searchable' => 'true',
+            'orderable' => 'true', 'search' => ['value' => $filters[$name] ?? ''],
+        ], $names);
+        $order = $sort === null ? [] : ['order' => [['column' => array_search($sort, $names, true), 'dir' => $direction]]];
+
+        return $this->asChevron()
+            ->get(route('chevron.cnf.job-expenses.index', $query + $order + ['draw' => 1, 'start' => 0, 'length' => 50, 'columns' => $columns]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json();
     }
 
     /**
@@ -815,7 +903,6 @@ class JobExpenseVoucherTest extends AccountingTestCase
             $table->string('expense_no')->unique();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->string('be_no')->nullable();
             $table->string('invoice_no')->nullable();

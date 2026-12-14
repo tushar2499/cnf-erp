@@ -52,6 +52,7 @@ class BillControllerTest extends TestCase
         Schema::dropIfExists('chevron_bill_items');
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_jobs');
+        Schema::dropIfExists('chevron_customers');
         Schema::dropIfExists('chevron_branches');
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('chevron_expense_categories');
@@ -102,14 +103,21 @@ class BillControllerTest extends TestCase
         $dataTable = \Mockery::mock();
         $dataTable->shouldReceive('addIndexColumn')->once()->andReturnSelf();
         $dataTable->shouldReceive('editColumn')->twice()->andReturnSelf();
-        $dataTable->shouldReceive('addColumn')->times(8)->andReturnSelf();
-        $dataTable->shouldReceive('filterColumn')->once()->andReturnSelf();
+        $dataTable->shouldReceive('addColumn')->times(10)->andReturnSelf();
+        $dataTable->shouldReceive('removeColumn')->once()->with('job', 'customer')->andReturnSelf();
+        $dataTable->shouldReceive('filterColumn')->times(3)->andReturnSelf();
+        $dataTable->shouldReceive('orderColumn')->twice()->andReturnSelf();
+        $dataTable->shouldReceive('withQuery')->once()->andReturnSelf();
         $dataTable->shouldReceive('rawColumns')->once()->andReturnSelf();
         $dataTable->shouldReceive('make')->once()->with(true)->andReturn(response()->json([]));
+        $listed = null;
+        $dataTable->shouldReceive('getFilteredQuery')->once()->andReturnUsing(function () use (&$listed) {
+            return $listed;
+        });
         DataTables::shouldReceive('of')
             ->once()
-            ->withArgs(function ($query): bool {
-                $this->assertSame('desc', $query->getQuery()->orders[0]['direction']);
+            ->withArgs(function ($query) use (&$listed): bool {
+                $listed = $query;
 
                 return true;
             })
@@ -121,6 +129,7 @@ class BillControllerTest extends TestCase
         session(['active_branch_id' => 5]);
 
         $this->assertSame(200, app(BillController::class)->index($request)->getStatusCode());
+        $this->assertSame([['column' => 'id', 'direction' => 'desc']], $listed->getQuery()->orders);
     }
 
     public function test_bill_list_places_voucher_after_action(): void
@@ -171,7 +180,6 @@ class BillControllerTest extends TestCase
         $bill = ChevronBill::create(['bill_no' => 'BIL000001', 'branch_id' => 5]);
         $request = UpdateBillRequest::create('/', 'PUT', [
             'bill_date' => '2026-01-01',
-            'job_no'    => 'JOB-001',
             'rows'      => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => 0]],
         ]);
 
@@ -250,8 +258,14 @@ class BillControllerTest extends TestCase
 
     private function createJobSchema(): void
     {
+        Schema::create('chevron_customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+        });
+
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
 
             foreach ([
@@ -280,8 +294,8 @@ class BillControllerTest extends TestCase
             $table->id();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_id', 'job_no',
-                'party_name', 'party_address', 'goods_description', 'mate_code', 'po_no',
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_id',
+                'goods_description', 'mate_code', 'po_no',
                 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit',
                 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date',
                 'bl_no', 'bl_ref', 'bl_date', 'assessable_value', 'invoice_value_bdt', 'invoice_value',

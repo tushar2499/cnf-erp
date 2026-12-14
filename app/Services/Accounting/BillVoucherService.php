@@ -372,7 +372,8 @@ class BillVoucherService extends LedgerHeadVoucherService
             }
         }
 
-        $rows = round((float) $items->sum('amount'), 2);
+        // A bill saved by its sub total has no rows to check it against.
+        $rows = round((float) ($items->isEmpty() ? $bill->sub_total : $items->sum('amount')), 2);
         if (abs($rows - (float) $bill->sub_total) > 0.004) {
             $problems[] = 'The charge rows add up to '.number_format($rows, 2).' but the sub total is '.number_format((float) $bill->sub_total, 2).'. Open the bill, check the rows and save it again.';
         }

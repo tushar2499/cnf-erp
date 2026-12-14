@@ -2,18 +2,25 @@
 @php
     $commissionOn = old('commission_on', $bill?->commission_on ?? 'ASSESSABLE');
     $isManualCommission = in_array($commissionOn, $typedCommissionModes, true);
+    $hasRows = collect(old('rows', $existingRows))->isNotEmpty();
 @endphp
 
 <div class="section-card">
     <div class="form-header"><i class="fa fa-calculator me-1" aria-hidden="true"></i> Summary</div>
     <div class="row g-0">
         <div class="col-md-6 summary-col">
-            {{-- Sub Total --}}
+            {{-- Sub Total: the sum of the rows. A bill without rows is saved by the sub total typed here. --}}
             <div class="totals-row totals-row-subtotal">
                 <label class="totals-label" for="subTotal">Sub Total</label>
-                <input type="number" name="sub_total" id="subTotal" class="form-control totals-input text-end"
-                    step="0.01" value="{{ old('sub_total', $bill?->sub_total ?? 0) }}" readonly>
+                <input type="number" name="sub_total" id="subTotal"
+                    class="form-control totals-input text-end {{ $errors->has('sub_total') ? 'is-invalid' : '' }}"
+                    step="0.01" min="0" inputmode="decimal" placeholder="e.g. 143456.51"
+                    aria-describedby="subTotalFeedback"
+                    aria-invalid="{{ $errors->has('sub_total') ? 'true' : 'false' }}"
+                    value="{{ old('sub_total', $bill?->sub_total) }}" @readonly($hasRows)>
             </div>
+            <div class="advance-feedback is-error {{ $errors->has('sub_total') ? '' : 'd-none' }}"
+                id="subTotalFeedback" role="alert">{{ $errors->first('sub_total') }}</div>
             <hr class="totals-divider">
             {{-- Commission On --}}
             <div class="totals-row">

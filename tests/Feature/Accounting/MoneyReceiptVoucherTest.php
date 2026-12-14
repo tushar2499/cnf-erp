@@ -584,7 +584,6 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
             $table->unsignedBigInteger('job_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
-            $table->string('party_name')->nullable();
             $table->decimal('advance_amount', 15, 2)->default(0);
             $table->decimal('received_amount', 15, 2)->default(0);
             $table->timestamps();

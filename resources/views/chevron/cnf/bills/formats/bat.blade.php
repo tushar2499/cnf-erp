@@ -47,7 +47,7 @@
 
     $partATotal = $partA->sum('amount') + ($hasCommission ? (float) $bill->commission_amount : 0);
     $partBTotal = $partB->sum('amount');
-    $transportTotal = $transportLines->sum('amount');
+    $transportTotal = $bill->items->isEmpty() ? $bill->sub_total : $transportLines->sum('amount');
 
     $deductions = array_values(array_filter([
         ['LESS ADVANCE TK.', $bill->advance_amount],

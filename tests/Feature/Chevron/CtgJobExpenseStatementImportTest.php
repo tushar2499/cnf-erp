@@ -101,7 +101,6 @@ class CtgJobExpenseStatementImportTest extends TestCase
             $table->string('expense_no')->unique();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->date('date');
             $table->decimal('total_expense_amount', 15, 2)->default(0);
@@ -242,7 +241,6 @@ class CtgJobExpenseStatementImportTest extends TestCase
         $employeeId = Employee::where('name', 'MEZBAH UDDIN')->value('id');
         $jobId = ChevronJob::where('job_no', 'CF_IMCTG-2026-000612')->value('id');
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'                => 'CF_IMCTG-2026-000612',
             'job_id'                => $jobId,
             'branch_id'             => 6,
             'employee_id'           => $employeeId,
@@ -252,7 +250,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
             'status'                => 'Approved',
         ]);
 
-        $expenseId = DB::table('chevron_job_expenses')->where('job_no', 'CF_IMCTG-2026-000612')->value('id');
+        $expenseId = DB::table('chevron_job_expenses')->where('job_id', $this->jobId('CF_IMCTG-2026-000612'))->value('id');
         $this->assertSame(2, DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->count());
         $this->assertSame(1, DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->where('receiptable', 'Yes')->count());
         $this->assertSame('cash memo', DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->where('receiptable', 'Yes')->value('note'));
@@ -287,7 +285,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
             ->assertJsonPath('new_jobs', 0);
 
         $this->assertSame(1, ChevronJob::where('job_no', 'CF_IMCTG-2026-000612')->count());
-        $this->assertDatabaseHas('chevron_job_expenses', ['job_no' => 'CF_IMCTG-2026-000612', 'job_id' => $job->id]);
+        $this->assertDatabaseHas('chevron_job_expenses', ['job_id' => $job->id]);
     }
 
     public function test_second_upload_of_same_file_adds_nothing(): void
@@ -317,7 +315,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
         DB::table('chevron_job_expenses')->insert([
             'expense_no'  => 'EXP000001',
             'branch_id'   => 6,
-            'job_no'      => 'CF_IMCTG-2026-000612',
+            'job_id'      => DB::table('chevron_jobs')->insertGetId(['job_no' => 'CF_IMCTG-2026-000612', 'branch_id' => 6, 'status' => 'Active']),
             'employee_id' => 7,
             'date'        => '2026-04-19',
             'status'      => 'Approved',
@@ -340,7 +338,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
             ->assertJsonPath('new_employees', 1);
 
         $this->assertSame(2, DB::table('chevron_job_expenses')->count());
-        $this->assertDatabaseHas('chevron_job_expenses', ['job_no' => 'CF_IMCTG-2026-000612', 'date' => '2026-04-20']);
+        $this->assertDatabaseHas('chevron_job_expenses', ['job_id' => $this->jobId('CF_IMCTG-2026-000612'), 'date' => '2026-04-20']);
     }
 
     public function test_employee_name_variants_merge_and_dk_suffix_matches_existing_employee(): void
@@ -360,7 +358,7 @@ class CtgJobExpenseStatementImportTest extends TestCase
             ->assertJsonPath('new_employees', 1);
 
         $this->assertSame(2, Employee::count());
-        $this->assertDatabaseHas('chevron_job_expenses', ['job_no' => 'CF_IMCTG-2026-000613', 'employee_id' => $existing->id]);
+        $this->assertDatabaseHas('chevron_job_expenses', ['job_id' => $this->jobId('CF_IMCTG-2026-000613'), 'employee_id' => $existing->id]);
     }
 
     public function test_all_employees_of_one_job_and_date_are_imported_in_the_same_upload(): void
@@ -377,9 +375,9 @@ class CtgJobExpenseStatementImportTest extends TestCase
             ->assertJsonPath('inserted_expenses', 2)
             ->assertJsonPath('new_employees', 1);
 
-        $this->assertDatabaseHas('chevron_job_expenses', ['job_no' => 'CF_IMCTG-2026-000612', 'employee_id' => $existing->id]);
+        $this->assertDatabaseHas('chevron_job_expenses', ['job_id' => $this->jobId('CF_IMCTG-2026-000612'), 'employee_id' => $existing->id]);
         $this->assertDatabaseHas('chevron_job_expenses', [
-            'job_no'      => 'CF_IMCTG-2026-000612',
+            'job_id'      => $this->jobId('CF_IMCTG-2026-000612'),
             'employee_id' => Employee::where('name', 'haq transport')->value('id'),
         ]);
         $this->assertNull(Employee::where('name', 'haq transport')->value('code'));
@@ -436,5 +434,10 @@ class CtgJobExpenseStatementImportTest extends TestCase
         $this->postJson(self::IMPORT_URL, [])
             ->assertStatus(422)
             ->assertJsonValidationErrors('file');
+    }
+
+    private function jobId(string $jobNo): int
+    {
+        return (int) DB::table('chevron_jobs')->where('job_no', $jobNo)->value('id');
     }
 }

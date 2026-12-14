@@ -141,7 +141,7 @@ class TransportJobExpenseImportTest extends TestCase
         $this->assertDatabaseHas('chevron_job_expenses', [
             'expense_no'            => 'EXP000001',
             'branch_id'             => 6,
-            'job_no'                => self::JOB_1,
+            'job_id'                => $this->jobId(self::JOB_1),
             'employee_id'           => $haq,
             'date'                  => '2026-01-03',
             'total_expense_amount'  => 67500,
@@ -217,7 +217,7 @@ class TransportJobExpenseImportTest extends TestCase
     public function test_a_job_and_date_that_already_has_an_expense_is_skipped_whoever_the_transporter_is(): void
     {
         DB::table('chevron_job_expenses')->insert([
-            'expense_no' => 'EXP000010', 'branch_id' => 6, 'job_id' => 1, 'job_no' => self::JOB_1, 'employee_id' => 999,
+            'expense_no' => 'EXP000010', 'branch_id' => 6, 'job_id' => 1, 'employee_id' => 999,
             'date'       => '2026-01-03', 'status' => 'Draft', 'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -227,7 +227,7 @@ class TransportJobExpenseImportTest extends TestCase
             ->assertJsonPath('skipped_existing', 2);
 
         $this->assertSame(['EXP000010', 'EXP000011'], DB::table('chevron_job_expenses')->orderBy('id')->pluck('expense_no')->all());
-        $this->assertSame(self::JOB_2, DB::table('chevron_job_expenses')->where('expense_no', 'EXP000011')->value('job_no'));
+        $this->assertSame($this->jobId(self::JOB_2), (int) DB::table('chevron_job_expenses')->where('expense_no', 'EXP000011')->value('job_id'));
     }
 
     public function test_names_are_matched_ignoring_case_dots_and_extra_spaces(): void
@@ -267,7 +267,7 @@ class TransportJobExpenseImportTest extends TestCase
             ->assertJsonPath('skipped_rows.job_not_found.count', 2)
             ->assertJsonPath('skipped_rows.not_transport_job.count', 1);
 
-        $this->assertSame([self::JOB_1], DB::table('chevron_job_expenses')->pluck('job_no')->all());
+        $this->assertSame([$this->jobId(self::JOB_1)], DB::table('chevron_job_expenses')->pluck('job_id')->all());
         $this->assertSame(4, DB::table('chevron_jobs')->count(), 'No job was created.');
     }
 
@@ -328,7 +328,7 @@ class TransportJobExpenseImportTest extends TestCase
             ->assertJsonPath('skipped_rows.invalid_date.count', 1)
             ->assertJsonPath('skipped_rows.rows_in_skipped_bucket.count', 1);
 
-        $this->assertSame([self::JOB_2], DB::table('chevron_job_expenses')->pluck('job_no')->all());
+        $this->assertSame([$this->jobId(self::JOB_2)], DB::table('chevron_job_expenses')->pluck('job_id')->all());
     }
 
     public function test_each_kind_of_bad_row_is_reported_by_its_own_reason(): void
@@ -350,13 +350,13 @@ class TransportJobExpenseImportTest extends TestCase
     public function test_the_expense_number_continues_after_the_highest_one(): void
     {
         DB::table('chevron_job_expenses')->insert([
-            'expense_no' => 'EXP000119', 'branch_id' => 5, 'job_no' => 'CF_IMDHK-2026-100001', 'date' => '2026-01-01',
+            'expense_no' => 'EXP000119', 'branch_id' => 5, 'date' => '2026-01-01',
             'status'     => 'Draft', 'created_at' => now(), 'updated_at' => now(),
         ]);
 
         $this->upload(self::IMPORT_URL, [$this->row(self::JOB_1, '2026-01-03', 'HAQ TRANSPORT', 'COVER VEN', 100)])->assertOk();
 
-        $this->assertDatabaseHas('chevron_job_expenses', ['expense_no' => 'EXP000120', 'job_no' => self::JOB_1]);
+        $this->assertDatabaseHas('chevron_job_expenses', ['expense_no' => 'EXP000120', 'job_id' => $this->jobId(self::JOB_1)]);
     }
 
     public function test_receiptable_is_yes_only_when_the_sheet_says_yes(): void
@@ -382,5 +382,10 @@ class TransportJobExpenseImportTest extends TestCase
     public function test_a_file_is_required(): void
     {
         $this->postJson(self::PREVIEW_URL, [])->assertStatus(422)->assertJsonValidationErrors('file');
+    }
+
+    private function jobId(string $jobNo): int
+    {
+        return (int) DB::table('chevron_jobs')->where('job_no', $jobNo)->value('id');
     }
 }

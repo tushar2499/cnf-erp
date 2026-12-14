@@ -463,7 +463,7 @@ class CtgJobExpenseStatementImportController extends Controller
         }
 
         $existingExpenses = [];
-        foreach (DB::table('chevron_job_expenses')->where('branch_id', self::BRANCH_ID)->select('job_no', 'date')->cursor() as $expense) {
+        foreach (DB::table('chevron_job_expenses as e')->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')->where('e.branch_id', self::BRANCH_ID)->select('j.job_no', 'e.date')->cursor() as $expense) {
             $existingExpenses[strtolower(trim((string) $expense->job_no)).'|'.$expense->date] = true;
         }
 
@@ -712,7 +712,6 @@ class CtgJobExpenseStatementImportController extends Controller
                         'expense_no'            => 'EXP'.str_pad((string) $expenseCounter++, 6, '0', STR_PAD_LEFT),
                         'branch_id'             => self::BRANCH_ID,
                         'job_id'                => $lookups['jobs'][strtolower($group['job_no'])] ?? null,
-                        'job_no'                => $group['job_no'],
                         'employee_id'           => $lookups['employeesByName'][$group['employee_key']] ?? null,
                         'date'                  => $group['date'],
                         'total_expense_amount'  => $totalAmount,

@@ -33,11 +33,15 @@ class BranchParkingLedgerTest extends AccountingTestCase
             $table->id();
             $table->string('name');
         });
+        Schema::create('chevron_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('job_no');
+        });
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('expense_no');
-            $table->string('job_no')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->date('date');
             $table->string('status');
@@ -110,7 +114,7 @@ class BranchParkingLedgerTest extends AccountingTestCase
     private function expense(?int $branchId, float $amount, string $no = 'EXP-1'): int
     {
         $id = DB::table('chevron_job_expenses')->insertGetId([
-            'branch_id' => $branchId, 'expense_no' => $no, 'job_no' => 'JOB-1', 'employee_id' => 5, 'date' => '2026-11-20',
+            'branch_id' => $branchId, 'expense_no' => $no, 'employee_id' => 5, 'date' => '2026-11-20',
             'status'    => 'Approved', 'created_at' => '2026-11-20 10:00:00', 'updated_at' => '2026-11-20 10:00:00',
         ]);
         DB::table('chevron_job_expense_items')->insert(['job_expense_id' => $id, 'receiptable' => 'Yes', 'approved_amount' => $amount]);

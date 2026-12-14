@@ -207,7 +207,7 @@ class JobExpenseApprovalTest extends AccountingTestCase
     {
         DB::table('chevron_jobs')->insert(['id' => 11, 'job_no' => 'JOB-11', 'party_name' => 'Beximco Pharma']);
         $this->expense();
-        $this->expense('EXP000002', ['job_id' => 11, 'job_no' => 'JOB-11']);
+        $this->expense('EXP000002', ['job_id' => 11]);
 
         $numbers = fn (string $customer, string $global = '') => collect($this->listRows([
             'search'  => ['value' => $global],
@@ -253,10 +253,27 @@ class JobExpenseApprovalTest extends AccountingTestCase
      *
      * @param  array<string, mixed>  $overrides
      */
+    public function test_the_list_is_searched_and_sorted_by_the_job_number(): void
+    {
+        DB::table('chevron_jobs')->insert(['id' => 11, 'job_no' => 'JOB-11', 'party_name' => 'Beximco Pharma']);
+        $this->expense('EXP000001', ['job_id' => 11]);
+        $this->expense('EXP000002');
+
+        $columns = [['data' => 'job_no', 'name' => 'job_no', 'searchable' => 'true', 'orderable' => 'true', 'search' => ['value' => '']]];
+        $listed = fn (array $query): array => array_column($this->listRows($query), 'job_no');
+
+        foreach (['asc' => ['JOB-10', 'JOB-11'], 'desc' => ['JOB-11', 'JOB-10']] as $direction => $expected) {
+            $this->assertSame($expected, $listed(['columns' => $columns, 'order' => [['column' => 0, 'dir' => $direction]]]));
+        }
+
+        $columns[0]['search']['value'] = 'B-11';
+        $this->assertSame(['JOB-11'], $listed(['columns' => $columns]));
+    }
+
     private function expense(string $number = 'EXP000001', array $overrides = []): ChevronJobExpense
     {
         $id = DB::table('chevron_job_expenses')->insertGetId($overrides + [
-            'expense_no'           => $number, 'branch_id' => $this->office->id, 'job_id' => 10, 'job_no' => 'JOB-10', 'employee_id' => 5,
+            'expense_no'           => $number, 'branch_id' => $this->office->id, 'job_id' => 10, 'employee_id' => 5,
             'date'                 => '2026-11-19', 'status' => 'Draft', 'total_expense_amount' => 5000, 'total_approved_amount' => 0,
             'created_at'           => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
         ]);
@@ -344,7 +361,6 @@ class JobExpenseApprovalTest extends AccountingTestCase
             $table->string('expense_no')->unique();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->string('be_no')->nullable();
             $table->string('invoice_no')->nullable();

@@ -161,12 +161,13 @@ class ReportController extends Controller
     {
         return ChevronJobExpense::with([
             'employee:id,name',
+            'job:id,job_no',
             'items.expenseHead:id,name',
         ])
             ->where('branch_id', session('active_branch_id'))
             ->when($request->filled('from_date'), fn ($q) => $q->whereDate('date', '>=', $request->from_date))
             ->when($request->filled('to_date'), fn ($q) => $q->whereDate('date', '<=', $request->to_date))
-            ->when($request->filled('job_no'), fn ($q) => $q->where('job_no', 'like', '%'.$request->job_no.'%'))
+            ->when($request->filled('job_no'), fn ($q) => $q->whereHas('job', fn ($job) => $job->where('job_no', 'like', '%'.$request->job_no.'%')))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->employee_id))
             ->orderBy('expense_no')
             ->get();

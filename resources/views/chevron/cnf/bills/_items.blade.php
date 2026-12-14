@@ -34,7 +34,7 @@
                 <tbody id="rowsBody"></tbody>
             </table>
         </div>
-        <div class="rows-empty d-none" id="rowsEmpty">No bill items. Use Add Row, or add from Job Expenses.</div>
+        <div class="rows-empty d-none" id="rowsEmpty">No bill items. Use Add Row, add from Job Expenses, or type the Sub Total in Summary.</div>
     </div>
 </div>
 

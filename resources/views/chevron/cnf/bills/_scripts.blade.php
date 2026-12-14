@@ -12,6 +12,8 @@
         var allCategories = @json($allExpenseCategoriesJson);
         var existingRows = @json($formRows);
         var billId = @json($bill?->id);
+        // A bill already saved at 0 without rows may be saved again without an amount
+        var savedAtZero = @json($bill !== null && (float) $bill->sub_total === 0.0 && $bill->items->isEmpty());
         var advanceInfoUrl = @json(route('chevron.cnf.bills.advance-info'));
         var jobExpensesUrl = @json(route('chevron.cnf.bills.job-expenses'));
         var billRulesUrl = @json(route('chevron.cnf.bills.customer-rules'));
@@ -168,6 +170,7 @@
 
         // Where a missing field is filled: the job form, or the job already has it and only this bill's copy lacks it
         function headerWhere(field) {
+            if (field.customer_label) return 'Customer form: ' + field.customer_label;
             if (field.source === 'bill' && field.job_filled) return 'Filled in the job. Select the job again to load it.';
             if (field.job_label) return 'Job form: ' + field.job_label;
             return 'Not on the job form.';
@@ -997,8 +1000,6 @@
                 var d = e.params.data;
                 $('#jobNo').val(d.job_no || '');
                 $('#deliveryDate').val(d.delivery_date || '');
-                $('#partyName').val(d.party_name || '');
-                $('#partyAddress').val(d.party_address || '');
                 $('#goodsDesc').val(d.goods_name || '');
                 $('#mateCode').val(d.mate_code || '');
                 $('#poNo').val(d.po_no || '');
@@ -1099,6 +1100,8 @@
             $('#addRow').on('click', function() {
                 addRow();
                 refreshExpenseAddButtons();
+                // The sub total is now the sum of the rows
+                recalcAll();
             });
 
             // Remove row, the last one too
@@ -1108,6 +1111,10 @@
 
                 $row.remove();
                 reindex();
+                // The sum of removed rows must not be saved as a typed sub total by mistake
+                if (!$('#rowsBody tr').length) {
+                    $('#subTotal').val('0.00');
+                }
                 showExpenseAddMessage('');
                 refreshExpenseAddButtons();
                 recalcAll();
@@ -1120,6 +1127,9 @@
                 $(this).data('isDefault', false);
                 recalcAll();
             });
+
+            // Sub total typed on a bill without rows
+            $('#subTotal').on('input', recalcAll);
 
             // Commission rate / on change
             $('#commissionRate, #commissionOn').on('input change', recalcAll);
@@ -1187,11 +1197,17 @@
                 }
             });
             $('#billForm').on('submit', function(e) {
-                if (!hasBillItem()) {
+                if (!hasBillItem() && !hasSubTotalOnly()) {
                     e.preventDefault();
-                    $('#rowsError').removeClass('d-none');
-                    $('#rowsErrorText').text('Add at least one bill item before saving.');
-                    $('#addRow').trigger('focus');
+
+                    if ($('#rowsBody tr').length) {
+                        $('#rowsError').removeClass('d-none');
+                        $('#rowsErrorText').text('Add at least one bill item before saving.');
+                        $('#addRow').trigger('focus');
+                    } else {
+                        showSubTotalError('Add a bill item or enter the sub total.');
+                        $('#subTotal').trigger('focus');
+                    }
                 } else if (!validateAdvance()) {
                     e.preventDefault();
                     $('#advanceAmount').trigger('focus');
@@ -1225,7 +1241,18 @@
                 !String($row.find('.row-note').val() || '').trim();
         }
 
-        // Saving needs one row that is not blank, the same rule as the server
+        // A bill without any row is saved by its typed sub total
+        function hasSubTotalOnly() {
+            return !$('#rowsBody tr').length && (savedAtZero || (parseFloat($('#subTotal').val()) || 0) > 0);
+        }
+
+        // An empty message clears the error
+        function showSubTotalError(message) {
+            $('#subTotalFeedback').text(message).toggleClass('d-none', !message);
+            $('#subTotal').toggleClass('is-invalid', !!message).attr('aria-invalid', message ? 'true' : 'false');
+        }
+
+        // Saving needs one row that is not blank, or a sub total without rows: the same rule as the server
         function hasBillItem() {
             return $('#rowsBody tr').toArray().some(function(row) {
                 return !isBlankBillRow($(row));
@@ -1426,12 +1453,23 @@
         }
 
         function recalcAll() {
-            // Sub total
+            // Sub total: the sum of the rows. Without a row it is the typed one, and the field takes input.
+            var hasRows = $('#rowsBody tr').length > 0;
             var subTotal = 0;
-            $('#rowsBody .row-amount').each(function() {
-                subTotal += parseFloat($(this).val()) || 0;
-            });
-            $('#subTotal').val(subTotal.toFixed(2));
+            $('#subTotal').prop('readonly', hasRows);
+
+            if (hasRows) {
+                $('#rowsBody .row-amount').each(function() {
+                    subTotal += parseFloat($(this).val()) || 0;
+                });
+                $('#subTotal').val(subTotal.toFixed(2));
+            } else {
+                subTotal = parseFloat($('#subTotal').val()) || 0;
+            }
+
+            if (hasRows || subTotal > 0) {
+                showSubTotalError('');
+            }
 
             // Commission
             var commOn = $('#commissionOn').val();

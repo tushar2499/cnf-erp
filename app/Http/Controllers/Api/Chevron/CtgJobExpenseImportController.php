@@ -281,11 +281,12 @@ class CtgJobExpenseImportController extends Controller
             ->mapWithKeys(fn ($r) => ["{$r->expense_head_id}:{$r->employee_id}" => true])
             ->all();
 
-        $existingExpenses = DB::table('chevron_job_expenses')
-            ->select('job_no', 'date', 'employee_id')
+        $existingExpenses = DB::table('chevron_job_expenses as e')
+            ->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')
+            ->select('j.job_no', 'e.date', 'e.employee_id')
             ->get()
             ->mapWithKeys(fn ($e) => [
-                strtolower($e->job_no ?? '').'|'.($e->date ?? '').'|'.($e->employee_id ?? '_null_') => true,
+                strtolower(trim((string) $e->job_no)).'|'.($e->date ?? '').'|'.($e->employee_id ?? '_null_') => true,
             ])
             ->all();
 
@@ -608,7 +609,6 @@ class CtgJobExpenseImportController extends Controller
                         'expense_no'            => $expenseNo,
                         'branch_id'             => self::BRANCH_ID,
                         'job_id'                => $jobId,
-                        'job_no'                => $group['job_no'],
                         'employee_id'           => $empId,
                         'date'                  => $group['date'],
                         'total_expense_amount'  => $totalAmount,

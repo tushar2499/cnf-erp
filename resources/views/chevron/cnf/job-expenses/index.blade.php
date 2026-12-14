@@ -59,11 +59,30 @@
             border-radius: 3px;
         }
 
-        #expTable_wrapper>.row:last-child {
+        #expTable tfoot td {
+            background: #d4e8ff;
+            font-weight: 700;
             position: sticky;
             bottom: 0;
-            background: #fff;
-            z-index: 3;
+            z-index: 2;
+        }
+
+        .head-total {
+            display: block;
+            margin-top: 3px;
+            padding-top: 3px;
+            border-top: 1px dashed #9bb8d6;
+            font-size: 11px;
+            font-weight: 700;
+            color: #12405f;
+        }
+
+        /* Room for the sort arrows beside the right aligned total. */
+        #expTable thead th.je-total {
+            padding-right: 1.6rem;
+        }
+
+        #expTable_wrapper>.row:last-child {
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -110,61 +129,69 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="exp-table-wrapper">
-                <table id="expTable" class="table table-hover table-striped table-bordered mb-0">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Action</th>
-                            <th>Voucher</th>
-                            <th>Expense No</th>
-                            <th>Job No</th>
-                            <th>Customer</th>
-                            <th>Employee</th>
-                            <th>Date</th>
-                            <th>B/E No</th>
-                            <th>Invoice No</th>
-                            <th>Invoice Val (USD)</th>
-                            <th>B/L No</th>
-                            <th>Total Expense</th>
-                            <th>Total Approved</th>
-                            <th>Remarks</th>
-                            <th>Status</th>
-                        </tr>
-                        <tr>
-                            <th></th>
-                            <th></th>
-                            <th>
-                                <select class="form-select form-select-sm" aria-label="Filter by voucher">
-                                    <option value="">All</option>
-                                    <option value="unposted">Not posted</option>
-                                    <option value="posted">Posted</option>
-                                </select>
-                            </th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search customer"></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th>
-                                <select class="form-select form-select-sm" aria-label="Filter by status">
-                                    <option value="">All</option>
-                                    <option value="Draft">Draft</option>
-                                    <option value="Approved">Approved</option>
-                                </select>
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
+            <table id="expTable" class="table table-hover table-striped table-bordered mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Action</th>
+                        <th>Voucher</th>
+                        <th>Expense No</th>
+                        <th>Job No</th>
+                        <th>Customer</th>
+                        <th>Employee</th>
+                        <th>Date</th>
+                        <th>B/E No</th>
+                        <th>Invoice No</th>
+                        <th>Invoice Val (USD)</th>
+                        <th>B/L No</th>
+                        <th class="text-end je-total">Total Expense<span class="head-total">Total <span
+                                    id="headTotalExpense">0.00</span></span></th>
+                        <th class="text-end je-total">Total Approved<span class="head-total">Total <span
+                                    id="headTotalApproved">0.00</span></span></th>
+                        <th>Remarks</th>
+                        <th>Status</th>
+                    </tr>
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        <th>
+                            <select class="form-select form-select-sm" aria-label="Filter by voucher">
+                                <option value="">All</option>
+                                <option value="unposted">Not posted</option>
+                                <option value="posted">Posted</option>
+                            </select>
+                        </th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search customer"></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th>
+                            <select class="form-select form-select-sm" aria-label="Filter by status">
+                                <option value="">All</option>
+                                <option value="Draft">Draft</option>
+                                <option value="Approved">Approved</option>
+                            </select>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="12" class="text-end">Total</td>
+                        <td class="text-end"><span id="footTotalExpense">0.00</span></td>
+                        <td class="text-end"><span id="footTotalApproved">0.00</span></td>
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
         <div class="card-footer bg-white d-flex align-items-center justify-content-end gap-2 py-2 px-3">
             <span class="text-secondary" style="font-size:.8rem;white-space:nowrap">Go to page</span>
@@ -182,6 +209,20 @@
 @push('scripts')
     <script>
         $(function() {
+            // Exports keep the plain column titles and no Total row: they hold only the rows on screen.
+            const plainTitle = (title) => $.fn.dataTable.Buttons.stripData(
+                $('<div>').html(title).find('.head-total').remove().end().html()
+            );
+            const exportAs = (type) => ({
+                extend: type,
+                footer: false,
+                exportOptions: {
+                    format: {
+                        header: plainTitle
+                    }
+                }
+            });
+
             var table = $('#expTable').DataTable({
                 processing: true,
                 serverSide: true,
@@ -277,18 +318,11 @@
                         searchable: true
                     },
                 ],
+                // Only the table scrolls, so the pager never covers the sticky Total row.
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 exp-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: ['csv', 'excel', 'pdf', 'print'].map(exportAs),
                 language: {
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No expenses yet.</div>'
                 },
@@ -325,6 +359,15 @@
             });
 
             $(document).on('voucher:posted expense:approved', () => table.ajax.reload(null, false));
+
+            table.on('xhr.dt', function(e, settings, json) {
+                if (!json || !json.totals) {
+                    return;
+                }
+
+                $('#headTotalExpense, #footTotalExpense').text(json.totals.expense);
+                $('#headTotalApproved, #footTotalApproved').text(json.totals.approved);
+            });
 
             table.on('draw', function() {
                 var info = table.page.info();

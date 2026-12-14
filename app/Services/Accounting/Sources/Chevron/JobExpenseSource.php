@@ -39,10 +39,11 @@ class JobExpenseSource extends AccountingSource
     {
         $expenses = DB::table('chevron_job_expenses as e')
             ->leftJoin('employees as emp', 'emp.id', '=', 'e.employee_id')
+            ->leftJoin('chevron_jobs as j', 'j.id', '=', 'e.job_id')
             ->whereBetween('e.date', self::range($from, $to))
             ->where('e.status', 'Approved')
             ->orderBy('e.date')->orderBy('e.id')
-            ->get(['e.*', 'emp.name as employee_name']);
+            ->get(['e.*', 'emp.name as employee_name', 'j.job_no']);
 
         $items = DB::table('chevron_job_expense_items')
             ->whereIn('job_expense_id', $expenses->pluck('id'))

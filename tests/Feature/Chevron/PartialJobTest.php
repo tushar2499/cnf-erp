@@ -58,7 +58,6 @@ class PartialJobTest extends TestCase
             $table->id();
             $table->string('bill_no')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->date('bill_date')->nullable();
             $table->string('status')->nullable();
             $table->decimal('net_payable', 15, 2)->default(0);
@@ -69,7 +68,6 @@ class PartialJobTest extends TestCase
             $table->id();
             $table->string('expense_no')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->date('date')->nullable();
             $table->string('status')->nullable();
             $table->decimal('total_expense_amount', 15, 2)->default(0);
@@ -237,7 +235,7 @@ class PartialJobTest extends TestCase
     public function partial_job_does_not_copy_bills_or_expenses(): void
     {
         $parent = $this->createJob('JOB-A');
-        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => $parent->id, 'job_no' => 'JOB-A']);
+        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => $parent->id]);
         DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP000001', 'job_id' => $parent->id]);
 
         $parent->createPartialJob();
@@ -378,9 +376,9 @@ class PartialJobTest extends TestCase
     {
         $job = $this->createJob('JOB-A');
         DB::table('chevron_job_expenses')->insert([
-            ['expense_no' => 'EXP000001', 'job_id' => $job->id, 'job_no' => 'JOB-A', 'date' => '2026-10-05', 'status' => 'Approved', 'total_expense_amount' => 1500],
-            ['expense_no' => 'EXP000002', 'job_id' => null, 'job_no' => 'JOB-A', 'date' => '2026-10-06', 'status' => 'Draft', 'total_expense_amount' => 20.5],
-            ['expense_no' => 'EXP000003', 'job_id' => 999, 'job_no' => 'JOB-OTHER', 'date' => '2026-10-07', 'status' => 'Draft', 'total_expense_amount' => 1],
+            ['expense_no' => 'EXP000001', 'job_id' => $job->id, 'date' => '2026-10-05', 'status' => 'Approved', 'total_expense_amount' => 1500],
+            ['expense_no' => 'EXP000002', 'job_id' => $job->id, 'date' => '2026-10-06', 'status' => 'Draft', 'total_expense_amount' => 20.5],
+            ['expense_no' => 'EXP000003', 'job_id' => 999, 'date' => '2026-10-07', 'status' => 'Draft', 'total_expense_amount' => 1],
         ]);
 
         $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
@@ -401,9 +399,9 @@ class PartialJobTest extends TestCase
     {
         $job = $this->createJob('JOB-A');
         DB::table('chevron_bills')->insert([
-            ['bill_no' => 'BIL000001', 'job_id' => $job->id, 'job_no' => 'JOB-A', 'bill_date' => '2026-10-08', 'status' => 'Submitted', 'net_payable' => 2500.75],
-            ['bill_no' => 'BIL000002', 'job_id' => null, 'job_no' => 'JOB-A', 'bill_date' => null, 'status' => 'Draft', 'net_payable' => 0],
-            ['bill_no' => 'BIL000003', 'job_id' => 999, 'job_no' => 'JOB-OTHER', 'bill_date' => '2026-10-09', 'status' => 'Draft', 'net_payable' => 1],
+            ['bill_no' => 'BIL000001', 'job_id' => $job->id, 'bill_date' => '2026-10-08', 'status' => 'Submitted', 'net_payable' => 2500.75],
+            ['bill_no' => 'BIL000002', 'job_id' => $job->id, 'bill_date' => null, 'status' => 'Draft', 'net_payable' => 0],
+            ['bill_no' => 'BIL000003', 'job_id' => 999, 'bill_date' => '2026-10-09', 'status' => 'Draft', 'net_payable' => 1],
         ]);
 
         $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
@@ -427,10 +425,10 @@ class PartialJobTest extends TestCase
         $parent->createPartialJob();
 
         foreach (range(1, 12) as $n) {
-            DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP'.$n, 'job_id' => $parent->id, 'job_no' => 'JOB-A']);
+            DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP'.$n, 'job_id' => $parent->id]);
         }
 
-        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => $parent->id, 'job_no' => 'JOB-A']);
+        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => $parent->id]);
 
         $blockers = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $parent)->getData(true)['blockers'];
 
@@ -444,8 +442,8 @@ class PartialJobTest extends TestCase
     {
         $job = $this->createJob('JOB-A');
         $this->createJob('JOB-AB');
-        DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP000001', 'job_id' => 999, 'job_no' => 'JOB-B']);
-        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => 999, 'job_no' => 'JOB-B']);
+        DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP000001', 'job_id' => 999]);
+        DB::table('chevron_bills')->insert(['bill_no' => 'BIL000001', 'job_id' => 999]);
 
         $response = app(CnfJobController::class)->destroy(DestroyJobRequest::create('/', 'DELETE'), $job);
 

@@ -323,12 +323,13 @@ class DhkJobExpenseImportController extends Controller
             ->mapWithKeys(fn ($e) => [$this->normalizeName($e->name) => $e->id])
             ->all();
 
-        $existingExpenses = DB::table('chevron_job_expenses')
-            ->where('branch_id', self::HEAD_OFFICE_BRANCH_ID)
-            ->select('job_no', 'date', 'employee_id')
+        $existingExpenses = DB::table('chevron_job_expenses as e')
+            ->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')
+            ->where('e.branch_id', self::HEAD_OFFICE_BRANCH_ID)
+            ->select('j.job_no', 'e.date', 'e.employee_id')
             ->get()
             ->mapWithKeys(fn ($e) => [
-                strtolower($e->job_no ?? '').'|'.($e->date ?? '').'|'.($e->employee_id ?? '') => true,
+                strtolower(trim((string) $e->job_no)).'|'.($e->date ?? '').'|'.($e->employee_id ?? '') => true,
             ])
             ->all();
 
@@ -597,7 +598,6 @@ class DhkJobExpenseImportController extends Controller
                         'expense_no'            => $expenseNo,
                         'branch_id'             => self::HEAD_OFFICE_BRANCH_ID,
                         'job_id'                => $jobId,
-                        'job_no'                => $group['job_no'],
                         'employee_id'           => $empId,
                         'date'                  => $group['date'],
                         'total_expense_amount'  => $totalAmount,

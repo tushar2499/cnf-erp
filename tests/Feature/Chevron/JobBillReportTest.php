@@ -46,6 +46,7 @@ class JobBillReportTest extends TestCase
         Schema::dropIfExists('chevron_bill_items');
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_jobs');
+        Schema::dropIfExists('chevron_customers');
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('chevron_expense_categories');
         Schema::dropIfExists('chevron_branches');
@@ -249,14 +250,15 @@ class JobBillReportTest extends TestCase
     #[Test]
     public function bill_rows_without_a_job_still_show(): void
     {
+        DB::table('chevron_customers')->insert(['id' => 1, 'name' => 'ORPHAN PARTY']);
+
         $bill = ChevronBill::create([
             'bill_no'     => 'BIL-NOJOB',
             'branch_id'   => 5,
             'bill_type'   => 'Advance',
             'bill_date'   => '2026-10-01',
             'job_id'      => null,
-            'job_no'      => 'JOB-ORPHAN',
-            'party_name'  => 'ORPHAN PARTY',
+            'customer_id' => 1,
             'net_payable' => 75,
             'status'      => 'Active',
         ]);
@@ -268,13 +270,36 @@ class JobBillReportTest extends TestCase
             'amount'              => 75,
         ]);
 
-        $json = $this->dataTable(['job_no' => 'JOB-ORPHAN']);
+        $json = $this->dataTable(['from_date' => '2026-01-01']);
 
         $this->assertCount(1, $json['data']);
         $this->assertSame('ORPHAN PARTY', $json['data'][0]['party_name']);
         $this->assertSame('Advance', $json['data'][0]['bill_type']);
         $this->assertSame('75.00', $json['total_bill']);
         $this->assertSame(0, $json['total_jobs']);
+    }
+
+    #[Test]
+    public function a_bill_without_rows_shows_once_with_its_sub_total(): void
+    {
+        $job = $this->createJob('JOB-LUMP', 'ACME TRADING');
+        $this->createBill($job, [100]);
+        $lump = $this->createBill($job, [], '2026-10-02');
+        $lump->forceFill(['sub_total' => 250.50])->save();
+
+        $json = $this->dataTable(['job_no' => 'JOB-LUMP']);
+
+        $this->assertSame(2, $json['total_rows']);
+        $this->assertSame('350.50', $json['total_bill']);
+        $this->assertSame(1, $json['total_jobs']);
+
+        $line = collect($json['data'])->firstWhere('bill_no', $lump->bill_no);
+        $this->assertSame('250.50', $line['bill_amount']);
+        $this->assertSame('—', $line['expense_category']);
+        $this->assertSame('—', $line['expense_head']);
+
+        $html = $this->renderController('jobBillPrint', ['job_no' => 'JOB-LUMP'])->render();
+        $this->assertStringContainsString('350.50', $html);
     }
 
     #[Test]
@@ -315,6 +340,17 @@ class JobBillReportTest extends TestCase
         $entryDateMigration = require glob(database_path('migrations/*_add_entry_date_to_chevron_report_views.php'))[0];
 
         $entryDateMigration->up();
+
+        $withoutRowsMigration = require glob(database_path('migrations/*_include_bills_without_rows_in_chevron_job_bill_view.php'))[0];
+
+        $withoutRowsMigration->up();
+
+        // SQLite checks every view when a column is dropped, and this schema has no job expense tables.
+        DB::statement('DROP VIEW IF EXISTS chevron_job_expense_view');
+
+        $removeColumnsMigration = require glob(database_path('migrations/*_remove_job_and_party_columns_from_chevron_bills_table.php'))[0];
+
+        $removeColumnsMigration->up();
     }
 
     private function dataTable(array $filters = [], array $columnSearches = []): array
@@ -404,8 +440,6 @@ class JobBillReportTest extends TestCase
             'bill_type'   => 'C&F',
             'bill_date'   => $billDate,
             'job_id'      => $job->id,
-            'job_no'      => $job->job_no,
-            'party_name'  => $job->party_name,
             'net_payable' => array_sum($itemAmounts),
             'status'      => 'Active',
         ]);
@@ -467,10 +501,19 @@ class JobBillReportTest extends TestCase
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('job_no')->nullable();
             $table->string('party_name')->nullable();
+            $table->text('party_address')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->string('status')->default('Active');
             $table->timestamps();
         });
 
+        Schema::create('chevron_customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->text('address')->nullable();
+        });
+
+        // job_no and the party columns are here for the old view migrations; a later migration drops them.
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
@@ -478,8 +521,11 @@ class JobBillReportTest extends TestCase
             $table->string('bill_type')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
             $table->string('job_no')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->string('party_name')->nullable();
+            $table->text('party_address')->nullable();
             $table->date('bill_date')->nullable();
+            $table->decimal('sub_total', 15, 2)->default(0);
             $table->decimal('net_payable', 15, 2)->default(0);
             $table->string('status')->default('Active');
             $table->timestamps();

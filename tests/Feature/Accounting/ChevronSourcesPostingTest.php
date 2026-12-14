@@ -21,6 +21,8 @@ class ChevronSourcesPostingTest extends AccountingTestCase
 
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
+            $table->string('job_no')->nullable();
+            $table->string('party_name')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
         });
         Schema::create('chevron_bills', function (Blueprint $table) {
@@ -30,8 +32,6 @@ class ChevronSourcesPostingTest extends AccountingTestCase
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->string('bill_no');
             $table->string('bill_type')->nullable();
-            $table->string('job_no')->nullable();
-            $table->string('party_name')->nullable();
             $table->date('bill_date');
             $table->decimal('commission_amount', 15, 2)->default(0);
             $table->decimal('less_customs_duty_tax', 15, 2)->default(0);
@@ -111,8 +111,8 @@ class ChevronSourcesPostingTest extends AccountingTestCase
     private function bill(array $overrides = []): int
     {
         $id = DB::table('chevron_bills')->insertGetId($overrides + [
-            'branch_id'  => 1, 'job_id' => null, 'customer_id' => 1, 'bill_no' => 'BILL-1', 'bill_type' => 'Import', 'job_no' => 'JOB-1',
-            'party_name' => 'ABC Traders', 'bill_date' => '2026-11-21', 'commission_amount' => 4000, 'advance_amount' => 0,
+            'branch_id'  => 1, 'job_id' => null, 'customer_id' => 1, 'bill_no' => 'BILL-1', 'bill_type' => 'Import',
+            'bill_date'  => '2026-11-21', 'commission_amount' => 4000, 'advance_amount' => 0,
             'created_at' => '2026-11-21 10:00:00', 'updated_at' => '2026-11-21 10:00:00',
         ]);
         DB::table('chevron_bill_items')->insert(['bill_id' => $id, 'expense_head_id' => 3, 'amount' => 3000]);
@@ -217,7 +217,7 @@ class ChevronSourcesPostingTest extends AccountingTestCase
         $jobCustomer = $this->chevronCustomer('Job Customer');
         $this->mapEverything();
         DB::table('chevron_jobs')->insert(['id' => 1, 'customer_id' => $jobCustomer->id]);
-        $this->bill(['customer_id' => $own->id, 'job_id' => 1, 'party_name' => null]);
+        $this->bill(['customer_id' => $own->id, 'job_id' => 1]);
 
         $entry = $this->entries()['chevron.bill:1'];
 
@@ -232,7 +232,7 @@ class ChevronSourcesPostingTest extends AccountingTestCase
         $jobCustomer = $this->chevronCustomer('Job Customer');
         $this->mapEverything();
         DB::table('chevron_jobs')->insert(['id' => 1, 'customer_id' => $jobCustomer->id]);
-        $this->bill(['customer_id' => null, 'job_id' => 1, 'party_name' => null]);
+        $this->bill(['customer_id' => null, 'job_id' => 1]);
 
         $entry = $this->entries()['chevron.bill:1'];
 

@@ -163,7 +163,7 @@ class JobExpenseSummaryPrintTest extends TestCase
     }
 
     #[Test]
-    public function expenses_are_matched_by_job_id_or_by_job_number_only(): void
+    public function only_the_expenses_of_the_job_are_listed(): void
     {
         $job = $this->createJob('CF_IMCTG-2026-000010');
         $other = $this->createJob('CF_IMCTG-2026-000011');
@@ -171,8 +171,7 @@ class JobExpenseSummaryPrintTest extends TestCase
         $this->createExpense($job, 'EXP000001', [['receiptable' => 'Yes', 'expense_amount' => 100]]);
         $this->createExpense($other, 'EXP000002', [['receiptable' => 'Yes', 'expense_amount' => 900]]);
 
-        $imported = $this->createExpense($job, 'EXP000003', [['receiptable' => 'No', 'expense_amount' => 20]]);
-        $imported->update(['job_id' => null]);
+        $this->createExpense($job, 'EXP000003', [['receiptable' => 'No', 'expense_amount' => 20]]);
 
         $view = $this->expenseSummary($job);
 
@@ -280,7 +279,6 @@ class JobExpenseSummaryPrintTest extends TestCase
             'expense_no'  => $expenseNo,
             'branch_id'   => $branchId,
             'job_id'      => $job->id,
-            'job_no'      => $job->job_no,
             'employee_id' => $this->employee->id,
             'date'        => '2026-11-03',
             'status'      => 'Draft',
@@ -357,7 +355,6 @@ class JobExpenseSummaryPrintTest extends TestCase
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('expense_no');
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->unsignedBigInteger('employee_id')->nullable();
             $table->string('be_no')->nullable();
             $table->string('invoice_no')->nullable();

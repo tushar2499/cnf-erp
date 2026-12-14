@@ -25,6 +25,7 @@ use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -124,7 +125,7 @@ class MoneyReceiptTest extends TestCase
 
     public function test_bills_of_another_party_or_branch_are_rejected(): void
     {
-        $otherParty = $this->makeBill(1000, 'BIL000001', ['party_name' => 'Someone Else']);
+        $otherParty = $this->makeBill(1000, 'BIL000001', ['party' => 'Someone Else']);
         $otherBranch = $this->makeBill(1000, 'BIL000002', ['branch_id' => 99]);
 
         $this->assertArrayHasKey("allocations.{$otherParty->id}.bill_id", $this->storeExpectingErrors($this->billPayload([[$otherParty->id, 100]], 100)));
@@ -135,7 +136,7 @@ class MoneyReceiptTest extends TestCase
     public function test_bill_is_matched_to_the_party_through_its_job_customer(): void
     {
         $job = ChevronJob::create(['job_no' => 'JOB-001', 'customer_id' => 7, 'party_name' => 'Acme', 'branch_id' => self::BRANCH]);
-        $bill = $this->makeBill(300, 'BIL000001', ['party_name' => 'Acme Ltd (old name)', 'job_id' => $job->id]);
+        $bill = $this->makeBill(300, 'BIL000001', ['job_id' => $job->id]);
 
         $this->storeReceipt($this->billPayload([[$bill->id, 300]], 300, ['party_id' => 7]));
 
@@ -927,7 +928,7 @@ class MoneyReceiptTest extends TestCase
     {
         $open = $this->makeBill(1000, 'BIL000001');
         $paid = $this->makeBill(500, 'BIL000002');
-        $this->makeBill(700, 'BIL000003', ['party_name' => 'Someone Else']);
+        $this->makeBill(700, 'BIL000003', ['party' => 'Someone Else']);
         $this->storeReceipt($this->billPayload([[$paid->id, 500]], 500));
         $this->storeReceipt($this->billPayload([[$open->id, 250]], 250));
         $editing = ChevronMoneyReceipt::where('receipt_no', 'MR000002')->firstOrFail();
@@ -1133,18 +1134,23 @@ class MoneyReceiptTest extends TestCase
     }
 
     /**
+     * A bill with no customer, billed to the party named on its job. Without a `job_id`, that is a job made for
+     * the `party`, in no branch so that the job searches do not list it.
+     *
      * @param  array<string, mixed>  $overrides
      */
     private function makeBill(float $due, string $billNo = 'BIL000001', array $overrides = []): ChevronBill
     {
+        $party = $overrides['party'] ?? 'Acme';
+
         return ChevronBill::create(array_merge([
             'bill_no'         => $billNo,
             'branch_id'       => self::BRANCH,
-            'party_name'      => 'Acme',
+            'job_id'          => $overrides['job_id'] ?? ChevronJob::firstOrCreate(['job_no' => "PARTY {$party}"], ['party_name' => $party])->id,
             'net_payable'     => $due,
             'due_amount'      => $due,
             'received_amount' => 0,
-        ], $overrides));
+        ], Arr::except($overrides, 'party')));
     }
 
     /**
@@ -1297,8 +1303,6 @@ class MoneyReceiptTest extends TestCase
             $table->string('bill_date')->nullable();
             $table->string('job_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
-            $table->string('job_no')->nullable();
-            $table->string('party_name')->nullable();
             $table->text('sub_total')->nullable();
             $table->text('commission_on')->nullable();
             $table->text('commission_rate')->nullable();

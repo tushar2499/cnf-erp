@@ -14,6 +14,7 @@ use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -290,10 +291,10 @@ class ExpenseHeadApplicabilityTest extends TestCase
             'is_active'           => true,
         ]);
 
-        $rules = (new StoreBillRequest)->rules();
+        // The job is not what is tested here.
+        $rules = Arr::except((new StoreBillRequest)->rules(), 'job_id');
         $payload = fn (ChevronExpenseHead $head) => [
             'bill_date' => '2026-01-01',
-            'job_no'    => 'JOB-001',
             'rows'      => [[
                 'expense_category_id' => $head->expense_category_id,
                 'expense_head_id'     => $head->id,

@@ -301,6 +301,25 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertStringContainsString('3,111.08', $html);
     }
 
+    /**
+     * A bill saved by its sub total has no lines. Every print still shows the money and totals no part of it at zero.
+     */
+    #[DataProvider('prints')]
+    public function test_a_bill_without_rows_prints_its_totals_and_no_zero(string $code): void
+    {
+        foreach (['C&F' => '0001', 'Transport' => '0002'] as $type => $number) {
+            $bill = $this->bill(null, customer: true, bill: [
+                'bill_no'   => $number.'/EXA/CTG/2026', 'bill_type' => $type,
+                'sub_total' => 4321.09, 'total_payable' => 4321.09, 'net_payable' => 4321.09, 'due_amount' => 4321.09,
+            ]);
+
+            $html = $this->print($bill, ['format' => $code])->assertOk()->getContent();
+
+            $this->assertStringContainsString('4,321.09', $html, "{$code} {$type}: the total.");
+            $this->assertDoesNotMatchRegularExpression('/>\s*0\.00\s*</', $html, "{$code} {$type}: no part totals zero.");
+        }
+    }
+
     #[DataProvider('formats')]
     public function test_the_title_follows_the_bill_type(string $code): void
     {

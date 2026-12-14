@@ -27,7 +27,6 @@ class VoucherAndReportTest extends AccountingTestCase
             $table->id();
             $table->string('bill_no');
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
             $table->timestamps();
         });
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
@@ -197,8 +196,9 @@ class VoucherAndReportTest extends AccountingTestCase
 
     public function test_entries_expose_parent_account_and_source_job_number(): void
     {
+        $jobId = DB::table('chevron_jobs')->insertGetId(['job_no' => 'JOB-101']);
         $billId = DB::table('chevron_bills')->insertGetId([
-            'bill_no'    => 'BIL-0001', 'job_no' => 'JOB-101',
+            'bill_no'    => 'BIL-0001', 'job_id' => $jobId,
             'created_at' => '2026-10-16 10:00:00', 'updated_at' => '2026-10-16 10:00:00',
         ]);
         $voucher = app(VoucherService::class)->create([

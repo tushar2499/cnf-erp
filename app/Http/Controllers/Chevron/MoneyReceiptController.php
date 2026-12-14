@@ -268,7 +268,7 @@ class MoneyReceiptController extends Controller
                     'id'              => $bill->id,
                     'bill_no'         => $bill->bill_no,
                     'bill_date'       => $bill->bill_date?->format('d-M-Y'),
-                    'job_no'          => $bill->job?->job_no ?? $bill->job_no,
+                    'job_no'          => $bill->job_no,
                     'due_amount'      => (float) $bill->due_amount,
                     'received_amount' => round((float) $bill->received_amount - $ownAmount, 2),
                     'balance'         => round($bill->balance + $ownAmount, 2),
@@ -530,7 +530,8 @@ class MoneyReceiptController extends Controller
     }
 
     /**
-     * Bills of the active branch that belong to the party: linked to one of its jobs, or billed under its name.
+     * Bills of the active branch that belong to the party: linked to one of its jobs, or billed under its name (the
+     * customer's name, or the job's party name on a bill with no customer).
      *
      * @return Builder<ChevronBill>
      */
@@ -539,7 +540,9 @@ class MoneyReceiptController extends Controller
         return ChevronBill::query()
             ->where('branch_id', session('active_branch_id'))
             ->where(function (Builder $q) use ($partyId, $partyName) {
-                $q->where('party_name', $partyName);
+                $q->whereHas('customer', fn (Builder $customer) => $customer->where('name', $partyName))
+                    ->orWhere(fn (Builder $noCustomer) => $noCustomer->whereNull('customer_id')
+                        ->whereHas('job', fn (Builder $job) => $job->where('party_name', $partyName)));
 
                 if ($partyId) {
                     $q->orWhereIn('job_id', ChevronJob::where('customer_id', $partyId)->select('id'));

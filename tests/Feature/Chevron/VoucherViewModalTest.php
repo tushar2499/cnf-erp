@@ -62,7 +62,8 @@ class VoucherViewModalTest extends TestCase
 
     public function test_bill_voucher_view_returns_modal_data_without_admin_voucher_permission(): void
     {
-        $bill = ChevronBill::create(['branch_id' => 5, 'bill_no' => 'BIL-1', 'job_no' => 'JOB-1']);
+        $job = ChevronJob::create(['job_no' => 'JOB-1']);
+        $bill = ChevronBill::create(['branch_id' => 5, 'bill_no' => 'BIL-1', 'job_id' => $job->id]);
         $voucher = $this->postedVoucher(ChevronBill::ACCOUNTING_SOURCE, (int) $bill->id);
         $request = ViewBillVoucherRequest::create('/', 'GET');
         $request->setUserResolver(fn () => $this->userWith(['cnf.bill.list']));
@@ -110,10 +111,11 @@ class VoucherViewModalTest extends TestCase
 
     public function test_job_expense_voucher_view_returns_modal_data_without_admin_voucher_permission(): void
     {
+        $job = ChevronJob::create(['job_no' => 'JOB-EXP']);
         $expense = ChevronJobExpense::create([
             'branch_id'  => 5,
             'expense_no' => 'EXP-1',
-            'job_no'     => 'JOB-EXP',
+            'job_id'     => $job->id,
             'status'     => ChevronJobExpense::STATUS_APPROVED,
         ]);
         $voucher = $this->postedVoucher(ChevronJobExpense::WIP_SOURCE, (int) $expense->id);
@@ -354,7 +356,8 @@ class VoucherViewModalTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('branch_id');
             $table->string('bill_no');
-            $table->string('job_no')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->timestamps();
         });
 
@@ -381,7 +384,7 @@ class VoucherViewModalTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('branch_id');
             $table->string('expense_no');
-            $table->string('job_no')->nullable();
+            $table->unsignedBigInteger('job_id')->nullable();
             $table->string('status')->nullable();
             $table->timestamps();
         });

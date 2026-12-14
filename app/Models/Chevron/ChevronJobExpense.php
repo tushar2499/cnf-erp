@@ -6,6 +6,7 @@ use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,7 +27,7 @@ class ChevronJobExpense extends Model
     public const POSTING_SOURCE = 'chevron.job_expense';
 
     protected $fillable = [
-        'expense_no', 'branch_id', 'job_id', 'job_no', 'employee_id',
+        'expense_no', 'branch_id', 'job_id', 'employee_id',
         'be_no', 'invoice_no', 'invoice_value_usd', 'bl_no',
         'date', 'total_expense_amount', 'total_approved_amount',
         'remarks', 'status',
@@ -40,6 +41,14 @@ class ChevronJobExpense extends Model
     public function job()
     {
         return $this->belongsTo(ChevronJob::class, 'job_id');
+    }
+
+    /**
+     * The expense keeps no job number of its own: it is the job's.
+     */
+    protected function jobNo(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->job?->job_no);
     }
 
     public function employee()

@@ -15,6 +15,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 class JobExpenseReportTest extends TestCase
@@ -315,7 +316,6 @@ class JobExpenseReportTest extends TestCase
             'expense_no'  => 'EXP-NOJOB',
             'branch_id'   => 5,
             'job_id'      => null,
-            'job_no'      => 'JOB-ORPHAN',
             'employee_id' => $this->employee->id,
             'date'        => '2026-10-01',
             'status'      => 'Draft',
@@ -329,7 +329,7 @@ class JobExpenseReportTest extends TestCase
             'expense_date'    => '2026-10-01',
         ]);
 
-        $json = $this->dataTable(['job_no' => 'JOB-ORPHAN']);
+        $json = $this->dataTable(['from_date' => '2026-01-01']);
 
         $this->assertCount(1, $json['data']);
         $this->assertSame('—', $json['data'][0]['party_name']);
@@ -371,6 +371,31 @@ class JobExpenseReportTest extends TestCase
         $this->assertNull(DB::table('chevron_job_expense_view')->value('entry_date'));
     }
 
+    #[Test]
+    public function the_job_number_migration_stops_before_a_number_is_lost(): void
+    {
+        $expense = $this->createExpense($this->createJob('JOB-M1', 'ACME TRADING'), []);
+        $migration = require glob(database_path('migrations/*_remove_job_no_from_chevron_job_expenses_table.php'))[0];
+        $stored = fn () => DB::table('chevron_job_expenses')->where('id', $expense->id);
+
+        // Puts the column back, filled from the job.
+        $migration->down();
+        $this->assertSame('JOB-M1', $stored()->value('job_no'));
+
+        $stored()->update(['job_no' => 'JOB-OTHER']);
+        try {
+            $migration->up();
+            $this->fail('A job number the job does not give must stop the migration.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString($expense->expense_no, $exception->getMessage());
+        }
+        $this->assertTrue(Schema::hasColumn('chevron_job_expenses', 'job_no'));
+
+        $stored()->update(['job_no' => 'JOB-M1']);
+        $migration->up();
+        $this->assertFalse(Schema::hasColumn('chevron_job_expenses', 'job_no'));
+    }
+
     private function createExpenseReportView(): void
     {
         $migration = require glob(database_path('migrations/*_create_chevron_job_expense_view.php'))[0];
@@ -380,6 +405,13 @@ class JobExpenseReportTest extends TestCase
         $entryDateMigration = require glob(database_path('migrations/*_add_entry_date_to_chevron_report_views.php'))[0];
 
         $entryDateMigration->up();
+
+        // SQLite checks every view when a column is dropped, and this schema has no bill item table.
+        DB::statement('DROP VIEW IF EXISTS chevron_job_bill_view');
+
+        $removeJobNo = require glob(database_path('migrations/*_remove_job_no_from_chevron_job_expenses_table.php'))[0];
+
+        $removeJobNo->up();
     }
 
     private function dataTable(array $filters = [], array $columnSearches = []): array
@@ -465,7 +497,6 @@ class JobExpenseReportTest extends TestCase
             'expense_no'  => 'EXP'.str_pad((string) (ChevronJobExpense::count() + 1), 6, '0', STR_PAD_LEFT),
             'branch_id'   => $job->branch_id,
             'job_id'      => $job->id,
-            'job_no'      => $job->job_no,
             'employee_id' => $this->employee->id,
             'date'        => '2026-10-01',
             'status'      => 'Draft',
@@ -490,7 +521,6 @@ class JobExpenseReportTest extends TestCase
             'bill_no'     => 'BIL'.str_pad((string) (ChevronBill::count() + 1), 6, '0', STR_PAD_LEFT),
             'branch_id'   => $job->branch_id,
             'job_id'      => $job->id,
-            'job_no'      => $job->job_no,
             'party_name'  => $job->party_name,
             'bill_date'   => '2026-10-01',
             'net_payable' => $netPayable,
@@ -568,14 +598,13 @@ class JobExpenseReportTest extends TestCase
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('bill_no')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
-            $table->string('job_no')->nullable();
-            $table->string('party_name')->nullable();
             $table->date('bill_date')->nullable();
             $table->decimal('net_payable', 15, 2)->default(0);
             $table->string('status')->default('Active');
             $table->timestamps();
         });
 
+        // job_no is here for the old view migrations; a later migration drops it.
         Schema::create('chevron_job_expenses', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();

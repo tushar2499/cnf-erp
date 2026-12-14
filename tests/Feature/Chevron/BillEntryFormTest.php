@@ -288,7 +288,7 @@ class BillEntryFormTest extends TestCase
 
     public function test_the_print_header_block_is_titled_with_the_job_number(): void
     {
-        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10']);
+        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10]);
 
         $create = $this->renderCreate();
         $edit = $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill));
@@ -346,7 +346,6 @@ class BillEntryFormTest extends TestCase
         request()->setLaravelSession(app('session.store'));
         app('session.store')->flashInput([
             'job_id' => 10,
-            'job_no' => 'JOB-10',
             'rows'   => [3 => ['expense_category_id' => '1', 'expense_head_id' => '2', 'amount' => '750.50', 'note' => 'kept row note']],
         ]);
 
@@ -361,8 +360,8 @@ class BillEntryFormTest extends TestCase
     public function test_the_edit_form_loads_the_saved_rows_and_job_information(): void
     {
         $bill = ChevronBill::create([
-            'bill_no'  => 'BIL000001', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10',
-            'bl_no'    => 'BL-77', 'bl_date' => '2026-11-04', 'party_address' => "Line one\nLine two",
+            'bill_no'  => 'BIL000001', 'branch_id' => self::BRANCH, 'job_id' => 10,
+            'bl_no'    => 'BL-77', 'bl_date' => '2026-11-04',
         ]);
         $bill->items()->create(['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 100, 'rate' => 10, 'qty' => 10]);
 
@@ -376,12 +375,18 @@ class BillEntryFormTest extends TestCase
         $html = $this->render($view);
 
         $this->assertStringContainsString('name="bl_date" id="blDate" value="2026-11-04"', $html);
-        $this->assertStringContainsString("Line one\nLine two</textarea>", $html);
+        // The job is shown with its number and party; the bill form sends neither.
+        $this->assertStringContainsString('JOB-10 — ABC Traders', $html);
+        $this->assertStringContainsString('type="hidden" id="jobNo" value="JOB-10"', $html);
+
+        foreach (['job_no', 'party_name', 'party_address'] as $removed) {
+            $this->assertStringNotContainsString('name="'.$removed.'"', $html);
+        }
     }
 
     public function test_the_create_and_edit_forms_show_the_bill_rules_card_between_the_job_and_its_expenses(): void
     {
-        $bill = ChevronBill::create(['bill_no' => 'BIL000002', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10']);
+        $bill = ChevronBill::create(['bill_no' => 'BIL000002', 'branch_id' => self::BRANCH, 'job_id' => 10]);
 
         $pages = [
             'create' => $this->renderCreate(),
@@ -466,7 +471,7 @@ class BillEntryFormTest extends TestCase
 
     public function test_the_create_and_edit_forms_have_the_billing_case_the_commission_rule_line_and_the_customer_charges_button(): void
     {
-        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10', 'billing_case' => 'Machine']);
+        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10, 'billing_case' => 'Machine']);
 
         $pages = [
             'create' => $this->renderCreate(),
@@ -491,7 +496,7 @@ class BillEntryFormTest extends TestCase
     public function test_a_form_sent_back_after_a_failed_save_is_not_filled_in_by_the_rule_again(): void
     {
         request()->setLaravelSession(app('session.store'));
-        app('session.store')->flashInput(['job_id' => 10, 'job_no' => 'JOB-10', 'commission_on' => 'INVOICE VALUE', 'billing_case' => 'LCL']);
+        app('session.store')->flashInput(['job_id' => 10, 'commission_on' => 'INVOICE VALUE', 'billing_case' => 'LCL']);
 
         $html = $this->renderCreate();
 
@@ -566,7 +571,7 @@ class BillEntryFormTest extends TestCase
 
     public function test_the_billing_case_is_changed_on_update_and_may_be_cleared(): void
     {
-        $bill = ChevronBill::create(['bill_no' => 'BIL000004', 'branch_id' => self::BRANCH, 'job_id' => 10, 'job_no' => 'JOB-10', 'billing_case' => 'Machine']);
+        $bill = ChevronBill::create(['bill_no' => 'BIL000004', 'branch_id' => self::BRANCH, 'job_id' => 10, 'billing_case' => 'Machine']);
         $payload = $this->payload([['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 500]]);
 
         app(BillController::class)->update(UpdateBillRequest::create('/', 'PUT', $payload + ['billing_case' => 'Raw']), $bill);
@@ -624,24 +629,140 @@ class BillEntryFormTest extends TestCase
         }
     }
 
-    public function test_saving_a_bill_needs_at_least_one_item(): void
+    public function test_a_bill_needs_a_bill_item_or_a_sub_total(): void
     {
         $blank = ['expense_category_id' => null, 'expense_head_id' => null, 'amount' => '0', 'note' => null];
         $withoutRows = $this->payload([]);
         unset($withoutRows['rows']);
         $payloads = [
-            'no rows sent'      => $withoutRows,
-            'an empty list'     => $this->payload([]),
-            'only blank rows'   => $this->payload([$blank, ['amount' => '0.00', 'note' => ''] + $blank]),
+            'no rows sent'            => $withoutRows,
+            'an empty list'           => $this->payload([]),
+            'only blank rows'         => $this->payload([$blank, ['amount' => '0.00', 'note' => ''] + $blank]),
+            'a sub total of zero'     => ['sub_total' => '0'] + $this->payload([]),
+            'an empty sub total'      => ['sub_total' => ''] + $this->payload([]),
+            'blank rows and a zero'   => ['sub_total' => '0.00'] + $this->payload([$blank]),
         ];
 
         foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
             foreach ($payloads as $case => $payload) {
                 $errors = $this->validationErrors($class, $payload);
 
-                $this->assertSame(['rows' => ['Add at least one bill item.']], $errors, $case);
+                $this->assertSame(['sub_total' => ['Add a bill item or enter the sub total.']], $errors, $case);
             }
         }
+    }
+
+    public function test_only_a_bill_already_saved_at_zero_can_be_saved_without_an_amount(): void
+    {
+        $zero = ChevronBill::create(['bill_no' => 'ZERO', 'branch_id' => self::BRANCH, 'sub_total' => 0]);
+        $paid = ChevronBill::create(['bill_no' => 'PAID', 'branch_id' => self::BRANCH, 'sub_total' => 500]);
+
+        $errors = function (ChevronBill $bill): array {
+            $request = UpdateBillRequest::create('/', 'PUT', ['sub_total' => '0.00'] + $this->payload([]));
+            $request->setContainer(app());
+            $request->setRedirector(app('redirect'));
+            $request->setUserResolver(fn () => $this->userWith(['cnf.bill.edit']));
+            $request->setRouteResolver(fn () => new class($bill)
+            {
+                public function __construct(private ChevronBill $bill) {}
+
+                public function parameter(string $name, mixed $default = null): mixed
+                {
+                    return $name === 'bill' ? $this->bill : $default;
+                }
+            });
+
+            try {
+                $request->validateResolved();
+            } catch (ValidationException $exception) {
+                return array_keys($exception->errors());
+            }
+
+            return [];
+        };
+
+        $this->assertSame([], $errors($zero));
+        $this->assertSame(['sub_total'], $errors($paid));
+
+        $edit = fn (ChevronBill $bill) => $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill));
+        $this->assertStringContainsString('var savedAtZero = true;', $edit($zero));
+        $this->assertStringContainsString('var savedAtZero = false;', $edit($paid));
+        $this->assertStringContainsString('var savedAtZero = false;', $this->renderCreate());
+    }
+
+    public function test_a_sub_total_alone_is_a_bill_and_blank_rows_beside_it_are_dropped(): void
+    {
+        $blank = ['expense_category_id' => null, 'expense_head_id' => null, 'amount' => '0', 'note' => null];
+
+        foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
+            foreach ([[], [$blank]] as $rows) {
+                $this->assertSame([], $this->validationErrors($class, ['sub_total' => '143456.51'] + $this->payload($rows)));
+            }
+
+            $this->assertArrayHasKey('sub_total', $this->validationErrors($class, ['sub_total' => '-5'] + $this->payload([])));
+        }
+    }
+
+    public function test_a_bill_without_rows_is_saved_by_its_typed_sub_total(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', array_merge($this->payload([]), [
+            'sub_total'          => '143456.51', 'commission_on' => 'FIXED', 'commission_amount' => 1000,
+            'income_tax_cnf_com' => 100,
+        ])));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(143456.51, $bill->sub_total);
+        $this->assertEquals(144456.51, $bill->total_payable);
+        $this->assertEquals(144356.51, $bill->net_payable);
+        $this->assertEquals(144356.51, $bill->due_amount);
+        $this->assertSame(0, $bill->items()->count());
+    }
+
+    public function test_an_edit_can_remove_every_row_and_add_rows_again(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 250],
+        ])));
+        $bill = ChevronBill::firstOrFail();
+
+        app(BillController::class)->update(
+            UpdateBillRequest::create('/', 'PUT', ['sub_total' => '900'] + $this->payload([])),
+            $bill
+        );
+
+        $bill->refresh();
+        $this->assertEquals(900, $bill->sub_total);
+        $this->assertEquals(900, $bill->due_amount);
+        $this->assertSame(0, $bill->items()->count());
+
+        // With rows the typed sub total is not trusted.
+        app(BillController::class)->update(
+            UpdateBillRequest::create('/', 'PUT', ['sub_total' => '900'] + $this->payload([
+                ['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 40],
+            ])),
+            $bill
+        );
+
+        $bill->refresh();
+        $this->assertEquals(40, $bill->sub_total);
+        $this->assertSame(1, $bill->items()->count());
+    }
+
+    public function test_the_sub_total_can_be_typed_only_while_the_bill_has_no_row(): void
+    {
+        $this->assertDoesNotMatchRegularExpression('/id="subTotal"[^>]*readonly/s', $this->renderCreate());
+
+        $bill = ChevronBill::create([
+            'bill_no' => 'BIL000001', 'branch_id' => self::BRANCH, 'job_id' => 10, 'sub_total' => 143456.51,
+        ]);
+        $edit = fn () => $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill->fresh()));
+
+        $html = $edit();
+        $this->assertMatchesRegularExpression('/id="subTotal"[^>]*value="143456.51"/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="subTotal"[^>]*readonly/s', $html);
+
+        $bill->items()->create(['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 100]);
+        $this->assertMatchesRegularExpression('/id="subTotal"[^>]*readonly/s', $edit());
     }
 
     public function test_one_row_with_anything_filled_in_is_a_bill_item(): void
@@ -664,7 +785,7 @@ class BillEntryFormTest extends TestCase
         $this->assertStringNotContainsString("\$('#rowsBody tr').length <= 1", $html);
         $this->assertStringContainsString('id="rowsEmpty"', $html);
         $this->assertStringContainsString('class="rows-error d-none" id="rowsError" role="alert"', $html);
-        $this->assertStringContainsString('if (!hasBillItem()) {', $html);
+        $this->assertStringContainsString('if (!hasBillItem() && !hasSubTotalOnly()) {', $html);
     }
 
     public function test_the_bill_rules_reject_unknown_jobs_and_categories_and_long_notes(): void
@@ -676,7 +797,7 @@ class BillEntryFormTest extends TestCase
             $errors = fn (array $payload) => validator($payload, $rules)->errors()->keys();
 
             $this->assertSame([], $errors($this->payload([$row])));
-            $this->assertSame([], $errors(['job_id' => null] + $this->payload([$row])));
+            $this->assertSame(['job_id'], $errors(['job_id' => null] + $this->payload([$row])));
             $this->assertSame([], $errors($this->payload([['expense_category_id' => null, 'expense_head_id' => null] + $row])));
             $this->assertSame([], $errors($this->payload([['expense_category_id' => 2, 'expense_head_id' => 3] + $row])));
             $this->assertSame(['job_id'], $errors(['job_id' => 999] + $this->payload([$row])));
@@ -706,6 +827,23 @@ class BillEntryFormTest extends TestCase
      * @param  array<string, mixed>  $payload
      * @return array<string, list<string>>
      */
+    public function test_the_job_picker_names_and_finds_the_party_the_bill_will_print(): void
+    {
+        DB::table('chevron_customers')->insert(['id' => 70, 'name' => 'SMC  ENTERPRISE   LTD.']);
+        DB::table('chevron_jobs')->insert([
+            ['id' => 70, 'job_no' => 'JOB-70', 'party_name' => 'Old Importer Name', 'customer_id' => 70, 'branch_id' => self::BRANCH],
+            ['id' => 71, 'job_no' => 'JOB-71', 'party_name' => 'Walk In Traders', 'customer_id' => null, 'branch_id' => self::BRANCH],
+        ]);
+        $found = fn (string $q): array => array_column(
+            app(BillController::class)->searchJobs(IndexBillRequest::create('/', 'GET', ['q' => $q]))->getData(true),
+            'text',
+        );
+
+        $this->assertSame(['JOB-70 — SMC  ENTERPRISE   LTD.'], $found('SMC ENTERPRISE'));
+        $this->assertSame(['JOB-70 — SMC  ENTERPRISE   LTD.'], $found('Old Importer'));
+        $this->assertSame(['JOB-71 — Walk In Traders'], $found('Walk In'));
+    }
+
     private function validationErrors(string $class, array $payload): array
     {
         $request = $class::create('/', 'POST', $payload);
@@ -772,7 +910,7 @@ class BillEntryFormTest extends TestCase
     private function payload(array $rows): array
     {
         return [
-            'bill_date' => '2026-11-26', 'job_id' => 10, 'job_no' => 'JOB-10', 'commission_on' => 'ASSESSABLE',
+            'bill_date' => '2026-11-26', 'job_id' => 10, 'commission_on' => 'ASSESSABLE',
             'rows'      => $rows,
         ];
     }
@@ -863,6 +1001,14 @@ class BillEntryFormTest extends TestCase
             $table->string('currency_type')->nullable();
             $table->decimal('currency_rate', 15, 4)->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
+            // Read by the job picker.
+            foreach ([
+                'goods_name', 'mate_code', 'po_no', 'pack_quantity', 'pack_unit', 'gross_weight', 'gross_weight_unit',
+                'lc_no', 'lca_no', 'be_no', 'be_date', 'hbi_hawb_no', 'invoice_no', 'invoice_date', 'mbl_mawb_no',
+                'bl_no', 'bl_date', 'invoice_value_1', 'invoice_value_2', 'delivery_date',
+            ] as $column) {
+                $table->string($column)->nullable();
+            }
             $table->timestamps();
         });
 
@@ -871,7 +1017,7 @@ class BillEntryFormTest extends TestCase
             $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address',
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
                 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',

@@ -34,6 +34,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -65,15 +66,28 @@ class BillController extends Controller
         ];
     }
 
+    /**
+     * The job the form shows as selected: the one sent back after a failed save, else the bill's.
+     */
+    private function selectedJob(?ChevronBill $bill): ?ChevronJob
+    {
+        $jobId = (int) old('job_id', $bill?->job_id);
+
+        return $jobId ? ChevronJob::find($jobId) : null;
+    }
+
     public function index(IndexBillRequest $request)
     {
 
         if ($request->ajax()) {
-            $query = ChevronBill::with('postedVoucher:id,source_id,source_type,voucher_no')
-                ->where('branch_id', session('active_branch_id'))
-                ->orderByDesc('id');
+            $query = ChevronBill::with([
+                'postedVoucher:id,source_id,source_type,voucher_no',
+                // Job No and Party Name are read from these.
+                'job:id,job_no,customer_id,party_name',
+                'customer:id,name',
+            ])->where('branch_id', session('active_branch_id'));
 
-            return DataTables::of($query)
+            $dataTable = DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('bill_date', fn ($r) => $r->bill_date?->format('d M Y') ?? '—')
                 ->editColumn('delivery_date', fn ($r) => $r->delivery_date?->format('d M Y') ?? '—')
@@ -90,8 +104,22 @@ class BillController extends Controller
                 ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user()))
                 ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
                 ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
-                ->rawColumns(['status_badge', 'voucher', 'action'])
-                ->make(true);
+                ->addColumn('job_no', fn ($r) => $r->job_no)
+                ->addColumn('party_name', fn ($r) => $r->party_name)
+                ->removeColumn('job', 'customer')
+                ->filterColumn('job_no', fn (Builder $builder, string $keyword) => $builder
+                    ->whereHas('job', fn (Builder $job) => $job->where('job_no', 'like', "%{$keyword}%")))
+                ->orderColumn('job_no', fn (Builder $builder, string $direction) => $builder
+                    ->orderBy(ChevronJob::select('job_no')->whereColumn('chevron_jobs.id', 'chevron_bills.job_id'), $direction))
+                ->filterColumn('party_name', fn (Builder $builder, string $keyword) => $this->filterByPartyName($builder, $keyword))
+                ->orderColumn('party_name', fn (Builder $builder, string $direction) => $this->orderByPartyName($builder, $direction))
+                ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered))
+                ->rawColumns(['status_badge', 'voucher', 'action']);
+
+            // After the column the user sorted by: newest first.
+            $dataTable->getFilteredQuery()->orderByDesc('id');
+
+            return $dataTable->make(true);
         }
 
         return view('chevron.cnf.bills.index');
@@ -100,6 +128,7 @@ class BillController extends Controller
     public function create(CreateBillRequest $request)
     {
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
+            'selectedJob'     => $this->selectedJob(null),
             'bill'            => null,
             'assessableValue' => null,
             'existingRows'    => [],
@@ -119,7 +148,7 @@ class BillController extends Controller
                 'created_by'  => auth()->id(),
                 'updated_by'  => auth()->id(),
             ]));
-            $this->saveItems($bill, $request->rows);
+            $this->saveItems($bill, (array) $request->input('rows', []));
 
             $this->refreshAdvanceBalances([$bill->customer_id]);
 
@@ -145,6 +174,7 @@ class BillController extends Controller
         ])->values();
 
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
+            'selectedJob'     => $this->selectedJob($bill),
             'bill'            => $bill,
             'assessableValue' => $bill->job?->assessable_value ?? $bill->assessable_value,
             'existingRows'    => $existingRows,
@@ -174,11 +204,12 @@ class BillController extends Controller
 
             $before = $this->activitySnapshot($bill);
 
-            // The number carries the customer's code, so it follows a new customer, or a new party name when there is none.
+            // The number carries the customer's code, so it follows a new customer. Without one, the code comes from the
+            // job's party name, so it follows a new job.
             $customerChanged = (int) $bill->customer_id !== (int) $data['customer_id'];
-            $partyNameChanged = ! $data['customer_id'] && (string) $bill->party_name !== (string) $data['party_name'];
+            $jobPartyChanged = ! $data['customer_id'] && (int) $bill->job_id !== (int) $data['job_id'];
 
-            if ($customerChanged || $partyNameChanged) {
+            if ($customerChanged || $jobPartyChanged) {
                 $data['bill_no'] = $bill->billNoWithCustomerCode($this->billCustomerCode($data));
             }
 
@@ -186,7 +217,7 @@ class BillController extends Controller
             // Rows or lists may be all that changed: the shown "last updated" date must still move.
             $bill->touch();
             $bill->items()->delete();
-            $this->saveItems($bill, $request->rows);
+            $this->saveItems($bill, (array) $request->input('rows', []));
 
             $this->refreshAdvanceBalances([$previousCustomerId, $bill->customer_id]);
 
@@ -242,7 +273,7 @@ class BillController extends Controller
         $this->guardBranch($bill);
 
         $bill->load([
-            'items.expenseCategory', 'items.expenseHead', 'job', 'branch',
+            'items.expenseCategory', 'items.expenseHead', 'job', 'customer', 'branch',
             'postedVoucher.lines.account', 'postedVoucher.creator',
         ]);
         $user = $request->user();
@@ -265,7 +296,7 @@ class BillController extends Controller
     {
         $this->guardBranch($bill);
 
-        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format']);
+        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
         $inWords = NumberHelper::amountInWords((float) $bill->due_amount);
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
@@ -306,7 +337,7 @@ class BillController extends Controller
         $bill = $request->filled('bill_id')
         ? ChevronBill::where('branch_id', $branchId)->find($request->integer('bill_id'))
         : null;
-        $customer = $this->resolveCustomer($job);
+        $customer = $this->billCustomer($job, $bill);
         $jobCollections = $customer && $job
         ? ChevronMoneyReceipt::advanceCollectionsForJob($branchId, $customer->id, $job->id)
         : collect();
@@ -443,12 +474,16 @@ class BillController extends Controller
     public function searchJobs(IndexBillRequest $request)
     {
         $q = $request->input('q', '');
+        // Spaces match any run of spaces: many stored names have two.
+        $name = '%'.preg_replace('/\s+/', '%', trim((string) $q)).'%';
         $jobs = ChevronJob::openToBranch((int) session('active_branch_id'))
+            ->with('customer:id,name')
             ->where(fn (Builder $match) => $match->where('job_no', 'like', "%{$q}%")
-                ->orWhere('party_name', 'like', "%{$q}%"))
+                ->orWhere('party_name', 'like', $name)
+                ->orWhereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $name)))
             ->limit(20)
             ->get([
-                'id', 'job_no', 'party_name', 'party_address',
+                'id', 'job_no', 'party_name', 'customer_id',
                 'goods_name', 'mate_code', 'po_no',
                 'pack_quantity', 'pack_unit',
                 'gross_weight', 'gross_weight_unit',
@@ -462,7 +497,8 @@ class BillController extends Controller
 
         return response()->json($jobs->map(fn ($j) => [
             'id'   => $j->id,
-            'text' => $j->job_no.' — '.$j->party_name,
+            // The name the bill will print (context/plans/044).
+            'text' => $j->job_no.' — '.($j->customer?->name ?? $j->party_name),
             ...BillHeaderFields::copyFromJob($j),
         ]));
     }
@@ -492,12 +528,13 @@ class BillController extends Controller
             return response()->json(['message' => 'The job was not found.'], 404);
         }
 
-        $format = BillFormats::printedCode(($billOfJob?->customer ?? $this->resolveCustomer($job))?->bill_format);
+        $customer = $billOfJob?->customer ?? $this->resolveCustomer($job);
+        $format = BillFormats::printedCode($customer?->bill_format);
 
         return response()->json([
             'job'    => ['id' => $job->id, 'job_no' => $job->job_no],
             'format' => ['code' => $format, 'name' => BillFormats::options()[$format]],
-            'fields' => BillHeaderFields::check($job, $billOfJob),
+            'fields' => BillHeaderFields::check($job, $billOfJob, $customer),
         ]);
     }
 
@@ -613,7 +650,7 @@ class BillController extends Controller
     }
 
     /**
-     * The customer part of the bill number: the linked customer's code, else the initials of the party name.
+     * The customer part of the bill number: the linked customer's code, else the initials of the job's party name.
      *
      * @param  array<string, mixed>  $data
      */
@@ -623,7 +660,7 @@ class BillController extends Controller
 
         return $customer
             ? ($customer->code ?: CustomerCode::initials((string) $customer->name))
-            : CustomerCode::initials((string) $data['party_name']);
+            : CustomerCode::initials((string) ChevronJob::find($data['job_id'])?->party_name);
     }
 
     /**
@@ -650,6 +687,19 @@ class BillController extends Controller
     }
 
     /**
+     * The customer a saved bill stays with while its job is unchanged: the one already on the bill, which on an
+     * imported bill is the customer it was billed to and not always the job's. Else the job's customer.
+     */
+    private function billCustomer(?ChevronJob $job, ?ChevronBill $bill): ?ChevronCustomer
+    {
+        if ($bill?->customer_id && $job && (int) $bill->job_id === (int) $job->id) {
+            return ChevronCustomer::find($bill->customer_id) ?? $this->resolveCustomer($job);
+        }
+
+        return $this->resolveCustomer($job);
+    }
+
+    /**
      * Advance this bill may draw: the customer's balance in the active branch (the bill's own advance counts as
      * available again). Without a linked customer only advance already entered by hand on an old bill stays valid.
      */
@@ -664,32 +714,24 @@ class BillController extends Controller
     }
 
     /**
-     * Refuses a job of another branch unless the active branch is the main branch. A bill without a job link is
-     * checked by its job number, which reports use. An edit that keeps its job is always allowed.
+     * Refuses a job of another branch unless the active branch is the main branch. An edit that keeps its job is
+     * always allowed.
      */
-    private function ensureJobIsOpen(?ChevronJob $job, Request $request, ?ChevronBill $bill): void
+    private function ensureJobIsOpen(?ChevronJob $job, ?ChevronBill $bill): void
     {
-        $jobNo = (string) $request->input('job_no');
-        $keepsJob = $bill && ($job
-            ? (int) $bill->job_id === (int) $job->id
-            : ! $bill->job_id && (string) $bill->job_no === $jobNo);
-
-        if ($keepsJob) {
+        if (! $job || ($bill && (int) $bill->job_id === (int) $job->id)) {
             return;
         }
 
-        $branchId = (int) session('active_branch_id');
-        $named = $job ? collect([$job]) : ChevronJob::where('job_no', $jobNo)->get();
-
-        if ($named->contains(fn (ChevronJob $candidate) => ! $candidate->isOpenToBranch($branchId))) {
+        if (! $job->isOpenToBranch((int) session('active_branch_id'))) {
             throw ValidationException::withMessages(['job_id' => 'This job belongs to another branch. Only the main branch can bill it.']);
         }
     }
 
     /**
      * Checks the job against the active branch, then the advance on a bill against the customer's balance and the
-     * bill's net payable, and links the bill to its customer. The job number saved is the linked job's own. Locks
-     * the customer rows first, the same order money receipts use.
+     * bill's net payable, and links the bill to its customer. Locks the customer rows first, the same order money
+     * receipts use.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -697,13 +739,9 @@ class BillController extends Controller
     private function reserveAdvance(array $data, Request $request, ?ChevronBill $bill = null): array
     {
         $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
-        $this->ensureJobIsOpen($job, $request, $bill);
+        $this->ensureJobIsOpen($job, $bill);
 
-        if ($job) {
-            $data['job_no'] = $job->job_no;
-        }
-
-        $customer = $this->resolveCustomer($job);
+        $customer = $this->billCustomer($job, $bill);
 
         $this->lockCustomers([$bill?->customer_id, $customer?->id]);
 
@@ -763,7 +801,10 @@ class BillController extends Controller
     {
         $bill = $bill->fresh(['items.expenseHead', 'items.expenseCategory']);
 
-        return $this->activityLogService->values($bill) + [
+        // The job number and party are not columns of the bill: the log still shows what they were.
+        $party = array_filter(['job_no' => $bill->job_no, 'party_name' => $bill->party_name, 'party_address' => $bill->party_address], 'filled');
+
+        return $this->activityLogService->values($bill) + $party + [
             'rows' => $bill->items
                 ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2))
                 ->implode('; '),
@@ -801,8 +842,12 @@ class BillController extends Controller
 
     private function prepareData(Request $request): array
     {
-        // Worked out from the rows as they are saved. The browser's sub total is not trusted.
-        $subTotal = round((float) collect($request->input('rows', []))->sum(fn (array $row) => $this->rowAmount($row)), 2);
+        // With rows, worked out from them as they are saved: the browser's sub total is not trusted. A bill without
+        // rows is saved by the typed sub total.
+        $rows = (array) $request->input('rows', []);
+        $subTotal = $rows === []
+            ? round((float) $request->input('sub_total'), 2)
+            : round((float) collect($rows)->sum(fn (array $row) => $this->rowAmount($row)), 2);
         $commRate = (float) $request->commission_rate;
         $commOn = $request->commission_on ?? 'ASSESSABLE';
         $assessable = (float) $request->assessable_value;
@@ -827,9 +872,6 @@ class BillController extends Controller
             'bill_date'             => $request->bill_date,
             'delivery_date'         => $request->delivery_date ?: null,
             'job_id'                => $request->job_id ?: null,
-            'job_no'                => $request->job_no,
-            'party_name'            => $request->party_name,
-            'party_address'         => $request->party_address,
             'goods_description'     => $request->goods_description,
             'mate_code'             => $request->mate_code,
             'po_no'                 => $request->po_no,
@@ -885,6 +927,26 @@ class BillController extends Controller
     }
 
     /**
+     * Totals of every bill the list filters match, not only the page on screen.
+     *
+     * @return array{sub_total: string, net_payable: string, advance_amount: string, due_amount: string, received_amount: string, balance: string}
+     */
+    private function listTotals(Builder $filtered): array
+    {
+        $columns = ['sub_total', 'net_payable', 'advance_amount', 'due_amount', 'received_amount'];
+
+        // The filtered query still has the list's order and page offset.
+        $row = (clone $filtered)->toBase()->reorder()->offset(0)
+            ->selectRaw(implode(', ', array_map(fn (string $column) => "SUM({$column}) as {$column}", $columns)))
+            ->first();
+
+        $sums = array_map(fn ($sum) => (float) $sum, (array) $row);
+        $sums['balance'] = round($sums['due_amount'] - $sums['received_amount'], 2);
+
+        return array_map(fn (float $sum) => number_format($sum, 2), $sums);
+    }
+
+    /**
      * The list's Voucher column: the posted voucher number, "Not posted" when it can be posted, a dash otherwise.
      */
     private function voucherCell(ChevronBill $bill): string
@@ -901,6 +963,30 @@ class BillController extends Controller
         $url = e(route('chevron.cnf.bills.voucher.view', $bill->id));
 
         return '<button type="button" class="btn btn-link btn-sm p-0 btn-view-voucher" data-url="'.$url.'" title="View voucher" aria-label="View voucher '.$number.'"><span class="badge bg-success"><i class="fa fa-check me-1" aria-hidden="true"></i>'.$number.'</span></button>';
+    }
+
+    /**
+     * The list's Party Name filter: the customer's name, or the job's party name on a bill with no customer. Stored
+     * names can hold runs of spaces, which the screen shows as one, so the typed words are matched in order.
+     */
+    private function filterByPartyName(Builder $query, string $keyword): void
+    {
+        $like = '%'.Str::of($keyword)->squish()->replace(' ', '%').'%';
+
+        $query->whereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $like))
+            ->orWhere(fn (Builder $noCustomer) => $noCustomer->whereNull('customer_id')
+                ->whereHas('job', fn (Builder $job) => $job->where('party_name', 'like', $like)));
+    }
+
+    /**
+     * The list's Party Name sort, by the same name the column shows.
+     */
+    private function orderByPartyName(Builder $query, string $direction): void
+    {
+        $query->orderByRaw('COALESCE(
+            (SELECT name FROM chevron_customers WHERE chevron_customers.id = chevron_bills.customer_id),
+            (SELECT party_name FROM chevron_jobs WHERE chevron_jobs.id = chevron_bills.job_id)
+        ) '.($direction === 'asc' ? 'asc' : 'desc'));
     }
 
     /**

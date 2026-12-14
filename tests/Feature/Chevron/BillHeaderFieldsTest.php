@@ -98,7 +98,7 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame($keys, array_values(array_unique($keys)));
 
         foreach ($fields as $index => $field) {
-            $this->assertContains($field['source'], ['bill', 'job']);
+            $this->assertContains($field['source'], ['bill', 'job', 'party']);
             $this->assertContains($field['kind'], ['text', 'date', 'number']);
             $this->assertSame([], array_diff($field['printedBy'], array_keys(BillFormats::options())), $field['key']);
             // The first 21 rows are printed by General; the last 6 only by other formats
@@ -171,13 +171,37 @@ class BillHeaderFieldsTest extends TestCase
     public function test_job_fields_always_come_from_the_live_job_and_copy_fields_from_the_bills_own_copy(): void
     {
         $job = $this->job(['be_no' => 'BE-NEW', 'etb_date' => '2026-11-10', 'party_name' => 'Job Party']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED', 'party_name' => 'Saved Party']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED']);
         $rows = $this->rows($job, $bill);
 
         $this->assertSame('BE-SAVED', $rows['be_no']['value']);
         $this->assertSame('BE-NEW', $rows['be_no']['job_value']);
-        $this->assertSame('Saved Party', $rows['party_name']['value']);
+        $this->assertSame('Job Party', $rows['party_name']['value']);
         $this->assertSame('10 Nov 2026', $rows['etb_date']['value'], 'A field the print reads from the job does not read the bill.');
+    }
+
+    public function test_the_party_of_a_new_and_a_saved_bill_comes_from_the_customer_not_the_job(): void
+    {
+        DB::table('chevron_customers')->insert(['id' => 1, 'name' => 'Customer Ltd', 'address' => 'Customer Road']);
+        $job = $this->job(['customer_id' => 1, 'party_name' => 'Job Party', 'party_address' => 'Job Road']);
+        $saved = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => 1]);
+
+        foreach ([[], ['bill_id' => $saved->id]] as $query) {
+            $rows = collect($this->header(['job_id' => $job->id] + $query)['fields'])->keyBy('key');
+
+            $this->assertSame(['Customer Ltd', 'Customer Road'], [$rows['party_name']['value'], $rows['party_address']['value']]);
+            $this->assertSame('Address', $rows['party_address']['customer_label']);
+            $this->assertNull($rows['be_no']['customer_label']);
+        }
+    }
+
+    public function test_a_missing_address_is_filled_in_the_job_form_when_there_is_no_customer(): void
+    {
+        $rows = $this->rows($this->job(['party_name' => 'Job Party']));
+
+        $this->assertFalse($rows['party_address']['filled']);
+        $this->assertNull($rows['party_address']['customer_label']);
+        $this->assertSame('Party Address', $rows['party_address']['job_label']);
     }
 
     public function test_a_bill_of_another_job_is_not_used_as_the_copy(): void
@@ -475,6 +499,7 @@ class BillHeaderFieldsTest extends TestCase
             $table->id();
             $table->string('code', 20)->nullable();
             $table->string('name')->nullable();
+            $table->string('address')->nullable();
             $table->string('bill_format')->nullable();
             $table->timestamps();
         });
@@ -527,7 +552,7 @@ class BillHeaderFieldsTest extends TestCase
             $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_no', 'party_name', 'party_address',
+                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
                 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',

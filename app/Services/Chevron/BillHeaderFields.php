@@ -3,6 +3,7 @@
 namespace App\Services\Chevron;
 
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -11,8 +12,9 @@ use Illuminate\Support\Carbon;
  * The information the headers of the bill prints show (context/plans/040): the one list of those fields, which of
  * the 14 prints (General and the 13 formats) show each one, and the check that says what a bill would print blank.
  *
- * The prints read the bill in two ways. Most fields come from the bill's own saved copy of the job values
- * (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at all.
+ * The prints read the bill in three ways. Most fields come from the bill's own saved copy of the job values
+ * (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at all. The party name
+ * and address come live from the bill's customer, else the job (`source` party, context/plans/043).
  * `tests/Feature/Chevron/BillHeaderFieldsTest` reads the print views and fails when this list and the views differ.
  */
 final class BillHeaderFields
@@ -21,8 +23,8 @@ final class BillHeaderFields
     public static function fields(): array
     {
         return [
-            ['key' => 'party_name', 'label' => 'Party Name', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Party Name', 'printedBy' => self::every()],
-            ['key' => 'party_address', 'label' => 'Address', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Party Address', 'printedBy' => self::every(), 'wide' => true],
+            ['key' => 'party_name', 'label' => 'Party Name', 'source' => 'party', 'kind' => 'text', 'jobLabel' => 'Party Name', 'printedBy' => self::every()],
+            ['key' => 'party_address', 'label' => 'Address', 'source' => 'party', 'kind' => 'text', 'jobLabel' => 'Party Address', 'printedBy' => self::every(), 'wide' => true],
             ['key' => 'lc_no', 'label' => 'L.C No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'LC No', 'printedBy' => self::every(), 'extra' => 'lc_ref'],
             ['key' => 'goods_description', 'label' => 'Description of Goods', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Goods Name', 'printedBy' => self::every(), 'copyKey' => 'goods_name', 'wide' => true],
             ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'syngenta']],
@@ -61,8 +63,6 @@ final class BillHeaderFields
     {
         return [
             'job_no'            => $job->job_no,
-            'party_name'        => $job->party_name,
-            'party_address'     => $job->party_address,
             'goods_name'        => $job->goods_name,
             'mate_code'         => $job->mate_code,
             'po_no'             => $job->po_no,
@@ -94,21 +94,31 @@ final class BillHeaderFields
      *
      * Fields of source `bill` come from the bill's saved copy when the bill belongs to this job, else from the job
      * as a new bill would copy it. Fields of source `job` always come from the live job, as the prints read them.
+     * Fields of source `party` are what the bill, saved or new, shows for `$customer` and the job.
      * `value` and `filled` are what is printed. `job_value` and `job_filled` are what the job has, so a field the
      * bill's copy lacks but the job has can be told apart from a field that is empty everywhere.
+     * `customer_label` names the customer form field that fills a party field.
      *
-     * @return list<array{key: string, label: string, source: string, wide: bool, printed_by: list<string>, value: ?string, filled: bool, job_value: ?string, job_filled: bool, job_label: ?string}>
+     * @return list<array{key: string, label: string, source: string, wide: bool, printed_by: list<string>, value: ?string, filled: bool, job_value: ?string, job_filled: bool, job_label: ?string, customer_label: ?string}>
      */
-    public static function check(ChevronJob $job, ?ChevronBill $bill): array
+    public static function check(ChevronJob $job, ?ChevronBill $bill, ?ChevronCustomer $customer = null): array
     {
         $jobCopy = self::copyFromJob($job);
         $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
+        $party = $billCopy ?? (new ChevronBill)->forceFill(['job_id' => $job->id, 'customer_id' => $customer?->id])
+            ->setRelation('job', $job)
+            ->setRelation('customer', $customer);
+        $hasCustomer = $party->customer !== null;
 
-        return array_map(function (array $field) use ($job, $jobCopy, $billCopy): array {
-            $fromJob = self::read($field, $job, $jobCopy, null);
-            $printed = $field['source'] === 'job' || ! $billCopy
-                ? $fromJob
-                : self::read($field, $job, $jobCopy, $billCopy);
+        return array_map(function (array $field) use ($job, $jobCopy, $billCopy, $party, $hasCustomer): array {
+            if ($field['source'] === 'party') {
+                $fromJob = $printed = self::read($field, $job, $jobCopy, $party);
+            } else {
+                $fromJob = self::read($field, $job, $jobCopy, null);
+                $printed = $field['source'] === 'job' || ! $billCopy
+                    ? $fromJob
+                    : self::read($field, $job, $jobCopy, $billCopy);
+            }
 
             return [
                 'key'        => $field['key'],
@@ -121,6 +131,8 @@ final class BillHeaderFields
                 'job_value'  => $fromJob['value'],
                 'job_filled' => $fromJob['filled'],
                 'job_label'  => $field['jobLabel'],
+
+                'customer_label' => $field['source'] === 'party' && $hasCustomer ? $field['label'] : null,
             ];
         }, self::fields());
     }
