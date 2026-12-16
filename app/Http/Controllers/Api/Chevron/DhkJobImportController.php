@@ -12,6 +12,7 @@ use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -20,6 +21,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  *
  * Reads the "DHK JOB INFORMATION" sheet of the Dhaka workbook and must be used
  * before the DHK job expense import so expenses link up to existing jobs.
+ * A job that was registered from an old bill file (context/plans/046) is not skipped: this list has its real details.
  * Deliberately separate from JobImportController (Chittagong) so the
  * Chittagong pipeline is never affected.
  */
@@ -51,7 +53,7 @@ class DhkJobImportController extends Controller
         }
 
         $lookups = $this->buildLookups();
-        $existingJobNos = ChevronJob::pluck('job_no')
+        $existingJobNos = $this->finishedJobNos()
             ->map(fn ($v) => strtolower(trim($v)))
             ->flip()
             ->all();
@@ -90,7 +92,7 @@ class DhkJobImportController extends Controller
         }
 
         $lookups = $this->buildLookups();
-        $existingJobNos = ChevronJob::pluck('job_no')
+        $existingJobNos = $this->finishedJobNos()
             ->map(fn ($v) => strtolower(trim($v)))
             ->flip()
             ->all();
@@ -126,6 +128,18 @@ class DhkJobImportController extends Controller
         $this->activityLogService->logImport(ActivityLogNameEnum::CHEVRON_JOB, 'jobs (Dhaka)', $response, 'chevron-lines');
 
         return response()->json($response);
+    }
+
+    /**
+     * The jobs the import leaves alone: all but those registered from an old bill file.
+     *
+     * @return Collection<int, string>
+     */
+    private function finishedJobNos(): Collection
+    {
+        return ChevronJob::query()
+            ->where(fn ($query) => $query->whereNull('remarks')->orWhere('remarks', '!=', ChevronJob::REGISTERED_FROM_BILL))
+            ->pluck('job_no');
     }
 
     // ─── Spreadsheet loading ─────────────────────────────────────────────────
@@ -261,7 +275,8 @@ class DhkJobImportController extends Controller
                     continue;
                 }
 
-                if (ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [strtolower($jobNo)])->exists()) {
+                $existing = ChevronJob::whereRaw('LOWER(TRIM(job_no)) = ?', [strtolower($jobNo)])->first();
+                if ($existing !== null && $existing->remarks !== ChevronJob::REGISTERED_FROM_BILL) {
                     continue;
                 }
 
@@ -287,9 +302,7 @@ class DhkJobImportController extends Controller
                     $jobTypeId = $jobType->id;
                 }
 
-                ChevronJob::create([
-                    'created_by'           => auth()->id(),
-                    'updated_by'           => auth()->id(),
+                $values = [
                     'job_no'               => $jobNo,
                     'job_category'         => ChevronJob::categoryForJobNo($jobNo),
                     'branch_id'            => self::HEAD_OFFICE_BRANCH_ID,
@@ -316,7 +329,14 @@ class DhkJobImportController extends Controller
                     'total_payable_1'      => $row['total_payable_1'] ?? null,
                     'remarks'              => $row['remarks'] ?? null,
                     'status'               => $row['status'] ?? 'Active',
-                ]);
+                ];
+
+                if ($existing !== null) {
+                    // What the list leaves blank keeps the value of the bill file. The remark goes, so it happens once.
+                    $existing->update(array_filter($values, fn ($value) => $value !== null) + ['remarks' => null, 'updated_by' => auth()->id()]);
+                } else {
+                    ChevronJob::create($values + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
+                }
 
                 $inserted++;
             }

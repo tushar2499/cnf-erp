@@ -27,6 +27,9 @@ class ChevronJob extends Model
         self::CATEGORY_TRANSPORT => 200000,
     ];
 
+    /** Remark of a job registered from an old bill file (context/plans/046). The job import fills such a job in. */
+    public const REGISTERED_FROM_BILL = 'Registered from old bill file';
+
     protected $fillable = [
         'job_no', 'branch_id', 'service_id', 'job_type_id', 'job_category', 'port_id', 'country_of_origin', 'job_date',
         'customer_id', 'party_name', 'party_address',

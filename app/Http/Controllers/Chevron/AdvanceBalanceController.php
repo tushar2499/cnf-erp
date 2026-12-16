@@ -100,6 +100,7 @@ class AdvanceBalanceController extends Controller
 
     /**
      * Chronological statement lines (advance received / advance adjusted) with a running balance.
+     * On one date the received lines come first, so an advance used the same day never shows a negative balance.
      *
      * @return Collection<int, array<string, mixed>>
      */
@@ -114,7 +115,7 @@ class AdvanceBalanceController extends Controller
                 $jobNos = $receipt->allocations->pluck('job.job_no')->filter()->implode(', ');
 
                 return [
-                    'sort'      => $receipt->receipt_date?->format('Y-m-d').'-'.str_pad((string) $receipt->id, 10, '0', STR_PAD_LEFT).'-0',
+                    'sort'      => $receipt->receipt_date?->format('Y-m-d').'-0-'.str_pad((string) $receipt->id, 10, '0', STR_PAD_LEFT),
                     'date'      => $receipt->receipt_date,
                     'receipt'   => $receipt,
                     'bill'      => null,
@@ -136,7 +137,7 @@ class AdvanceBalanceController extends Controller
                 $receipt = $item->receipt;
 
                 return [
-                    'sort'      => $receipt->receipt_date?->format('Y-m-d').'-'.str_pad((string) $receipt->id, 10, '0', STR_PAD_LEFT).'-1',
+                    'sort'      => $receipt->receipt_date?->format('Y-m-d').'-1-'.str_pad((string) $receipt->id, 10, '0', STR_PAD_LEFT),
                     'date'      => $receipt->receipt_date,
                     'receipt'   => $receipt,
                     'bill'      => null,
@@ -153,7 +154,7 @@ class AdvanceBalanceController extends Controller
             ->with('job:id,job_no')
             ->get()
             ->map(fn (ChevronBill $bill) => [
-                'sort'      => $bill->bill_date?->format('Y-m-d').'-'.str_pad((string) $bill->id, 10, '0', STR_PAD_LEFT).'-1',
+                'sort'      => $bill->bill_date?->format('Y-m-d').'-1-'.str_pad((string) $bill->id, 10, '0', STR_PAD_LEFT),
                 'date'      => $bill->bill_date,
                 'receipt'   => null,
                 'bill'      => $bill,

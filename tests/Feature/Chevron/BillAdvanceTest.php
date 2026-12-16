@@ -393,6 +393,26 @@ class BillAdvanceTest extends TestCase
         $this->assertStringContainsString('Adjusted to bill', $html);
     }
 
+    public function test_advance_statement_lists_the_receipt_before_the_bill_that_uses_it_on_the_same_day(): void
+    {
+        $customer = $this->makeCustomer(7, 'Acme');
+        $this->makeCustomer(8, 'Beta');
+        $job = $this->makeJobFor($customer);
+        // Beta's receipt takes id 1, so Acme's receipt has a higher id than the bill that uses it.
+        $this->receiveAdvance(50, 8, 'Beta');
+        $this->receiveAdvance(600, 7);
+        $this->receiveAdvance(100, 7, date: '2026-11-19');
+        $this->storeBill($this->billPayload($job, 1200, 600));
+        $this->assertLessThan(ChevronMoneyReceipt::where('party_id', 7)->min('id'), ChevronBill::value('id'));
+        $request = IndexMoneyReceiptRequest::create('/', 'GET');
+        $request->setUserResolver(fn () => $this->userWithAllPermissions());
+
+        $entries = (new AdvanceBalanceController)->show($request, $customer)->getData()['entries'];
+
+        $this->assertSame(['Received', 'Adjusted', 'Received'], $entries->pluck('kind')->all());
+        $this->assertSame([600.0, 0.0, 100.0], $entries->pluck('balance')->all());
+    }
+
     public function test_advance_balance_list_counts_advance_used_on_bills(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));

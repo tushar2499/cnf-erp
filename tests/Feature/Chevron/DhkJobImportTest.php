@@ -206,6 +206,24 @@ class DhkJobImportTest extends TestCase
         ]);
     }
 
+    public function test_a_job_registered_from_an_old_bill_file_gets_its_details_once(): void
+    {
+        $job = ChevronJob::create([
+            'job_no'    => 'CF_IMDK-2026-000001', 'branch_id' => 5, 'service_id' => 1, 'status' => 'Active', 'party_name' => 'RENATA PLC.',
+            'lc_no'     => 'LC-OF-BILL', 'be_no' => 'BE-OF-BILL', 'remarks' => ChevronJob::REGISTERED_FROM_BILL,
+        ]);
+        $row = $this->makeRow(['12' => null, '24' => null]);
+
+        $this->postJson('/api/chevron/jobs/dhk/import/preview', ['file' => $this->makeXlsx([$row])])->assertOk()->assertJsonPath('preview.0.exists', false);
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => $this->makeXlsx([$row])])->assertOk()->assertJsonPath('inserted', 1);
+
+        $saved = ChevronJob::query()->sole();
+        $this->assertSame([$job->id, 'BE-123', 'LC-OF-BILL', 'INV-1', null], [$saved->id, $saved->be_no, $saved->lc_no, $saved->invoice_no, $saved->remarks], 'A blank cell keeps the value of the bill file.');
+
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => $this->makeXlsx([$this->makeRow(['9' => 'OTHER'])])])->assertOk()->assertJsonPath('inserted', 0);
+        $this->assertSame('BE-123', $saved->fresh()->be_no);
+    }
+
     public function test_job_category_follows_the_job_number_series(): void
     {
         $this->postJson('/api/chevron/jobs/dhk/import', ['file' => $this->makeXlsx([

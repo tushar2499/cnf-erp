@@ -22,6 +22,9 @@ class ChevronMoneyReceipt extends Model
 
     public const ADVANCE_ADJUSTMENT = 'Advance Adjustment';
 
+    /** Payment type of an advance taken over from the old bill files (context/plans/046). The forms do not offer it. */
+    public const OPENING_ADVANCE = 'Opening Advance';
+
     /** Key of this document in the accounting posting sources and on its vouchers. */
     public const ACCOUNTING_SOURCE = 'chevron.money_receipt';
 

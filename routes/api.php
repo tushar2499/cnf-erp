@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\EmployeeImportController;
+use App\Http\Controllers\Api\Chevron\BillDetailImportController;
 use App\Http\Controllers\Api\Chevron\BillStatementImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseImportController;
 use App\Http\Controllers\Api\Chevron\CtgJobExpenseSheetImportController;
@@ -29,6 +30,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
 
         Route::post('/bills/import/preview', [BillStatementImportController::class, 'preview']);
         Route::post('/bills/import', [BillStatementImportController::class, 'import']);
+
+        Route::post('/bill-details/import/preview', [BillDetailImportController::class, 'preview']);
+        Route::post('/bill-details/import', [BillDetailImportController::class, 'import']);
 
         Route::post('/jobs/import/preview', [JobImportController::class, 'preview']);
         Route::post('/jobs/import', [JobImportController::class, 'import']);
