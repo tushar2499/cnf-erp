@@ -5,9 +5,9 @@ namespace App\Http\Requests\Chevron\Customer;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * The customer form asks for a code made from the name, on a new customer and on an edit.
+ * The customer form asks for a prefix made from the name, on a new customer and on an edit.
  */
-class SuggestCodeCustomerRequest extends FormRequest
+class SuggestPrefixCustomerRequest extends FormRequest
 {
     public function authorize(): bool
     {

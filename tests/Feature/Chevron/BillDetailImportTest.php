@@ -490,10 +490,14 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('remaining', 0)
             ->assertJsonPath('failed', []);
 
-        $bill = DB::table('chevron_bills')->where('bill_no', '2026/000800')->first();
+        $bill = DB::table('chevron_bills')->where('statement_bill_no', '2026/000800')->first();
         $this->assertSame([5, 1, 1, 'C&F', 'Submitted', 1], [(int) $bill->job_id, (int) $bill->customer_id, (int) $bill->branch_id, $bill->bill_type, $bill->status, (int) $bill->created_by]);
         $this->assertStringStartsWith('2026-04-12', $bill->bill_date);
-        $this->assertNull($bill->bill_serial, 'The bill did not come from the bill form.');
+        $this->assertSame(
+            ['0800/ODF/CTG/2026', 800, 1, 2026, ''],
+            [$bill->bill_no, (int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year, $bill->bill_suffix],
+            'The serial of the statement number, in the series of the job branch.',
+        );
         $this->assertEquals([1000, 1000, 0, 0, 1000, 300, 700], [$bill->sub_total, $bill->total_payable, $bill->less_customs_duty_tax, $bill->income_tax_cnf_com, $bill->net_payable, $bill->advance_amount, $bill->due_amount]);
         $this->assertSame(['C-999', 'LC-OF-JOB', 'YARN OF JOB'], [$bill->be_no, $bill->lc_no, $bill->goods_description], 'The file wins, the job fills what the file leaves out.');
         $this->assertEquals(1000, DB::table('chevron_bill_items')->where('bill_id', $bill->id)->sum('amount'));
@@ -526,7 +530,7 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('summary.new_not_ready.NUMBER_TAKEN', 1)
             ->assertJsonPath('failed', []);
 
-        $this->assertSame(['2026/000700', '2026/000800'], DB::table('chevron_bills')->orderBy('bill_no')->pluck('bill_no')->all());
+        $this->assertSame(['0800/ODF/CTG/2026', '2026/000700'], DB::table('chevron_bills')->orderBy('bill_no')->pluck('bill_no')->all());
     }
 
     public function test_each_new_bill_check_names_its_reason_and_creates_nothing(): void
@@ -576,7 +580,7 @@ class BillDetailImportTest extends TestCase
     public function test_the_job_picks_the_customer_when_two_records_have_the_same_name(): void
     {
         $this->jobsAndCustomers();
-        DB::table('chevron_customers')->insert(['id' => 3, 'name' => 'Odessa Fashions Ltd']);
+        DB::table('chevron_customers')->insert(['id' => 3, 'name' => 'Odessa Fashions Ltd', 'prefix' => 'OFL']);
         DB::table('chevron_jobs')->insert(['id' => 30, 'job_no' => 'CF_IMCTG-2026-000030', 'customer_id' => 3]);
 
         $file = $this->workbook(
@@ -590,7 +594,7 @@ class BillDetailImportTest extends TestCase
             ->assertOk()
             ->assertJsonPath('bills_created', 2)
             ->assertJsonPath('failed.0.reason', 'customer_not_found');
-        $this->assertEquals(['2026/000800' => 1, '2026/000801' => 3], DB::table('chevron_bills')->pluck('customer_id', 'bill_no')->all());
+        $this->assertEquals(['0800/ODF/CTG/2026' => 1, '0801/OFL/CTG/2026' => 3], DB::table('chevron_bills')->pluck('customer_id', 'bill_no')->all());
     }
 
     public function test_a_job_added_later_or_typed_by_hand_lets_the_next_upload_create_the_bill(): void
@@ -609,7 +613,7 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('bills_created', 1)
             ->assertJsonCount(1, 'failed')
             ->assertJsonPath('failed.0.reason', 'job_not_found');
-        $this->assertStringStartsWith('2026-04-12', DB::table('chevron_bills')->where('bill_no', '2026/000801')->value('bill_date'));
+        $this->assertStringStartsWith('2026-04-12', DB::table('chevron_bills')->where('statement_bill_no', '2026/000801')->value('bill_date'));
 
         DB::table('chevron_jobs')->insert(['id' => 20, 'job_no' => 'CF_IMCTG-2026-000060', 'customer_id' => 1]);
 
@@ -618,7 +622,7 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('bills_created', 1)
             ->assertJsonPath('skipped.0.reason', 'bill_exists')
             ->assertJsonPath('failed', []);
-        $this->assertSame(20, (int) DB::table('chevron_bills')->where('bill_no', '2026/000800')->value('job_id'));
+        $this->assertSame(20, (int) DB::table('chevron_bills')->where('statement_bill_no', '2026/000800')->value('job_id'));
     }
 
     public function test_an_advance_is_received_on_the_bill_date_and_used_the_same_day(): void
@@ -764,7 +768,7 @@ class BillDetailImportTest extends TestCase
 
         $this->assertSame(0, DB::table('chevron_money_receipts')->count());
         foreach (['2026/000700' => [300, 700, 0, 700, 'Active'], '2026/000800' => [400, 600, 0, 600, 'Active']] as $billNo => $expected) {
-            $bill = DB::table('chevron_bills')->where('bill_no', $billNo)->first();
+            $bill = DB::table('chevron_bills')->where('bill_no', $billNo)->orWhere('statement_bill_no', $billNo)->first();
             $this->assertEquals($expected, [$bill->less_customs_duty_tax, $bill->net_payable, $bill->advance_amount, $bill->due_amount, $bill->status]);
         }
     }
@@ -811,6 +815,52 @@ class BillDetailImportTest extends TestCase
 
         $this->assertSame([0, 0, 0], [DB::table('chevron_money_receipts')->count(), DB::table('chevron_money_receipt_items')->count(), DB::table('chevron_money_receipt_allocations')->count()]);
         $this->assertEquals([700, 0], [DB::table('chevron_bills')->value('net_payable'), DB::table('chevron_bills')->value('advance_amount')]);
+    }
+
+    public function test_a_renumbered_bill_is_found_by_its_statement_number_and_a_second_upload_adds_nothing(): void
+    {
+        $this->jobsAndCustomers();
+        $this->statementBill(1, '0700/ODF/CTG/2026', 700, ['statement_bill_no' => '2026/000700', 'bill_serial' => 700, 'serial_branch_id' => 1, 'bill_year' => 2026] + self::OF_ODESSA);
+
+        $path = $this->workbookPath(
+            [$this->readyBill('2026/000700', lines: 1000, advance: 300, net: 700, deduction: 0)],
+            [['2026/000700', 1, 'Welfare fund', 'welfare', 1000]],
+            [['welfare', 'WELFARE FUND', 'PORT & JETTY']],
+        );
+
+        $this->postJson(self::IMPORT_URL, ['file' => $this->upload($path)])
+            ->assertOk()
+            ->assertJsonPath('failed', [])
+            ->assertJsonPath('bills_filled', 1)
+            ->assertJsonPath('receipts_created', 1);
+        $this->assertSame('0700/ODF/CTG/2026', DB::table('chevron_bills')->value('bill_no'));
+        $this->assertSame('Advance from old bill file, bill 2026/000700', DB::table('chevron_money_receipts')->value('description'));
+
+        $this->postJson(self::IMPORT_URL, ['file' => $this->upload($path)])
+            ->assertOk()
+            ->assertJsonPath('bills_filled', 0)
+            ->assertJsonPath('receipts_created', 0)
+            ->assertJsonPath('skipped.0.reason', 'details_exist');
+        $this->assertSame([1, 1, 1], [DB::table('chevron_bills')->count(), DB::table('chevron_bill_items')->count(), DB::table('chevron_money_receipts')->count()]);
+    }
+
+    public function test_a_new_bill_whose_serial_the_series_already_has_is_not_created(): void
+    {
+        $this->jobsAndCustomers();
+        $this->statementBill(1, '0800/RPLC/CTG/2026', 5, ['bill_serial' => 800, 'serial_branch_id' => 1, 'bill_year' => 2026]);
+
+        $this->postJson(self::IMPORT_URL, ['file' => $this->workbook(
+            [],
+            [['2026/000800', 1, 'Welfare fund', 'welfare', 1000], ['2026/000801', 1, 'Welfare fund', 'welfare', 1000], ['2026/100801', 1, 'Welfare fund', 'welfare', 600]],
+            [['welfare', 'WELFARE FUND', 'PORT & JETTY']],
+            [$this->newBill('2026/000800'), $this->newBill('2026/000801'), $this->newBill('2026/100801', ['lines_total' => 600])],
+        )])
+            ->assertOk()
+            ->assertJsonPath('bills_created', 1)
+            ->assertJsonPath('failed.0.reason', 'serial_taken')
+            ->assertJsonPath('failed.1.reason', 'serial_taken');
+
+        $this->assertSame(['0800/RPLC/CTG/2026', '0801/ODF/CTG/2026'], DB::table('chevron_bills')->orderBy('id')->pluck('bill_no')->all());
     }
 
     public function test_a_workbook_made_before_the_advance_type_column_is_refused(): void
@@ -884,7 +934,7 @@ class BillDetailImportTest extends TestCase
     private function jobsAndCustomers(): void
     {
         DB::table('chevron_branches')->insert(['id' => 1, 'code' => 'CTG']);
-        DB::table('chevron_customers')->insert([['id' => 1, 'name' => 'ODESSA  FASHIONS LTD.'], ['id' => 2, 'name' => 'RENATA PLC.']]);
+        DB::table('chevron_customers')->insert([['id' => 1, 'name' => 'ODESSA  FASHIONS LTD.', 'prefix' => 'ODF'], ['id' => 2, 'name' => 'RENATA PLC.', 'prefix' => 'RPLC']]);
         DB::table('chevron_jobs')->insert([
             ['id' => 5, 'job_no' => 'CF_IMCTG-2026-000075', 'customer_id' => 1, 'lc_no' => 'LC-OF-JOB', 'goods_name' => 'YARN OF JOB'],
             ['id' => 6, 'job_no' => 'CF_IMCTG-2026-000076', 'customer_id' => 2, 'lc_no' => null, 'goods_name' => null],
@@ -971,13 +1021,15 @@ class BillDetailImportTest extends TestCase
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->string('bill_no')->unique();
+            $table->string('statement_bill_no')->nullable();
             $table->string('bill_type')->nullable();
             foreach (['sub_total', 'commission_amount', 'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount'] as $column) {
                 $table->decimal($column, 15, 2)->default(0);
             }
-            foreach (['bill_serial', 'branch_id', 'job_id', 'customer_id'] as $column) {
+            foreach (['bill_serial', 'serial_branch_id', 'bill_year', 'branch_id', 'job_id', 'customer_id'] as $column) {
                 $table->unsignedBigInteger($column)->nullable();
             }
+            $table->string('bill_suffix', 8)->default('');
             foreach (['bill_date', 'delivery_date', 'be_date', 'bl_date', 'invoice_date'] as $column) {
                 $table->date($column)->nullable();
             }
@@ -996,6 +1048,7 @@ class BillDetailImportTest extends TestCase
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('prefix', 20)->nullable();
             $table->decimal('advance_balance', 15, 2)->default(0);
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

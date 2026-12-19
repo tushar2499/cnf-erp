@@ -332,7 +332,8 @@ final class BillDetailNewBillPlanner
             }
         }
 
-        foreach (DB::table('chevron_bills')->whereNotNull('bill_date')->get(['bill_no', 'bill_date']) as $bill) {
+        // The files number their bills as the statement does (context/plans/048).
+        foreach (DB::table('chevron_bills')->whereNotNull('bill_date')->get([DB::raw('COALESCE(statement_bill_no, bill_no) as bill_no'), 'bill_date']) as $bill) {
             if (preg_match('#^(\d{4})/0*(\d+)$#', (string) $bill->bill_no, $part) === 1) {
                 $dates[$this->seriesOf($part[1], (int) $part[2])][(int) $part[2]] = substr((string) $bill->bill_date, 0, 10);
             }
@@ -355,7 +356,7 @@ final class BillDetailNewBillPlanner
     private function takenNumbers(): array
     {
         $taken = [];
-        $bills = DB::table('chevron_bills as b')->leftJoin('chevron_customers as c', 'c.id', '=', 'b.customer_id')->orderBy('b.id')->get(['b.bill_no', 'b.bill_type', 'c.name as customer']);
+        $bills = DB::table('chevron_bills as b')->leftJoin('chevron_customers as c', 'c.id', '=', 'b.customer_id')->orderBy('b.id')->get([DB::raw('COALESCE(b.statement_bill_no, b.bill_no) as bill_no'), 'b.bill_type', 'c.name as customer']);
 
         foreach ($bills as $bill) {
             if (preg_match('#^(\d{4})/0*(\d+)#', (string) $bill->bill_no, $part) === 1) {

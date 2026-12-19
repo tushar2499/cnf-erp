@@ -11,7 +11,7 @@ class UpdateCustomerRequest extends FormRequest
     use ValidatesBillRules {
         prepareForValidation as prepareBillRulesForValidation;
     }
-    use ValidatesCustomerCode;
+    use ValidatesCustomerPrefix;
 
     public function authorize(): bool
     {
@@ -24,14 +24,14 @@ class UpdateCustomerRequest extends FormRequest
     {
         $this->prepareBillRulesForValidation();
         $this->prepareBillingRulesForValidation();
-        $this->prepareCustomerCodeForValidation();
+        $this->prepareCustomerPrefixForValidation();
         $this->prepareBillFormatForValidation();
     }
 
     public function rules(): array
     {
         return [
-            ...$this->customerCodeRules($this->route('customer')),
+            ...$this->customerPrefixRules($this->route('customer')),
             'name'                    => ['required', 'string', 'max:255'],
             ...$this->billFormatRules(),
             'portal_password'         => ['nullable', 'string', 'min:6'],
@@ -45,7 +45,7 @@ class UpdateCustomerRequest extends FormRequest
 
     public function messages(): array
     {
-        return [...$this->billRuleMessages(), ...$this->billingRuleMessages(), ...$this->customerCodeMessages(), ...$this->billFormatMessages()];
+        return [...$this->billRuleMessages(), ...$this->billingRuleMessages(), ...$this->customerPrefixMessages(), ...$this->billFormatMessages()];
     }
 
     protected function failedAuthorization(): void

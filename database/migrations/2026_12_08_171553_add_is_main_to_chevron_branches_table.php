@@ -11,6 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // A database made before this migration was recorded has the column already (context/plans/048).
+        if (Schema::hasColumn('chevron_branches', 'is_main')) {
+            return;
+        }
+
         Schema::table('chevron_branches', function (Blueprint $table) {
             $table->boolean('is_main')->default(false)->after('is_active');
         });

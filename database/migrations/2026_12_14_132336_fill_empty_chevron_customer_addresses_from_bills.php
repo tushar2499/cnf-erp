@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * A bill's address is read from its customer (context/plans/043), and the next migration drops the bill's own copy.
@@ -12,6 +13,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // The next migration drops the column. Without it there is nothing to take over (context/plans/048).
+        if (! Schema::hasColumn('chevron_bills', 'party_address')) {
+            return;
+        }
+
         DB::statement("
             UPDATE chevron_customers
             SET address = (

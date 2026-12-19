@@ -1359,6 +1359,10 @@ class BillVoucherTest extends AccountingTestCase
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->unsignedInteger('bill_serial')->nullable();
+            $table->unsignedBigInteger('serial_branch_id')->nullable();
+            $table->unsignedInteger('bill_year')->nullable();
+            $table->string('bill_suffix', 8)->default('');
+            $table->string('statement_bill_no')->nullable();
             foreach ([
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'goods_description',
                 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit', 'lc_no',

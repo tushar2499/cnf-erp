@@ -105,7 +105,7 @@ class BillControllerTest extends TestCase
         $dataTable->shouldReceive('editColumn')->twice()->andReturnSelf();
         $dataTable->shouldReceive('addColumn')->times(10)->andReturnSelf();
         $dataTable->shouldReceive('removeColumn')->once()->with('job', 'customer')->andReturnSelf();
-        $dataTable->shouldReceive('filterColumn')->times(3)->andReturnSelf();
+        $dataTable->shouldReceive('filterColumn')->times(4)->andReturnSelf();
         $dataTable->shouldReceive('orderColumn')->twice()->andReturnSelf();
         $dataTable->shouldReceive('withQuery')->once()->andReturnSelf();
         $dataTable->shouldReceive('rawColumns')->once()->andReturnSelf();
@@ -260,6 +260,7 @@ class BillControllerTest extends TestCase
     {
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('prefix', 20)->nullable();
             $table->string('name')->nullable();
         });
 

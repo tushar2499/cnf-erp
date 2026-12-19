@@ -209,15 +209,22 @@ final class BillDetailImporter
 
         $rules = $this->newBillRules->fresh();
         $jobs = $rules->jobsOf($new);
-        $existing = ['numbers' => [], 'by_job' => []];
+        $existing = BillDetailNewBillRules::NOTHING;
         foreach (array_chunk($new, 500) as $part) {
-            $found = $this->existingFor($rules, $part, $jobs);
-            $existing = ['numbers' => $existing['numbers'] + $found['numbers'], 'by_job' => $existing['by_job'] + $found['by_job']];
+            foreach ($this->existingFor($rules, $part, $jobs) as $group => $found) {
+                $existing[$group] += $found;
+            }
         }
 
         foreach ($new as $bill) {
             $key = strtoupper($bill['bill_no']);
-            $rows[] = $this->judgeNew($rules, $bill, $workbook['items'][$key] ?? [], $jobs[$key], $existing, $heads, $times[$key] > 1, $receipts[$key] ?? null);
+            $row = $this->judgeNew($rules, $bill, $workbook['items'][$key] ?? [], $jobs[$key], $existing, $heads, $times[$key] > 1, $receipts[$key] ?? null);
+
+            // A later row of the workbook cannot take the same serial.
+            if (($row['series_key'] ?? null) !== null) {
+                $existing['series'][$row['series_key']] = true;
+            }
+            $rows[] = $row;
         }
 
         return ['rows' => $rows, 'heads' => $heads, 'rules' => $rules];
@@ -247,7 +254,7 @@ final class BillDetailImporter
     /**
      * @param  list<array<string, mixed>>  $bills
      * @param  array<string, array<string, mixed>>  $jobs
-     * @return array{numbers: array<string, true>, by_job: array<int, list<array<string, mixed>>>}
+     * @return array{numbers: array<string, true>, by_job: array<int, list<array<string, mixed>>>, series: array<string, true>, job_branches: array<int, int>}
      */
     private function existingFor(BillDetailNewBillRules $rules, array $bills, array $jobs, bool $lock = false): array
     {
@@ -427,17 +434,17 @@ final class BillDetailImporter
     /**
      * The bills of the database that the numbers name, with what the judgement needs.
      *
-     * @param  list<string>  $billNos
-     * @return array<string, array<string, mixed>> By upper case bill number.
+     * @param  list<string>  $billNos  The numbers of the workbook: the statement's, or the bill's own.
+     * @return array<string, array<string, mixed>> By upper case number, each of the two the bill goes by.
      */
     private function databaseBills(array $billNos, bool $lock = false): array
     {
-        $query = DB::table('chevron_bills')->whereIn('bill_no', $billNos);
+        $query = DB::table('chevron_bills')->where(fn ($query) => $query->whereIn('statement_bill_no', $billNos)->orWhereIn('bill_no', $billNos));
         if ($lock) {
             $query->lockForUpdate();
         }
 
-        $bills = $query->get(['id', 'bill_no', 'bill_type', 'net_payable', 'due_amount', 'advance_amount', 'less_customs_duty_tax', 'income_tax_cnf_com', 'commission_amount', 'customer_id', 'branch_id', 'job_id', 'bill_date']);
+        $bills = $query->get(['id', 'bill_no', 'statement_bill_no', 'bill_type', 'net_payable', 'due_amount', 'advance_amount', 'less_customs_duty_tax', 'income_tax_cnf_com', 'commission_amount', 'customer_id', 'branch_id', 'job_id', 'bill_date']);
         $ids = $bills->pluck('id')->all();
 
         $withItems = array_flip(DB::table('chevron_bill_items')->whereIn('bill_id', $ids)->distinct()->pluck('bill_id')->all());
@@ -453,7 +460,7 @@ final class BillDetailImporter
 
         $found = [];
         foreach ($bills as $bill) {
-            $found[strtoupper((string) $bill->bill_no)] = [
+            $data = [
                 'id'                    => (int) $bill->id,
                 'bill_no'               => (string) $bill->bill_no,
                 'bill_type'             => (string) $bill->bill_type,
@@ -468,6 +475,10 @@ final class BillDetailImporter
                 'has_items'             => isset($withItems[$bill->id]),
                 'posted'                => isset($posted[$bill->id]),
             ];
+
+            foreach (array_filter([$bill->bill_no, $bill->statement_bill_no]) as $number) {
+                $found[strtoupper((string) $number)] = $data;
+            }
         }
 
         return $found;
@@ -684,7 +695,7 @@ final class BillDetailImporter
                 foreach ($new as $row) {
                     $newJobs[strtoupper($row['bill']['bill_no'])] = $row['job'];
                 }
-                $existing = $new === [] ? ['numbers' => [], 'by_job' => []] : $this->existingFor($plan['rules'], array_column($new, 'bill'), $newJobs, lock: true);
+                $existing = $new === [] ? BillDetailNewBillRules::NOTHING : $this->existingFor($plan['rules'], array_column($new, 'bill'), $newJobs, lock: true);
                 $jobs = $new === [] ? collect() : ChevronJob::query()->whereIn('id', array_column($new, 'job_id'))->get()->keyBy('id');
                 $madeBefore = $this->receiptsOf(array_column($chunk, 'bill'));
                 $now = now();
@@ -759,7 +770,8 @@ final class BillDetailImporter
                     }
 
                     if ($used > 0) {
-                        $this->receipts->create($bill->bill_no, $bill->bill_date->format('Y-m-d'), (int) $bill->branch_id, (int) $bill->customer_id, (int) $bill->job_id, $received);
+                        // The receipt is found again by the number of the workbook, so it is named by that one.
+                        $this->receipts->create($row['bill']['bill_no'], $bill->bill_date->format('Y-m-d'), (int) $bill->branch_id, (int) $bill->customer_id, (int) $bill->job_id, $received);
                         $receipts++;
                     }
 

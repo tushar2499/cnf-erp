@@ -21,6 +21,7 @@ class StoreBillRequest extends FormRequest
         $amount = ['nullable', 'numeric', 'min:0'];
 
         return [
+            'bill_type'                  => ['required'],
             'bill_date'                  => ['required', 'date'],
             'job_id'                     => ['required', Rule::exists('chevron_jobs', 'id')],
             'advance_amount'             => $amount,
@@ -61,9 +62,10 @@ class StoreBillRequest extends FormRequest
     {
         $rows = $this->input('rows') ?? [];
 
-        if (is_array($rows) && ! collect($rows)->contains(fn ($row) => is_array($row) && $this->isBillItem($row))) {
+        if (is_array($rows) && !collect($rows)->contains(fn($row) => is_array($row) && $this->isBillItem($row))) {
             $this->merge(['rows' => []]);
         }
+
     }
 
     /**
@@ -73,6 +75,7 @@ class StoreBillRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
+
                 if ($validator->errors()->hasAny(['rows', 'sub_total']) || (array) $this->input('rows', []) !== [] || $this->mayHaveNoAmount()) {
                     return;
                 }
@@ -80,12 +83,14 @@ class StoreBillRequest extends FormRequest
                 if (round((float) $this->input('sub_total'), 2) <= 0) {
                     $validator->errors()->add('sub_total', 'Add a bill item or enter the sub total.');
                 }
+
             },
             function (Validator $validator): void {
                 $seen = [];
 
                 foreach ((array) $this->input('rows', []) as $index => $row) {
-                    if (! is_array($row)) {
+
+                    if (!is_array($row)) {
                         continue;
                     }
 
@@ -108,6 +113,7 @@ class StoreBillRequest extends FormRequest
 
                     $seen[$key] = true;
                 }
+
             },
         ];
     }
@@ -133,8 +139,9 @@ class StoreBillRequest extends FormRequest
     private function isBillItem(array $row): bool
     {
         return filled($row['expense_category_id'] ?? null)
-            || filled($row['expense_head_id'] ?? null)
-            || filled($row['note'] ?? null)
-            || (float) ($row['amount'] ?? 0) !== 0.0;
+        || filled($row['expense_head_id'] ?? null)
+        || filled($row['note'] ?? null)
+        || (float) ($row['amount'] ?? 0) !== 0.0;
     }
+
 }

@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * A bill can be saved by its sub total, with no item row (context/plans/041). The Job Bill report view started from
@@ -14,6 +15,12 @@ return new class extends Migration
 
     public function up(): void
     {
+        // A later migration drops this column and makes the view again. Without the column the view already has its
+        // newer form, so it is left as it is (context/plans/048).
+        if (! Schema::hasColumn('chevron_bills', 'job_no')) {
+            return;
+        }
+
         // A line without a row takes the bill's id as a negative number, so it never collides with a row's id.
         $this->createBillView(
             id: 'COALESCE(i.id, -b.id)',

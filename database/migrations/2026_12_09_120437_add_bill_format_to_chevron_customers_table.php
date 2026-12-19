@@ -12,6 +12,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // A database made before this migration was recorded has the column already (context/plans/048).
+        if (Schema::hasColumn('chevron_customers', 'bill_format')) {
+            return;
+        }
+
         Schema::table('chevron_customers', function (Blueprint $table) {
             $table->string('bill_format', 30)->nullable()->after('code');
         });

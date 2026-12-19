@@ -3,7 +3,7 @@
 namespace App\Models\Chevron;
 
 use App\Models\Concerns\HasAuditUsers;
-use App\Services\Chevron\CustomerCode;
+use App\Services\Chevron\CustomerPrefix;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,15 +25,13 @@ class ChevronCustomer extends Model
     ];
 
     /**
-     * Every customer has a code (context/plans/034). The customer form asks for it; the imports that make
+     * Every customer has a prefix of its own (context/plans/048). The customer form asks for it; the imports that make
      * customers get it here.
      */
     protected static function booted(): void
     {
         static::creating(function (self $customer): void {
-            if (blank($customer->code)) {
-                $customer->code = CustomerCode::unique((string) $customer->name);
-            }
+            $customer->prefix = CustomerPrefix::orMake($customer->prefix, (string) $customer->name);
         });
     }
 

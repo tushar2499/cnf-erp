@@ -53,7 +53,7 @@ final class BillDetailBillIndex
 
         $bills = DB::table('chevron_bills')
             ->whereIn('customer_id', $customers->keys()->all())
-            ->selectRaw('id, bill_no, bill_type, net_payable, advance_amount, customer_id, exists (select 1 from chevron_bill_items where chevron_bill_items.bill_id = chevron_bills.id) as has_items')
+            ->selectRaw('id, COALESCE(statement_bill_no, bill_no) as bill_no, bill_type,net_payable, advance_amount, customer_id, exists (select 1 from chevron_bill_items where chevron_bill_items.bill_id = chevron_bills.id) as has_items')
             ->orderBy('id')
             ->get();
 

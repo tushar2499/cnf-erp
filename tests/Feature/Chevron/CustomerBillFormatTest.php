@@ -144,7 +144,7 @@ class CustomerBillFormatTest extends AuditTestCase
      */
     private function store(string $name, string $code, array $extra = []): TestResponse
     {
-        return $this->postJson(route('chevron.stakeholders.customers.store'), $extra + ['id_prefix' => 'CUS-', 'name' => $name, 'code' => $code]);
+        return $this->postJson(route('chevron.stakeholders.customers.store'), $extra + ['id_prefix' => 'CUS-', 'name' => $name, 'prefix' => $code]);
     }
 
     /**
@@ -152,7 +152,7 @@ class CustomerBillFormatTest extends AuditTestCase
      */
     private function update(ChevronCustomer $customer, array $extra = []): TestResponse
     {
-        return $this->putJson(route('chevron.stakeholders.customers.update', $customer), $extra + ['name' => $customer->name, 'code' => 'KEEP'.$customer->id]);
+        return $this->putJson(route('chevron.stakeholders.customers.update', $customer), $extra + ['name' => $customer->name, 'prefix' => 'KEEP'.$customer->id]);
     }
 
     private function list(string $search = ''): TestResponse

@@ -10,7 +10,7 @@ use App\Http\Requests\Chevron\Customer\IndexCustomerRequest;
 use App\Http\Requests\Chevron\Customer\NextIdCustomerRequest;
 use App\Http\Requests\Chevron\Customer\ShowCustomerRequest;
 use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
-use App\Http\Requests\Chevron\Customer\SuggestCodeCustomerRequest;
+use App\Http\Requests\Chevron\Customer\SuggestPrefixCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
@@ -19,7 +19,7 @@ use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\CustomerBillingRules;
-use App\Services\Chevron\CustomerCode;
+use App\Services\Chevron\CustomerPrefix;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
@@ -179,11 +179,11 @@ class CustomerController extends Controller
     }
 
     /**
-     * A free code made from the name, for the customer form. `except` is the customer being edited.
+     * A free prefix made from the name, for the customer form. `except` is the customer being edited.
      */
-    public function suggestCode(SuggestCodeCustomerRequest $request): JsonResponse
+    public function suggestPrefix(SuggestPrefixCustomerRequest $request): JsonResponse
     {
-        return response()->json(['code' => CustomerCode::unique($request->validated('name'), $request->integer('except') ?: null)]);
+        return response()->json(['prefix' => CustomerPrefix::unique($request->validated('name'), $request->integer('except') ?: null)]);
     }
 
     public function show(ShowCustomerRequest $request, ChevronCustomer $customer)
@@ -197,7 +197,7 @@ class CustomerController extends Controller
             $customer = ChevronCustomer::create([
                 'id_prefix'              => $request->id_prefix,
                 'customer_id'            => ChevronCustomer::generateCustomerId($request->id_prefix),
-                'code'                   => $request->code,
+                'prefix'                 => $request->prefix,
                 'bill_format'            => $request->bill_format ?: null,
                 'name'                   => $request->name,
                 'branch_id'              => $request->branch_id ?: null,
@@ -230,7 +230,6 @@ class CustomerController extends Controller
                 'limit_days'             => $request->limit_days ?? 0,
                 'security_deposit'       => $request->security_deposit ?? 0,
                 'maturity_days'          => $request->maturity_days ?? 0,
-                'prefix'                 => $request->prefix,
                 'created_by'             => auth()->id(),
                 'updated_by'             => auth()->id(),
             ]);
@@ -268,7 +267,7 @@ class CustomerController extends Controller
         $original = $customer->getRawOriginal();
 
         $customer->update([
-            'code'                   => $request->code,
+            'prefix'                 => $request->prefix,
             'bill_format'            => $request->has('bill_format') ? ($request->bill_format ?: null) : $customer->bill_format,
             'name'                   => $request->name,
             'branch_id'              => $request->branch_id ?: null,
@@ -301,7 +300,6 @@ class CustomerController extends Controller
             'limit_days'             => $request->limit_days ?? 0,
             'security_deposit'       => $request->security_deposit ?? 0,
             'maturity_days'          => $request->maturity_days ?? 0,
-            'prefix'                 => $request->prefix,
             'updated_by'             => auth()->id(),
         ]);
 

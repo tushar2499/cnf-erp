@@ -12,9 +12,22 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('chevron_bills', function (Blueprint $table) {
-            $table->unsignedInteger('bill_serial')->nullable()->unique()->after('bill_no');
-            $table->string('old_bill_no')->nullable()->after('bill_serial');
+        // A database made before this migration was recorded has one or both columns already (context/plans/048).
+        $hasSerial = Schema::hasColumn('chevron_bills', 'bill_serial');
+        $hasOldNumber = Schema::hasColumn('chevron_bills', 'old_bill_no');
+
+        if ($hasSerial && $hasOldNumber) {
+            return;
+        }
+
+        Schema::table('chevron_bills', function (Blueprint $table) use ($hasSerial, $hasOldNumber) {
+            if (! $hasSerial) {
+                $table->unsignedInteger('bill_serial')->nullable()->unique()->after('bill_no');
+            }
+
+            if (! $hasOldNumber) {
+                $table->string('old_bill_no')->nullable()->after('bill_serial');
+            }
         });
     }
 

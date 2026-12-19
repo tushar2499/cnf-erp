@@ -135,7 +135,7 @@ class JobExpenseImportDuplicateTest extends TestCase
 
         // Empty: the import log and the customer's ledgers look the company up.
         $table('companies', ['slug', 'name']);
-        $table('chevron_customers', ['id_prefix', 'customer_id', 'code', 'name', 'status']);
+        $table('chevron_customers', ['id_prefix', 'customer_id', 'code', 'prefix', 'name', 'status']);
         $table('chevron_expense_categories', ['name', 'is_bill', 'is_job', 'is_active']);
         $table('chevron_expense_heads', ['name', 'expense_category_id', 'type', 'is_bill', 'is_job', 'is_active', 'amount']);
         $table('chevron_employees', ['employee_prefix', 'employee_id', 'name', 'branch_id', 'is_active', 'type', 'current_status']);

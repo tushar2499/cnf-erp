@@ -13,9 +13,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\ActivityLog\ActivityLogTestCase;
 
 /**
- * The customer code (context/plans/034): made from the name, required, unique, and the second part of a bill number.
+ * The customer prefix (context/plans/048): required, unique, made from the name when none is given, and the second
+ * part of a bill number.
  */
-class CustomerCodeTest extends ActivityLogTestCase
+class CustomerPrefixTest extends ActivityLogTestCase
 {
     protected function setUp(): void
     {
@@ -52,99 +53,106 @@ class CustomerCodeTest extends ActivityLogTestCase
     }
 
     #[DataProvider('names')]
-    public function test_the_code_is_the_first_letter_of_each_word(string $name, string $code): void
+    public function test_the_initials_are_the_first_letter_of_each_word(string $name, string $initials): void
     {
-        $this->assertSame($code, CustomerCode::initials($name));
+        $this->assertSame($initials, CustomerCode::initials($name));
     }
 
-    public function test_a_customer_made_without_a_code_gets_one_and_a_repeat_gets_a_number(): void
+    public function test_a_customer_made_without_a_prefix_gets_one_and_a_repeat_gets_a_number(): void
     {
-        $codes = collect(['Example Co. Ltd', 'Eastern Cargo Lines', 'Echo Cement Limited'])
-            ->map(fn (string $name, int $index) => ChevronCustomer::create(['customer_id' => 'C'.$index, 'name' => $name])->code);
+        $prefixes = collect(['Example Co. Ltd', 'Eastern Cargo Lines', 'Echo Cement Limited'])
+            ->map(fn (string $name, int $index) => ChevronCustomer::create(['customer_id' => 'C'.$index, 'name' => $name])->prefix);
 
-        $this->assertSame(['ECL', 'ECL2', 'ECL3'], $codes->all());
+        $this->assertSame(['ECL', 'ECL2', 'ECL3'], $prefixes->all());
     }
 
-    public function test_a_code_given_by_the_caller_is_kept(): void
+    public function test_a_prefix_given_by_the_caller_is_kept_when_it_is_free_and_usable(): void
     {
-        $customer = ChevronCustomer::create(['customer_id' => 'C1', 'name' => 'Example Co. Ltd', 'code' => 'MINE']);
+        $make = fn (string $id, string $prefix) => ChevronCustomer::create(['customer_id' => $id, 'name' => 'Example Co. Ltd', 'prefix' => $prefix])->prefix;
 
-        $this->assertSame('MINE', $customer->code);
+        $this->assertSame('MINE', $make('C1', ' mine '));
+        // Taken, then one with a slash: both are made from the name instead.
+        $this->assertSame('ECL', $make('C2', 'MINE'));
+        $this->assertSame('ECL2', $make('C3', 'A/B'));
     }
 
-    public function test_imported_customers_get_a_code(): void
+    public function test_imported_customers_get_a_prefix_of_their_own(): void
     {
-        $this->postJson('/api/chevron/customers/import', ['rows' => [['name' => 'Beta Trade International'], ['name' => 'Blue Tex Industries']]])->assertOk();
+        $this->postJson('/api/chevron/customers/import', ['rows' => [
+            ['name' => 'Beta Trade International', 'short_form' => 'bt'],
+            ['name' => 'Blue Tex Industries', 'short_form' => 'BT'],
+            ['name' => 'Bay Terminal Ltd'],
+        ]])->assertOk()->assertJsonPath('inserted', 3);
 
-        $this->assertSame(['BTI', 'BTI2'], ChevronCustomer::orderBy('id')->pluck('code')->all());
+        $this->assertSame(['BT', 'BTI', 'BTL'], ChevronCustomer::orderBy('id')->pluck('prefix')->all());
     }
 
-    public function test_a_new_customer_needs_a_code(): void
+    public function test_a_new_customer_needs_a_prefix(): void
     {
         $this->postJson(route('chevron.stakeholders.customers.store'), ['id_prefix' => 'CUS-', 'name' => 'Example Co. Ltd'])
-            ->assertJsonValidationErrors(['code' => 'Customer code is required.']);
+            ->assertJsonValidationErrors(['prefix' => 'Prefix is required.']);
 
         $this->assertSame(0, ChevronCustomer::count());
     }
 
-    public function test_the_code_is_saved_trimmed_and_in_capitals(): void
+    public function test_the_prefix_is_saved_trimmed_and_in_capitals(): void
     {
         $this->store('Example Co. Ltd', '  ecl ')->assertOk();
 
-        $this->assertSame('ECL', ChevronCustomer::sole()->code);
+        $this->assertSame('ECL', ChevronCustomer::sole()->prefix);
     }
 
     /**
-     * A slash separates the parts of a bill number, so it must never be part of a code.
+     * A slash separates the parts of a bill number, so it must never be part of a prefix.
      */
-    public function test_a_code_with_other_than_letters_and_numbers_is_refused(): void
+    public function test_a_prefix_with_other_than_letters_and_numbers_is_refused(): void
     {
-        foreach (['E/C', 'E C', 'E-C', 'ই'] as $code) {
-            $this->store('Example Co. Ltd', $code)->assertJsonValidationErrors(['code' => 'Use letters and numbers only.']);
+        foreach (['E/C', 'E C', 'E-C', 'ই'] as $prefix) {
+            $this->store('Example Co. Ltd', $prefix)->assertJsonValidationErrors(['prefix' => 'Use letters and numbers only.']);
         }
 
-        $this->store('Example Co. Ltd', str_repeat('A', 21))->assertJsonValidationErrors(['code']);
+        $this->store('Example Co. Ltd', str_repeat('A', 21))->assertJsonValidationErrors(['prefix']);
         $this->assertSame(0, ChevronCustomer::count());
     }
 
-    public function test_a_code_of_another_customer_is_refused(): void
+    public function test_a_prefix_of_another_customer_is_refused(): void
     {
         $this->store('Example Co. Ltd', 'ECL')->assertOk();
         $other = ChevronCustomer::create(['customer_id' => 'C9', 'name' => 'Beta Trade']);
 
-        $this->store('Eastern Cargo Lines', 'ecl')->assertJsonValidationErrors(['code' => 'Another customer already uses this code.']);
-        $this->putJson(route('chevron.stakeholders.customers.update', $other), ['name' => 'Beta Trade', 'code' => 'ECL'])
-            ->assertJsonValidationErrors(['code' => 'Another customer already uses this code.']);
-        $this->assertSame('BT', $other->fresh()->code);
+        $this->store('Eastern Cargo Lines', 'ecl')->assertJsonValidationErrors(['prefix' => 'Another customer already uses this prefix.']);
+        $this->putJson(route('chevron.stakeholders.customers.update', $other), ['name' => 'Beta Trade', 'prefix' => 'ECL'])
+            ->assertJsonValidationErrors(['prefix' => 'Another customer already uses this prefix.']);
+        $this->assertSame('BT', $other->fresh()->prefix);
     }
 
-    public function test_an_update_keeps_its_own_code_and_can_change_it(): void
+    public function test_an_update_keeps_its_own_prefix_and_can_change_it(): void
     {
         $customer = ChevronCustomer::create(['customer_id' => 'C1', 'name' => 'Example Co. Ltd']);
         $update = fn (array $fields) => $this->putJson(route('chevron.stakeholders.customers.update', $customer), $fields + ['name' => 'Example Co. Ltd']);
 
-        $update(['code' => 'ECL'])->assertOk();
-        $update(['code' => 'EXAMPLE'])->assertOk();
-        $this->assertSame('EXAMPLE', $customer->fresh()->code);
+        $update(['prefix' => 'ECL'])->assertOk();
+        $update(['prefix' => 'EXAMPLE'])->assertOk();
+        $this->assertSame('EXAMPLE', $customer->fresh()->prefix);
 
-        $update([])->assertJsonValidationErrors(['code']);
-        $update(['code' => ''])->assertJsonValidationErrors(['code']);
-        $this->assertSame('EXAMPLE', $customer->fresh()->code);
+        $update([])->assertJsonValidationErrors(['prefix']);
+        $update(['prefix' => ''])->assertJsonValidationErrors(['prefix']);
+        $this->assertSame('EXAMPLE', $customer->fresh()->prefix);
     }
 
-    public function test_the_suggested_code_is_free_and_ignores_the_customer_being_edited(): void
+    public function test_the_suggested_prefix_is_free_and_ignores_the_customer_being_edited(): void
     {
         $customer = ChevronCustomer::create(['customer_id' => 'C1', 'name' => 'Example Co. Ltd']);
-        $suggest = fn (array $query) => $this->getJson(route('chevron.stakeholders.customers.suggest-code', $query));
+        $suggest = fn (array $query) => $this->getJson(route('chevron.stakeholders.customers.suggest-prefix', $query));
 
-        $suggest(['name' => 'Eastern Cargo Lines'])->assertOk()->assertExactJson(['code' => 'ECL2']);
-        $suggest(['name' => 'Example Co. Ltd', 'except' => $customer->id])->assertOk()->assertExactJson(['code' => 'ECL']);
+        $suggest(['name' => 'Eastern Cargo Lines'])->assertOk()->assertExactJson(['prefix' => 'ECL2']);
+        $suggest(['name' => 'Example Co. Ltd', 'except' => $customer->id])->assertOk()->assertExactJson(['prefix' => 'ECL']);
         $suggest([])->assertJsonValidationErrors(['name']);
     }
 
-    public function test_the_suggested_code_is_for_users_who_can_create_or_edit_customers(): void
+    public function test_the_suggested_prefix_is_for_users_who_can_create_or_edit_customers(): void
     {
-        $url = route('chevron.stakeholders.customers.suggest-code', ['name' => 'Example Co. Ltd']);
+        $url = route('chevron.stakeholders.customers.suggest-prefix', ['name' => 'Example Co. Ltd']);
 
         foreach (['cnf.customer.create', 'cnf.customer.edit'] as $permission) {
             $this->actingAs($this->userWith([$permission]))->getJson($url)->assertOk();
@@ -153,18 +161,20 @@ class CustomerCodeTest extends ActivityLogTestCase
         $this->actingAs($this->userWith(['cnf.customer.list']))->getJson($url)->assertForbidden();
     }
 
-    public function test_the_customer_page_has_the_code_field_and_the_code_column(): void
+    public function test_the_customer_page_has_one_prefix_field_and_the_prefix_column(): void
     {
         $this->get(route('chevron.stakeholders.customers.index'))
             ->assertOk()
-            ->assertSee('<th>Code</th>', false)
-            ->assertSee("name: 'code'", false)
-            ->assertSee('id="cusCode"', false)
-            ->assertSee('placeholder="e.g. ECL"', false)
-            ->assertSee('aria-label="Make code from name"', false);
+            ->assertSee('<th>Prefix</th>', false)
+            ->assertSee("name: 'prefix'", false)
+            ->assertSee('id="cusBillPrefix"', false)
+            ->assertSee('placeholder="e.g. EPL"', false)
+            ->assertSee('aria-label="Make prefix from name"', false)
+            ->assertDontSee('cusOtherPrefix', false)
+            ->assertDontSee('Customer Code');
     }
 
-    public function test_the_migration_fills_existing_customers_oldest_first_without_touching_their_date(): void
+    public function test_the_migration_fills_the_old_code_column_oldest_first_without_touching_the_date(): void
     {
         foreach (['Example Co. Ltd', 'Eastern Cargo Lines', '845'] as $index => $name) {
             DB::table('chevron_customers')->insert(['customer_id' => 'C'.$index, 'name' => $name, 'updated_at' => '2026-01-01 00:00:00']);
@@ -178,9 +188,9 @@ class CustomerCodeTest extends ActivityLogTestCase
         $this->assertSame(['2026-01-01 00:00:00'], DB::table('chevron_customers')->distinct()->pluck('updated_at')->all());
     }
 
-    private function store(string $name, string $code): TestResponse
+    private function store(string $name, string $prefix): TestResponse
     {
-        return $this->postJson(route('chevron.stakeholders.customers.store'), ['id_prefix' => 'CUS-', 'name' => $name, 'code' => $code]);
+        return $this->postJson(route('chevron.stakeholders.customers.store'), ['id_prefix' => 'CUS-', 'name' => $name, 'prefix' => $prefix]);
     }
 
     /**

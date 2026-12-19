@@ -38,6 +38,7 @@ class BillDetailNewBillPlannerTest extends TestCase
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->string('bill_no');
+            $table->string('statement_bill_no')->nullable();
             $table->string('bill_type')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();

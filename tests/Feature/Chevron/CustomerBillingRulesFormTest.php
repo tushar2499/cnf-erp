@@ -11,7 +11,7 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronCustomerCommissionRule;
 use App\Models\Chevron\ChevronCustomerHeadAmount;
 use App\Models\User;
-use App\Services\Chevron\CustomerCode;
+use App\Services\Chevron\CustomerPrefix;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
@@ -504,7 +504,7 @@ class CustomerBillingRulesFormTest extends TestCase
     private function saveExpectingErrors(array $payload): array
     {
         try {
-            $this->resolved(StoreCustomerRequest::class, 'POST', ['id_prefix' => 'CUS-', 'code' => 'NEW'] + $payload);
+            $this->resolved(StoreCustomerRequest::class, 'POST', ['id_prefix' => 'CUS-', 'prefix' => 'NEW'] + $payload);
         } catch (ValidationException $e) {
             return $e->errors();
         }
@@ -531,7 +531,7 @@ class CustomerBillingRulesFormTest extends TestCase
     private function storeCustomer(string $name, array $payload): void
     {
         $request = $this->resolved(StoreCustomerRequest::class, 'POST', [
-            'id_prefix'                => 'CUS-', 'name' => $name, 'code' => CustomerCode::unique($name),
+            'id_prefix'                => 'CUS-', 'name' => $name, 'prefix' => CustomerPrefix::unique($name),
             'commission_rules_present' => 1, 'commission_rules' => $payload['commission_rules'] ?? [],
             'head_amounts_present'     => 1, 'head_amounts' => $payload['head_amounts'] ?? [],
         ]);
@@ -544,7 +544,7 @@ class CustomerBillingRulesFormTest extends TestCase
      */
     private function updateCustomer(ChevronCustomer $customer, array $payload, ?ChevronCustomer $routeCustomer = null): void
     {
-        $request = $this->resolved(UpdateCustomerRequest::class, 'PUT', $payload + ['code' => $customer->code], $routeCustomer ?? $customer);
+        $request = $this->resolved(UpdateCustomerRequest::class, 'PUT', $payload + ['prefix' => $customer->prefix], $routeCustomer ?? $customer);
 
         app(CustomerController::class)->update($request, $customer);
     }

@@ -220,7 +220,7 @@ final class BillDetailSecondLook
             ->leftJoin('chevron_jobs as j', 'j.id', '=', 'b.job_id')
             ->whereNotExists(fn ($query) => $query->from('chevron_bill_items')->whereColumn('chevron_bill_items.bill_id', 'b.id'))
             ->orderBy('b.id')
-            ->get(['b.id', 'b.bill_no', 'b.bill_type', 'b.net_payable', 'b.advance_amount', 'c.name as customer', 'j.job_no']);
+            ->get(['b.id', DB::raw('COALESCE(b.statement_bill_no, b.bill_no) as bill_no'), 'b.bill_type', 'b.net_payable', 'b.advance_amount', 'c.name as customer', 'j.job_no']);
 
         $open = [];
         foreach ($rows as $row) {

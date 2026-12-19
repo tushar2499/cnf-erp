@@ -158,6 +158,21 @@ class ExportBillDetailsCommandTest extends TestCase
         $this->assertEquals([920873.45, null], array_column($bills, 7));
     }
 
+    public function test_a_renumbered_bill_is_matched_by_its_statement_number(): void
+    {
+        $this->aristoWorkbook($this->root.'/Aristo Pharmaceuticals Ltd/2026/CTG/08 AUGUST/1765-1766.xlsx');
+        DB::table('chevron_bills')->insert([
+            ['id' => 1, 'bill_no' => '1765/APL/CTG/2026', 'statement_bill_no' => '2026/001765', 'bill_type' => 'C&F', 'net_payable' => 28561.39, 'customer_id' => 2],
+            ['id' => 2, 'bill_no' => '1766/APL/CTG/2026', 'statement_bill_no' => '2026/001766', 'bill_type' => 'Transport', 'net_payable' => 19600, 'customer_id' => 2],
+        ]);
+
+        $this->artisan('chevron:export-bill-details', ['folder' => $this->root, '--out' => $this->out])->assertSuccessful();
+
+        $book = IOFactory::load($this->out);
+        $this->assertSame([['2026/001765', 'READY'], ['2026/001766', 'READY']], array_map(fn (array $row) => [$row[0], $row[10]], $this->rows($book, 'Bills')));
+        $this->assertSame([], array_filter(array_column($this->rows($book, 'NewBills'), 0)), 'A saved bill is not listed again as a new one.');
+    }
+
     public function test_it_reads_the_beximco_layout_and_picks_the_bill_the_file_explains_over_its_partial_bill(): void
     {
         $this->beximcoWorkbook($this->root.'/Beximco/2026/CTG/02 Feb/111.xlsx');
@@ -724,6 +739,7 @@ class ExportBillDetailsCommandTest extends TestCase
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->string('bill_no')->unique();
+            $table->string('statement_bill_no')->nullable();
             $table->string('bill_type')->nullable();
             $table->decimal('net_payable', 15, 2)->default(0);
             $table->decimal('advance_amount', 15, 2)->default(0);

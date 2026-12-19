@@ -203,7 +203,7 @@
                             <th>#</th>
                             <th>Action</th>
                             <th>Customer ID</th>
-                            <th>Code</th>
+                            <th>Prefix</th>
                             <th>Name</th>
                             <th>Mobile</th>
                             <th>Branch</th>
@@ -339,14 +339,15 @@
                                                 placeholder="Full name or company name">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label" for="cusCode">Customer Code <span
+                                            <label class="form-label" for="cusBillPrefix">Prefix <span
                                                     class="text-danger">*</span></label>
                                             <div class="input-group input-group-sm">
-                                                <input type="text" id="cusCode" class="form-control fw-600"
-                                                    maxlength="20" placeholder="e.g. ECL" autocomplete="off">
-                                                <button type="button" class="btn btn-sm" id="btnGenCusCode"
-                                                    style="background:#14b8a6;color:#fff;" title="Make code from name"
-                                                    aria-label="Make code from name"><i class="fa fa-sync-alt"
+                                                <input type="text" id="cusBillPrefix" class="form-control fw-600"
+                                                    maxlength="20" placeholder="e.g. EPL" autocomplete="off"
+                                                    aria-required="true">
+                                                <button type="button" class="btn btn-sm" id="btnGenCusBillPrefix"
+                                                    style="background:#14b8a6;color:#fff;" title="Make prefix from name"
+                                                    aria-label="Make prefix from name"><i class="fa fa-sync-alt"
                                                         aria-hidden="true"></i></button>
                                             </div>
                                         </div>
@@ -426,11 +427,6 @@
                                         <div class="col-md-4">
                                             <label class="form-label">TIN / BIN / NID</label>
                                             <input type="text" id="cusTinBinNid" class="form-control form-control-sm">
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label">Prefix</label>
-                                            <input type="text" id="cusOtherPrefix"
-                                                class="form-control form-control-sm">
                                         </div>
                                     </div>
                                 </div>
@@ -1029,8 +1025,8 @@
                         name: 'customer_id'
                     },
                     {
-                        data: 'code',
-                        name: 'code'
+                        data: 'prefix',
+                        name: 'prefix'
                     },
                     {
                         data: 'name',
@@ -1123,62 +1119,62 @@
             });
             $('#btnGenCusId').on('click', generateCusId);
 
-            // A new customer's code follows the name until someone types in the code box.
-            let codeTyped = false;
+            // A new customer's prefix follows the name until someone types in the prefix box.
+            let prefixTyped = false;
 
-            function clearCodeError() {
-                $('#cusCode').removeClass('is-invalid').removeAttr('aria-describedby')
+            function clearPrefixError() {
+                $('#cusBillPrefix').removeClass('is-invalid').removeAttr('aria-describedby')
                     .closest('.input-group').removeClass('has-validation').find('.invalid-feedback').remove();
             }
 
-            function showCodeError(message) {
-                clearCodeError();
-                $('#cusCode').addClass('is-invalid').attr('aria-describedby', 'cusCodeError')
+            function showPrefixError(message) {
+                clearPrefixError();
+                $('#cusBillPrefix').addClass('is-invalid').attr('aria-describedby', 'cusBillPrefixError')
                     .closest('.input-group').addClass('has-validation')
-                    .append($('<div class="invalid-feedback" id="cusCodeError"></div>').text(message));
+                    .append($('<div class="invalid-feedback" id="cusBillPrefixError"></div>').text(message));
                 $('#customerTabs a[href="#tabBasic"]').tab('show');
             }
 
-            // `wanted` is asked again when the answer arrives: the code box may have been typed in by then
-            function makeCode(wanted) {
+            // `wanted` is asked again when the answer arrives: the prefix box may have been typed in by then
+            function makePrefix(wanted) {
                 const name = $('#cusName').val().trim();
                 const id = $('#cusId').val();
 
                 if (!name) return;
 
-                $.getJSON('{{ route('chevron.stakeholders.customers.suggest-code') }}', {
+                $.getJSON('{{ route('chevron.stakeholders.customers.suggest-prefix') }}', {
                     name: name,
                     except: id
                 }, function(r) {
                     if ($('#cusId').val() !== id || $('#cusName').val().trim() !== name || !wanted()) return;
 
-                    clearCodeError();
-                    $('#cusCode').val(r.code);
+                    clearPrefixError();
+                    $('#cusBillPrefix').val(r.prefix);
                 });
             }
 
             $('#cusName').on('change', function() {
-                if (!$('#cusId').val() && !codeTyped) makeCode(() => !codeTyped);
+                if (!$('#cusId').val() && !prefixTyped) makePrefix(() => !prefixTyped);
             });
 
-            $('#btnGenCusCode').on('click', function() {
+            $('#btnGenCusBillPrefix').on('click', function() {
                 if (!$('#cusName').val().trim()) {
                     $('#cusName').trigger('focus');
                     return;
                 }
 
-                codeTyped = false;
-                makeCode(() => !codeTyped);
+                prefixTyped = false;
+                makePrefix(() => !prefixTyped);
             });
 
-            $('#cusCode').on('input', function() {
+            $('#cusBillPrefix').on('input', function() {
                 const start = this.selectionStart;
                 const end = this.selectionEnd;
 
                 this.value = this.value.toUpperCase();
                 this.setSelectionRange(start, end);
-                codeTyped = this.value !== '';
-                clearCodeError();
+                prefixTyped = this.value !== '';
+                clearPrefixError();
             });
 
             function resetForm() {
@@ -1186,7 +1182,7 @@
                 $('#cusPrefix').val('CUS-').trigger('change');
                 $('#customerModal').data('pending-branch', '');
                 $('#cusName, #cusOwnerName, #cusSalesPerson, #cusAddress, #cusPhone, #cusFax, #cusMobile').val('');
-                $('#cusEmail, #cusAccount, #cusVatId, #cusTinBinNid, #cusContactPerson, #cusOtherPrefix').val('');
+                $('#cusEmail, #cusAccount, #cusVatId, #cusTinBinNid, #cusContactPerson').val('');
                 $('#cusCountry, #cusDivision, #cusDistrict, #cusCity, #cusRegion, #cusPostalCode, #cusCusIdRef')
                     .val('');
                 $('#cusPassword, #cusPasswordConfirm').val('');
@@ -1199,9 +1195,9 @@
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
                 $('#cusAdvanceBalance').val('0.00');
                 $('#cusAdvanceLink').addClass('d-none').attr('href', '#');
-                codeTyped = false;
-                $('#cusCode').val('');
-                clearCodeError();
+                prefixTyped = false;
+                $('#cusBillPrefix').val('');
+                clearPrefixError();
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
                 clearRuleErrors();
@@ -1226,8 +1222,8 @@
                     $('#cusCustomerId').val(r.customer_id);
                     $('#customerModal').data('pending-branch', r.branch_id || '');
                     $('#cusName').val(r.name);
-                    $('#cusCode').val(r.code);
-                    clearCodeError();
+                    $('#cusBillPrefix').val(r.prefix);
+                    clearPrefixError();
                     $('#cusOwnerName').val(r.owner_name);
                     $('#cusSalesPerson').val(r.sales_person);
                     $('#cusAddress').val(r.address);
@@ -1240,7 +1236,6 @@
                     $('#cusIdentityType').val(r.identity_type || '');
                     $('#cusTinBinNid').val(r.tin_bin_nid);
                     $('#cusContactPerson').val(r.contact_person_details);
-                    $('#cusOtherPrefix').val(r.prefix);
                     $('#cusStatus').val(r.status);
                     $('#cusCountry').val(r.country);
                     $('#cusDivision').val(r.division);
@@ -1313,7 +1308,7 @@
 
             $('#customerForm').on('submit', function(e) {
                 e.preventDefault();
-                clearCodeError();
+                clearPrefixError();
                 $('.is-invalid').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
                 clearRuleErrors();
@@ -1325,8 +1320,8 @@
                     $('#customerTabs a[href="#tabBasic"]').tab('show');
                     valid = false;
                 }
-                if (!$('#cusCode').val().trim()) {
-                    showCodeError('Customer code is required.');
+                if (!$('#cusBillPrefix').val().trim()) {
+                    showPrefixError('Prefix is required.');
                     valid = false;
                 }
                 if (!valid) {
@@ -1357,7 +1352,7 @@
                             _token: $('meta[name="csrf-token"]').attr('content'),
                             id_prefix: $('#cusPrefix').val(),
                             name: $('#cusName').val(),
-                            code: $('#cusCode').val(),
+                            prefix: $('#cusBillPrefix').val(),
                             branch_id: $('#cusBranch').val(),
                             owner_name: $('#cusOwnerName').val(),
                             address: $('#cusAddress').val(),
@@ -1371,7 +1366,6 @@
                             identity_type: $('#cusIdentityType').val(),
                             tin_bin_nid: $('#cusTinBinNid').val(),
                             contact_person_details: $('#cusContactPerson').val(),
-                            prefix: $('#cusOtherPrefix').val(),
                             status: $('#cusStatus').val(),
                             country: $('#cusCountry').val(),
                             division: $('#cusDivision').val(),
@@ -1431,8 +1425,8 @@
                                         $('<div class="invalid-feedback"></div>').text(errors.name[0]));
                                     $('#customerTabs a[href="#tabBasic"]').tab('show');
                                     shownInline = true;
-                                } else if (key === 'code') {
-                                    showCodeError(errors.code[0]);
+                                } else if (key === 'prefix') {
+                                    showPrefixError(errors.prefix[0]);
                                     shownInline = true;
                                 } else if (rowError && ruleRowsSent[rowError[1]] && fieldClasses[rowError[2]]) {
                                     showRuleError(ruleRowsSent[rowError[1]], fieldClasses[rowError[2]], errors[key][0]);

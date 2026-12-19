@@ -52,8 +52,8 @@
                     <div class="section-body">
                         <div class="row g-2">
                             <div class="col-md-3">
-                                <label class="bill-form-label" for="billType">Bill Type</label>
-                                <select name="bill_type" id="billType" class="form-select bill-input">
+                                <label class="bill-form-label" for="billType">Bill Type <code>*</code> </label>
+                                <select name="bill_type" id="billType" class="form-select bill-input" required>
                                     <option value="">-- Select --</option>
                                     @foreach ($billTypes as $t)
                                         <option value="{{ $t }}"
@@ -86,11 +86,13 @@
                                 <label class="bill-form-label" for="quantityRemark">Quantity Remark</label>
                                 <input type="text" name="quantity_remark" id="quantityRemark"
                                     class="form-control bill-input"
+                                    placeholder="Quantity Remark"
                                     value="{{ old('quantity_remark', $bill?->quantity_remark) }}">
                             </div>
                             <div class="col-12">
                                 <label class="bill-form-label" for="remarks">Remarks</label>
                                 <input type="text" name="remarks" id="remarks" class="form-control bill-input"
+                                    placeholder="Remark"
                                     value="{{ old('remarks', $bill?->remarks) }}">
                             </div>
                         </div>

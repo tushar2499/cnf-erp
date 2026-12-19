@@ -3,7 +3,7 @@
 Status: Built and verified (2026-12-08)
 Date: 2026-12-08
 Module: Chevron
-Related: `004-accounting-customer-party-ledgers.md`, `012-accounting-sales-ledger-head-bill-voucher.md`, `033-chevron-main-branch-job-access.md`
+Related: `004-accounting-customer-party-ledgers.md`, `012-accounting-sales-ledger-head-bill-voucher.md`, `033-chevron-main-branch-job-access.md`, `048-chevron-bill-number-fix.md` (plan only; will replace the code, branch and single series rules)
 
 ## 1. Rules
 

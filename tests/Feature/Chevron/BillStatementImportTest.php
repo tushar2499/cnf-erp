@@ -76,9 +76,10 @@ class BillStatementImportTest extends TestCase
             ->assertJsonPath('net_amount', 1500)
             ->assertJsonPath('skipped_bills', 0);
 
+        // Saved under the ERP number of its Bill Number, with its place in the series of the job's branch.
         $bill = ChevronBill::sole();
-        $this->assertSame('2026/001447', $bill->bill_no);
-        $this->assertNull($bill->bill_serial);
+        $this->assertSame(['1447/RPLC/CTG/2026', '2026/001447'], [$bill->bill_no, $bill->statement_bill_no]);
+        $this->assertSame([1447, self::CTG, 2026, ''], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year, $bill->bill_suffix]);
         $this->assertSame('C&F', $bill->bill_type);
         $this->assertSame('2026-11-29', $bill->bill_date->toDateString());
         $this->assertSame([10, 'CF_IMCTG-2025-000001', self::CTG], [(int) $bill->job_id, $bill->job_no, (int) $bill->branch_id]);
@@ -208,6 +209,47 @@ class BillStatementImportTest extends TestCase
         $this->assertSame('edited in the ERP', ChevronBill::sole()->remarks);
     }
 
+    public function test_the_number_takes_the_branch_of_the_job_and_reads_the_offsets_and_suffixes_of_the_statement(): void
+    {
+        $this->job(12, 'CF_IMDHK-2026-100001');
+
+        $file = $this->workbook(
+            ctg: [$this->row('2025/0001', 'IMPORT', '2026/000501_PB', 100), $this->row('2025/0001', 'IMPORT', '2026/200044', 100)],
+            dk: [$this->row('2026/100001', 'IMPORT', '2026/100235', 100)],
+        );
+
+        $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk()->assertJsonPath('inserted_bills', 3);
+
+        $this->assertSame(
+            ['0501_PB/RPLC/CTG/2026', '0044_T/RPLC/CTG/2026', '0235/RPLC/DK/2026'],
+            ChevronBill::orderBy('id')->pluck('bill_no')->all(),
+        );
+        // A second upload adds nothing, although the bills have other numbers now.
+        $this->postJson(self::IMPORT_URL, ['file' => $file])
+            ->assertOk()
+            ->assertJsonPath('inserted_bills', 0)
+            ->assertJsonPath('skipped_rows.bill_exists.count', 3);
+    }
+
+    public function test_a_serial_that_another_bill_of_the_series_has_is_skipped(): void
+    {
+        ChevronBill::create(['bill_no' => '1447/X/CTG/2026', 'bill_serial' => 1447, 'serial_branch_id' => self::CTG, 'bill_year' => 2026, 'bill_suffix' => '']);
+
+        $file = $this->workbook(ctg: [
+            $this->row('2025/0001', 'IMPORT', '2026/001447', 100),
+            $this->row('2025/0001', 'IMPORT', '2026/001500', 100),
+            // The same serial of the same branch as the row above.
+            $this->row('2025/0001', 'IMPORT', '2026/101500', 100),
+        ]);
+
+        $this->postJson(self::PREVIEW_URL, ['file' => $file])->assertOk()->assertJsonPath('summary.bills_to_insert', 1);
+        $this->postJson(self::IMPORT_URL, ['file' => $file])
+            ->assertOk()
+            ->assertJsonPath('inserted_bills', 1)
+            ->assertJsonPath('skipped_rows.serial_taken.count', 2);
+        $this->assertSame(2, ChevronBill::count());
+    }
+
     public function test_an_import_is_written_once_to_the_activity_log(): void
     {
         $file = $this->workbook(ctg: [$this->row('2025/0001', 'IMPORT', 'A', 100), $this->row('2025/0001', 'IMPORT', 'B', 200)]);
@@ -274,7 +316,7 @@ class BillStatementImportTest extends TestCase
 
     private function customer(int $id, string $code, string $name): void
     {
-        (new ChevronCustomer)->forceFill(['id' => $id, 'name' => $name, 'address' => 'Address of '.$name])->save();
+        (new ChevronCustomer)->forceFill(['id' => $id, 'name' => $name, 'address' => 'Address of '.$name, 'prefix' => 'RPLC'])->save();
         DB::table('acc_accounts')->insert(['id' => $id, 'code' => $code]);
         DB::table('acc_party_ledgers')->insert(['company_id' => 1, 'party_type' => 'customer', 'party_id' => $id, 'role' => 'receivable', 'account_id' => $id]);
     }
@@ -284,7 +326,7 @@ class BillStatementImportTest extends TestCase
      */
     private function job(int $id, string $jobNo, array $attributes = []): void
     {
-        ChevronJob::forceCreate(['id' => $id, 'job_no' => $jobNo] + $attributes);
+        ChevronJob::forceCreate(['id' => $id, 'job_no' => $jobNo, 'branch_id' => str_contains($jobNo, 'DHK') ? self::DK : self::CTG] + $attributes);
     }
 
     private function createSchema(): void
@@ -298,6 +340,7 @@ class BillStatementImportTest extends TestCase
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
             $table->string('code', 20)->nullable();
+            $table->string('prefix', 20)->unique();
             $table->string('name');
             $table->text('address')->nullable();
             $table->timestamps();
@@ -321,6 +364,7 @@ class BillStatementImportTest extends TestCase
             $table->id();
             $table->string('job_no')->unique();
             $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
 
             foreach ([
                 'party_name', 'party_address', 'goods_name', 'mate_code', 'po_no', 'pack_quantity', 'pack_unit', 'gross_weight',
@@ -338,6 +382,10 @@ class BillStatementImportTest extends TestCase
             $table->id();
             $table->string('bill_no')->unique();
             $table->unsignedInteger('bill_serial')->nullable();
+            $table->string('statement_bill_no')->nullable();
+            $table->unsignedBigInteger('serial_branch_id')->nullable();
+            $table->unsignedSmallInteger('bill_year')->nullable();
+            $table->string('bill_suffix', 8)->default('');
 
             foreach ([
                 'bill_type', 'bill_date', 'delivery_date', 'goods_description', 'mate_code',

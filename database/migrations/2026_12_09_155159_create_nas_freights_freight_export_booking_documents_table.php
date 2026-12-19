@@ -27,6 +27,12 @@ return new class extends Migration
 
     public function up(): void
     {
+        // Already in use: the old columns are stale, so copying them again would bring back removed rows
+        // (context/plans/048).
+        if (Schema::hasTable(self::DOCUMENTS) && DB::table(self::DOCUMENTS)->exists()) {
+            return;
+        }
+
         if (! Schema::hasTable(self::DOCUMENTS)) {
             Schema::create(self::DOCUMENTS, function (Blueprint $table) {
                 $table->id();

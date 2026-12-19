@@ -16,6 +16,11 @@ return new class extends Migration
 
     public function up(): void
     {
+        // The columns are gone already, on a database changed before this migration was recorded (context/plans/048).
+        if (! Schema::hasColumn('chevron_bills', 'job_no')) {
+            return;
+        }
+
         $this->stopWhenABillValueWouldBeLost();
 
         $this->createBillView(

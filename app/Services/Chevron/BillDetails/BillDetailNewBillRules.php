@@ -2,8 +2,10 @@
 
 namespace App\Services\Chevron\BillDetails;
 
+use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
 use App\Services\Chevron\BillHeaderFields;
+use App\Services\Chevron\BillNumber;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,6 +23,9 @@ final class BillDetailNewBillRules
     public const LAST_DATE_NEXT_YEAR = '-03-31';
 
     private const TYPES = [BillDetailBlock::TYPE_CNF, BillDetailBlock::TYPE_TRANSPORT];
+
+    /** What `existing` returns when there is nothing to look up. */
+    public const NOTHING = ['numbers' => [], 'by_job' => [], 'series' => [], 'job_branches' => []];
 
     /** @var array<string, list<int>>|null Customer ids by name without spaces, dots and case. */
     private ?array $customers = null;
@@ -77,33 +82,41 @@ final class BillDetailNewBillRules
     }
 
     /**
-     * The bills the database has now with these numbers, and those of these jobs.
+     * The bills the database has now with these numbers, those of these jobs, the serials in use and the branches of
+     * the jobs.
      *
-     * @param  list<string>  $billNos
+     * @param  list<string>  $billNos  The numbers of the workbook, which are the statement's.
      * @param  list<int>  $jobIds
-     * @return array{numbers: array<string, true>, by_job: array<int, list<array{bill_no: string, bill_type: string, sub_total: float, net: float, in_erp: bool}>>}
+     * @return array{numbers: array<string, true>, by_job: array<int, list<array{bill_no: string, bill_type: string, sub_total: float, net: float, in_erp: bool}>>, series: array<string, true>, job_branches: array<int, int>}
      */
     public function existing(array $billNos, array $jobIds, bool $lock = false): array
     {
-        $numbers = DB::table('chevron_bills')->whereIn('bill_no', $billNos);
+        $numbers = DB::table('chevron_bills')->where(fn ($query) => $query->whereIn('statement_bill_no', $billNos)->orWhereIn('bill_no', $billNos));
         if ($lock) {
             $numbers->lockForUpdate();
         }
 
-        $found = ['numbers' => [], 'by_job' => []];
-        foreach ($numbers->pluck('bill_no') as $billNo) {
-            $found['numbers'][strtoupper((string) $billNo)] = true;
+        $found = self::NOTHING;
+        foreach ($numbers->get(['bill_no', 'statement_bill_no']) as $bill) {
+            foreach (array_filter([$bill->bill_no, $bill->statement_bill_no]) as $number) {
+                $found['numbers'][strtoupper((string) $number)] = true;
+            }
         }
 
-        foreach (DB::table('chevron_bills')->whereIn('job_id', $jobIds)->get(['job_id', 'bill_no', 'bill_type', 'bill_serial', 'sub_total', 'net_payable', 'advance_amount']) as $bill) {
+        foreach (DB::table('chevron_bills')->whereIn('job_id', $jobIds)->get(['job_id', 'bill_no', 'statement_bill_no', 'bill_type', 'bill_serial', 'sub_total', 'net_payable', 'advance_amount']) as $bill) {
             $found['by_job'][(int) $bill->job_id][] = [
                 'bill_no'   => (string) $bill->bill_no,
                 'bill_type' => (string) $bill->bill_type,
                 'sub_total' => (float) $bill->sub_total,
                 'net'       => round((float) $bill->net_payable - (float) $bill->advance_amount, 2),
-                'in_erp'    => $bill->bill_serial !== null,
+                // A bill of the statement has its serial from there; one made in the ERP has a serial of its own.
+                'in_erp' => $bill->statement_bill_no === null && $bill->bill_serial !== null,
             ];
         }
+
+        $serials = array_filter(array_map(fn (string $billNo) => BillNumber::parseStatement($billNo)['serial'] ?? null, $billNos));
+        $found['series'] = ChevronBill::seriesTaken(array_values($serials), $lock);
+        $found['job_branches'] = DB::table('chevron_jobs')->whereIn('id', $jobIds)->pluck('branch_id', 'id')->map(fn ($branchId) => (int) $branchId)->all();
 
         return $found;
     }
@@ -183,7 +196,17 @@ final class BillDetailNewBillRules
             }
         }
 
-        return ['outcome' => 'create', 'message' => '', 'lines' => $lines, 'advance' => $advance, 'net' => $net, 'customer_id' => $customers[0], 'branch_id' => $branchId, 'job_id' => $job['job']['id'] ?? null, 'register' => $job['register'] ?? null];
+        $seriesKey = null;
+        if (($number = BillNumber::parseStatement($bill['bill_no'])) !== null) {
+            $seriesBranch = ($existing['job_branches'][$job['job']['id'] ?? 0] ?? 0) ?: $branchId;
+            $seriesKey = BillNumber::seriesKey($seriesBranch, $number['year'], $number['serial'], $number['suffix']);
+
+            if (isset($existing['series'][$seriesKey])) {
+                return $stop('serial_taken', 'Another bill of that branch and year has the serial '.$number['serial'].'.');
+            }
+        }
+
+        return ['outcome' => 'create', 'message' => '', 'lines' => $lines, 'advance' => $advance, 'net' => $net, 'customer_id' => $customers[0], 'branch_id' => $branchId, 'job_id' => $job['job']['id'] ?? null, 'register' => $job['register'] ?? null, 'series_key' => $seriesKey];
     }
 
     /**
@@ -237,8 +260,8 @@ final class BillDetailNewBillRules
         $text = fn (mixed $value, int $length = 255): ?string => filled($value) ? mb_substr((string) $value, 0, $length) : null;
         $first = fn (string $file, mixed $fromJob): mixed => $file !== '' ? $file : $fromJob;
 
-        return [
-            'bill_no'               => $bill['bill_no'],
+        return $this->numberColumns($bill['bill_no'], $judged, $job) + [
+            'statement_bill_no'     => $bill['bill_no'],
             'branch_id'             => $judged['branch_id'],
             'bill_type'             => $bill['bill_type'],
             'bill_date'             => $bill['bill_date'],
@@ -277,6 +300,37 @@ final class BillDetailNewBillRules
             'advance_amount'        => $used,
             'due_amount'            => $judged['net'],
             'status'                => BillDetailAdvanceReceipts::billStatus($used, $judged['net']),
+        ];
+    }
+
+    /**
+     * The ERP number of a new bill and its series (context/plans/048). A number that is not of the statement's form is
+     * kept as it is.
+     *
+     * @param  array<string, mixed>  $judged
+     * @return array<string, mixed>
+     */
+    private function numberColumns(string $statementNo, array $judged, ChevronJob $job): array
+    {
+        $number = BillNumber::parseStatement($statementNo);
+        if ($number === null) {
+            return ['bill_no' => $statementNo];
+        }
+
+        $branchId = (int) ($job->branch_id ?: $judged['branch_id']);
+
+        return [
+            'bill_no' => BillNumber::format(
+                $number['serial'],
+                (string) DB::table('chevron_customers')->where('id', $judged['customer_id'])->value('prefix'),
+                (string) DB::table('chevron_branches')->where('id', $branchId)->value('code'),
+                $number['year'],
+                $number['suffix'],
+            ),
+            'bill_serial'      => $number['serial'],
+            'serial_branch_id' => $branchId,
+            'bill_year'        => $number['year'],
+            'bill_suffix'      => $number['suffix'],
         ];
     }
 

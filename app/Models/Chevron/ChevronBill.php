@@ -4,6 +4,7 @@ namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
+use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,7 +27,8 @@ class ChevronBill extends Model
     public const SERIAL_START = 1;
 
     protected $fillable = [
-        'bill_no', 'bill_serial', 'branch_id', 'bill_type', 'bill_date', 'delivery_date',
+        'bill_no', 'bill_serial', 'serial_branch_id', 'bill_year', 'bill_suffix', 'statement_bill_no',
+        'branch_id', 'bill_type', 'bill_date', 'delivery_date',
         'job_id', 'customer_id',
         'goods_description', 'mate_code', 'po_no',
         'quantity', 'quantity_unit', 'quantity_remark',
@@ -168,31 +170,64 @@ class ChevronBill extends Model
     }
 
     /**
-     * The next serial: one series for every branch and every year. Call inside the transaction that saves the bill,
-     * the lock makes a second save wait.
+     * The next serial of the series of one job branch and year (context/plans/048). Call inside the transaction that
+     * saves the bill, the lock makes a second save of that series wait.
      */
-    public static function nextBillSerial(): int
+    public static function nextBillSerial(int $branchId, int $year): int
     {
-        $last = static::lockForUpdate()->orderByDesc('bill_serial')->value('bill_serial');
+        $last = static::lockForUpdate()
+            ->where('serial_branch_id', $branchId)
+            ->where('bill_year', $year)
+            ->orderByDesc('bill_serial')
+            ->value('bill_serial');
 
         return max((int) $last + 1, self::SERIAL_START);
     }
 
     /**
-     * 0001/ECL/CTG/2026: serial (at least 4 digits), customer code, branch code, year.
+     * The entries of the series that bills have among these serials, by BillNumber::seriesKey().
+     *
+     * @param  list<int>  $serials
+     * @return array<string, true>
      */
-    public static function formatBillNo(int $serial, string $customerCode, int $branchId, int $year): string
+    public static function seriesTaken(array $serials, bool $lock = false): array
     {
-        $branchCode = str_replace('/', '', (string) ChevronBranch::whereKey($branchId)->value('code')) ?: 'XX';
-        $paddedSerial = str_pad((string) $serial, 4, '0', STR_PAD_LEFT);
+        $query = static::query()->whereNotNull('serial_branch_id')->whereIn('bill_serial', array_values(array_unique($serials)));
+        if ($lock) {
+            $query->lockForUpdate();
+        }
 
-        return "{$paddedSerial}/{$customerCode}/{$branchCode}/{$year}";
+        $taken = [];
+        foreach ($query->toBase()->get(['serial_branch_id', 'bill_year', 'bill_serial', 'bill_suffix']) as $bill) {
+            $taken[BillNumber::seriesKey((int) $bill->serial_branch_id, (int) $bill->bill_year, (int) $bill->bill_serial, (string) $bill->bill_suffix)] = true;
+        }
+
+        return $taken;
     }
 
     /**
-     * This bill's number with another customer code. A number in the old form (BIL000001) comes back as it is.
+     * The number a bill takes in the series of a job branch, with the columns that keep the series. Call inside the
+     * transaction that saves the bill.
+     *
+     * @return array{bill_no: string, bill_serial: int, serial_branch_id: int, bill_year: int, bill_suffix: string}
      */
-    public function billNoWithCustomerCode(string $customerCode): string
+    public static function numberInSeries(int $branchId, int $year, string $prefix): array
+    {
+        $serial = self::nextBillSerial($branchId, $year);
+
+        return [
+            'bill_no'          => BillNumber::format($serial, $prefix, (string) ChevronBranch::whereKey($branchId)->value('code'), $year),
+            'bill_serial'      => $serial,
+            'serial_branch_id' => $branchId,
+            'bill_year'        => $year,
+            'bill_suffix'      => '',
+        ];
+    }
+
+    /**
+     * This bill's number with another customer prefix. A number that does not have the four parts comes back as it is.
+     */
+    public function billNoWithPrefix(string $prefix): string
     {
         $parts = explode('/', (string) $this->bill_no);
 
@@ -200,7 +235,7 @@ class ChevronBill extends Model
             return (string) $this->bill_no;
         }
 
-        $parts[1] = $customerCode;
+        $parts[1] = $prefix;
 
         return implode('/', $parts);
     }

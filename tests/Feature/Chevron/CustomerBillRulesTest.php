@@ -13,7 +13,7 @@ use App\Models\Chevron\ChevronCustomerBillRule;
 use App\Models\Chevron\ChevronCustomerCommissionRule;
 use App\Models\Chevron\ChevronCustomerHeadAmount;
 use App\Models\User;
-use App\Services\Chevron\CustomerCode;
+use App\Services\Chevron\CustomerPrefix;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
@@ -483,7 +483,7 @@ class CustomerBillRulesTest extends TestCase
         $request = $this->resolved(StoreCustomerRequest::class, 'POST', [
             'id_prefix'          => 'CUS-',
             'name'               => $name,
-            'code'               => CustomerCode::unique($name),
+            'prefix'             => CustomerPrefix::unique($name),
             'bill_rules'         => $rules,
             'bill_rules_present' => 1,
         ]);
@@ -497,7 +497,7 @@ class CustomerBillRulesTest extends TestCase
      */
     private function updateCustomer(ChevronCustomer $customer, array $fields, array $rules = [], bool $withRules = true): void
     {
-        $payload = $fields + ['code' => $customer->code] + ($withRules ? ['bill_rules' => $rules, 'bill_rules_present' => 1] : []);
+        $payload = $fields + ['prefix' => $customer->prefix] + ($withRules ? ['bill_rules' => $rules, 'bill_rules_present' => 1] : []);
 
         app(CustomerController::class)->update($this->resolved(UpdateCustomerRequest::class, 'PUT', $payload, $customer), $customer);
     }

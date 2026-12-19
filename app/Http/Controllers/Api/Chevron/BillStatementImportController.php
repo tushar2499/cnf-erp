@@ -13,6 +13,7 @@ use App\Models\Chevron\ChevronJob;
 use App\Models\Company;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillHeaderFields;
+use App\Services\Chevron\BillNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -34,8 +35,11 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *   - No bill item is saved: the bill is saved by its sub total.
  *   - The job and the customer must exist, nothing else is created. The customer is found by the
  *     10-digit ledger code at the start of "Importer Name", never by name.
+ *   - A bill is saved under the ERP number made from its Bill Number, such as 0501_PB/BPL/CTG/2026, and keeps the
+ *     Bill Number in `statement_bill_no` (context/plans/048).
  *   - A Bill Number already in the system is skipped and never updated, so uploading the same file
- *     twice adds nothing. A job that already has a bill made in the ERP is skipped too.
+ *     twice adds nothing. A job that already has a bill made in the ERP is skipped too, and so is a bill whose
+ *     serial another bill of that branch and year has.
  *   - No voucher is posted.
  *   - Bills that cannot be imported are skipped and reported by reason.
  */
@@ -342,11 +346,13 @@ class BillStatementImportController extends Controller
      */
     private function matchBills(array $bills): array
     {
-        $existing = ChevronBill::pluck('bill_no')->mapWithKeys(fn ($billNo) => [mb_strtoupper(trim((string) $billNo)) => true]);
-        $billedJobIds = ChevronBill::whereNotNull('bill_serial')->pluck('job_id')->filter()->flip();
+        $existing = $this->knownNumbers(ChevronBill::query()->toBase()->get(['bill_no', 'statement_bill_no']));
+        $billedJobIds = ChevronBill::whereNull('statement_bill_no')->whereNotNull('bill_serial')->pluck('job_id')->filter()->flip();
+        $series = ChevronBill::seriesTaken(array_values(array_filter(array_map(fn (array $bill) => BillNumber::parseStatement($bill['bill_no'])['serial'] ?? null, $bills))));
         $jobs = $this->jobIndex();
         $customers = $this->customersByLedgerCode();
         $branches = ChevronBranch::pluck('id', 'code')->mapWithKeys(fn ($id, $code) => [strtoupper(trim((string) $code)) => $id]);
+        $branchCodes = ChevronBranch::pluck('code', 'id');
 
         $ready = [];
         $skipped = [];
@@ -368,6 +374,16 @@ class BillStatementImportController extends Controller
                 default                                                                             => null,
             };
 
+            // The number takes the branch of the job, which is the sheet's when the job has none.
+            $number = null;
+            if ($reason === null && ($number = BillNumber::parseStatement($bill['bill_no'])) !== null) {
+                $seriesBranch = $job['branch_id'] ?: (int) $branchId;
+                $number += ['branch_id' => $seriesBranch, 'branch_code' => (string) $branchCodes->get($seriesBranch)];
+                $key = BillNumber::seriesKey($seriesBranch, $number['year'], $number['serial'], $number['suffix']);
+                $reason = isset($series[$key]) ? 'serial_taken' : null;
+                $series[$key] = true;
+            }
+
             if ($reason !== null) {
                 $this->recordSkip($skipped, $reason, $bill);
 
@@ -379,6 +395,7 @@ class BillStatementImportController extends Controller
                 'erp_job_no' => $job['job_no'],
                 'customer'   => $customer,
                 'branch_id'  => $branchId,
+                'number'     => $number,
             ];
         }
 
@@ -386,18 +403,31 @@ class BillStatementImportController extends Controller
     }
 
     /**
+     * Every number the bills of the database go by: their own and the one the statement gave them.
+     *
+     * @param  Collection<int, object>  $bills
+     * @return Collection<string, true>
+     */
+    private function knownNumbers(Collection $bills): Collection
+    {
+        return $bills->flatMap(fn (object $bill) => [$bill->bill_no, $bill->statement_bill_no])
+            ->filter()
+            ->mapWithKeys(fn ($billNo) => [mb_strtoupper(trim((string) $billNo)) => true]);
+    }
+
+    /**
      * ERP jobs by the parts of their number, so that `2025/0001` finds `CF_IMCTG-2025-000001`.
      *
-     * @return array<string, array{id: int, job_no: string}>
+     * @return array<string, array{id: int, job_no: string, branch_id: int}>
      */
     private function jobIndex(): array
     {
         $jobs = [];
 
-        foreach (ChevronJob::query()->select('id', 'job_no')->orderBy('id')->toBase()->cursor() as $job) {
+        foreach (ChevronJob::query()->select('id', 'job_no', 'branch_id')->orderBy('id')->toBase()->cursor() as $job) {
             if (preg_match('/^(CF|TR)_(IM|EX)(CTG|DHK)-(\d{4})-0*(\d+)(?:_(PJ\d*))?$/i', trim((string) $job->job_no), $part)) {
                 $key = strtoupper(implode('|', [$part[1], $part[2], $part[3], $part[4], (int) $part[5], $part[6] ?? '']));
-                $jobs[$key] ??= ['id' => (int) $job->id, 'job_no' => $job->job_no];
+                $jobs[$key] ??= ['id' => (int) $job->id, 'job_no' => $job->job_no, 'branch_id' => (int) $job->branch_id];
             }
         }
 
@@ -438,7 +468,7 @@ class BillStatementImportController extends Controller
             ->where('acc_party_ledgers.party_type', AccPartyControlHead::TYPE_CUSTOMER)
             ->pluck('acc_party_ledgers.party_id', 'acc_accounts.code');
 
-        $customers = ChevronCustomer::whereIn('id', $partyIds->unique()->values())->get(['id', 'name', 'address'])->keyBy('id');
+        $customers = ChevronCustomer::whereIn('id', $partyIds->unique()->values())->get(['id', 'name', 'address', 'prefix'])->keyBy('id');
 
         return $partyIds->map(fn ($partyId) => $customers->get($partyId))->filter();
     }
@@ -474,13 +504,22 @@ class BillStatementImportController extends Controller
 
         foreach (array_chunk($bills, self::CHUNK_SIZE) as $chunk) {
             DB::transaction(function () use ($chunk, &$skipped, &$inserted, &$amount) {
-                $taken = ChevronBill::whereIn('bill_no', array_column($chunk, 'bill_no'))->lockForUpdate()->pluck('bill_no')
-                    ->mapWithKeys(fn ($billNo) => [mb_strtoupper(trim($billNo)) => true]);
+                $numbers = array_column($chunk, 'bill_no');
+                $taken = $this->knownNumbers(ChevronBill::whereIn('statement_bill_no', $numbers)->orWhereIn('bill_no', $numbers)
+                    ->lockForUpdate()->toBase()->get(['bill_no', 'statement_bill_no']));
+                $series = ChevronBill::seriesTaken(array_column(array_filter(array_column($chunk, 'number')), 'serial'), lock: true);
                 $jobs = ChevronJob::whereIn('id', array_column($chunk, 'job_id'))->get()->keyBy('id');
 
                 foreach ($chunk as $bill) {
-                    if ($taken->has(mb_strtoupper($bill['bill_no']))) {
-                        $this->recordSkip($skipped, 'bill_exists', $bill);
+                    $number = $bill['number'];
+                    $reason = match (true) {
+                        $taken->has(mb_strtoupper($bill['bill_no']))                                                                                           => 'bill_exists',
+                        $number !== null && isset($series[BillNumber::seriesKey($number['branch_id'], $number['year'], $number['serial'], $number['suffix'])]) => 'serial_taken',
+                        default                                                                                                                                => null,
+                    };
+
+                    if ($reason !== null) {
+                        $this->recordSkip($skipped, $reason, $bill);
 
                         continue;
                     }
@@ -508,8 +547,8 @@ class BillStatementImportController extends Controller
         $amount = round($bill['net'], 2);
         $text = fn (mixed $value, int $length = 255): ?string => filled($value) ? mb_substr((string) $value, 0, $length) : null;
 
-        return [
-            'bill_no'               => $bill['bill_no'],
+        return $this->numberColumns($bill) + [
+            'statement_bill_no'     => $bill['bill_no'],
             'branch_id'             => $bill['branch_id'],
             'bill_type'             => $this->billType($bill),
             'bill_date'             => $bill['bill_date'],
@@ -551,6 +590,29 @@ class BillStatementImportController extends Controller
             'status'                => 'Active',
             'created_by'            => auth()->id(),
             'updated_by'            => auth()->id(),
+        ];
+    }
+
+    /**
+     * The ERP number of the bill and its series. A Bill Number that is not of the statement's form is kept as it is.
+     *
+     * @param  array<string, mixed>  $bill
+     * @return array<string, mixed>
+     */
+    private function numberColumns(array $bill): array
+    {
+        $number = $bill['number'];
+
+        if ($number === null) {
+            return ['bill_no' => $bill['bill_no']];
+        }
+
+        return [
+            'bill_no'          => BillNumber::format($number['serial'], (string) $bill['customer']->prefix, $number['branch_code'], $number['year'], $number['suffix']),
+            'bill_serial'      => $number['serial'],
+            'serial_branch_id' => $number['branch_id'],
+            'bill_year'        => $number['year'],
+            'bill_suffix'      => $number['suffix'],
         ];
     }
 

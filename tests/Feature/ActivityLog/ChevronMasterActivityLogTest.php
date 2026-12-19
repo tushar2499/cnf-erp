@@ -137,7 +137,7 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
     public function test_customer_changes_never_store_the_portal_password(): void
     {
         $this->postJson(route('chevron.stakeholders.customers.store'), [
-            'id_prefix' => 'CL', 'name' => 'ABC', 'code' => 'ABC', 'portal_password' => 'secret-portal', 'portal_password_confirm' => 'secret-portal',
+            'id_prefix' => 'CL', 'name' => 'ABC', 'prefix' => 'ABC', 'portal_password' => 'secret-portal', 'portal_password_confirm' => 'secret-portal',
         ])->assertOk();
 
         $customer = ChevronCustomer::firstOrFail();
@@ -145,7 +145,7 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
         $this->assertSame('[REDACTED]', $activity->properties['attributes']['portal_password']);
 
         $this->putJson(route('chevron.stakeholders.customers.update', $customer), [
-            'name' => 'ABC Ltd', 'code' => 'ABC', 'portal_password' => 'another-portal', 'portal_password_confirm' => 'another-portal',
+            'name' => 'ABC Ltd', 'prefix' => 'ABC', 'portal_password' => 'another-portal', 'portal_password_confirm' => 'another-portal',
         ])->assertOk();
 
         $activity = $this->assertLogged('chevron_customer', 'UPDATE', 'Updated customer: ABC Ltd');

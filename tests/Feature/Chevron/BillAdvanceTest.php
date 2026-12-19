@@ -838,6 +838,7 @@ class BillAdvanceTest extends TestCase
 
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('prefix', 20)->nullable();
             $table->string('code', 20)->nullable();
             $table->string('customer_id')->nullable();
             $table->string('name')->nullable();
@@ -858,6 +859,10 @@ class BillAdvanceTest extends TestCase
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->unsignedInteger('bill_serial')->nullable();
+            $table->unsignedBigInteger('serial_branch_id')->nullable();
+            $table->unsignedInteger('bill_year')->nullable();
+            $table->string('bill_suffix', 8)->default('');
+            $table->string('statement_bill_no')->nullable();
 
             foreach ([
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date',

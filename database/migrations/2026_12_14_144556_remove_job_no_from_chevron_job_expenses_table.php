@@ -15,6 +15,11 @@ return new class extends Migration
 
     public function up(): void
     {
+        // The column is gone already, on a database changed before this migration was recorded (context/plans/048).
+        if (! Schema::hasColumn('chevron_job_expenses', 'job_no')) {
+            return;
+        }
+
         $this->stopWhenAJobNumberWouldBeLost();
 
         $this->createExpenseView(jobNo: 'j.job_no');
