@@ -8,6 +8,8 @@ use Illuminate\Validation\Rule;
 
 class UpdateJobRequest extends FormRequest
 {
+    use ValidatesJobLines;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -49,7 +51,7 @@ class UpdateJobRequest extends FormRequest
             ],
             'received_amount'  => ['nullable', 'numeric', 'min:0'],
             'assessable_value' => ['nullable', 'numeric', 'min:0'],
-        ];
+        ] + $this->lineRules();
     }
 
     protected function failedAuthorization(): void

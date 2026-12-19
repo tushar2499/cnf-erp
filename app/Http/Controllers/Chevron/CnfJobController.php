@@ -26,6 +26,7 @@ use App\Models\Chevron\ChevronService;
 use App\Services\ActivityLogService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
@@ -36,16 +37,19 @@ class CnfJobController extends Controller
 
     private const DELETE_BLOCKER_LIST_LIMIT = 10;
 
-    private function formData(): array
+    private function formData(?ChevronJob $job = null): array
     {
         return [
-            'services'   => ChevronService::where('is_active', true)->orderBy('name')->get(),
-            'jobTypes'   => ChevronJobType::where('is_active', true)->orderBy('name')->get(),
-            'categories' => ChevronJob::categories(),
-            'ports'      => ChevronPort::where('branch_id', session('active_branch_id'))->where('is_active', true)->orderBy('name')->get(),
-            'currencies' => ChevronJob::currencies(),
-            'countries'  => ChevronJob::countries(),
-            'units'      => ChevronItem::units(),
+            'job'             => $job,
+            'packingLines'    => ($job ?? new ChevronJob)->formLines('packings'),
+            'assessableLines' => ($job ?? new ChevronJob)->formLines('assessableValues'),
+            'services'        => ChevronService::where('is_active', true)->orderBy('name')->get(),
+            'jobTypes'        => ChevronJobType::where('is_active', true)->orderBy('name')->get(),
+            'categories'      => ChevronJob::categories(),
+            'ports'           => ChevronPort::where('branch_id', session('active_branch_id'))->where('is_active', true)->orderBy('name')->get(),
+            'currencies'      => ChevronJob::currencies(),
+            'countries'       => ChevronJob::countries(),
+            'units'           => ChevronItem::units(),
         ];
     }
 
@@ -123,28 +127,31 @@ class CnfJobController extends Controller
 
     public function create(CreateJobRequest $request)
     {
-        return view('chevron.cnf.jobs.create', array_merge($this->formData(), ['job' => null]));
+        return view('chevron.cnf.jobs.create', $this->formData());
     }
 
     public function store(StoreJobRequest $request)
     {
 
-        $data = $this->prepareData($request);
+        $lines = $this->postedLines($request);
+        $data = $this->prepareData($request, $lines);
         $jobTypeId = (int) $request->job_type_id;
         $branchId = (int) session('active_branch_id');
         $category = (string) $request->input('job_category', ChevronJob::CATEGORY_REGULAR);
 
-        $saveJob = fn () => DB::transaction(function () use ($data, $jobTypeId, $branchId, $category) {
+        $saveJob = fn () => DB::transaction(function () use ($data, $lines, $jobTypeId, $branchId, $category) {
             $data['job_no'] = ChevronJob::generateJobNo($jobTypeId, $branchId, $category);
             $data['created_by'] = $data['updated_by'] = auth()->id();
 
             $job = ChevronJob::create($data);
+            $job->replaceLines($lines);
+            $job->syncLinesWithTotals();
 
             $this->activityLogService->log(
                 logName: ActivityLogNameEnum::CHEVRON_JOB,
                 description: JobActivityEnum::CREATE->value.': '.$job->job_no,
                 subject: $job,
-                additionalProperties: ['attributes' => $this->activityLogService->values($job)],
+                additionalProperties: ['attributes' => $this->activityLogService->values($job) + array_filter($this->lineSummary($job))],
                 event: JobActivityEnum::CREATE->name,
             );
 
@@ -195,8 +202,10 @@ class CnfJobController extends Controller
     {
         $this->loadPartialRelations($job);
         $job->load(['jobType', 'port', 'customer', 'item']);
+        $packingLines = $job->formLines('packings');
+        $assessableLines = $job->formLines('assessableValues');
 
-        return view('chevron.cnf.jobs.show', compact('job'));
+        return view('chevron.cnf.jobs.show', compact('job', 'packingLines', 'assessableLines'));
     }
 
     public function print(PrintJobRequest $request, ChevronJob $job)
@@ -254,26 +263,35 @@ class CnfJobController extends Controller
     {
         $this->loadPartialRelations($job);
 
-        return view('chevron.cnf.jobs.create', array_merge($this->formData(), ['job' => $job]));
+        return view('chevron.cnf.jobs.create', $this->formData($job));
     }
 
     public function update(UpdateJobRequest $request, ChevronJob $job)
     {
 
         $original = $job->getRawOriginal();
+        $linesBefore = $this->lineSummary($job);
 
-        $data = $this->prepareData($request);
+        $lines = $this->postedLines($request);
+        $data = $this->prepareData($request, $lines);
         unset($data['job_category']); // the category (job number series) is fixed when the job is created
 
-        $job->update($data + ['updated_by' => auth()->id()]);
+        DB::transaction(function () use ($job, $data, $lines, $original, $linesBefore) {
+            $job->update($data + ['updated_by' => auth()->id()]);
+            $job->replaceLines($lines);
+            $job->syncLinesWithTotals();
 
-        $this->activityLogService->log(
-            logName: ActivityLogNameEnum::CHEVRON_JOB,
-            description: JobActivityEnum::UPDATE->value.': '.$job->job_no,
-            subject: $job,
-            additionalProperties: $this->activityLogService->changes($job, $original),
-            event: JobActivityEnum::UPDATE->name,
-        );
+            $this->activityLogService->log(
+                logName: ActivityLogNameEnum::CHEVRON_JOB,
+                description: JobActivityEnum::UPDATE->value.': '.$job->job_no,
+                subject: $job,
+                additionalProperties: array_merge_recursive(
+                    $this->activityLogService->changes($job, $original),
+                    $this->activityLogService->difference($linesBefore, $this->lineSummary($job)),
+                ),
+                event: JobActivityEnum::UPDATE->name,
+            );
+        });
 
         return redirect()->route('chevron.cnf.jobs.index')
             ->with('success', 'Job '.$job->job_no.' updated successfully.');
@@ -295,7 +313,7 @@ class CnfJobController extends Controller
                 logName: ActivityLogNameEnum::CHEVRON_JOB,
                 description: JobActivityEnum::DELETE->value.': '.$job->job_no,
                 subject: $job,
-                additionalProperties: ['old' => $this->activityLogService->values($job)],
+                additionalProperties: ['old' => $this->activityLogService->values($job) + array_filter($this->lineSummary($job))],
                 event: JobActivityEnum::DELETE->name,
             );
 
@@ -418,9 +436,59 @@ class CnfJobController extends Controller
         ]);
     }
 
-    private function prepareData(Request $request): array
+    /**
+     * The job's lines as readable text for the activity log.
+     *
+     * @return array{packing_lines: string, assessable_value_lines: string}
+     */
+    private function lineSummary(ChevronJob $job): array
     {
-        $data = $request->except(['_token', '_method', 'job_no', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by']);
+        return [
+            'packing_lines'          => $this->activityLogService->lines($job->formLines('packings'), ['pack_quantity' => 'qty', 'gross_weight' => 'gross', 'net_weight' => 'net']),
+            'assessable_value_lines' => $this->activityLogService->lines($job->formLines('assessableValues'), ['assessable_value' => '']),
+        ];
+    }
+
+    /**
+     * The lines sent by the job form, without the empty ones, keyed by relation name. A relation the request
+     * does not carry (a form opened before lines existed) is left out, so its saved lines stay.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function postedLines(Request $request): array
+    {
+        $lines = [];
+
+        foreach (ChevronJob::LINE_SCALES as $relation => $scales) {
+            $key = Str::snake($relation);
+
+            if (! $request->has($key)) {
+                continue;
+            }
+
+            $lines[$relation] = collect((array) $request->input($key))
+                ->map(fn (array $row) => array_filter(Arr::only($row, array_keys($scales)), fn (mixed $value) => $value !== null && $value !== ''))
+                ->filter()
+                ->values()
+                ->all();
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param  array<string, list<array<string, mixed>>>  $lines
+     */
+    private function prepareData(Request $request, array $lines): array
+    {
+        $data = $request->except(['_token', '_method', 'job_no', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by', 'packings', 'assessable_values']);
+
+        // The job columns hold the totals of the lines
+        foreach ($lines as $relation => $rows) {
+            foreach (ChevronJob::LINE_SCALES[$relation] as $column => $scale) {
+                $data[$column] = ChevronJob::totalOf(array_column($rows, $column), $scale);
+            }
+        }
 
         // Null-ify empty strings for date / numeric fields
         $nullable = [

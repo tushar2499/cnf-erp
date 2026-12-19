@@ -94,6 +94,7 @@ class CtgJobImportTest extends TestCase
             $table->string('mbl_mawb_no')->nullable();
             $table->decimal('gross_weight', 15, 3)->nullable();
             $table->decimal('pack_quantity', 15, 3)->nullable();
+            $table->decimal('net_weight', 15, 3)->nullable();
             $table->string('pack_unit')->nullable();
             $table->decimal('assessable_value', 15, 2)->nullable();
             $table->string('currency_type')->nullable();
@@ -104,6 +105,9 @@ class CtgJobImportTest extends TestCase
             $table->enum('status', ['Active', 'Pending', 'Closed'])->default('Active');
             $table->timestamps();
         });
+
+        // The packing lines and assessable values of a job (plan 049)
+        (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
     }
 
     /**
@@ -180,6 +184,8 @@ class CtgJobImportTest extends TestCase
         $this->assertSame('2025-12-22', $job->be_date->format('Y-m-d'));
         $this->assertEquals(1500.5, $job->gross_weight);
         $this->assertEquals(27500000, $job->assessable_value_bdt);
+        $this->assertEquals([1500.5], $job->packings()->pluck('gross_weight')->all());
+        $this->assertEquals([$job->assessable_value], $job->assessableValues()->pluck('assessable_value')->all());
     }
 
     public function test_import_still_reads_the_original_a1_layout(): void

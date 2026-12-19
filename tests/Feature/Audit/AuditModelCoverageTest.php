@@ -4,7 +4,9 @@ namespace Tests\Feature\Audit;
 
 use App\Models\Accounting\AccVoucherLine;
 use App\Models\Chevron\ChevronBillItem;
+use App\Models\Chevron\ChevronJobAssessableValue;
 use App\Models\Chevron\ChevronJobExpenseItem;
+use App\Models\Chevron\ChevronJobPacking;
 use App\Models\Chevron\ChevronMoneyReceiptAllocation;
 use App\Models\Chevron\ChevronMoneyReceiptItem;
 use App\Models\Concerns\HasAuditUsers;
@@ -28,7 +30,9 @@ class AuditModelCoverageTest extends TestCase
     private const EXCLUDED = [
         AccVoucherLine::class,
         ChevronBillItem::class,
+        ChevronJobAssessableValue::class,
         ChevronJobExpenseItem::class,
+        ChevronJobPacking::class,
         ChevronMoneyReceiptAllocation::class,
         ChevronMoneyReceiptItem::class,
         NasFreights\NasFreightsBookingItem::class,

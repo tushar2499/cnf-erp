@@ -245,6 +245,43 @@
             -moz-appearance: textfield;
             appearance: textfield;
         }
+
+        /* As tall as the search boxes beside it, and taller when the address needs a second line */
+        textarea.form-control-sm.party-address {
+            min-height: 31px;
+            field-sizing: content;
+        }
+
+        /* Packing lines */
+        .job-lines {
+            min-width: 34rem;
+        }
+
+        .job-lines th {
+            font-size: .775rem;
+            font-weight: 600;
+            color: var(--c-label);
+        }
+
+        .job-lines th,
+        .job-lines td {
+            padding: .15rem .5rem .15rem 0;
+        }
+
+        .job-lines-totals td {
+            border-bottom: 1px solid var(--c-border);
+            padding-bottom: .5rem;
+        }
+
+        /* Holds Add Line and the remove buttons; only as wide as its button */
+        .job-lines .job-lines-action {
+            width: 1%;
+            white-space: nowrap;
+        }
+
+        .job-unit {
+            max-width: 90px;
+        }
     </style>
 @endpush
 
@@ -417,12 +454,12 @@
                                 <small class="text-danger d-none" id="party_name_err">The party name field is
                                     required.</small>
                             </div>
-                            <div class="col-md-8">
+                            <div class="col-md-4">
                                 <label class="form-label">Party Address</label>
-                                <textarea name="party_address" class="form-control form-control-sm" rows="1" placeholder="Party address">{{ old('party_address', $job?->party_address) }}</textarea>
+                                <textarea name="party_address" class="form-control form-control-sm party-address" rows="1" placeholder="Party address">{{ old('party_address', $job?->party_address) }}</textarea>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label d-flex justify-content-between align-items-center">
+                                <label class="form-label d-flex justify-content-between align-items-end">
                                     <span>Goods Name <span class="req transport-optional">*</span></span>
                                     <button type="button" class="btn btn-success btn-sm py-0 px-2 ms-1"
                                         id="btnQuickItem" title="Create new item">
@@ -438,39 +475,71 @@
                                 <small class="text-danger d-none" id="goods_name_err">The goods name field is
                                     required.</small>
                             </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Pack Quantity</label>
-                                <input type="number" name="pack_quantity" class="form-control form-control-sm"
-                                    step="0.001" value="{{ old('pack_quantity', $job?->pack_quantity) }}"
-                                    placeholder="0.000">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Pack Unit</label>
-                                <input type="text" name="pack_unit" class="form-control form-control-sm"
-                                    value="{{ old('pack_unit', $job?->pack_unit) }}" placeholder="e.g. MT, PCS">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Gross Weight</label>
-                                <div class="input-group input-group-sm">
-                                    <input type="number" name="gross_weight" class="form-control form-control-sm"
-                                        step="0.001" value="{{ old('gross_weight', $job?->gross_weight) }}"
-                                        placeholder="0.000">
-                                    <input type="text" name="gross_weight_unit" class="form-control form-control-sm"
-                                        style="max-width:100px;"
-                                        value="{{ old('gross_weight_unit', $job?->gross_weight_unit ?? 'KGS') }}"
-                                        placeholder="Unit">
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Net Weight</label>
-                                <div class="input-group input-group-sm">
-                                    <input type="number" name="net_weight" class="form-control form-control-sm"
-                                        step="0.001" value="{{ old('net_weight', $job?->net_weight) }}"
-                                        placeholder="0.000">
-                                    <input type="text" name="net_weight_unit" class="form-control form-control-sm"
-                                        style="max-width:100px;"
-                                        value="{{ old('net_weight_unit', $job?->net_weight_unit ?? 'KGS') }}"
-                                        placeholder="Unit">
+                            <div class="col-12">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-borderless align-middle mb-1 job-lines">
+                                        <thead>
+                                            <tr class="job-lines-totals">
+                                                <td>
+                                                    <label class="form-label" for="totalPackQuantity">Total Pack
+                                                        Quantity</label>
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="number" id="totalPackQuantity"
+                                                            class="form-control form-control-sm text-end fw-semibold ro-field"
+                                                            readonly tabindex="-1" placeholder="0.000">
+                                                        <input type="text" name="pack_unit"
+                                                            class="form-control form-control-sm job-unit"
+                                                            value="{{ old('pack_unit', $job?->pack_unit) }}"
+                                                            placeholder="e.g. PCS" aria-label="Pack unit">
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <label class="form-label" for="totalGrossWeight">Total Gross
+                                                        Weight</label>
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="number" id="totalGrossWeight"
+                                                            class="form-control form-control-sm text-end fw-semibold ro-field"
+                                                            readonly tabindex="-1" placeholder="0.000">
+                                                        <input type="text" name="gross_weight_unit"
+                                                            class="form-control form-control-sm job-unit"
+                                                            value="{{ old('gross_weight_unit', $job?->gross_weight_unit ?? 'KGS') }}"
+                                                            placeholder="Unit" aria-label="Gross weight unit">
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <label class="form-label" for="totalNetWeight">Total Net
+                                                        Weight</label>
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="number" id="totalNetWeight"
+                                                            class="form-control form-control-sm text-end fw-semibold ro-field"
+                                                            readonly tabindex="-1" placeholder="0.000">
+                                                        <input type="text" name="net_weight_unit"
+                                                            class="form-control form-control-sm job-unit"
+                                                            value="{{ old('net_weight_unit', $job?->net_weight_unit ?? 'KGS') }}"
+                                                            placeholder="Unit" aria-label="Net weight unit">
+                                                    </div>
+                                                </td>
+                                                <td class="job-lines-action align-bottom">
+                                                    <button type="button" class="btn btn-sm btn-outline-success"
+                                                        data-add-line="packing">
+                                                        <i class="fa fa-plus" aria-hidden="true"></i> Add Line
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th scope="col">Pack Quantity</th>
+                                                <th scope="col">Gross Weight</th>
+                                                <th scope="col">Net Weight</th>
+                                                <th scope="col" class="job-lines-action"><span
+                                                        class="visually-hidden">Remove</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="packingLines">
+                                            @foreach (collect(old('packings', $packingLines))->values() as $i => $line)
+                                                @include('chevron.cnf.jobs._packing-line', ['i' => $i, 'line' => $line])
+                                            @endforeach
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
                         </div>
@@ -869,11 +938,24 @@
                                         value="{{ old('invoice_value_2', $job?->invoice_value_2) }}" placeholder="0.00">
                                 </div>
                                 <div class="col-12">
-                                    <label class="form-label">Assessable Value <span class="req">*</span></label>
-                                    <input type="number" name="assessable_value" id="assessableValue"
-                                        class="form-control form-control-sm text-end" step="0.01"
-                                        value="{{ old('assessable_value', $job?->assessable_value) }}"
-                                        placeholder="0.00">
+                                    <div class="border-bottom pb-2">
+                                        <label class="form-label" for="assessableValue">Total Assessable Value</label>
+                                        <div class="d-flex gap-2">
+                                            <input type="number" id="assessableValue"
+                                                class="form-control form-control-sm text-end fw-semibold ro-field" readonly
+                                                tabindex="-1" placeholder="0.00">
+                                            <button type="button" class="btn btn-sm btn-outline-success text-nowrap"
+                                                data-add-line="assessable" aria-label="Add assessable value">
+                                                <i class="fa fa-plus" aria-hidden="true"></i> Add
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <span class="form-label">Assessable Value <span class="req">&nbsp;*</span></span>
+                                    <div id="assessableLines">
+                                        @foreach (collect(old('assessable_values', $assessableLines))->values() as $i => $line)
+                                            @include('chevron.cnf.jobs._assessable-line', ['i' => $i, 'line' => $line])
+                                        @endforeach
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -956,6 +1038,13 @@
             </div>{{-- end col-md-4 --}}
         </div>{{-- end row --}}
     </form>
+
+    <template id="packingLineTemplate">
+        @include('chevron.cnf.jobs._packing-line', ['i' => '__i__', 'line' => null])
+    </template>
+    <template id="assessableLineTemplate">
+        @include('chevron.cnf.jobs._assessable-line', ['i' => '__i__', 'line' => null])
+    </template>
 
     {{-- Quick-Create Item Modal --}}
     <div class="modal fade" id="quickItemModal" tabindex="-1" data-bs-backdrop="static">
@@ -1220,7 +1309,7 @@
                 $('#invoiceCurLabel').text(cur ? '(' + cur + ')' : '(Orig. Cur.)');
             }
 
-            $('#assessableValue, #currencyRate').on('input', onRateChange);
+            $('#currencyRate').on('input', onRateChange);
             $('#currencyType').on('change', function() {
                 onRateChange();
                 updateCurLabel();
@@ -1228,6 +1317,60 @@
 
             onRateChange(); // init on edit
             updateCurLabel(); // init on edit
+
+            // ── Packing lines and assessable values: add, remove, live totals ──
+            var LINE_BLOCKS = {
+                packing: { $list: $('#packingLines'), template: '#packingLineTemplate' },
+                assessable: { $list: $('#assessableLines'), template: '#assessableLineTemplate' },
+            };
+            var nextLineIndex = 1000; // above every index the server renders
+
+            function totalOfLines(selector, places) {
+                var filled = $(selector).map(function() {
+                    return this.value;
+                }).get().filter(v => v !== '');
+
+                return filled.length ? filled.reduce((sum, v) => sum + (parseFloat(v) || 0), 0).toFixed(places) : '';
+            }
+
+            function recalcLineTotals() {
+                $('#totalPackQuantity').val(totalOfLines('#packingLines .line-pack-quantity', 3));
+                $('#totalGrossWeight').val(totalOfLines('#packingLines .line-gross-weight', 3));
+                $('#totalNetWeight').val(totalOfLines('#packingLines .line-net-weight', 3));
+                $('#assessableValue').val(totalOfLines('#assessableLines .line-assessable-value', 2));
+            }
+
+            // The only line of a block cannot be removed, so the form always sends the block
+            function lockOnlyLine($list) {
+                var $lines = $list.children('[data-line]');
+                $lines.find('.job-line-remove').prop('disabled', $lines.length === 1);
+            }
+
+            $('[data-add-line]').on('click', function() {
+                var block = LINE_BLOCKS[$(this).data('add-line')];
+                var $line = $($(block.template).html().replace(/__i__/g, nextLineIndex++).trim());
+
+                block.$list.append($line);
+                lockOnlyLine(block.$list);
+                $line.find('input').first().trigger('focus');
+            });
+
+            $(document).on('click', '.job-line-remove', function() {
+                var $line = $(this).closest('[data-line]');
+                var $list = $line.parent();
+                var $neighbour = $line.prev().length ? $line.prev() : $line.next();
+
+                $line.remove();
+                lockOnlyLine($list);
+                recalcLineTotals();
+                $neighbour.find('input').first().trigger('focus');
+            });
+
+            $.each(LINE_BLOCKS, function(name, block) {
+                block.$list.on('input', 'input', recalcLineTotals);
+                lockOnlyLine(block.$list);
+            });
+            recalcLineTotals();
 
             // ── Quick Create Item ──────────────────────────────────────────────────
             $('#btnQuickItem').on('click', function() {

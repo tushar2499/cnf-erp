@@ -5,6 +5,8 @@ namespace App\Models\Chevron;
 use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ChevronJob extends Model
@@ -29,6 +31,15 @@ class ChevronJob extends Model
 
     /** Remark of a job registered from an old bill file (context/plans/046). The job import fills such a job in. */
     public const REGISTERED_FROM_BILL = 'Registered from old bill file';
+
+    /**
+     * Line relations of the job form (context/plans/049), each with the job columns it splits into lines and
+     * the decimal places the database keeps. A job column always holds the total of its lines.
+     */
+    public const LINE_SCALES = [
+        'packings'         => ['pack_quantity' => 3, 'gross_weight' => 3, 'net_weight' => 3],
+        'assessableValues' => ['assessable_value' => 2],
+    ];
 
     protected $fillable = [
         'job_no', 'branch_id', 'service_id', 'job_type_id', 'job_category', 'port_id', 'country_of_origin', 'job_date',
@@ -139,6 +150,87 @@ class ChevronJob extends Model
         return $this->hasMany(self::class, 'parent_job_id')->orderBy('partial_seq');
     }
 
+    public function packings(): HasMany
+    {
+        return $this->hasMany(ChevronJobPacking::class, 'job_id')->orderBy('id');
+    }
+
+    public function assessableValues(): HasMany
+    {
+        return $this->hasMany(ChevronJobAssessableValue::class, 'job_id')->orderBy('id');
+    }
+
+    /**
+     * The total of the filled values, or null when none is filled.
+     *
+     * @param  array<int, mixed>  $values
+     */
+    public static function totalOf(array $values, int $scale): ?float
+    {
+        $filled = array_filter($values, fn (mixed $value) => $value !== null && $value !== '');
+
+        return $filled === [] ? null : round(array_sum(array_map(floatval(...), $filled)), $scale);
+    }
+
+    /**
+     * The lines the job form shows: the saved ones while they add up to the job columns, else one line made
+     * of the columns. So a job without lines (imported, or saved before lines existed) and a total changed
+     * outside the form both show what the job holds.
+     *
+     * @param  'packings'|'assessableValues'  $relation
+     * @return Collection<int, Model>
+     */
+    public function formLines(string $relation): Collection
+    {
+        $scales = self::LINE_SCALES[$relation];
+        $saved = $this->{$relation}()->get();
+
+        return $saved->isNotEmpty() && $this->linesAddUp($saved, $scales)
+            ? $saved->toBase()
+            : collect([$this->{$relation}()->make($this->only(array_keys($scales)))]);
+    }
+
+    /**
+     * Keep the saved lines adding up to the job columns. Whatever writes only the columns (the job imports, a
+     * form without lines) calls this after saving: lines that no longer add up become one line made of the
+     * columns, or none when the columns are empty.
+     */
+    public function syncLinesWithTotals(): void
+    {
+        foreach (self::LINE_SCALES as $relation => $scales) {
+            if ($this->linesAddUp($this->{$relation}()->get(), $scales)) {
+                continue;
+            }
+
+            $line = array_filter($this->only(array_keys($scales)), fn (mixed $value) => $value !== null && $value !== '');
+            $this->replaceLines([$relation => $line === [] ? [] : [$line]]);
+        }
+    }
+
+    /**
+     * @param  Collection<int, Model>  $lines
+     * @param  array<string, int>  $scales
+     */
+    private function linesAddUp(Collection $lines, array $scales): bool
+    {
+        return collect($scales)->every(
+            fn (int $scale, string $column) => self::totalOf($lines->pluck($column)->all(), $scale) === self::totalOf([$this->getAttribute($column)], $scale)
+        );
+    }
+
+    /**
+     * Replace the saved lines. A relation that is not given keeps its lines.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $lines  keyed by relation name
+     */
+    public function replaceLines(array $lines): void
+    {
+        foreach ($lines as $relation => $rows) {
+            $this->{$relation}()->delete();
+            $this->{$relation}()->createMany($rows);
+        }
+    }
+
     public function isPartial(): bool
     {
         return $this->parent_job_id !== null;
@@ -203,7 +295,7 @@ class ChevronJob extends Model
     }
 
     /**
-     * Clone this job as its next partial job. Only the job row is copied (no bills, no expenses).
+     * Clone this job as its next partial job. The job row and its lines are copied (no bills, no expenses).
      * Call inside a DB transaction.
      *
      * @throws \LogicException when this job is already a partial job
@@ -227,6 +319,11 @@ class ChevronJob extends Model
             'updated_by'    => auth()->id(),
         ]);
         $partial->save();
+
+        foreach (self::LINE_SCALES as $relation => $scales) {
+            $partial->{$relation}()->createMany($parent->{$relation}()->get()->map->only(array_keys($scales))->all());
+        }
+        $partial->syncLinesWithTotals();
 
         return $partial;
     }

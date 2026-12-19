@@ -334,8 +334,9 @@ class DhkJobImportController extends Controller
                 if ($existing !== null) {
                     // What the list leaves blank keeps the value of the bill file. The remark goes, so it happens once.
                     $existing->update(array_filter($values, fn ($value) => $value !== null) + ['remarks' => null, 'updated_by' => auth()->id()]);
+                    $existing->syncLinesWithTotals();
                 } else {
-                    ChevronJob::create($values + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
+                    ChevronJob::create($values + ['created_by' => auth()->id(), 'updated_by' => auth()->id()])->syncLinesWithTotals();
                 }
 
                 $inserted++;

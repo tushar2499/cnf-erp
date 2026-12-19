@@ -95,6 +95,7 @@ class DhkJobImportTest extends TestCase
             $table->string('mbl_mawb_no')->nullable();
             $table->decimal('gross_weight', 15, 3)->nullable();
             $table->decimal('pack_quantity', 15, 3)->nullable();
+            $table->decimal('net_weight', 15, 3)->nullable();
             $table->string('pack_unit')->nullable();
             $table->decimal('assessable_value', 15, 2)->nullable();
             $table->string('currency_type')->nullable();
@@ -105,6 +106,9 @@ class DhkJobImportTest extends TestCase
             $table->enum('status', ['Active', 'Pending', 'Closed'])->default('Active');
             $table->timestamps();
         });
+
+        // The packing lines and assessable values of a job (plan 049)
+        (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
     }
 
     private function seedBranches(): void
@@ -198,6 +202,9 @@ class DhkJobImportTest extends TestCase
             'branch_id'  => 5,
             'party_name' => 'PADMA LAMI TUBE LTD.',
         ]);
+        $job = ChevronJob::where('job_no', 'CF_IMDK-2026-000002')->firstOrFail();
+        $this->assertEquals([$job->pack_quantity], $job->packings()->pluck('pack_quantity')->all());
+        $this->assertEquals([$job->assessable_value], $job->assessableValues()->pluck('assessable_value')->all());
         $jobTwo = ChevronJob::where('job_no', 'CF_IMDK-2026-000002')->first();
         $this->assertSame('2026-01-01', $jobTwo->job_date->format('Y-m-d'));
         $this->assertDatabaseHas('chevron_jobs', [

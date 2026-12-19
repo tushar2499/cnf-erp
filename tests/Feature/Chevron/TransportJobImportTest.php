@@ -145,7 +145,8 @@ class TransportJobImportTest extends TestCase
         ]);
         $this->assertSame('2026-01-03', ChevronJob::where('job_no', 'TR_IMCTG-2026-200001')->firstOrFail()->job_date->format('Y-m-d'));
         $this->assertDatabaseHas('chevron_jobs', ['job_no' => 'TR_EXCTG-2026-200001', 'job_category' => 'transport', 'job_type_id' => 2, 'service_id' => 2]);
-        $this->assertTrue(ChevronJob::where('job_no', 'TR_IMCTG-2026-200001')->firstOrFail()->isTransport());
+        $job = ChevronJob::where('job_no', 'TR_IMCTG-2026-200001')->firstOrFail();
+        $this->assertTrue($job->isTransport());
     }
 
     public function test_import_is_written_once_to_the_activity_log(): void
@@ -276,6 +277,9 @@ class TransportJobImportTest extends TestCase
         $this->assertSame('PKGS', $job->pack_unit);
         $this->assertEquals(1500.5, $job->gross_weight);
         $this->assertEquals(1250.5, $job->total_payable_1);
+        $this->assertEquals([1500.5], $job->packings()->pluck('gross_weight')->all());
+        $this->assertEquals([12], $job->packings()->pluck('pack_quantity')->all());
+        $this->assertSame(0, $job->assessableValues()->count());
     }
 
     public function test_a_workbook_without_the_job_sheet_is_refused(): void

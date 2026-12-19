@@ -301,7 +301,7 @@ class JobImportController extends Controller
                     'received_amount'  => $row['received_amount'] ?? null,
                     'remarks'          => $row['remarks'] ?? null,
                     'status'           => $row['status'] ?? 'Active',
-                ]);
+                ])->syncLinesWithTotals();
 
                 $inserted++;
             }

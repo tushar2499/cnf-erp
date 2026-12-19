@@ -679,6 +679,8 @@ class TransportJobImportController extends Controller
             return;
         }
 
+        $job->syncLinesWithTotals();
+
         $stats['inserted']++;
     }
 

@@ -712,6 +712,8 @@ class CtgJobImportController extends Controller
             return;
         }
 
+        $job->syncLinesWithTotals();
+
         $lookups['jobs'][$jobKey] = ['id' => $job->id, 'is_partial' => $parentId !== null];
         $stats['inserted']++;
 

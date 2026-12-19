@@ -68,6 +68,7 @@
     padding: .3rem .5rem .3rem 0;
 }
 .info-cell.half  { flex: 0 0 50%; }
+.info-cell.third { flex: 0 0 33.333%; }
 .info-cell.full  { flex: 0 0 100%; }
 .info-lbl {
     font-size: .68rem;
@@ -84,6 +85,11 @@
     min-height: 1.2rem;
 }
 .info-val.empty { color: #cbd5e1; font-style: italic; font-weight: 400; }
+
+.line-tbl { width:100%; table-layout:fixed; border-collapse:collapse; margin-top:.35rem; }
+.line-tbl th { font-size:.68rem; font-weight:600; color:var(--c-label); text-transform:uppercase; letter-spacing:.05em;
+    border-top:1px solid var(--c-border); padding:.35rem .5rem .15rem 0; }
+.line-tbl td { font-size:.83rem; color:#1e293b; padding:.15rem .5rem .15rem 0; }
 
 .page-hdr {
     background:#fff; border:1px solid var(--c-border); border-radius:var(--c-radius);
@@ -178,31 +184,54 @@
         <div class="job-card-hdr"><i class="fa fa-user-tie" style="color:#16a34a;"></i> Party &amp; Goods</div>
         <div class="job-card-body">
             <div class="info-row">
-                <div class="info-cell">
+                <div class="info-cell third">
                     <div class="info-lbl">Party Name</div>
                     <div class="info-val">{{ $job->party_name ?: '—' }}</div>
                 </div>
-                <div class="info-cell half">
+                <div class="info-cell third">
                     <div class="info-lbl">Party Address</div>
                     <div class="info-val">{{ $job->party_address ?: '—' }}</div>
                 </div>
-                <div class="info-cell">
+                <div class="info-cell third">
                     <div class="info-lbl">Goods Name</div>
                     <div class="info-val">{{ $job->goods_name ?: '—' }}</div>
                 </div>
-                <div class="info-cell">
-                    <div class="info-lbl">Pack Quantity</div>
+                <div class="info-cell third">
+                    <div class="info-lbl">Total Pack Quantity</div>
                     <div class="info-val">{{ $job->pack_quantity ? rtrim(rtrim(number_format($job->pack_quantity, 3), '0'), '.').' '.($job->pack_unit ?? '') : '—' }}</div>
                 </div>
-                <div class="info-cell">
-                    <div class="info-lbl">Gross Weight</div>
+                <div class="info-cell third">
+                    <div class="info-lbl">Total Gross Weight</div>
                     <div class="info-val">{{ $job->gross_weight ? rtrim(rtrim(number_format($job->gross_weight, 3), '0'), '.').' '.($job->gross_weight_unit ?? 'KGS') : '—' }}</div>
                 </div>
-                <div class="info-cell">
-                    <div class="info-lbl">Net Weight</div>
+                <div class="info-cell third">
+                    <div class="info-lbl">Total Net Weight</div>
                     <div class="info-val">{{ $job->net_weight ? rtrim(rtrim(number_format($job->net_weight, 3), '0'), '.').' '.($job->net_weight_unit ?? 'KGS') : '—' }}</div>
                 </div>
             </div>
+            @if ($packingLines->count() > 1)
+                @php
+                    $amount = fn ($value) => $value === null ? '—' : rtrim(rtrim(number_format((float) $value, 3), '0'), '.');
+                @endphp
+                <table class="line-tbl">
+                    <thead>
+                        <tr>
+                            <th scope="col">Pack Quantity</th>
+                            <th scope="col">Gross Weight</th>
+                            <th scope="col">Net Weight</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($packingLines as $line)
+                            <tr>
+                                <td>{{ $amount($line->pack_quantity) }}</td>
+                                <td>{{ $amount($line->gross_weight) }}</td>
+                                <td>{{ $amount($line->net_weight) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
         </div>
     </div>
 
@@ -497,9 +526,27 @@
                     <div class="info-val">{{ $job->invoice_value_2 ? number_format($job->invoice_value_2, 2) : '—' }}</div>
                 </div>
                 <div class="info-cell full">
-                    <div class="info-lbl">Assessable Value</div>
+                    <div class="info-lbl">Total Assessable Value</div>
                     <div class="info-val fw-bold text-primary">{{ $job->assessable_value ? number_format($job->assessable_value, 2) : '—' }}</div>
                 </div>
+                @if ($assessableLines->count() > 1)
+                    <div class="info-cell full">
+                        <table class="line-tbl">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Assessable Value</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($assessableLines as $line)
+                                    <tr>
+                                        <td>{{ number_format((float) $line->assessable_value, 2) }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
             </div>
         </div>
     </div>

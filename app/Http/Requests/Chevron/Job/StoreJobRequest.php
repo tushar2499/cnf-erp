@@ -8,6 +8,8 @@ use Illuminate\Validation\Rule;
 
 class StoreJobRequest extends FormRequest
 {
+    use ValidatesJobLines;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -29,7 +31,7 @@ class StoreJobRequest extends FormRequest
             'hbi_hawb_no'      => [$transport ? 'nullable' : 'required', 'string', 'max:255', 'unique:chevron_jobs,hbi_hawb_no'],
             'received_amount'  => ['nullable', 'numeric', 'min:0'],
             'assessable_value' => ['nullable', 'numeric', 'min:0'],
-        ];
+        ] + $this->lineRules();
     }
 
     /**

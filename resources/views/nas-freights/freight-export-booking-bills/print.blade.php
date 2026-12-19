@@ -480,7 +480,7 @@
                             <tr>
                                 <td class="k">CBM</td>
                                 <td class="sep">:</td>
-                                <td>{{ number_format($totalCbm) }}</td>
+                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($totalCbm, 3, true) }} CBM</td>
                             </tr>
                             @endif
                             @if($containerLabels->isNotEmpty())

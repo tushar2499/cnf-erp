@@ -54,6 +54,9 @@ class PartialJobTest extends TestCase
             $table->timestamps();
         });
 
+        // The packing lines and assessable values of a job (plan 049)
+        (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
+
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
             $table->string('bill_no')->nullable();
@@ -102,6 +105,8 @@ class PartialJobTest extends TestCase
         Schema::dropIfExists('chevron_services');
         Schema::dropIfExists('chevron_job_expenses');
         Schema::dropIfExists('chevron_bills');
+        Schema::dropIfExists('chevron_job_assessable_values');
+        Schema::dropIfExists('chevron_job_packings');
         Schema::dropIfExists('chevron_jobs');
         Schema::enableForeignKeyConstraints();
 
