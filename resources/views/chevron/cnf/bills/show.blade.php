@@ -213,6 +213,14 @@
                 <dd class="bv-value">{{ $bill->bl_no ?: '—' }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}{{ $bill->bl_date ? ' · '.$bill->bl_date->format('d-M-Y') : '' }}</dd>
             </div>
             <div class="col-sm-6 col-lg-3">
+                <dt class="bv-label">OPC/IV/BC/IC</dt>
+                <dd class="bv-value">{{ $bill->opc_iv_bc_ic ?: '—' }}</dd>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <dt class="bv-label">HS Code</dt>
+                <dd class="bv-value">{{ $bill->hs_code ?: '—' }}</dd>
+            </div>
+            <div class="col-sm-6 col-lg-3">
                 <dt class="bv-label">Assessable Value</dt>
                 <dd class="bv-value num text-start">{{ $bill->assessable_value ? number_format($bill->assessable_value, 2) : '—' }}</dd>
             </div>

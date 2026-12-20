@@ -365,9 +365,10 @@ class BillVoucherService extends LedgerHeadVoucherService
             $problems[] = 'This bill has no bill date.';
         }
 
-        $items = $bill->items()->orderBy('id')->get()->values();
+        $items = $bill->items()->with('expenseHead')->orderBy('id')->get()->values();
         foreach ($items as $index => $item) {
-            if ((float) $item->amount < 0) {
+            // A Less E-Payment row is a deduction of the bill, so it is a minus amount by nature.
+            if ((float) $item->amount < 0 && ! $item->expenseHead?->is_less_e_payment) {
                 $problems[] = 'Row '.($index + 1).': the amount is negative. Correct it before posting.';
             }
         }

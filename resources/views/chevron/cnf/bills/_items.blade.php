@@ -38,6 +38,26 @@
     </div>
 </div>
 
+{{-- Beximco: the Less E-Payment row is worked out, not typed. It has no field names, so it is not submitted: the
+    save builds it again. --}}
+@if ($lessEPaymentHead)
+    <template id="ePaymentRowTemplate">
+        <tr class="epayment-row table-light">
+            <td class="sl-no text-center fw-bold" style="font-size:.72rem;"></td>
+            <td></td>
+            <td style="font-size:.72rem;">{{ $lessEPaymentCategory }}</td>
+            <td style="font-size:.72rem;">
+                <span class="badge bg-info text-dark me-1">Less E-Payment</span>{{ $lessEPaymentHead->name }}
+            </td>
+            <td>
+                <input type="text" class="form-control form-control-sm epayment-amount text-end"
+                    aria-label="Less E-Payment amount" readonly tabindex="-1" style="font-size:.72rem;">
+            </td>
+            <td></td>
+        </tr>
+    </template>
+@endif
+
 {{-- Row template --}}
 <template id="rowTemplate">
     <tr>

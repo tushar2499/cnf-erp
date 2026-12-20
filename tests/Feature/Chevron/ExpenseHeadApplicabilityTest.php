@@ -55,6 +55,8 @@ class ExpenseHeadApplicabilityTest extends TestCase
             $table->string('type');
             $table->decimal('amount', 15, 2)->nullable();
             $table->boolean('is_active')->default(true);
+            $table->boolean('is_customs_duty')->default(false);
+            $table->boolean('is_less_e_payment')->default(false);
             $table->timestamps();
         });
 

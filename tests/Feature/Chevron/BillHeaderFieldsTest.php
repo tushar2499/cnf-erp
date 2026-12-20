@@ -7,6 +7,7 @@ use App\Http\Requests\Chevron\Bill\CreateBillRequest;
 use App\Http\Requests\Chevron\Bill\EditBillRequest;
 use App\Http\Requests\Chevron\Bill\IndexBillRequest;
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\User;
 use App\Services\Chevron\BillFormats;
@@ -84,7 +85,7 @@ class BillHeaderFieldsTest extends TestCase
         }
     }
 
-    public function test_the_field_list_has_the_27_fields_in_print_order(): void
+    public function test_the_field_list_has_the_29_fields_in_print_order(): void
     {
         $fields = BillHeaderFields::fields();
         $keys = array_column($fields, 'key');
@@ -93,7 +94,7 @@ class BillHeaderFieldsTest extends TestCase
             'party_name', 'party_address', 'lc_no', 'goods_description', 'po_no', 'copy_doc_received_date', 'mate_code',
             'etb_date', 'quantity', 'delivery_date', 'gross_weight', 'invoice_no', 'bl_no', 'invoice_date', 'be_no',
             'invoice_value', 'be_date', 'currency_type', 'currency_rate', 'assessable_value', 'invoice_value_bdt',
-            'net_weight', 'no_of_container', 'lca_no', 'duty_amount', 'arrived_date', 'berthing_date',
+            'net_weight', 'no_of_container', 'opc_iv_bc_ic', 'hs_code', 'lca_no', 'duty_amount', 'arrived_date', 'berthing_date',
         ], $keys);
         $this->assertSame($keys, array_values(array_unique($keys)));
 
@@ -101,7 +102,7 @@ class BillHeaderFieldsTest extends TestCase
             $this->assertContains($field['source'], ['bill', 'job', 'party']);
             $this->assertContains($field['kind'], ['text', 'date', 'number']);
             $this->assertSame([], array_diff($field['printedBy'], array_keys(BillFormats::options())), $field['key']);
-            // The first 21 rows are printed by General; the last 6 only by other formats
+            // The first 21 rows are printed by General; the last 8 only by other formats
             $this->assertSame($index < 21, in_array('general', $field['printedBy'], true), $field['key']);
             $this->assertSame($field['key'] === 'berthing_date', isset($field['fallback']), $field['key']);
         }
@@ -172,7 +173,7 @@ class BillHeaderFieldsTest extends TestCase
     {
         $job = $this->job(['be_no' => 'BE-NEW', 'etb_date' => '2026-11-10', 'party_name' => 'Job Party']);
         $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED']);
-        $rows = $this->rows($job, $bill);
+        $rows = $this->rows($job, $bill, $this->formatCustomer());
 
         $this->assertSame('BE-SAVED', $rows['be_no']['value']);
         $this->assertSame('BE-NEW', $rows['be_no']['job_value']);
@@ -216,7 +217,7 @@ class BillHeaderFieldsTest extends TestCase
     {
         $job = $this->job(['be_no' => 'BE-1']);
         $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id]);
-        $rows = $this->rows($job, $bill);
+        $rows = $this->rows($job, $bill, $this->formatCustomer());
 
         $this->assertFalse($rows['be_no']['filled']);
         $this->assertTrue($rows['be_no']['job_filled']);
@@ -313,8 +314,9 @@ class BillHeaderFieldsTest extends TestCase
 
     public function test_the_route_checks_the_saved_copy_of_the_bill_being_edited(): void
     {
+        $customer = $this->formatCustomer();
         $job = $this->job(['be_no' => 'BE-NEW']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id, 'be_no' => 'BE-SAVED']);
 
         $field = fn (array $data): array => collect($data['fields'])->firstWhere('key', 'be_no');
 
@@ -333,8 +335,9 @@ class BillHeaderFieldsTest extends TestCase
 
     public function test_the_job_of_a_bill_of_this_branch_is_read_even_when_the_job_is_in_another_branch(): void
     {
+        $customer = $this->formatCustomer();
         $job = $this->job(['branch_id' => self::BRANCH + 1, 'be_no' => 'BE-1']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id, 'be_no' => 'BE-SAVED']);
 
         $data = $this->header(['job_id' => $job->id, 'bill_id' => $bill->id]);
 
@@ -421,9 +424,20 @@ class BillHeaderFieldsTest extends TestCase
     /**
      * @return array<string, array<string, mixed>> the check, by field key
      */
-    private function rows(ChevronJob $job, ?ChevronBill $bill = null): array
+    private function rows(ChevronJob $job, ?ChevronBill $bill = null, ?ChevronCustomer $customer = null): array
     {
-        return collect(BillHeaderFields::check($job, $bill))->keyBy('key')->all();
+        return collect(BillHeaderFields::check($job, $bill, $customer))->keyBy('key')->all();
+    }
+
+    /**
+     * A customer with a print format of its own: its bills print their saved values, not the job's
+     * (context/plans/053).
+     */
+    private function formatCustomer(): ChevronCustomer
+    {
+        DB::table('chevron_customers')->insert(['id' => 9, 'name' => 'Format Ltd', 'bill_format' => 'bat']);
+
+        return ChevronCustomer::findOrFail(9);
     }
 
     /**
@@ -556,7 +570,7 @@ class BillHeaderFieldsTest extends TestCase
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date',
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
-                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',
+                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'currency_type', 'remarks',
                 'commission_on', 'billing_case', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
                 'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
                 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',

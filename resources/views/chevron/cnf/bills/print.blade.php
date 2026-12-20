@@ -214,7 +214,7 @@ body {
     </tr>
     <tr>
         <td class="lbl">Weight</td>
-        <td>{{ $bill->gross_weight ? number_format($bill->gross_weight, 2).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td>{{ (float) $bill->gross_weight > 0 ? number_format($bill->gross_weight, 2).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
         <td class="lbl">Invoice No</td>
         <td>{{ $bill->invoice_no }}</td>
     </tr>

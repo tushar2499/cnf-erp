@@ -5,6 +5,7 @@ namespace Tests\Feature\Chevron;
 use App\Http\Controllers\Chevron\CnfJobController;
 use App\Http\Requests\Chevron\Job\CreateJobRequest;
 use App\Http\Requests\Chevron\Job\EditJobRequest;
+use App\Http\Requests\Chevron\Job\ShowJobRequest;
 use App\Http\Requests\Chevron\Job\StoreJobRequest;
 use App\Http\Requests\Chevron\Job\UpdateJobRequest;
 use App\Models\Chevron\ChevronJob;
@@ -303,6 +304,31 @@ class TransportJobFormTest extends TestCase
 
         $this->assertSame('regular', $job->fresh()->job_category);
         $this->assertSame('ACME LIMITED', $job->fresh()->party_name);
+    }
+
+    public function test_the_bl_no_of_the_form_is_saved_shown_again_on_edit_and_on_the_view_page(): void
+    {
+        app(CnfJobController::class)->store(StoreJobRequest::create('/', 'POST', $this->formData(['bl_no' => 'MAEU123456789'])));
+
+        $job = ChevronJob::firstOrFail();
+        $this->assertSame('MAEU123456789', $job->bl_no);
+
+        $edit = app(CnfJobController::class)->edit(EditJobRequest::create('/', 'GET'), $job)->render();
+        $this->assertMatchesRegularExpression('/<input type="text" name="bl_no" id="jobBlNo"[^>]*value="MAEU123456789"/', $edit);
+
+        app(CnfJobController::class)->update($this->updateRequest($job, $this->formData(['bl_no' => 'MAEU999'])), $job);
+        $this->assertSame('MAEU999', $job->fresh()->bl_no);
+
+        $view = app(CnfJobController::class)->show(ShowJobRequest::create('/', 'GET'), $job->fresh())->render();
+        $this->assertMatchesRegularExpression('/<div class="info-lbl">B\/L No<\/div>\s*<div class="info-val">MAEU999<\/div>/', $view);
+    }
+
+    public function test_a_bl_no_over_255_characters_is_rejected(): void
+    {
+        $data = $this->formData(['bl_no' => str_repeat('A', 256)]);
+
+        $this->assertArrayHasKey('bl_no', $this->errorsOf(StoreJobRequest::create('/', 'POST', $data)));
+        $this->assertArrayHasKey('bl_no', $this->errorsOf($this->updateRequest($this->regularJob(), $data)));
     }
 
     public function test_edit_page_of_a_transport_job_locks_the_category_and_leaves_job_type_open(): void

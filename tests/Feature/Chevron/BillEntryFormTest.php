@@ -1025,7 +1025,7 @@ class BillEntryFormTest extends TestCase
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date',
                 'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
                 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
-                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'currency_type', 'remarks',
+                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'currency_type', 'remarks',
                 'commission_on', 'billing_case', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
                 'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
                 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',

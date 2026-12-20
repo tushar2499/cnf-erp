@@ -89,6 +89,18 @@
                                     placeholder="Quantity Remark"
                                     value="{{ old('quantity_remark', $bill?->quantity_remark) }}">
                             </div>
+                            <div class="col-md-6">
+                                <label class="bill-form-label" for="opcIvBcIc">OPC/IV/BC/IC</label>
+                                <input type="text" name="opc_iv_bc_ic" id="opcIvBcIc" class="form-control bill-input"
+                                    maxlength="255" placeholder="e.g. OPC, IV, BC or IC number"
+                                    value="{{ old('opc_iv_bc_ic', $bill?->opc_iv_bc_ic) }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="bill-form-label" for="hsCode">HS Code</label>
+                                <input type="text" name="hs_code" id="hsCode" class="form-control bill-input"
+                                    maxlength="255" placeholder="e.g. 3004.90.99"
+                                    value="{{ old('hs_code', $bill?->hs_code) }}">
+                            </div>
                             <div class="col-12">
                                 <label class="bill-form-label" for="remarks">Remarks</label>
                                 <input type="text" name="remarks" id="remarks" class="form-control bill-input"

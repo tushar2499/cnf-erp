@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Chevron\Bill;
 
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronExpenseHead;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -19,11 +20,14 @@ class StoreBillRequest extends FormRequest
     public function rules(): array
     {
         $amount = ['nullable', 'numeric', 'min:0'];
+        $entry = ['nullable', 'string', 'max:255'];
 
         return [
             'bill_type'                  => ['required'],
             'bill_date'                  => ['required', 'date'],
             'job_id'                     => ['required', Rule::exists('chevron_jobs', 'id')],
+            'opc_iv_bc_ic'               => $entry,
+            'hs_code'                    => $entry,
             'advance_amount'             => $amount,
             'assessable_value'           => $amount,
             'invoice_value_bdt'          => $amount,
@@ -34,10 +38,12 @@ class StoreBillRequest extends FormRequest
             'less_customs_duty_tax'      => $amount,
             'income_tax_cnf_com'         => $amount,
             'rows'                       => ['nullable', 'array'],
-            'sub_total'                  => $amount,
+            // With rows the save works it out from them, and the Less E-Payment row can put it below zero.
+            'sub_total'                  => (array) $this->input('rows', []) === [] ? $amount : ['nullable', 'numeric'],
             'rows.*.expense_category_id' => ['nullable', Rule::exists('chevron_expense_categories', 'id')],
             'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')],
-            'rows.*.amount'              => $amount,
+            // A minus amount is checked in after(): only the Less E-Payment row may have one.
+            'rows.*.amount'              => ['nullable', 'numeric'],
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
         ];
     }
@@ -46,6 +52,8 @@ class StoreBillRequest extends FormRequest
     {
         return [
             'job_id'                     => 'job',
+            'opc_iv_bc_ic'               => 'OPC/IV/BC/IC',
+            'hs_code'                    => 'HS Code',
             'less_customs_duty_tax'      => 'less duty & tax',
             'income_tax_cnf_com'         => 'income tax C&F',
             'rows.*.expense_category_id' => 'row expense category',
@@ -62,7 +70,7 @@ class StoreBillRequest extends FormRequest
     {
         $rows = $this->input('rows') ?? [];
 
-        if (is_array($rows) && !collect($rows)->contains(fn($row) => is_array($row) && $this->isBillItem($row))) {
+        if (is_array($rows) && ! collect($rows)->contains(fn ($row) => is_array($row) && $this->isBillItem($row))) {
             $this->merge(['rows' => []]);
         }
 
@@ -74,6 +82,21 @@ class StoreBillRequest extends FormRequest
     public function after(): array
     {
         return [
+            function (Validator $validator): void {
+                $ePaymentHeadId = null;
+
+                foreach ((array) $this->input('rows', []) as $index => $row) {
+                    if (! is_array($row) || ! is_numeric($row['amount'] ?? null) || $row['amount'] >= 0) {
+                        continue;
+                    }
+
+                    $ePaymentHeadId ??= ChevronExpenseHead::lessEPayment()?->id ?? 0;
+
+                    if ((int) ($row['expense_head_id'] ?? 0) !== $ePaymentHeadId || $ePaymentHeadId === 0) {
+                        $validator->errors()->add("rows.$index.amount", 'Only a Less E-Payment row can have a minus amount.');
+                    }
+                }
+            },
             function (Validator $validator): void {
 
                 if ($validator->errors()->hasAny(['rows', 'sub_total']) || (array) $this->input('rows', []) !== [] || $this->mayHaveNoAmount()) {
@@ -90,7 +113,7 @@ class StoreBillRequest extends FormRequest
 
                 foreach ((array) $this->input('rows', []) as $index => $row) {
 
-                    if (!is_array($row)) {
+                    if (! is_array($row)) {
                         continue;
                     }
 
@@ -143,5 +166,4 @@ class StoreBillRequest extends FormRequest
         || filled($row['note'] ?? null)
         || (float) ($row['amount'] ?? 0) !== 0.0;
     }
-
 }

@@ -69,8 +69,10 @@
                 <label class="totals-label" for="lessDutyTax">Less Duty &amp; Tax</label>
                 <input type="number" name="less_customs_duty_tax" id="lessDutyTax"
                     class="form-control totals-input text-end" step="0.01"
-                    value="{{ old('less_customs_duty_tax', $bill?->less_customs_duty_tax ?? 0) }}" placeholder="0.00">
+                    value="{{ old('less_customs_duty_tax', $lessDutyValue ?? $bill?->less_customs_duty_tax ?? 0) }}" placeholder="0.00">
             </div>
+            {{-- Beximco: says the amount is in the Less E-Payment row, or why the bill has no such row --}}
+            <div class="text-muted text-end d-none" id="lessDutyInEPayment" role="status" style="font-size:.68rem;"></div>
             <div class="totals-row">
                 <label class="totals-label" for="incomeTax">Income Tax C&amp;F</label>
                 <input type="number" name="income_tax_cnf_com" id="incomeTax"

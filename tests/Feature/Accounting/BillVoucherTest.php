@@ -167,6 +167,17 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertSame([$this->receivableCode(), $this->salesCode()], array_column($this->postedLines(), 0));
     }
 
+    public function test_a_bill_with_a_minus_less_e_payment_row_posts_its_net_amount(): void
+    {
+        $head = DB::table('chevron_expense_heads')->insertGetId(['name' => 'LESS E PAYMENT', 'is_less_e_payment' => true]);
+        $bill = $this->bill([500, -400, 150]);
+        $bill->items()->where('amount', -400)->update(['expense_head_id' => $head]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertEquals(250, AccVoucher::firstOrFail()->total_amount);
+    }
+
     public function test_a_bill_that_cannot_be_posted_is_refused(): void
     {
         $cases = [
@@ -1355,6 +1366,8 @@ class BillVoucherTest extends AccountingTestCase
             $table->decimal('amount', 15, 2)->default(0);
             $table->boolean('is_bill')->default(true);
             $table->boolean('is_active')->default(true);
+            $table->boolean('is_customs_duty')->default(false);
+            $table->boolean('is_less_e_payment')->default(false);
         });
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
@@ -1366,7 +1379,7 @@ class BillVoucherTest extends AccountingTestCase
             foreach ([
                 'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'goods_description',
                 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit', 'lc_no',
-                'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date',
+                'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code',
                 'currency_type', 'remarks', 'commission_on', 'billing_case', 'status',
             ] as $column) {
                 $table->string($column)->nullable();

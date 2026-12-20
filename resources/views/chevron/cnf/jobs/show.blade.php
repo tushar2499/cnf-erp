@@ -271,6 +271,10 @@
                     <div class="info-val">{{ $job->mbl_mawb_date?->format('d M Y') ?? '—' }}</div>
                 </div>
                 <div class="info-cell">
+                    <div class="info-lbl">B/L No</div>
+                    <div class="info-val">{{ $job->bl_no ?: '—' }}</div>
+                </div>
+                <div class="info-cell">
                     <div class="info-lbl">Invoice No</div>
                     <div class="info-val">{{ $job->invoice_no ?: '—' }}</div>
                 </div>

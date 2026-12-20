@@ -29,6 +29,7 @@ class StoreJobRequest extends FormRequest
             'goods_name'       => [$transport ? 'nullable' : 'required', 'string', 'max:255'],
             'job_date'         => ['required', 'date'],
             'hbi_hawb_no'      => [$transport ? 'nullable' : 'required', 'string', 'max:255', 'unique:chevron_jobs,hbi_hawb_no'],
+            'bl_no'            => ['nullable', 'string', 'max:255'],
             'received_amount'  => ['nullable', 'numeric', 'min:0'],
             'assessable_value' => ['nullable', 'numeric', 'min:0'],
         ] + $this->lineRules();

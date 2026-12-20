@@ -12,13 +12,33 @@ use Illuminate\Support\Carbon;
  * The information the headers of the bill prints show (context/plans/040): the one list of those fields, which of
  * the 14 prints (General and the 13 formats) show each one, and the check that says what a bill would print blank.
  *
- * The prints read the bill in three ways. Most fields come from the bill's own saved copy of the job values
- * (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at all. The party name
- * and address come live from the bill's customer, else the job (`source` party, context/plans/043).
+ * The prints read the bill in three ways. Most fields come from the bill's own saved values, copied from the job or
+ * typed on the bill form (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at
+ * all. The party name and address come live from the bill's customer, else the job (`source` party,
+ * context/plans/043). The General print takes some `bill` fields from the job first (context/plans/053).
  * `tests/Feature/Chevron/BillHeaderFieldsTest` reads the print views and fails when this list and the views differ.
  */
 final class BillHeaderFields
 {
+    /**
+     * The bill columns the General print takes from the job when the job has a value (context/plans/053), each with
+     * the kind of value that says whether the job's is blank. Else the bill's saved value stays: an imported bill
+     * often holds what its job does not.
+     */
+    private const FROM_JOB = [
+        'po_no'             => 'text',
+        'mate_code'         => 'text',
+        'gross_weight'      => 'number',
+        'bl_no'             => 'text',
+        'bl_ref'            => 'text',
+        'be_no'             => 'text',
+        'delivery_date'     => 'date',
+        'invoice_no'        => 'text',
+        'invoice_date'      => 'date',
+        'invoice_value'     => 'number',
+        'invoice_value_bdt' => 'number',
+    ];
+
     /** The fields the check looks at, in the order of the General header table, then the fields only other formats print. */
     public static function fields(): array
     {
@@ -35,7 +55,7 @@ final class BillHeaderFields
             ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'radiant', 'reckitt', 'smc'])],
             ['key' => 'gross_weight', 'label' => 'Weight', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Gross Weight', 'printedBy' => self::except(['smc']), 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
             ['key' => 'invoice_no', 'label' => 'Invoice No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Invoice No', 'printedBy' => self::every()],
-            ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'printedBy' => self::every(), 'extra' => 'bl_ref'],
+            ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/L No', 'printedBy' => self::every(), 'extra' => 'bl_ref'],
             ['key' => 'invoice_date', 'label' => 'Invoice Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Invoice Date', 'printedBy' => self::except(['beximco', 'nuvista'])],
             ['key' => 'be_no', 'label' => 'B.E No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/E No', 'printedBy' => self::every()],
             ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'radiant', 'reckitt'])],
@@ -46,6 +66,9 @@ final class BillHeaderFields
             ['key' => 'invoice_value_bdt', 'label' => 'Invoice Value BDT', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => self::except(['bat', 'beximco', 'everest', 'nuvista'])],
             ['key' => 'net_weight', 'label' => 'Net Weight', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Net Weight', 'printedBy' => ['beximco', 'nuvista', 'smc'], 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
             ['key' => 'no_of_container', 'label' => 'No. of Containers', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'No of Container', 'printedBy' => ['bat', 'beximco', 'nuvista', 'syngenta']],
+            // Typed on the bill form only, so a missing one points there (context/plans/051)
+            ['key' => 'opc_iv_bc_ic', 'label' => 'OPC/IV/BC/IC', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'formLabel' => 'OPC/IV/BC/IC', 'printedBy' => ['beximco', 'nuvista']],
+            ['key' => 'hs_code', 'label' => 'HS Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'formLabel' => 'HS Code', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'lca_no', 'label' => 'L.C.A.F No', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'LCA No', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'duty_amount', 'label' => 'Customs Duty BDT', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Duty/CD @', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['bat', 'dbl-pharma', 'healthcare-group', 'nevian']],
@@ -90,6 +113,36 @@ final class BillHeaderFields
     }
 
     /**
+     * The bill as the General print shows it: a copy with the job's values over the bill's saved ones. The copy is
+     * for showing only and is never saved.
+     */
+    public static function withJobValues(ChevronBill $bill, ?ChevronJob $job): ChevronBill
+    {
+        $shown = clone $bill;
+
+        if (! $job) {
+            return $shown;
+        }
+
+        $jobCopy = self::copyFromJob($job);
+
+        foreach (self::FROM_JOB as $column => $kind) {
+            if (self::isBlank($kind, $jobCopy[$column])) {
+                continue;
+            }
+
+            $shown->{$column} = $jobCopy[$column];
+
+            // A weight goes with its own unit.
+            if ($column === 'gross_weight') {
+                $shown->gross_weight_unit = $jobCopy['gross_weight_unit'];
+            }
+        }
+
+        return $shown;
+    }
+
+    /**
      * What the headers would print for this job on a bill: one entry for each field, in print order.
      *
      * Fields of source `bill` come from the bill's saved copy when the bill belongs to this job, else from the job
@@ -97,14 +150,21 @@ final class BillHeaderFields
      * Fields of source `party` are what the bill, saved or new, shows for `$customer` and the job.
      * `value` and `filled` are what is printed. `job_value` and `job_filled` are what the job has, so a field the
      * bill's copy lacks but the job has can be told apart from a field that is empty everywhere.
-     * `customer_label` names the customer form field that fills a party field.
+     * `customer_label` names the customer form field that fills a party field, `form_label` the bill form field that
+     * fills a field the job does not have.
      *
-     * @return list<array{key: string, label: string, source: string, wide: bool, printed_by: list<string>, value: ?string, filled: bool, job_value: ?string, job_filled: bool, job_label: ?string, customer_label: ?string}>
+     * @return list<array{key: string, label: string, source: string, wide: bool, printed_by: list<string>, value: ?string, filled: bool, job_value: ?string, job_filled: bool, job_label: ?string, form_label: ?string, customer_label: ?string}>
      */
     public static function check(ChevronJob $job, ?ChevronBill $bill, ?ChevronCustomer $customer = null): array
     {
         $jobCopy = self::copyFromJob($job);
         $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
+
+        // The General print reads some of these from the job first (context/plans/053), so its check does too.
+        if ($billCopy && BillFormats::printedCode($customer?->bill_format) === BillFormats::GENERAL) {
+            $billCopy = self::withJobValues($billCopy, $job);
+        }
+
         $party = $billCopy ?? (new ChevronBill)->forceFill(['job_id' => $job->id, 'customer_id' => $customer?->id])
             ->setRelation('job', $job)
             ->setRelation('customer', $customer);
@@ -131,6 +191,7 @@ final class BillHeaderFields
                 'job_value'  => $fromJob['value'],
                 'job_filled' => $fromJob['filled'],
                 'job_label'  => $field['jobLabel'],
+                'form_label' => $field['formLabel'] ?? null,
 
                 'customer_label' => $field['source'] === 'party' && $hasCustomer ? $field['label'] : null,
             ];

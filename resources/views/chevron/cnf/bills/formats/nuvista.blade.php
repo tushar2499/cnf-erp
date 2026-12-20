@@ -7,7 +7,7 @@
     The lines are in two blocks. The block of a line is decided here by its expense head (plan 035, D16): the agency
     commission, the documentation charge, the on chassis delivery permission and the customs service charges
     (as per agreement) are "Non Receiptable", every other line is "Receiptable".
-    Boxes the system has no data for (OPC/IV/BC/IC, HS CODE, Supplier) are kept as in the sheet or left out.
+    Boxes the system has no data for (Supplier) are kept as in the sheet or left out.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -151,7 +151,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">Invoice No:</td>
         <td class="v1">{{ $bill->invoice_no }}</td>
         <td class="l2">OPC/IV/BC/IC</td>
-        <td class="v2"></td>
+        <td class="v2">{{ $bill->opc_iv_bc_ic }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
@@ -165,7 +165,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">Assessable V. In BDT=</td>
         <td class="v1 grey right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
         <td class="l2">HS CODE:</td>
-        <td class="v2"></td>
+        <td class="v2">{{ $bill->hs_code }}</td>
     </tr>
     <tr class="f last">
         <td style="border:0"></td>

@@ -595,6 +595,12 @@
                                     value="{{ old('mbl_mawb_date', $job?->mbl_mawb_date?->format('Y-m-d')) }}">
                             </div>
                             <div class="col-md-3">
+                                <label class="form-label" for="jobBlNo">B/L No</label>
+                                <input type="text" name="bl_no" id="jobBlNo" class="form-control form-control-sm"
+                                    value="{{ old('bl_no', $job?->bl_no) }}" maxlength="255"
+                                    placeholder="e.g. MAEU123456789">
+                            </div>
+                            <div class="col-md-3">
                                 <label class="form-label">Invoice No</label>
                                 <input type="text" name="invoice_no" class="form-control form-control-sm"
                                     value="{{ old('invoice_no', $job?->invoice_no) }}" placeholder="Invoice No">

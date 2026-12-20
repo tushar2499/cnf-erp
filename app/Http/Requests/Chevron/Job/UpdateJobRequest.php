@@ -49,6 +49,7 @@ class UpdateJobRequest extends FormRequest
                 $transport ? 'nullable' : 'required', 'string', 'max:255',
                 Rule::unique('chevron_jobs', 'hbi_hawb_no')->where(fn ($q) => $q->whereNotIn('id', $familyIds)),
             ],
+            'bl_no'            => ['nullable', 'string', 'max:255'],
             'received_amount'  => ['nullable', 'numeric', 'min:0'],
             'assessable_value' => ['nullable', 'numeric', 'min:0'],
         ] + $this->lineRules();

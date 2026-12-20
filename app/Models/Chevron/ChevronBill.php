@@ -39,6 +39,7 @@ class ChevronBill extends Model
         'lc_no', 'lc_ref', 'be_no', 'be_date',
         'invoice_no', 'invoice_ref', 'invoice_date',
         'bl_no', 'bl_ref', 'bl_date',
+        'opc_iv_bc_ic', 'hs_code',
         'assessable_value', 'invoice_value_bdt', 'invoice_value',
         'currency_type', 'currency_rate', 'remarks',
         'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',

@@ -41,6 +41,11 @@ class ExpenseHeadController extends Controller
 
             return DataTables::of($query)
                 ->addIndexColumn()
+                ->with('customs_duty_head_id', ChevronExpenseHead::customsDutyId())
+                ->with('less_e_payment_head_id', ChevronExpenseHead::lessEPayment()?->id)
+                ->editColumn('name', fn ($row) => e($row->name)
+                    .($row->is_customs_duty ? ' <span class="badge bg-warning text-dark">Customs Duty</span>' : '')
+                    .($row->is_less_e_payment ? ' <span class="badge bg-info text-dark">Less E-Payment</span>' : ''))
                 ->addColumn('category_name', fn ($row) => $row->expenseCategory?->name ?? '-')
                 ->addColumn('applicable_badge', fn ($row) => $row->applicabilityBadge())
                 ->filterColumn('applicable_badge', function ($query, $keyword) {
@@ -99,7 +104,9 @@ class ExpenseHeadController extends Controller
                             data-is_job="'.(int) $row->is_job.'"
                             data-type="'.$row->type.'"
                             data-amount="'.$row->amount.'"
-                            data-is_active="'.(int) $row->is_active.'">
+                            data-is_active="'.(int) $row->is_active.'"
+                            data-is_customs_duty="'.(int) $row->is_customs_duty.'"
+                            data-is_less_e_payment="'.(int) $row->is_less_e_payment.'">
                             <i class="fa fa-edit"></i>
                         </button>';
                     }
@@ -114,7 +121,7 @@ class ExpenseHeadController extends Controller
 
                     return $html.'</div>';
                 })
-                ->rawColumns(['applicable_badge', 'employees_list', 'status_badge', 'action'])
+                ->rawColumns(['name', 'applicable_badge', 'employees_list', 'status_badge', 'action'])
                 ->make(true);
         }
 
@@ -136,6 +143,8 @@ class ExpenseHeadController extends Controller
             'type'                => $request->type,
             'amount'              => $request->amount,
             'is_active'           => $request->boolean('is_active', true),
+            'is_customs_duty'     => $request->boolean('is_customs_duty'),
+            'is_less_e_payment'   => $request->boolean('is_less_e_payment'),
             'created_by'          => auth()->id(),
             'updated_by'          => auth()->id(),
         ]);
@@ -171,6 +180,9 @@ class ExpenseHeadController extends Controller
             'type'                => $request->type,
             'amount'              => $request->amount,
             'is_active'           => $request->boolean('is_active', true),
+            // The form sends a mark only when it shows its checkbox: without it the mark stays.
+            'is_customs_duty'     => $request->boolean('is_customs_duty', (bool) $expenseHead->is_customs_duty),
+            'is_less_e_payment'   => $request->boolean('is_less_e_payment', (bool) $expenseHead->is_less_e_payment),
             'updated_by'          => auth()->id(),
         ]);
         // Rows or lists may be all that changed: the shown "last updated" date must still move.

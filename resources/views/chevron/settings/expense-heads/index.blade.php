@@ -248,6 +248,18 @@
                                     @endforeach
                                 </select>
                             </div>
+                            <div class="col-12" id="headCustomsDutyWrap" style="display:none">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="headIsCustomsDuty">
+                                    <label class="form-check-label" for="headIsCustomsDuty">Customs Duty</label>
+                                </div>
+                            </div>
+                            <div class="col-12" id="headLessEPaymentWrap" style="display:none">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="headIsLessEPayment">
+                                    <label class="form-check-label" for="headIsLessEPayment">Less E-Payment</label>
+                                </div>
+                            </div>
                             <div class="col-12">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" id="headActive" checked>
@@ -527,6 +539,28 @@
             });
 
             // ── Add/Edit modal ───────────────────────────────────────────────────────
+            let customsDutyShown = false;
+            let lessEPaymentShown = false;
+
+            // Only one head can hold each mark: once one is marked, only that head shows the checkbox.
+            function toggleHeadMarks(headId, isCustomsDuty, isLessEPayment) {
+                const list = table.ajax.json();
+                customsDutyShown = !list?.customs_duty_head_id || list.customs_duty_head_id == headId;
+                lessEPaymentShown = !list?.less_e_payment_head_id || list.less_e_payment_head_id == headId;
+                $('#headCustomsDutyWrap').toggle(customsDutyShown);
+                $('#headIsCustomsDuty').prop('checked', isCustomsDuty);
+                $('#headLessEPaymentWrap').toggle(lessEPaymentShown);
+                $('#headIsLessEPayment').prop('checked', isLessEPayment);
+            }
+
+            // A head is one or the other
+            $('#headIsCustomsDuty').on('change', function() {
+                if (this.checked) $('#headIsLessEPayment').prop('checked', false);
+            });
+            $('#headIsLessEPayment').on('change', function() {
+                if (this.checked) $('#headIsCustomsDuty').prop('checked', false);
+            });
+
             $('#btnAdd').on('click', function() {
                 $('#modalTitle').html('<i class="fa fa-plus me-2"></i>Add Expense Head');
                 $('#headId').val('');
@@ -540,6 +574,7 @@
                 $('#headAmount').val('').removeClass('is-invalid');
                 $('#headEmployees').val(null).trigger('change');
                 $('#headActive').prop('checked', true);
+                toggleHeadMarks('', false, false);
                 $('.invalid-feedback').not('#headApplicabilityError').remove();
             });
 
@@ -557,6 +592,7 @@
                 $('#headAmount').val(d.amount).removeClass('is-invalid');
                 $('#headEmployees').val(null).trigger('change');
                 $('#headActive').prop('checked', d.is_active == 1);
+                toggleHeadMarks(d.id, d.is_customs_duty == 1, d.is_less_e_payment == 1);
                 $('.invalid-feedback').not('#headApplicabilityError').remove();
                 $('#expenseHeadModal').modal('show');
 
@@ -654,20 +690,28 @@
                 $('#btnSave').prop('disabled', true).html(
                     '<span class="spinner-border spinner-border-sm me-1"></span>Saving...');
 
+                const data = {
+                    _token: $('meta[name="csrf-token"]').attr('content'),
+                    name: $('#headName').val(),
+                    expense_category_id: $('#headCategory').val(),
+                    is_bill: isBill ? 1 : 0,
+                    is_job: isJob ? 1 : 0,
+                    type: $('#headType').val(),
+                    amount: $('#headAmount').val(),
+                    is_active: $('#headActive').is(':checked') ? 1 : 0,
+                    employee_ids: $('#headEmployees').val() || [],
+                };
+                if (customsDutyShown) {
+                    data.is_customs_duty = $('#headIsCustomsDuty').is(':checked') ? 1 : 0;
+                }
+                if (lessEPaymentShown) {
+                    data.is_less_e_payment = $('#headIsLessEPayment').is(':checked') ? 1 : 0;
+                }
+
                 $.ajax({
                         url: url,
                         method: id ? 'PUT' : 'POST',
-                        data: {
-                            _token: $('meta[name="csrf-token"]').attr('content'),
-                            name: $('#headName').val(),
-                            expense_category_id: $('#headCategory').val(),
-                            is_bill: isBill ? 1 : 0,
-                            is_job: isJob ? 1 : 0,
-                            type: $('#headType').val(),
-                            amount: $('#headAmount').val(),
-                            is_active: $('#headActive').is(':checked') ? 1 : 0,
-                            employee_ids: $('#headEmployees').val() || [],
-                        },
+                        data: data,
                     })
                     .done(function(r) {
                         $('#expenseHeadModal').modal('hide');
@@ -696,6 +740,12 @@
                             }
                             if (errors.applicability) {
                                 $('#headApplicabilityError').text(errors.applicability[0]).removeClass('d-none');
+                            }
+                            if (errors.is_customs_duty) {
+                                showFieldError($('#headIsCustomsDuty').closest('.form-check'), errors.is_customs_duty[0]);
+                            }
+                            if (errors.is_less_e_payment) {
+                                showFieldError($('#headIsLessEPayment').closest('.form-check'), errors.is_less_e_payment[0]);
                             }
                         } else {
                             Swal.fire({

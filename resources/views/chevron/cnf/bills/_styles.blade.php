@@ -717,7 +717,8 @@
             border: 1px solid #ced4da;
         }
 
-        .totals-input[readonly] {
+        .totals-input[readonly],
+        .epayment-amount[readonly] {
             background: #e9ecef;
             color: #6c757d;
             border-color: #dee2e6;

@@ -5,7 +5,7 @@
     Page: A4, 33 mm on top for the company pad (the blank rows of the sheet), 10 mm below.
     The lines are in two blocks. The block of a line is decided here by its expense head (plan 035, D16): the agency
     commission and the documentation charge are "Non Receiptable", every other line is "Receiptable".
-    Boxes the system has no data for (L.C.A.F is the job's, OPC/IV/BC/IC, HS CODE, Supplier) are kept as in the sheet or left out.
+    Boxes the system has no data for (L.C.A.F is the job's, Supplier) are kept as in the sheet or left out.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -31,6 +31,10 @@
         }
     }
     $blocks = ['Receiptable Charge.' => $receiptable, 'Non Receiptable Charge.' => $nonReceiptable];
+
+    // The header box shows the bill's Customs Duty rows. A bill without one shows the duty of its job.
+    $dutyItems = $bill->items->filter(fn ($item) => (bool) $item->expenseHead?->isCustomsDuty());
+    $customsDuty = (float) ($dutyItems->isNotEmpty() ? $dutyItems->sum('amount') : $bill->job?->duty_amount);
 
     $hasCommission = (float) $bill->commission_amount > 0;
     $extraTotals = ((float) $bill->less_customs_duty_tax > 0 ? 1 : 0) + ((float) $bill->income_tax_cnf_com > 0 ? 1 : 0);
@@ -148,7 +152,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">Invoice No:</td>
         <td class="v1">{{ $bill->invoice_no }}</td>
         <td class="l2">OPC/IV/BC/IC</td>
-        <td class="v2"></td>
+        <td class="v2">{{ $bill->opc_iv_bc_ic }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
@@ -162,12 +166,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">Assessable V. In BDT=</td>
         <td class="v1 grey right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
         <td class="l2">HS CODE:</td>
-        <td class="v2"></td>
+        <td class="v2">{{ $bill->hs_code }}</td>
     </tr>
     <tr class="f last">
         <td style="border:0"></td>
         <td colspan="2" class="l1">Customs Duty BDT.</td>
-        <td class="v1 right">{{ (float) $bill->job?->duty_amount > 0 ? $money($bill->job->duty_amount) : '' }}</td>
+        <td class="v1 right">{{ $customsDuty > 0 ? $money($customsDuty) : '' }}</td>
         <td class="l2">DELIVERED ON:</td>
         <td class="v2">{{ $date($bill->delivery_date) }}</td>
     </tr>

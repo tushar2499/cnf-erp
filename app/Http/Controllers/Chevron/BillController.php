@@ -29,6 +29,7 @@ use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
+use App\Services\Chevron\LessEPayment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,15 +44,21 @@ class BillController extends Controller
     public function __construct(
         private ActivityLogService $activityLogService,
         private CustomerBillingRules $billingRules,
+        private LessEPayment $lessEPayment,
     ) {}
 
     private function formData(): array
     {
         $allCategories = ChevronExpenseCategory::orderBy('name')->get();
         $allHeads = ChevronExpenseHead::orderBy('name')->get();
+        $lessEPaymentHead = $allHeads->firstWhere('is_less_e_payment', true);
         $heads = $allHeads->where('is_active', true)->where('is_bill', true)->values();
 
         return [
+            'customsDutyHeadIds'       => $allHeads->filter->isCustomsDuty()->pluck('id')->values()->all(),
+            'lessEPaymentHead'         => $lessEPaymentHead,
+            'lessEPaymentCategory'     => $allCategories->firstWhere('id', $lessEPaymentHead?->expense_category_id)?->name,
+            'lessEPaymentFormat'       => LessEPayment::BILL_FORMAT,
             'billTypes'                => ChevronBill::billTypes(),
             'commissionOnOptions'      => ChevronBill::commissionOnOptions(),
             'typedCommissionModes'     => ChevronBill::typedAmountCommissionModes(),
@@ -131,9 +138,12 @@ class BillController extends Controller
 
     public function create(CreateBillRequest $request)
     {
+        $selectedJob = $this->selectedJob(null);
+
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
-            'selectedJob'     => $this->selectedJob(null),
+            'selectedJob'     => $selectedJob,
             'bill'            => null,
+            'billFormat'      => $this->billCustomer($selectedJob, null)?->bill_format,
             'assessableValue' => null,
             'existingRows'    => [],
         ]));
@@ -143,14 +153,15 @@ class BillController extends Controller
     {
         // Two saves of one series at once can deadlock, and the loser runs again.
         DB::transaction(function () use ($request) {
-            $data = $this->reserveAdvance($this->prepareData($request), $request);
+            $entry = $this->billEntry($request);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['lessDuty']), $request);
 
             $bill = ChevronBill::create(array_merge(
                 $data,
                 ChevronBill::numberInSeries($this->jobBranchId($data), now()->year, $this->billPrefix($data)),
                 ['created_by' => auth()->id(), 'updated_by' => auth()->id()],
             ));
-            $this->saveItems($bill, (array) $request->input('rows', []));
+            $this->saveItems($bill, $entry['rows']);
 
             $this->refreshAdvanceBalances([$bill->customer_id]);
 
@@ -167,17 +178,21 @@ class BillController extends Controller
         $lockReason = $bill->lockReason();
         abort_if($lockReason !== null, 403, (string) $lockReason);
 
-        $bill->load(['items', 'job']);
-        $existingRows = $bill->items->map(fn ($i) => [
+        $bill->load(['items.expenseHead', 'job', 'customer']);
+        $entry = $this->lessEPayment->unfold($bill);
+        $existingRows = $entry['items']->map(fn ($i) => [
             'expense_category_id' => $i->expense_category_id,
             'expense_head_id'     => $i->expense_head_id,
             'amount'              => $i->amount,
             'note'                => $i->note,
         ])->values();
+        $selectedJob = $this->selectedJob($bill);
 
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
-            'selectedJob'     => $this->selectedJob($bill),
+            'selectedJob'     => $selectedJob,
             'bill'            => $bill,
+            'billFormat'      => $this->billCustomer($selectedJob, $bill)?->bill_format,
+            'lessDutyValue'   => $entry['lessDuty'],
             'assessableValue' => $bill->job?->assessable_value ?? $bill->assessable_value,
             'existingRows'    => $existingRows,
         ]));
@@ -189,7 +204,8 @@ class BillController extends Controller
 
         $lockReason = DB::transaction(function () use ($request, $bill) {
             $previousCustomerId = $bill->customer_id;
-            $data = $this->reserveAdvance($this->prepareData($request), $request, $bill);
+            $entry = $this->billEntry($request, $bill);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['lessDuty']), $request, $bill);
 
             // Voucher posting takes the same row lock.
             $bill = ChevronBill::lockForUpdate()->findOrFail($bill->id);
@@ -222,7 +238,7 @@ class BillController extends Controller
             // Rows or lists may be all that changed: the shown "last updated" date must still move.
             $bill->touch();
             $bill->items()->delete();
-            $this->saveItems($bill, (array) $request->input('rows', []));
+            $this->saveItems($bill, $entry['rows']);
 
             $this->refreshAdvanceBalances([$previousCustomerId, $bill->customer_id]);
 
@@ -310,6 +326,11 @@ class BillController extends Controller
         $activeFormat = $this->printFormat($request, $bill);
         $formatChosen = $request->query->has('format');
 
+        // The General print shows the job's values where the job has them (context/plans/053).
+        if ($activeFormat === BillFormats::GENERAL) {
+            $bill = BillHeaderFields::withJobValues($bill, $bill->job);
+        }
+
         return view(
             BillFormats::viewFor($activeFormat),
             compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen')
@@ -351,6 +372,7 @@ class BillController extends Controller
         return response()->json([
             'customer_id'     => $customer?->id,
             'customer_name'   => $customer?->name,
+            'bill_format'     => $customer?->bill_format,
             'job_collections' => $jobCollections->map(fn (array $row) => [
                 'date'        => $row['receipt_date']?->format('d-M-Y'),
                 'receipt_no'  => $row['receipt_no'],
@@ -857,12 +879,32 @@ class BillController extends Controller
         return round((float) ($row['amount'] ?? 0), 2);
     }
 
-    private function prepareData(Request $request): array
+    /**
+     * The rows and Less Duty & Tax the bill is saved with (see LessEPayment).
+     *
+     * @return array{rows: array<int, array<string, mixed>>, lessDuty: float}
+     */
+    private function billEntry(Request $request, ?ChevronBill $bill = null): array
+    {
+        $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
+
+        return $this->lessEPayment->fold(
+            (array) $request->input('rows', []),
+            (float) $request->less_customs_duty_tax,
+            $this->billCustomer($job, $bill),
+            $bill,
+        );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    private function prepareData(Request $request, array $rows, float $lessDuty): array
     {
 
         // With rows, worked out from them as they are saved: the browser's sub total is not trusted. A bill without
         // rows is saved by the typed sub total.
-        $rows = (array) $request->input('rows', []);
         $subTotal = $rows === []
         ? round((float) $request->input('sub_total'), 2)
         : round((float) collect($rows)->sum(fn (array $row) => $this->rowAmount($row)), 2);
@@ -879,7 +921,6 @@ class BillController extends Controller
         }
 
         $totalPayable = round($subTotal + $commAmt, 2);
-        $lessDuty = (float) $request->less_customs_duty_tax;
         $incomeTax = (float) $request->income_tax_cnf_com;
         $netPayable = round($totalPayable - $lessDuty - $incomeTax, 2);
         $advance = (float) $request->advance_amount;
@@ -908,6 +949,8 @@ class BillController extends Controller
             'bl_no'                 => $request->bl_no,
             'bl_ref'                => $request->bl_ref,
             'bl_date'               => $request->bl_date ?: null,
+            'opc_iv_bc_ic'          => $request->opc_iv_bc_ic,
+            'hs_code'               => $request->hs_code,
             'assessable_value'      => $assessable ?: null,
             'invoice_value_bdt'     => $invoiceBdt ?: null,
             'invoice_value'         => $request->invoice_value ?: null,
