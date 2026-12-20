@@ -5,10 +5,30 @@ namespace Tests\Feature\Chevron;
 use App\Http\Controllers\Chevron\JobExpenseController;
 use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class JobExpenseListColumnOrderTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The list reads it: only the main branch has a Branch column.
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        Schema::dropIfExists('chevron_branches');
+
+        parent::tearDown();
+    }
+
     public function test_job_expense_list_places_voucher_after_action(): void
     {
         auth()->setUser(new User);

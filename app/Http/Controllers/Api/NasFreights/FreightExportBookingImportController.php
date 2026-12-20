@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
@@ -17,6 +18,7 @@ use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 
@@ -148,6 +150,7 @@ class FreightExportBookingImportController extends Controller
             [
                 'branch_id'                => 'required|integer|exists:nas_freights_branches,id',
                 'rows'                     => 'required|array|min:1',
+                'rows.*.customer_id'       => ['nullable', 'integer', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::EXPORT)],
                 'rows.*.export_booking_no' => 'required|string|max:255',
                 'rows.*.booking_date'      => 'required|date',
                 'rows.*.service_type'      => 'required|in:'.implode(',', NasFreightsFreightExportBooking::serviceTypes()),
@@ -157,6 +160,7 @@ class FreightExportBookingImportController extends Controller
             ],
             [
                 'rows.required'                     => 'No rows found. Please upload a file first and confirm the preview.',
+                'rows.*.customer_id.exists'         => 'Row :position: the customer does not belong to Export. Upload the file again.',
                 'rows.*.export_booking_no.required' => 'Row :position: Booking No is required.',
                 'rows.*.booking_date.required'      => 'Row :position: Booking Date is required.',
             ]
@@ -332,7 +336,8 @@ class FreightExportBookingImportController extends Controller
             ->mapWithKeys(fn ($m) => [$this->key($m->{$nameColumn}) => $m->id])->all();
 
         return [
-            'customers'     => $byName(NasFreightsCustomer::query(), 'name'),
+            // Export and untyped customers only. The last one of a name wins, so the Export one is read last.
+            'customers'     => $byName(NasFreightsCustomer::forBusiness(CustomerBusinessTypeEnum::EXPORT)->orderBy('business_type'), 'name'),
             'agents'        => $byName(NasFreightsOverseasAgent::query(), 'name'),
             'carriers'      => $byName(NasFreightsShippingCarrier::query(), 'name'),
             'suppliers'     => $byName(NasFreightsSupplier::query(), 'company_name'),
@@ -365,7 +370,7 @@ class FreightExportBookingImportController extends Controller
         $customerKey = $this->key($d['customer']);
         $customerId = $d['customer'] !== null ? ($lookups['customers'][$customerKey] ?? null) : null;
         if ($d['customer'] !== null && $customerId === null) {
-            $warnings[] = "Customer '{$d['customer']}' will be created.";
+            $warnings[] = "Customer '{$d['customer']}' will be created as an Export customer.";
         }
 
         $agentId = $d['overseas_agent'] !== null ? ($lookups['agents'][$this->key($d['overseas_agent'])] ?? null) : null;
@@ -735,17 +740,20 @@ class FreightExportBookingImportController extends Controller
 
     private function findOrCreateCustomer(string $name, int $branchId): int
     {
-        $customer = NasFreightsCustomer::where('name', $name)->first();
+        $name = Str::squish($name);
+        $customer = NasFreightsCustomer::forBusiness(CustomerBusinessTypeEnum::EXPORT)
+            ->where('name', $name)->orderByDesc('business_type')->first();
 
         return $customer?->id ?? NasFreightsCustomer::create([
-            'created_by'  => auth()->id(),
-            'updated_by'  => auth()->id(),
-            'branch_id'   => $branchId,
-            'id_prefix'   => 'CUS-',
-            'customer_id' => NasFreightsCustomer::generateCustomerId('CUS-'),
-            'name'        => $name,
-            'phone'       => '',
-            'status'      => 'Active',
+            'created_by'    => auth()->id(),
+            'updated_by'    => auth()->id(),
+            'branch_id'     => $branchId,
+            'business_type' => CustomerBusinessTypeEnum::EXPORT,
+            'id_prefix'     => 'CUS-',
+            'customer_id'   => NasFreightsCustomer::generateCustomerId('CUS-'),
+            'name'          => $name,
+            'phone'         => '',
+            'status'        => 'Active',
         ])->id;
     }
 

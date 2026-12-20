@@ -8,9 +8,11 @@
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <form class="modal-content" method="POST" action="{{ route('nas-freights.stakeholders.customers.store') }}" novalidate>
                 @csrf
+                {{-- The module fixes the business type, so there is no dropdown for it. --}}
+                <input type="hidden" name="business_type" value="import">
 
                 <div class="modal-header py-2">
-                    <h6 class="modal-title" id="quickCustomerTitle">New Customer</h6>
+                    <h6 class="modal-title" id="quickCustomerTitle">New Import Customer</h6>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">

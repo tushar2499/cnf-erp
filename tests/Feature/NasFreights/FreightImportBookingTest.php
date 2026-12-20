@@ -58,6 +58,7 @@ class FreightImportBookingTest extends TestCase
 
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('business_type')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('customer_id')->unique();
             $table->string('name');
@@ -1783,7 +1784,7 @@ class FreightImportBookingTest extends TestCase
         return [
             'customer' => [
                 'quickCustomerModal',
-                ['id_prefix', 'customer_group', 'name', 'mushak_customer_name', 'address', 'mushak_address', 'tin_bin_nid', 'mobile', 'email'],
+                ['business_type', 'id_prefix', 'customer_group', 'name', 'mushak_customer_name', 'address', 'mushak_address', 'tin_bin_nid', 'mobile', 'email'],
             ],
             'overseas agent' => [
                 'quickAgentModal',
@@ -1830,6 +1831,7 @@ class FreightImportBookingTest extends TestCase
                 'nas-freights.stakeholders.customers.store',
                 'nas_freights_customers',
                 [
+                    'business_type'        => 'import',
                     'id_prefix'            => 'CUS-',
                     'customer_group'       => 'CORPORATE_SALES',
                     'name'                 => 'Quick Importer',

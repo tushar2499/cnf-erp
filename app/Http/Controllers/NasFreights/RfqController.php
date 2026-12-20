@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\RfqActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Rfq\ConvertRfqRequest;
 use App\Http\Requests\NasFreights\Rfq\CreateRfqRequest;
@@ -323,8 +324,10 @@ class RfqController extends Controller
     public function searchCustomers(Request $request)
     {
         $q = $request->get('q', '');
-        $results = NasFreightsCustomer::where('name', 'like', '%'.$q.'%')
-            ->orWhere('customer_id', 'like', '%'.$q.'%')
+        // The picker follows the Type field of the RFQ form.
+        $type = $request->get('type') === 'export' ? CustomerBusinessTypeEnum::EXPORT : CustomerBusinessTypeEnum::IMPORT;
+        $results = NasFreightsCustomer::forBusiness($type)
+            ->where(fn ($query) => $query->where('name', 'like', '%'.$q.'%')->orWhere('customer_id', 'like', '%'.$q.'%'))
             ->limit(20)
             ->select(['id', 'name', 'customer_id', 'address'])
             ->get()

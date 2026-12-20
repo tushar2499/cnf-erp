@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightImportBooking\CreateFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\DestroyFreightImportBookingRequest;
@@ -233,8 +234,8 @@ class FreightBookingController extends Controller
         $q = $request->get('q', '');
 
         return response()->json(
-            NasFreightsCustomer::where('name', 'like', '%'.$q.'%')
-                ->orWhere('customer_id', 'like', '%'.$q.'%')
+            NasFreightsCustomer::forBusiness(CustomerBusinessTypeEnum::IMPORT)
+                ->where(fn ($query) => $query->where('name', 'like', '%'.$q.'%')->orWhere('customer_id', 'like', '%'.$q.'%'))
                 ->limit(20)
                 ->select(['id', 'name', 'customer_id', 'address'])
                 ->get()

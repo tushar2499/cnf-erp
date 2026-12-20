@@ -24,6 +24,7 @@ trait CreatesChevronTransportSchema
             $table->id();
             $table->string('name');
             $table->string('code')->nullable();
+            $table->boolean('is_main')->default(false);
             $table->timestamps();
         });
 

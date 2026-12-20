@@ -60,6 +60,14 @@
     </div>
 </div>
 
+@unless ($isOwnBranch)
+    {{-- Says why there is no Edit or Post voucher button --}}
+    <div class="alert alert-info d-flex align-items-start gap-2 py-2" role="note">
+        <i class="fa fa-eye mt-1" aria-hidden="true"></i>
+        <div>View only: this receipt belongs to the {{ $moneyReceipt->branch?->name ?? 'another' }} branch.</div>
+    </div>
+@endunless
+
 {{-- Summary --}}
 <div class="card mb-3">
     <div class="card-body">

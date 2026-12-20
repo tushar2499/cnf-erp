@@ -18,7 +18,8 @@ class BillVoucherController extends Controller
 
     public function view(ViewBillVoucherRequest $request, ChevronBill $bill, VoucherViewService $views): JsonResponse
     {
-        $this->guardBranch($bill);
+        // Read only, so the main branch reads another branch's voucher too.
+        abort_unless($bill->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $voucher = $bill->postedVoucher;
         abort_unless($voucher !== null, 404, 'No voucher is posted for this bill.');
@@ -69,6 +70,6 @@ class BillVoucherController extends Controller
 
     private function guardBranch(ChevronBill $bill): void
     {
-        abort_unless((int) $bill->branch_id === (int) session('active_branch_id'), 404);
+        abort_unless($bill->belongsToBranch((int) session('active_branch_id')), 404);
     }
 }

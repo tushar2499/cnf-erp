@@ -40,6 +40,7 @@ class JobExpenseSummaryPrintTest extends TestCase
         Schema::dropIfExists('chevron_expense_heads');
         Schema::dropIfExists('chevron_job_types');
         Schema::dropIfExists('chevron_jobs');
+        Schema::dropIfExists('chevron_branches');
         Schema::dropIfExists('employees');
 
         parent::tearDown();
@@ -314,6 +315,12 @@ class JobExpenseSummaryPrintTest extends TestCase
             $table->id();
             $table->string('name');
             $table->timestamps();
+        });
+
+        // The main branch may open any job, so the branch check reads the branch.
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
         });
 
         Schema::create('chevron_jobs', function (Blueprint $table) {

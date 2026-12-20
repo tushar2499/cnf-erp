@@ -55,6 +55,7 @@ class CustomerBillReportAmountTest extends TestCase
 
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('business_type')->nullable();
             $table->string('name')->nullable();
             $table->string('mushak_customer_name')->nullable();
             $table->string('address')->nullable();

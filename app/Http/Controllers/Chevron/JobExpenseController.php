@@ -37,13 +37,25 @@ class JobExpenseController extends Controller
 
     public function index(IndexJobExpenseRequest $request)
     {
+        $activeBranchId = (int) session('active_branch_id');
+        $isMainBranch = ChevronBranch::isMain($activeBranchId);
+
         if ($request->ajax()) {
-            $query = ChevronJobExpense::with(['employee', 'job:id,job_no,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
-                ->where('branch_id', session('active_branch_id'));
+            $fromDate = $request->input('from_date');
+            $toDate = $request->input('to_date');
+            // The main branch starts on its own expenses and may pick another branch, or all of them (an empty
+            // branch_id). Any other branch lists its own, whatever it sends.
+            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+
+            $query = ChevronJobExpense::with(['employee', 'branch:id,name', 'job:id,job_no,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
+                ->when(! $isMainBranch || $branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->when($fromDate, fn ($q) => $q->whereDate('date', '>=', $fromDate))
+                ->when($toDate, fn ($q) => $q->whereDate('date', '<=', $toDate));
 
             $dataTable = DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('date', fn ($r) => $r->date?->format('d M Y') ?? '—')
+                ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '—')
                 ->addColumn('job_no', fn ($r) => $r->job_no)
                 ->filterColumn('job_no', fn (Builder $builder, string $keyword) => $builder
                     ->whereHas('job', fn (Builder $job) => $job->where('job_no', 'like', "%{$keyword}%")))
@@ -78,7 +90,9 @@ class JobExpenseController extends Controller
             return $dataTable->make(true);
         }
 
-        return view('chevron.cnf.job-expenses.index');
+        return view('chevron.cnf.job-expenses.index', [
+            'branches' => $isMainBranch ? ChevronBranch::orderBy('name')->get(['id', 'name']) : null,
+        ]);
     }
 
     /**
@@ -166,7 +180,7 @@ class JobExpenseController extends Controller
         $user = $request->user();
         $branchId = (int) session('active_branch_id');
         abort_unless($jobExpense->isViewableBy($user, $branchId), 404);
-        $isOwnBranch = (int) $jobExpense->branch_id === $branchId;
+        $isOwnBranch = $jobExpense->belongsToBranch($branchId);
 
         $jobExpense->load([
             'employee', 'job:id,job_no,party_name', 'branch', 'items' => fn ($q) => $q->orderBy('id'), 'items.expenseHead',
@@ -434,7 +448,7 @@ class JobExpenseController extends Controller
 
     private function guardBranch(ChevronJobExpense $expense): void
     {
-        abort_unless((int) $expense->branch_id === (int) session('active_branch_id'), 404);
+        abort_unless($expense->belongsToBranch((int) session('active_branch_id')), 404);
     }
 
     /**
@@ -554,6 +568,11 @@ class JobExpenseController extends Controller
     {
         $number = e($expense->expense_no);
         $html = '<a href="'.route('chevron.cnf.job-expenses.show', $expense->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View expense '.$number.'"><i class="fa fa-eye" aria-hidden="true"></i></a> ';
+
+        // The main branch reads another branch's expense. It changes nothing on it (context/plans/055).
+        if (! $expense->belongsToBranch((int) session('active_branch_id'))) {
+            return $html;
+        }
 
         if ($expense->canBeApproved() && $user->hasPermission('cnf.job-expense.approve')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-approve-expense" data-url="'.route('chevron.cnf.job-expenses.approval.show', $expense->id).'" title="Approve" aria-label="Approve expense '.$number.'"><i class="fa fa-circle-check" aria-hidden="true"></i></button> ';

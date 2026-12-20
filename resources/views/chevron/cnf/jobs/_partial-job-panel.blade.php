@@ -50,7 +50,7 @@
                                         <a href="{{ route('chevron.cnf.jobs.show', $partial->id) }}"
                                             class="btn btn-sm btn-outline-secondary py-0 px-1" title="View"
                                             aria-label="View {{ $partial->job_no }}"><i class="fa fa-eye" aria-hidden="true"></i></a>
-                                        @if (auth()->user()?->hasPermission('cnf.job.edit'))
+                                        @if ($partial->belongsToBranch((int) session('active_branch_id')) && auth()->user()?->hasPermission('cnf.job.edit'))
                                             <a href="{{ route('chevron.cnf.jobs.edit', $partial->id) }}"
                                                 class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"
                                                 aria-label="Edit {{ $partial->job_no }}"><i class="fa fa-edit" aria-hidden="true"></i></a>

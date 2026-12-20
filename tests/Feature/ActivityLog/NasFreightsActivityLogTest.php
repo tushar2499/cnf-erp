@@ -122,7 +122,7 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
     public function test_customer_changes_never_store_the_portal_password(): void
     {
         $this->postJson(route('nas-freights.stakeholders.customers.store'), [
-            'id_prefix' => 'CUS-', 'name' => 'ABC', 'portal_password' => 'secret-portal', 'portal_password_confirm' => 'secret-portal',
+            'business_type' => 'transport', 'id_prefix' => 'CUS-', 'name' => 'ABC', 'portal_password' => 'secret-portal', 'portal_password_confirm' => 'secret-portal',
         ])->assertOk();
 
         $customer = NasFreightsCustomer::firstOrFail();
@@ -139,7 +139,8 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
     {
         $item = ['cover_van_no' => 'VAN-1', 'supplier_id' => null, 'supplier_name' => 'Rahman', 'qty' => 1, 'customer_rate' => 150, 'amount' => 150];
         $payload = [
-            'booking_prefix' => 'TR', 'sales_type' => 'Local', 'job_date' => '2026-11-29', 'customer_id' => 1, 'delivery_date' => '2026-11-30',
+            'booking_prefix' => 'TR', 'sales_type' => 'Local', 'job_date' => '2026-11-29', 'delivery_date' => '2026-11-30',
+            'customer_id'    => DB::table('nas_freights_customers')->insertGetId(['name' => 'Shipper']),
             'cover_van_no'   => 'VAN-1', 'items' => [$item], 'products' => [['goods_name' => 'Yarn', 'qty' => 10]],
         ];
 

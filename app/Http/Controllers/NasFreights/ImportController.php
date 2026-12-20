@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Import\ImportBookingsRequest;
 use App\Http\Requests\NasFreights\Import\ImportBookingUpdatesRequest;
@@ -12,6 +13,7 @@ use App\Http\Requests\NasFreights\Import\ImportSupplierPaymentsRequest;
 use App\Http\Requests\NasFreights\Import\ImportVehiclesRequest;
 use App\Models\NasFreights\NasFreightsBooking;
 use App\Models\NasFreights\NasFreightsBookingItem;
+use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
@@ -60,8 +62,14 @@ class ImportController extends Controller
     private function customerId(string $name): ?int
     {
         if (! $this->customerMap) {
-            $this->customerMap = DB::table('nas_freights_customers')
-                ->pluck('id', 'name')->map(fn ($id) => (int) $id)->toArray();
+            // These imports are transport work: Transport and untyped customers only.
+            // The typed ones come first, so a name held by both goes to the Transport customer.
+            $customers = NasFreightsCustomer::forBusiness(CustomerBusinessTypeEnum::TRANSPORT)
+                ->orderByDesc('business_type')->get(['id', 'name']);
+
+            foreach ($customers as $customer) {
+                $this->customerMap[$customer->name] ??= (int) $customer->id;
+            }
         }
         if (isset($this->customerMap[$name])) {
             return $this->customerMap[$name];

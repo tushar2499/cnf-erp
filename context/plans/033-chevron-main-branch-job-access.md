@@ -3,7 +3,7 @@
 Status: Implemented and verified 2026-12-08, local database migrated
 Date: 2026-12-08
 Module: Chevron
-Related: `015-chevron-bill-receiptable-add-all-branch-expenses.md`, `010-accounting-job-expense-wip-voucher.md`, `012-accounting-sales-ledger-head-bill-voucher.md`
+Related: `015-chevron-bill-receiptable-add-all-branch-expenses.md`, `010-accounting-job-expense-wip-voucher.md`, `012-accounting-sales-ledger-head-bill-voucher.md`, `055-chevron-job-list-branch-filter-and-export.md` (widens the job, job expense, bill and money receipt lists for the main branch, changing D4)
 
 ## 1. Rule
 

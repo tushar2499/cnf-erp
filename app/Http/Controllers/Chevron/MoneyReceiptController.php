@@ -16,6 +16,7 @@ use App\Http\Requests\Chevron\MoneyReceipt\StoreMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\UpdateMoneyReceiptRequest;
 use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronMoneyReceipt;
@@ -33,9 +34,28 @@ class MoneyReceiptController extends Controller
 
     public function index(IndexMoneyReceiptRequest $request)
     {
+        $activeBranchId = (int) session('active_branch_id');
+        $isMainBranch = ChevronBranch::isMain($activeBranchId);
+
         if ($request->ajax()) {
-            $query = ChevronMoneyReceipt::with(['allocations.bill:id,bill_no', 'allocations.job:id,job_no', 'postedVoucher:id,source_id,voucher_no'])
-                ->where('branch_id', session('active_branch_id'))
+            $fromDate = $request->input('from_date');
+            $toDate = $request->input('to_date');
+            $receiptType = $request->input('receipt_type');
+            // The main branch starts on its own receipts and may pick another branch, or all of them (an empty
+            // branch_id). Any other branch lists its own, whatever it sends.
+            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+
+            $query = ChevronMoneyReceipt::with([
+                'allocations.bill:id,bill_no',
+                'allocations.job:id,job_no',
+                'postedVoucher:id,source_id,voucher_no',
+                'branch:id,name',
+            ])
+                ->when(! $isMainBranch || $branchId, fn ($q) => $q->where('branch_id', $branchId))
+                // Anything but a receipt type, such as "All Types", lists every receipt.
+                ->when(in_array($receiptType, ChevronMoneyReceipt::receiptTypes(), true), fn ($q) => $q->where('receipt_type', $receiptType))
+                ->when($fromDate, fn ($q) => $q->whereDate('receipt_date', '>=', $fromDate))
+                ->when($toDate, fn ($q) => $q->whereDate('receipt_date', '<=', $toDate))
                 ->orderByDesc('id');
 
             return DataTables::of($query)
@@ -64,9 +84,14 @@ class MoneyReceiptController extends Controller
                         default     => '<span class="badge bg-primary">Active</span>',
                     };
                 })
-                ->addColumn('action', function ($r) use ($request) {
+                ->addColumn('action', function ($r) use ($request, $activeBranchId) {
                     $html = '<a href="'.route('chevron.cnf.money-receipts.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View receipt '.e($r->receipt_no).'"><i class="fa fa-eye"></i></a> '
                         .'<a href="'.route('chevron.cnf.money-receipts.print', $r->id).'" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-1" title="Print" aria-label="Print receipt '.e($r->receipt_no).'"><i class="fa fa-print"></i></a> ';
+
+                    // Another branch's receipt, seen by the main branch, is read only.
+                    if (! $r->belongsToBranch($activeBranchId)) {
+                        return $html;
+                    }
 
                     if ($this->canBePosted($r) && $request->user()->hasPermission('cnf.money-receipt.post-voucher')) {
                         $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.money-receipts.voucher.preview', $r->id).'" title="Post voucher" aria-label="Post voucher for receipt '.e($r->receipt_no).'"><i class="fa fa-book"></i></button> ';
@@ -87,11 +112,15 @@ class MoneyReceiptController extends Controller
                     return $html;
                 })
                 ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
+                ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '—')
+                ->removeColumn('branch')
                 ->rawColumns(['type_badge', 'status_badge', 'voucher', 'action'])
                 ->make(true);
         }
 
-        return view('chevron.cnf.money-receipts.index');
+        return view('chevron.cnf.money-receipts.index', [
+            'branches' => $isMainBranch ? ChevronBranch::orderBy('name')->get(['id', 'name']) : null,
+        ]);
     }
 
     public function create(CreateMoneyReceiptRequest $request)
@@ -208,13 +237,15 @@ class MoneyReceiptController extends Controller
         $moneyReceipt = $this->loadForDisplay($moneyReceipt);
         $user = $request->user();
         $voucher = $moneyReceipt->postedVoucher;
+        $isOwnBranch = $moneyReceipt->belongsToBranch((int) session('active_branch_id'));
 
         return view('chevron.cnf.money-receipts.show', [
             'moneyReceipt'   => $moneyReceipt,
             'amountInWords'  => NumberHelper::amountInWords((float) $moneyReceipt->total_amount),
-            'canEdit'        => $moneyReceipt->isEditable() && (bool) $user?->hasPermission('cnf.money-receipt.edit'),
+            'isOwnBranch'    => $isOwnBranch,
+            'canEdit'        => $isOwnBranch && $moneyReceipt->isEditable() && (bool) $user?->hasPermission('cnf.money-receipt.edit'),
             'voucher'        => $voucher?->load(['lines.account', 'creator']),
-            'canPostVoucher' => $this->canBePosted($moneyReceipt) && (bool) $user?->hasPermission('cnf.money-receipt.post-voucher'),
+            'canPostVoucher' => $isOwnBranch && $this->canBePosted($moneyReceipt) && (bool) $user?->hasPermission('cnf.money-receipt.post-voucher'),
             'canViewVoucher' => (bool) $user?->hasPermission('admin.accounting.voucher.view'),
         ]);
     }
@@ -610,7 +641,7 @@ class MoneyReceiptController extends Controller
 
     private function loadForDisplay(ChevronMoneyReceipt $receipt): ChevronMoneyReceipt
     {
-        $this->guardBranch($receipt);
+        abort_unless($receipt->isOpenToBranch((int) session('active_branch_id')), 404);
 
         return $receipt->load(['branch', 'items.account', 'allocations.bill', 'allocations.job']);
     }
@@ -650,7 +681,7 @@ class MoneyReceiptController extends Controller
 
     private function guardBranch(ChevronMoneyReceipt $receipt): void
     {
-        abort_unless((int) $receipt->branch_id === (int) session('active_branch_id'), 404);
+        abort_unless($receipt->belongsToBranch((int) session('active_branch_id')), 404);
     }
 
     private function guardEditable(ChevronMoneyReceipt $receipt): void

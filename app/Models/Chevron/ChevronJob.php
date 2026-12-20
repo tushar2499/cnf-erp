@@ -5,6 +5,7 @@ namespace App\Models\Chevron;
 use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -113,6 +114,11 @@ class ChevronJob extends Model
             'delivery_date'              => 'date',
             'etd_date'                   => 'date',
         ];
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(ChevronBranch::class, 'branch_id');
     }
 
     public function service()
@@ -237,7 +243,15 @@ class ChevronJob extends Model
     }
 
     /**
-     * Jobs a branch may put a job expense or a bill on: its own, or every job for the main branch.
+     * Only the job's own branch may edit or delete it, also when the active branch is the main branch.
+     */
+    public function belongsToBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId;
+    }
+
+    /**
+     * Jobs a branch may see, and put a job expense or a bill on: its own, or every job for the main branch.
      */
     public function scopeOpenToBranch(Builder $query, int $branchId): void
     {
@@ -251,7 +265,7 @@ class ChevronJob extends Model
      */
     public function isOpenToBranch(int $branchId): bool
     {
-        return (int) $this->branch_id === $branchId || ChevronBranch::isMain($branchId);
+        return $this->belongsToBranch($branchId) || ChevronBranch::isMain($branchId);
     }
 
     /**

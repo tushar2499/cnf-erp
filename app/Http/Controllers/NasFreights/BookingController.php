@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Booking\ConfirmBookingRequest;
 use App\Http\Requests\NasFreights\Booking\CreateBookingRequest;
@@ -340,6 +341,7 @@ class BookingController extends Controller
 
         return response()->json(
             NasFreightsCustomer::where('status', 'Active')
+                ->forBusiness(CustomerBusinessTypeEnum::TRANSPORT)
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->where(fn ($q) => $q->where('name', 'like', "%{$term}%")->orWhere('customer_id', 'like', "%{$term}%")->orWhere('mobile', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'customer_id', 'name', 'mobile', 'address'])

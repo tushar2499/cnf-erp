@@ -84,6 +84,22 @@ class ChevronMoneyReceipt extends Model
     }
 
     /**
+     * Only the receipt's own branch may edit, delete or post it, also when the active branch is the main branch.
+     */
+    public function belongsToBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId;
+    }
+
+    /**
+     * Whether the branch may read the receipt: its own, or every receipt for the main branch (context/plans/055).
+     */
+    public function isOpenToBranch(int $branchId): bool
+    {
+        return $this->belongsToBranch($branchId) || ChevronBranch::isMain($branchId);
+    }
+
+    /**
      * Why the receipt can no longer be changed, or null when it can.
      */
     public function lockReason(): ?string

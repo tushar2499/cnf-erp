@@ -85,14 +85,26 @@ class BillController extends Controller
 
     public function index(IndexBillRequest $request)
     {
+        $activeBranchId = (int) session('active_branch_id');
+        $isMainBranch = ChevronBranch::isMain($activeBranchId);
 
         if ($request->ajax()) {
+            $fromDate = $request->input('from_date');
+            $toDate = $request->input('to_date');
+            // The main branch starts on its own bills and may pick another branch, or all of them (an empty branch_id).
+            // Any other branch lists its own, whatever it sends.
+            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+
             $query = ChevronBill::with([
                 'postedVoucher:id,source_id,source_type,voucher_no',
                 // Job No and Party Name are read from these.
                 'job:id,job_no,customer_id,party_name',
                 'customer:id,name',
-            ])->where('branch_id', session('active_branch_id'));
+                'branch:id,name',
+            ])
+                ->when(! $isMainBranch || $branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->when($fromDate, fn ($q) => $q->whereDate('bill_date', '>=', $fromDate))
+                ->when($toDate, fn ($q) => $q->whereDate('bill_date', '<=', $toDate));
 
             $dataTable = DataTables::of($query)
                 ->addIndexColumn()
@@ -113,7 +125,8 @@ class BillController extends Controller
                 ->filterColumn('voucher', fn (Builder $builder, string $keyword) => $this->filterByVoucher($builder, $keyword))
                 ->addColumn('job_no', fn ($r) => $r->job_no)
                 ->addColumn('party_name', fn ($r) => $r->party_name)
-                ->removeColumn('job', 'customer')
+                ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '—')
+                ->removeColumn('job', 'customer', 'branch')
             // An uploaded bill is also known by the number on its statement.
                 ->filterColumn('bill_no', fn (Builder $builder, string $keyword) => $builder
                     ->where('bill_no', 'like', "%{$keyword}%")
@@ -133,7 +146,9 @@ class BillController extends Controller
             return $dataTable->make(true);
         }
 
-        return view('chevron.cnf.bills.index');
+        return view('chevron.cnf.bills.index', [
+            'branches' => $isMainBranch ? ChevronBranch::orderBy('name')->get(['id', 'name']) : null,
+        ]);
     }
 
     public function create(CreateBillRequest $request)
@@ -289,9 +304,14 @@ class BillController extends Controller
         return response()->json(['message' => 'Bill deleted.']);
     }
 
+    /**
+     * The main branch also reads another branch's bill: without Edit and Post voucher.
+     */
     public function show(ShowBillRequest $request, ChevronBill $bill)
     {
-        $this->guardBranch($bill);
+        $branchId = (int) session('active_branch_id');
+        abort_unless($bill->isOpenToBranch($branchId), 404);
+        $isOwnBranch = $bill->belongsToBranch($branchId);
 
         $bill->load([
             'items.expenseCategory', 'items.expenseHead', 'job', 'customer', 'branch',
@@ -305,17 +325,17 @@ class BillController extends Controller
             'inWords'            => NumberHelper::amountInWords((float) $bill->due_amount),
             'advanceCollections' => $bill->advanceCollections(),
             'receiptCollections' => $bill->receiptCollections(),
-            'canEdit'            => $bill->isEditable() && (bool) $user?->hasPermission('cnf.bill.edit'),
+            'canEdit'            => $isOwnBranch && $bill->isEditable() && (bool) $user?->hasPermission('cnf.bill.edit'),
             'canPrint'           => (bool) $user?->hasPermission('cnf.bill.print'),
             'canOpenReceipts'    => (bool) $user?->hasPermission('cnf.money-receipt.list'),
-            'canPostVoucher'     => $bill->canBePosted() && (bool) $user?->hasPermission('cnf.bill.post-voucher'),
+            'canPostVoucher'     => $isOwnBranch && $bill->canBePosted() && (bool) $user?->hasPermission('cnf.bill.post-voucher'),
             'canViewVoucher'     => (bool) $user?->hasPermission('admin.accounting.voucher.view'),
         ]);
     }
 
     public function print(PrintBillRequest $request, ChevronBill $bill)
     {
-        $this->guardBranch($bill);
+        abort_unless($bill->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
@@ -866,7 +886,7 @@ class BillController extends Controller
 
     private function guardBranch(ChevronBill $bill): void
     {
-        abort_unless((int) $bill->branch_id === (int) session('active_branch_id'), 404);
+        abort_unless($bill->belongsToBranch((int) session('active_branch_id')), 404);
     }
 
     /**
@@ -1071,6 +1091,11 @@ class BillController extends Controller
 
         if ($user->hasPermission('cnf.bill.print')) {
             $html .= '<a href="'.route('chevron.cnf.bills.print', $bill->id).'" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Print" aria-label="Print bill '.$number.'"><i class="fa fa-print" aria-hidden="true"></i></a> ';
+        }
+
+        // The main branch reads another branch's bill. It changes nothing on it (context/plans/055).
+        if (! $bill->belongsToBranch((int) session('active_branch_id'))) {
+            return $html;
         }
 
         if ($bill->canBePosted() && $user->hasPermission('cnf.bill.post-voucher')) {

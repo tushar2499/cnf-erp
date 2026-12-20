@@ -169,7 +169,7 @@ $(function () {
                 account_id: $(this).find('.line-account').val(),
                 party_type: party ? $(this).find('.line-party-type').val() : null,
                 party_id: party ? party.id : null,
-                party_name: party ? party.text : null,
+                party_name: party ? (party.name ?? party.text) : null,
                 narration: $(this).find('.line-narration').val(),
                 debit: $(this).find('.line-debit').val() || 0,
                 credit: $(this).find('.line-credit').val() || 0,

@@ -78,28 +78,31 @@
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span><i class="fa fa-list me-2"></i> All Money Receipts</span>
-            <div class="dropdown">
-                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
-                    aria-expanded="false">
-                    <i class="fa fa-download me-1"></i> Export
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                    <li><button class="dropdown-item"
-                            onclick="$('#mrTable').DataTable().button('.buttons-csv').trigger()"><i
-                                class="fa fa-file-csv me-2 text-secondary"></i>CSV</button></li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#mrTable').DataTable().button('.buttons-excel').trigger()"><i
-                                class="fa fa-file-excel me-2 text-success"></i>Excel</button></li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#mrTable').DataTable().button('.buttons-pdf').trigger()"><i
-                                class="fa fa-file-pdf me-2 text-danger"></i>PDF</button></li>
-                    <li>
-                        <hr class="dropdown-divider">
-                    </li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#mrTable').DataTable().button('.buttons-print').trigger()"><i
-                                class="fa fa-print me-2"></i>Print</button></li>
-                </ul>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                @include('chevron.cnf._list-filters', ['withReceiptType' => true])
+                <div class="dropdown">
+                    <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                        aria-expanded="false">
+                        <i class="fa fa-download me-1"></i> Export
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><button class="dropdown-item"
+                                onclick="$('#mrTable').DataTable().button('.buttons-csv').trigger()"><i
+                                    class="fa fa-file-csv me-2 text-secondary"></i>CSV</button></li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#mrTable').DataTable().button('.buttons-excel').trigger()"><i
+                                    class="fa fa-file-excel me-2 text-success"></i>Excel</button></li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#mrTable').DataTable().button('.buttons-pdf').trigger()"><i
+                                    class="fa fa-file-pdf me-2 text-danger"></i>PDF</button></li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#mrTable').DataTable().button('.buttons-print').trigger()"><i
+                                    class="fa fa-print me-2"></i>Print</button></li>
+                    </ul>
+                </div>
             </div>
         </div>
         <div class="card-body p-0">
@@ -112,6 +115,9 @@
                             <th>Voucher</th>
                             <th>Receipt No</th>
                             <th>Date</th>
+                            @if ($branches)
+                                <th>Branch</th>
+                            @endif
                             <th>Party Name</th>
                             <th>Type</th>
                             <th>Reference</th>
@@ -126,6 +132,9 @@
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            @if ($branches)
+                                <th></th>
+                            @endif
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Bill / Job no..."></th>
@@ -143,6 +152,7 @@
 @endsection
 
 @push('scripts')
+    @include('chevron.cnf._list-filters-script')
     <script>
         $(function() {
             var table = $('#mrTable').DataTable({
@@ -156,7 +166,10 @@
                     [15, 25, 50, 100, 200, 500, 1000],
                     [15, 25, 50, 100, 200, 500, 1000]
                 ],
-                ajax: '{{ route('chevron.cnf.money-receipts.index') }}',
+                ajax: {
+                    url: '{{ route('chevron.cnf.money-receipts.index') }}',
+                    data: cnfListFilters.params
+                },
                 columns: [{
                         data: 'DT_RowIndex',
                         name: 'DT_RowIndex',
@@ -188,6 +201,14 @@
                         data: 'receipt_date',
                         name: 'receipt_date'
                     },
+                    @if ($branches)
+                        {
+                            data: 'branch_name',
+                            name: 'branch_name',
+                            orderable: false,
+                            searchable: false
+                        },
+                    @endif
                     {
                         data: 'party_name',
                         name: 'party_name'
@@ -228,17 +249,9 @@
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>><'row'<'col-12'tr>><'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: cnfListFilters.buttons(),
                 language: {
-                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No money receipts yet.</div>'
+                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No money receipts found.</div>'
                 },
                 initComplete: function() {
                     const firstRowH = $('#mrTable thead tr:first-child').outerHeight();
@@ -264,6 +277,8 @@
                     });
                 },
             });
+
+            cnfListFilters.bind(table);
 
             $(document).on('voucher:posted', () => table.ajax.reload(null, false));
 

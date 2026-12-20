@@ -627,7 +627,7 @@
             <div class="modal-dialog modal-sm">
                 <div class="modal-content">
                     <div class="modal-header py-2" style="background:#0a4f3c;">
-                        <h6 class="modal-title text-white mb-0"><i class="fa fa-user-plus me-1"></i> New Customer</h6>
+                        <h6 class="modal-title text-white mb-0"><i class="fa fa-user-plus me-1"></i> New Export Customer</h6>
                         <button type="button" class="btn-close btn-close-white btn-sm" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body py-3">

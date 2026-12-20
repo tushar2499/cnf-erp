@@ -386,7 +386,7 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header bg-success text-white">
-                    <h6 class="modal-title"><i class="fa fa-user-plus me-2"></i>Quick Add Customer</h6>
+                    <h6 class="modal-title"><i class="fa fa-user-plus me-2"></i>New Transport Customer</h6>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <form id="quickCusForm">
@@ -639,6 +639,7 @@
                 $('#btnQcSave').prop('disabled', true);
                 $.post('{{ route('nas-freights.stakeholders.customers.store') }}', {
                     _token: $('meta[name="csrf-token"]').attr('content'),
+                    business_type: 'transport',
                     id_prefix: 'CUS-',
                     name: $('#qcName').val(),
                     mobile: $('#qcMobile').val(),
@@ -656,10 +657,11 @@
                         timer: 2500
                     });
                     $('#qcName,#qcMobile,#qcEmail,#qcAddress').val('');
-                }).fail(function() {
+                }).fail(function(xhr) {
+                    const errors = xhr.responseJSON?.errors;
                     Swal.fire({
                         icon: 'error',
-                        title: 'Failed to save customer.'
+                        title: errors ? Object.values(errors)[0][0] : (xhr.responseJSON?.message || 'Failed to save customer.')
                     });
                 }).always(function() {
                     $('#btnQcSave').prop('disabled', false);

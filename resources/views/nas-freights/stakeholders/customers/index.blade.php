@@ -2,6 +2,11 @@
 
 @section('title', 'Customers')
 
+@php
+    // The type a new customer starts with: the tab being looked at, unless it is All or Not set.
+    $tabBusinessType = $tab === 'none' ? null : $tab;
+@endphp
+
 @push('styles')
     <style>
         #customersTable th,
@@ -70,6 +75,12 @@
             color: #374151;
             margin-bottom: .25rem;
         }
+
+        #customerTabs .nav-link {
+            font-size: .8rem;
+            font-weight: 600;
+            padding: .35rem .8rem;
+        }
     </style>
 @endpush
 
@@ -80,6 +91,25 @@
             <i class="fa fa-plus me-1"></i> Add New Customer
         </button>
     </div>
+
+    <nav aria-label="Customer business type">
+        <ul class="nav nav-tabs flex-wrap mb-2" id="customerTabs">
+            <li class="nav-item">
+                <a class="nav-link {{ $tab === null ? 'active' : '' }}" @if ($tab === null) aria-current="page" @endif
+                    href="{{ route('nas-freights.stakeholders.customers.index') }}">All</a>
+            </li>
+            @foreach ($businessTypes as $businessType)
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === $businessType->value ? 'active' : '' }}" @if ($tab === $businessType->value) aria-current="page" @endif
+                        href="{{ route('nas-freights.stakeholders.customers.index', ['business_type' => $businessType->value]) }}">{{ $businessType->label() }}</a>
+                </li>
+            @endforeach
+            <li class="nav-item">
+                <a class="nav-link {{ $tab === 'none' ? 'active' : '' }}" @if ($tab === 'none') aria-current="page" @endif
+                    href="{{ route('nas-freights.stakeholders.customers.index', ['business_type' => 'none']) }}">Not set</a>
+            </li>
+        </ul>
+    </nav>
 
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -117,6 +147,7 @@
                             <th>Action</th>
                             <th>Code</th>
                             <th>Name</th>
+                            <th>Business Type</th>
                             <th>BIN No</th>
                             <th>Group</th>
                             <th>Mobile</th>
@@ -129,6 +160,7 @@
                                     aria-label="Search Code"></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."
                                     aria-label="Search Name"></th>
+                            <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."
                                     aria-label="Search BIN No"></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."
@@ -157,6 +189,17 @@
                     <input type="hidden" id="cusId">
                     <div class="modal-body">
                         <div class="row g-2">
+
+                            <div class="col-12">
+                                <label class="form-label" for="cusBusinessType">Business Type <span class="text-danger" id="cusBusinessTypeStar">*</span></label>
+                                <select id="cusBusinessType" class="form-select form-select-sm" aria-describedby="cusBusinessTypeErr">
+                                    <option value="">Select business type</option>
+                                    @foreach ($businessTypes as $businessType)
+                                        <option value="{{ $businessType->value }}">{{ $businessType->label() }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="invalid-feedback" id="cusBusinessTypeErr"></div>
+                            </div>
 
                             <div class="col-md-4">
                                 <label class="form-label">Customer Prefix <span class="text-danger">*</span></label>
@@ -238,6 +281,7 @@
 @push('scripts')
     <script>
         var table;
+        var tabBusinessType = '{{ $tabBusinessType }}';
 
         $(function() {
             table = $('#customersTable').DataTable({
@@ -251,7 +295,7 @@
                     [15, 25, 50, 100, 200, 500, 1000],
                     [15, 25, 50, 100, 200, 500, 1000]
                 ],
-                ajax: '{{ route('nas-freights.stakeholders.customers.index') }}',
+                ajax: '{!! route('nas-freights.stakeholders.customers.index', $tab ? ['business_type' => $tab] : []) !!}',
                 columns: [{
                         data: 'DT_RowIndex',
                         name: 'DT_RowIndex',
@@ -273,6 +317,11 @@
                     {
                         data: 'name',
                         name: 'name'
+                    },
+                    {
+                        data: 'business_type_badge',
+                        name: 'business_type',
+                        searchable: false
                     },
                     {
                         data: 'tin_bin_nid',
@@ -334,6 +383,12 @@
                 },
             });
 
+            // A new customer must have a type. An old one that has none may keep it that way.
+            function setTypeRequired(required) {
+                $('#cusBusinessType').prop('required', required);
+                $('#cusBusinessTypeStar').toggleClass('d-none', !required);
+            }
+
             function setFormMode(mode) {
                 if (mode === 'edit') {
                     $('#modalTitle').html('<i class="fa fa-edit me-2"></i> Edit Customer');
@@ -346,6 +401,9 @@
 
             function resetForm() {
                 $('#cusId').val('');
+                $('#cusBusinessType').val(tabBusinessType).removeClass('is-invalid').removeAttr('aria-invalid');
+                $('#cusBusinessTypeErr').text('');
+                setTypeRequired(true);
                 $('#cusPrefix').val('CUS-');
                 $('#cusGroup').val('');
                 $('#cusName').val('').removeClass('is-invalid');
@@ -360,6 +418,12 @@
                 setFormMode('add');
             }
 
+            // The message element is the field's id plus "Err".
+            function showFieldError(field, message) {
+                $(field).addClass('is-invalid').attr('aria-invalid', 'true');
+                $(field + 'Err').text(message);
+            }
+
             $('#btnAddNew').on('click', function() {
                 resetForm();
                 $('#customerModal').modal('show');
@@ -370,6 +434,8 @@
                 $.getJSON('{{ url('nas-freights/stakeholders/customers') }}/' + id, function(r) {
                     resetForm();
                     $('#cusId').val(r.id);
+                    $('#cusBusinessType').val(r.business_type || '');
+                    setTypeRequired(!!r.business_type);
                     $('#cusPrefix').val(r.id_prefix);
                     $('#cusGroup').val(r.customer_group || '');
                     $('#cusName').val(r.name);
@@ -427,8 +493,14 @@
 
             $('#customerForm').on('submit', function(e) {
                 e.preventDefault();
-                $('#cusName, #cusMushakName').removeClass('is-invalid');
-                $('#cusNameErr, #cusMushakNameErr').text('');
+                $('#cusBusinessType, #cusName, #cusMushakName').removeClass('is-invalid').removeAttr('aria-invalid');
+                $('#cusBusinessTypeErr, #cusNameErr, #cusMushakNameErr').text('');
+
+                if ($('#cusBusinessType').prop('required') && !$('#cusBusinessType').val()) {
+                    showFieldError('#cusBusinessType', 'Select a business type.');
+                    $('#cusBusinessType').trigger('focus');
+                    return;
+                }
 
                 if (!$('#cusName').val().trim()) {
                     $('#cusName').addClass('is-invalid');
@@ -449,6 +521,7 @@
                         method: id ? 'PUT' : 'POST',
                         data: {
                             _token: $('meta[name="csrf-token"]').attr('content'),
+                            business_type: $('#cusBusinessType').val(),
                             id_prefix: $('#cusPrefix').val(),
                             customer_group: $('#cusGroup').val(),
                             name: $('#cusName').val(),
@@ -477,6 +550,9 @@
                     .fail(function(xhr) {
                         if (xhr.status === 422) {
                             const errors = xhr.responseJSON.errors;
+                            if (errors.business_type) {
+                                showFieldError('#cusBusinessType', errors.business_type[0]);
+                            }
                             if (errors.name) {
                                 $('#cusName').addClass('is-invalid');
                                 $('#cusNameErr').text(errors.name[0]);

@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\NasFreights\FreightExportBooking;
 
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Models\NasFreights\NasFreightsCustomer;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,7 +19,7 @@ class UpdateFreightExportBookingRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'customer_id'           => ['required', 'exists:nas_freights_customers,id'],
+            'customer_id'           => ['required', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::EXPORT)],
             'booking_date'          => ['required', 'date'],
             'service_type'          => ['required'],
             'currency'              => ['nullable', 'string', 'max:10'],
@@ -49,6 +51,11 @@ class UpdateFreightExportBookingRequest extends FormRequest
             'items.*.package_qty'                  => ['nullable', 'integer', 'min:1', 'max:9999999'],
             'items.*.package_unit'                 => ['nullable', 'string', 'max:100'],
         ];
+    }
+
+    public function messages(): array
+    {
+        return ['customer_id.exists' => 'The selected customer does not belong to Export.'];
     }
 
     /**

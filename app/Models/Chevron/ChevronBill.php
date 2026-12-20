@@ -124,6 +124,22 @@ class ChevronBill extends Model
     }
 
     /**
+     * Only the bill's own branch may edit, delete or post it, also when the active branch is the main branch.
+     */
+    public function belongsToBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId;
+    }
+
+    /**
+     * Whether the branch may read the bill: its own, or every bill for the main branch (context/plans/055).
+     */
+    public function isOpenToBranch(int $branchId): bool
+    {
+        return $this->belongsToBranch($branchId) || ChevronBranch::isMain($branchId);
+    }
+
+    /**
      * Why the bill can no longer be changed, or null when it can.
      */
     public function lockReason(): ?string

@@ -75,15 +75,7 @@
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span><i class="fa fa-list me-2"></i> All Jobs</span>
             <div class="d-flex gap-2 flex-wrap align-items-center">
-                <input type="date" id="fromDate" class="form-control form-control-sm" style="width:145px"
-                    title="From Date">
-                <span class="text-muted small fw-semibold">to</span>
-                <input type="date" id="toDate" class="form-control form-control-sm" style="width:145px"
-                    title="To Date">
-                <button id="btnFilter" class="btn btn-sm btn-primary"><i class="fa fa-filter me-1"></i>Filter</button>
-                <button id="btnReset" class="btn btn-sm btn-outline-secondary"><i
-                        class="fa fa-times me-1"></i>Reset</button>
-                <div class="vr"></div>
+                @include('chevron.cnf._list-filters')
                 <div class="dropdown">
                     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
@@ -118,6 +110,9 @@
                             <th>Action</th>
                             <th>Job No</th>
                             <th>Job Date</th>
+                            @if ($branches)
+                                <th>Branch</th>
+                            @endif
                             <th>Party Name</th>
                             <th>Goods Name</th>
                             <th>HBL No</th>
@@ -149,6 +144,9 @@
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            @if ($branches)
+                                <th></th>
+                            @endif
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -184,6 +182,7 @@
 @endsection
 
 @push('scripts')
+    @include('chevron.cnf._list-filters-script')
     <script>
         $(function() {
             var table = $('#jobsTable').DataTable({
@@ -199,10 +198,7 @@
                 ],
                 ajax: {
                     url: '{{ route('chevron.cnf.jobs.index') }}',
-                    data: function(d) {
-                        d.from_date = $('#fromDate').val();
-                        d.to_date = $('#toDate').val();
-                    }
+                    data: cnfListFilters.params
                 },
                 columns: [{
                         data: 'DT_RowIndex',
@@ -228,6 +224,14 @@
                         data: 'job_date',
                         name: 'job_date'
                     },
+                    @if ($branches)
+                        {
+                            data: 'branch_name',
+                            name: 'branch_name',
+                            orderable: false,
+                            searchable: false
+                        },
+                    @endif
                     {
                         data: 'party_name',
                         name: 'party_name'
@@ -343,17 +347,9 @@
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
                     "<'row'<'col-12'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: cnfListFilters.buttons(),
                 language: {
-                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No jobs yet.</div>'
+                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No jobs found.</div>'
                 },
                 initComplete: function() {
                     const firstRowH = $('#jobsTable thead tr:first-child').outerHeight();
@@ -380,47 +376,7 @@
                 },
             });
 
-            $('#fromDate').on('change', function() {
-                const from = $(this).val();
-                if (from) {
-                    $('#toDate').attr('min', from);
-                    if ($('#toDate').val() && $('#toDate').val() < from) {
-                        $('#toDate').val('');
-                    }
-                } else {
-                    $('#toDate').removeAttr('min');
-                }
-            });
-
-            $('#toDate').on('change', function() {
-                const to = $(this).val();
-                if (to) {
-                    $('#fromDate').attr('max', to);
-                    if ($('#fromDate').val() && $('#fromDate').val() > to) {
-                        $('#fromDate').val('');
-                    }
-                } else {
-                    $('#fromDate').removeAttr('max');
-                }
-            });
-
-            $('#btnFilter').on('click', function() {
-                if (!$('#fromDate').val() && !$('#toDate').val()) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Select at least one date.',
-                        timer: 1500,
-                        showConfirmButton: false
-                    });
-                    return;
-                }
-                table.ajax.reload();
-            });
-
-            $('#btnReset').on('click', function() {
-                $('#fromDate, #toDate').val('');
-                table.ajax.reload();
-            });
+            cnfListFilters.bind(table);
 
             $(document).on('click', '.btn-delete', function() {
                 const url = $(this).data('url'),

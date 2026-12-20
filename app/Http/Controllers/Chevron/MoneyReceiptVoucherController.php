@@ -18,7 +18,7 @@ class MoneyReceiptVoucherController extends Controller
 
     public function view(ViewMoneyReceiptVoucherRequest $request, ChevronMoneyReceipt $moneyReceipt, VoucherViewService $views): JsonResponse
     {
-        $this->guardBranch($moneyReceipt);
+        abort_unless($moneyReceipt->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $voucher = $moneyReceipt->postedVoucher;
         abort_unless($voucher !== null, 404, 'No voucher is posted for this receipt.');
@@ -69,6 +69,6 @@ class MoneyReceiptVoucherController extends Controller
 
     private function guardBranch(ChevronMoneyReceipt $receipt): void
     {
-        abort_unless((int) $receipt->branch_id === (int) session('active_branch_id'), 404);
+        abort_unless($receipt->belongsToBranch((int) session('active_branch_id')), 404);
     }
 }

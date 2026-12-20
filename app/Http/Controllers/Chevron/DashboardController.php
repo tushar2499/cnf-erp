@@ -79,7 +79,7 @@ class DashboardController extends Controller
             : collect();
 
         // --- Recent jobs ---
-        $recentJobs = $canJob ? ChevronJob::with('port')->latest()->limit(8)->get() : collect();
+        $recentJobs = $canJob ? ChevronJob::with('port')->where('branch_id', $branchId)->latest()->limit(8)->get() : collect();
 
         // --- Recent bills ---
         $recentBills = $canBill ? ChevronBill::with(['customer:id,name', 'job:id,party_name'])->latest()->limit(6)->get() : collect();

@@ -77,6 +77,7 @@ class ExportBookingQuickCustomerTest extends TestCase
 
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('business_type')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('id_prefix')->nullable();
             $table->string('customer_id')->unique();

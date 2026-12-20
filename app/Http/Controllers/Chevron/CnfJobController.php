@@ -16,6 +16,7 @@ use App\Http\Requests\Chevron\Job\StoreJobRequest;
 use App\Http\Requests\Chevron\Job\StorePartialJobRequest;
 use App\Http\Requests\Chevron\Job\UpdateJobRequest;
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronItem;
 use App\Models\Chevron\ChevronJob;
@@ -55,19 +56,26 @@ class CnfJobController extends Controller
 
     public function index(IndexJobRequest $request)
     {
+        $activeBranchId = (int) session('active_branch_id');
+        $isMainBranch = ChevronBranch::isMain($activeBranchId);
 
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
+            // The main branch starts on its own jobs and may pick another branch, or all of them (an empty branch_id).
+            // A branch_id sent by any other branch is ignored.
+            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
 
-            $query = ChevronJob::with(['service', 'jobType', 'port'])
-                ->where('branch_id', session('active_branch_id'))
+            $query = ChevronJob::with(['service', 'jobType', 'port', 'branch'])
+                ->openToBranch($activeBranchId)
+                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
                 ->when($fromDate, fn ($q) => $q->whereDate('job_date', '>=', $fromDate))
                 ->when($toDate, fn ($q) => $q->whereDate('job_date', '<=', $toDate))
                 ->latest();
 
             return DataTables::of($query)
                 ->addIndexColumn()
+                ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '—')
                 ->addColumn('service_name', fn ($r) => $r->service?->name ?? '—')
                 ->addColumn('job_type_name', fn ($r) => $r->jobType?->name ?? '—')
                 ->addColumn('port_name', fn ($r) => $r->port?->name ?? '—')
@@ -93,8 +101,9 @@ class CnfJobController extends Controller
                     'Pending' => '<span class="badge bg-warning text-dark">Pending</span>',
                     default   => '<span class="badge bg-secondary">Closed</span>',
                 })
-                ->addColumn('action', function ($r) use ($request) {
+                ->addColumn('action', function ($r) use ($request, $activeBranchId) {
                     $html = '';
+                    $isOwnJob = $r->belongsToBranch($activeBranchId);
 
                     if ($request->user()->hasPermission('cnf.job.view')) {
                         $html .= '<a href="'.route('chevron.cnf.jobs.show', $r->id).'" class="btn btn-sm btn-outline-secondary py-0 px-1" title="View"><i class="fa fa-eye"></i></a> ';
@@ -108,11 +117,11 @@ class CnfJobController extends Controller
                         $html .= '<a href="'.route('chevron.cnf.jobs.expense-summary', $r->id).'" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-1" title="Expense Summary" aria-label="Expense summary for '.e($r->job_no).'"><i class="fa fa-file-invoice-dollar"></i></a> ';
                     }
 
-                    if ($request->user()->hasPermission('cnf.job.edit')) {
+                    if ($isOwnJob && $request->user()->hasPermission('cnf.job.edit')) {
                         $html .= '<a href="'.route('chevron.cnf.jobs.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a> ';
                     }
 
-                    if ($request->user()->hasPermission('cnf.job.delete')) {
+                    if ($isOwnJob && $request->user()->hasPermission('cnf.job.delete')) {
                         $html .= '<button class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.jobs.destroy', $r->id).'" data-name="'.e($r->job_no).'" title="Delete"><i class="fa fa-trash"></i></button>';
                     }
 
@@ -122,7 +131,9 @@ class CnfJobController extends Controller
                 ->make(true);
         }
 
-        return view('chevron.cnf.jobs.index');
+        return view('chevron.cnf.jobs.index', [
+            'branches' => $isMainBranch ? ChevronBranch::orderBy('name')->get(['id', 'name']) : null,
+        ]);
     }
 
     public function create(CreateJobRequest $request)
@@ -200,6 +211,8 @@ class CnfJobController extends Controller
 
     public function show(ShowJobRequest $request, ChevronJob $job)
     {
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
+
         $this->loadPartialRelations($job);
         $job->load(['jobType', 'port', 'customer', 'item']);
         $packingLines = $job->formLines('packings');
@@ -210,6 +223,8 @@ class CnfJobController extends Controller
 
     public function print(PrintJobRequest $request, ChevronJob $job)
     {
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
+
         $job->load(['jobType', 'port', 'customer', 'item']);
 
         return view('chevron.cnf.jobs.print', compact('job'));
@@ -221,7 +236,7 @@ class CnfJobController extends Controller
      */
     public function expenseSummary(ExpenseSummaryJobRequest $request, ChevronJob $job)
     {
-        abort_if((int) $job->branch_id !== (int) session('active_branch_id'), 404);
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $job->load('jobType');
 
@@ -261,6 +276,8 @@ class CnfJobController extends Controller
 
     public function edit(EditJobRequest $request, ChevronJob $job)
     {
+        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+
         $this->loadPartialRelations($job);
 
         return view('chevron.cnf.jobs.create', $this->formData($job));
@@ -268,6 +285,8 @@ class CnfJobController extends Controller
 
     public function update(UpdateJobRequest $request, ChevronJob $job)
     {
+        // A save writes the active branch on the job, so another branch's job would move.
+        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
 
         $original = $job->getRawOriginal();
         $linesBefore = $this->lineSummary($job);
@@ -299,6 +318,8 @@ class CnfJobController extends Controller
 
     public function destroy(DestroyJobRequest $request, ChevronJob $job)
     {
+        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+
         $blockers = $this->deleteBlockers($job);
 
         if ($blockers !== []) {
@@ -428,7 +449,7 @@ class CnfJobController extends Controller
 
     private function loadPartialRelations(ChevronJob $job): void
     {
-        $columns = ['id', 'job_no', 'parent_job_id', 'partial_seq', 'job_date', 'status', 'net_payable_1', 'net_payable_2'];
+        $columns = ['id', 'job_no', 'branch_id', 'parent_job_id', 'partial_seq', 'job_date', 'status', 'net_payable_1', 'net_payable_2'];
 
         $job->load([
             'parent:id,job_no',

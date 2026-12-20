@@ -6,6 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
 use App\Enums\Activity\CustomerActivityEnum;
 use App\Enums\Activity\OverseasAgentActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\FreightExportBooking\CreateFreightExportBookingRequest;
@@ -243,8 +244,8 @@ class FreightExportBookingController extends Controller
         $q = $request->get('q', '');
 
         return response()->json(
-            NasFreightsCustomer::where('name', 'like', '%'.$q.'%')
-                ->orWhere('customer_id', 'like', '%'.$q.'%')
+            NasFreightsCustomer::forBusiness(CustomerBusinessTypeEnum::EXPORT)
+                ->where(fn ($query) => $query->where('name', 'like', '%'.$q.'%')->orWhere('customer_id', 'like', '%'.$q.'%'))
                 ->limit(20)
                 ->select(['id', 'name', 'customer_id', 'address'])
                 ->get()
@@ -258,14 +259,15 @@ class FreightExportBookingController extends Controller
             $prefix = 'CUS-';
 
             $customer = NasFreightsCustomer::create([
-                'branch_id'   => session('nas_freights_branch_id'),
-                'id_prefix'   => $prefix,
-                'customer_id' => NasFreightsCustomer::generateCustomerId($prefix),
-                'name'        => $request->name,
-                'phone'       => $request->phone ?? '',
-                'status'      => 'Active',
-                'created_by'  => auth()->id(),
-                'updated_by'  => auth()->id(),
+                'branch_id'     => session('nas_freights_branch_id'),
+                'business_type' => CustomerBusinessTypeEnum::EXPORT,
+                'id_prefix'     => $prefix,
+                'customer_id'   => NasFreightsCustomer::generateCustomerId($prefix),
+                'name'          => $request->name,
+                'phone'         => $request->phone ?? '',
+                'status'        => 'Active',
+                'created_by'    => auth()->id(),
+                'updated_by'    => auth()->id(),
             ]);
 
             $this->activityLogService->log(

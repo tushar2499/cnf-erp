@@ -53,6 +53,7 @@ class VoucherViewModalTest extends TestCase
         Schema::dropIfExists('chevron_job_expenses');
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_jobs');
+        Schema::dropIfExists('chevron_branches');
         Schema::dropIfExists('acc_voucher_lines');
         Schema::dropIfExists('acc_vouchers');
         Schema::dropIfExists('acc_accounts');
@@ -346,6 +347,12 @@ class VoucherViewModalTest extends TestCase
 
     private function createDocumentSchema(): void
     {
+        // Read by the lists and the voucher views: only the main branch sees other branches' records.
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
+        });
+
         Schema::create('chevron_jobs', function (Blueprint $table) {
             $table->id();
             $table->string('job_no');

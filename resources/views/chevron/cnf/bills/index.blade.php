@@ -98,28 +98,31 @@
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span><i class="fa fa-list me-2"></i> All Bills</span>
-            <div class="dropdown">
-                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
-                    aria-expanded="false">
-                    <i class="fa fa-download me-1"></i> Export
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                    <li><button class="dropdown-item"
-                            onclick="$('#billsTable').DataTable().button('.buttons-csv').trigger()"><i
-                                class="fa fa-file-csv me-2 text-secondary"></i>CSV</button></li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#billsTable').DataTable().button('.buttons-excel').trigger()"><i
-                                class="fa fa-file-excel me-2 text-success"></i>Excel</button></li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#billsTable').DataTable().button('.buttons-pdf').trigger()"><i
-                                class="fa fa-file-pdf me-2 text-danger"></i>PDF</button></li>
-                    <li>
-                        <hr class="dropdown-divider">
-                    </li>
-                    <li><button class="dropdown-item"
-                            onclick="$('#billsTable').DataTable().button('.buttons-print').trigger()"><i
-                                class="fa fa-print me-2"></i>Print</button></li>
-                </ul>
+            <div class="d-flex gap-2 flex-wrap align-items-center">
+                @include('chevron.cnf._list-filters')
+                <div class="dropdown">
+                    <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                        aria-expanded="false">
+                        <i class="fa fa-download me-1"></i> Export
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><button class="dropdown-item"
+                                onclick="$('#billsTable').DataTable().button('.buttons-csv').trigger()"><i
+                                    class="fa fa-file-csv me-2 text-secondary"></i>CSV</button></li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#billsTable').DataTable().button('.buttons-excel').trigger()"><i
+                                    class="fa fa-file-excel me-2 text-success"></i>Excel</button></li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#billsTable').DataTable().button('.buttons-pdf').trigger()"><i
+                                    class="fa fa-file-pdf me-2 text-danger"></i>PDF</button></li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li><button class="dropdown-item"
+                                onclick="$('#billsTable').DataTable().button('.buttons-print').trigger()"><i
+                                    class="fa fa-print me-2"></i>Print</button></li>
+                    </ul>
+                </div>
             </div>
         </div>
         <div class="card-body p-0">
@@ -132,6 +135,9 @@
                         <th>Bill No</th>
                         <th>Bill Type</th>
                         <th>Bill Date</th>
+                        @if ($branches)
+                            <th>Branch</th>
+                        @endif
                         <th>Job No</th>
                         <th>Party Name</th>
                         <th>B/E No</th>
@@ -165,6 +171,9 @@
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        @if ($branches)
+                            <th></th>
+                        @endif
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -183,7 +192,7 @@
                 <tbody></tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="11" class="text-end">Total</td>
+                        <td colspan="{{ $branches ? 12 : 11 }}" class="text-end">Total</td>
                         <td class="text-end"><span data-total="sub_total">0.00</span></td>
                         <td class="text-end"><span data-total="net_payable">0.00</span></td>
                         <td class="text-end"><span data-total="advance_amount">0.00</span></td>
@@ -199,21 +208,13 @@
 @endsection
 
 @push('scripts')
+    @include('chevron.cnf._list-filters-script')
     <script>
         $(function() {
             // Exports keep the plain column titles and no Total row: they hold only the rows on screen.
             const plainTitle = (title) => $.fn.dataTable.Buttons.stripData(
                 $('<div>').html(title).find('.head-total').remove().end().html()
             );
-            const exportAs = (type) => ({
-                extend: type,
-                footer: false,
-                exportOptions: {
-                    format: {
-                        header: plainTitle
-                    }
-                }
-            });
 
             var table = $('#billsTable').DataTable({
                 processing: true,
@@ -226,7 +227,10 @@
                     [15, 25, 50, 100, 200, 500, 1000],
                     [15, 25, 50, 100, 200, 500, 1000]
                 ],
-                ajax: '{{ route('chevron.cnf.bills.index') }}',
+                ajax: {
+                    url: '{{ route('chevron.cnf.bills.index') }}',
+                    data: cnfListFilters.params
+                },
                 columns: [{
                         data: 'DT_RowIndex',
                         name: 'DT_RowIndex',
@@ -262,6 +266,14 @@
                         data: 'bill_date',
                         name: 'bill_date'
                     },
+                    @if ($branches)
+                        {
+                            data: 'branch_name',
+                            name: 'branch_name',
+                            orderable: false,
+                            searchable: false
+                        },
+                    @endif
                     {
                         data: 'job_no',
                         name: 'job_no'
@@ -337,9 +349,13 @@
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
                     "<'row g-0'<'col-12 bills-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: ['csv', 'excel', 'pdf', 'print'].map(exportAs),
+                buttons: cnfListFilters.buttons({
+                    format: {
+                        header: plainTitle
+                    }
+                }),
                 language: {
-                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No bills yet.</div>'
+                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No bills found.</div>'
                 },
                 initComplete: function() {
                     const firstRowH = $('#billsTable thead tr:first-child').outerHeight();
@@ -372,6 +388,8 @@
                     });
                 },
             });
+
+            cnfListFilters.bind(table);
 
             $(document).on('voucher:posted', () => table.ajax.reload(null, false));
 

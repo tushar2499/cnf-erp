@@ -100,13 +100,22 @@ class ChevronJobExpense extends Model
     }
 
     /**
-     * Whether the user may look at this expense while working in the branch. The bill form lists a job's expenses
-     * of every branch, so a user who may list bills can view another branch's expense. Changing and posting stay
-     * with the expense's own branch.
+     * Only the expense's own branch may edit, delete, approve or post it, also when the active branch is the main
+     * branch.
+     */
+    public function belongsToBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId;
+    }
+
+    /**
+     * Whether the user may look at this expense while working in the branch: the main branch reads every expense
+     * (context/plans/055). The bill form lists a job's expenses of every branch, so a user who may list bills can
+     * view another branch's expense too. Changing and posting stay with the expense's own branch.
      */
     public function isViewableBy(User $user, int $branchId): bool
     {
-        return (int) $this->branch_id === $branchId || $user->hasPermission('cnf.bill.list');
+        return $this->belongsToBranch($branchId) || $user->hasPermission('cnf.bill.list') || ChevronBranch::isMain($branchId);
     }
 
     /**

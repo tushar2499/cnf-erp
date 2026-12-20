@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,7 +56,9 @@ class PartyDirectory
     }
 
     /**
-     * @return list<array{id: int, text: string}>
+     * "text" is what the picker shows, "name" the party's own name, which a voucher line keeps.
+     *
+     * @return list<array{id: int, text: string, name: string}>
      */
     public function search(string $companySlug, string $type, string $term = ''): array
     {
@@ -67,12 +70,23 @@ class PartyDirectory
             return [];
         }
 
+        // A NAS Freights customer name may exist once in each business type, so the picker says which one it is.
+        $columns = ['id', "{$column} as name", ...($table === 'nas_freights_customers' ? ['business_type'] : [])];
+
         return DB::table($table)
             ->when($term !== '', fn ($q) => $q->where($column, 'like', "%{$term}%"))
             ->orderBy($column)
             ->limit(50)
-            ->get(['id', "{$column} as name"])
-            ->map(fn ($p) => ['id' => (int) $p->id, 'text' => (string) $p->name])
+            ->get($columns)
+            ->map(function ($party): array {
+                $type = CustomerBusinessTypeEnum::tryFrom($party->business_type ?? '');
+
+                return [
+                    'id'   => (int) $party->id,
+                    'text' => $party->name.($type ? " ({$type->label()})" : ''),
+                    'name' => (string) $party->name,
+                ];
+            })
             ->all();
     }
 }

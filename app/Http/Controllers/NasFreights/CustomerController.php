@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\CustomerActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\Customer\DestroyCustomerRequest;
 use App\Http\Requests\NasFreights\Customer\IndexCustomerRequest;
@@ -22,9 +23,21 @@ class CustomerController extends Controller
 
     public function index(IndexCustomerRequest $request)
     {
+        // "none" is the tab of old customers without a type. Any other unknown value shows every customer.
+        $requested = $request->query('business_type');
+        $businessType = is_string($requested) ? CustomerBusinessTypeEnum::tryFrom($requested) : null;
+        $tab = $businessType?->value ?? ($requested === 'none' ? 'none' : null);
+
         if ($request->ajax()) {
-            return DataTables::of(NasFreightsCustomer::where('branch_id', session('nas_freights_branch_id')))
+            $customers = NasFreightsCustomer::where('branch_id', session('nas_freights_branch_id'))
+                ->when($businessType, fn ($query) => $query->where('business_type', $businessType->value))
+                ->when($tab === 'none', fn ($query) => $query->whereNull('business_type'));
+
+            return DataTables::of($customers)
                 ->addIndexColumn()
+                ->addColumn('business_type_badge', fn ($r) => $r->business_type
+                    ? '<span class="badge bg-primary-subtle text-primary-emphasis border">'.e($r->business_type->label()).'</span>'
+                    : '<span class="badge bg-secondary-subtle text-secondary-emphasis border">Not set</span>')
                 ->addColumn('status_badge', fn ($r) => $r->status === 'Active'
                     ? '<span class="badge bg-success">Active</span>'
                     : '<span class="badge bg-danger">Inactive</span>')
@@ -39,12 +52,14 @@ class CustomerController extends Controller
                             <i class="fa fa-trash"></i>
                         </button>
                     </div>')
-                ->rawColumns(['status_badge', 'action'])
+                ->rawColumns(['business_type_badge', 'status_badge', 'action'])
                 ->make(true);
         }
 
         return view('nas-freights.stakeholders.customers.index', [
             'customerGroups' => NasFreightsCustomer::customerGroups(),
+            'businessTypes'  => CustomerBusinessTypeEnum::cases(),
+            'tab'            => $tab,
         ]);
     }
 
@@ -65,6 +80,7 @@ class CustomerController extends Controller
         $customer = DB::transaction(function () use ($request) {
             $customer = NasFreightsCustomer::create([
                 'branch_id'              => session('nas_freights_branch_id'),
+                'business_type'          => $request->business_type,
                 'id_prefix'              => $request->id_prefix,
                 'customer_group'         => $request->customer_group,
                 'customer_id'            => NasFreightsCustomer::generateCustomerId($request->id_prefix),
@@ -129,6 +145,7 @@ class CustomerController extends Controller
         $original = $customer->getRawOriginal();
 
         $customer->update([
+            'business_type'          => $request->business_type ?: $customer->business_type,
             'customer_group'         => $request->customer_group,
             'name'                   => $request->name,
             'mushak_customer_name'   => $request->mushak_customer_name ?: null,

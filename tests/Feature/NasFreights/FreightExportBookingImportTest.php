@@ -41,6 +41,7 @@ class FreightExportBookingImportTest extends TestCase
         });
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
+            $table->string('business_type')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('id_prefix');
             $table->string('customer_id');
@@ -260,7 +261,7 @@ class FreightExportBookingImportTest extends TestCase
             ->assertJsonPath('preview.0.items.0.gross_weight', 1423)
             ->assertJsonPath('preview.0.items.0.weight_unit', 'KG');
 
-        $this->assertStringContainsString('Customer \'ZISKA PHARMA\' will be created.', implode('|', $response->json('preview.0.warnings')));
+        $this->assertStringContainsString('Customer \'ZISKA PHARMA\' will be created as an Export customer.', implode('|', $response->json('preview.0.warnings')));
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
         $this->assertSame(0, NasFreightsCustomer::count());
     }
@@ -423,6 +424,49 @@ class FreightExportBookingImportTest extends TestCase
 
         $this->assertSame(1, NasFreightsFreightExportBooking::count());
         $this->assertSame(1, NasFreightsFreightExportBooking::firstOrFail()->items()->count());
+    }
+
+    private function customer(string $name, ?string $type): int
+    {
+        return DB::table('nas_freights_customers')->insertGetId([
+            'branch_id' => 1, 'business_type' => $type, 'id_prefix' => 'CUS-', 'customer_id' => 'CUS-0000', 'name' => $name,
+        ]);
+    }
+
+    public function test_import_matches_export_and_untyped_customers_only_and_creates_export_ones(): void
+    {
+        $export = $this->customer('Shared Pharma', 'export');
+        $this->customer('Shared Pharma', 'transport');
+        $legacy = $this->customer('Legacy Co', null);
+        $this->customer('Haul Only', 'transport');
+
+        $file = $this->workbook([
+            $this->sampleRow(['Booking No' => 'EXP-1', 'Customer (Exporter)' => 'shared  pharma']),
+            $this->sampleRow(['Booking No' => 'EXP-2', 'Customer (Exporter)' => 'Legacy Co']),
+            $this->sampleRow(['Booking No' => 'EXP-3', 'Customer (Exporter)' => 'Haul  Only']),
+        ]);
+        $preview = $this->callImport('import/preview', ['branch_id' => 1, 'file' => $file])->assertOk()->json('preview');
+
+        $this->assertSame([$export, $legacy, null], array_column($preview, 'customer_id'));
+        $this->assertContains("Customer 'Haul  Only' will be created as an Export customer.", $preview[2]['warnings']);
+
+        $this->callImport('import', ['branch_id' => 1, 'rows' => $preview])->assertOk()->assertJsonPath('inserted', 3);
+
+        $created = NasFreightsFreightExportBooking::where('export_booking_no', 'EXP-3')->firstOrFail()->customer;
+        $this->assertSame(['Haul Only', 'export'], [$created->name, $created->business_type->value]);
+        $this->assertSame(5, NasFreightsCustomer::count());
+    }
+
+    public function test_confirmed_rows_cannot_carry_a_customer_of_another_business(): void
+    {
+        $preview = $this->callImport('import/preview', ['branch_id' => 1, 'file' => $this->workbook([$this->sampleRow()])])->json('preview');
+        $preview[0]['customer_id'] = $this->customer('Haul Only', 'transport');
+
+        $this->callImport('import', ['branch_id' => 1, 'rows' => $preview])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['rows.0.customer_id' => 'Row 1: the customer does not belong to Export.']);
+
+        $this->assertSame(0, NasFreightsFreightExportBooking::count());
     }
 
     public function test_requests_are_validated(): void

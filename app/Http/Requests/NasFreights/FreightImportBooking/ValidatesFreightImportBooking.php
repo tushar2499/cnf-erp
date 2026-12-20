@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\NasFreights\FreightImportBooking;
 
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -27,7 +29,7 @@ trait ValidatesFreightImportBooking
             'service_type'          => ['required', Rule::in(NasFreightsFreightBooking::shipmentModes())],
             'cargo_service_type'    => ['nullable', Rule::in(NasFreightsFreightBooking::cargoServiceTypes())],
             'status'                => ['nullable', Rule::in(NasFreightsFreightBooking::statuses())],
-            'customer_id'           => ['required', 'integer', 'exists:nas_freights_customers,id'],
+            'customer_id'           => ['required', 'integer', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::IMPORT)],
             'salesperson_id'        => ['nullable', 'integer', 'exists:employees,id'],
             'overseas_agent_id'     => ['nullable', 'integer', 'exists:nas_freights_overseas_agents,id'],
             'incoterms'             => ['nullable', Rule::in(NasFreightsFreightBooking::incoterms())],
@@ -94,6 +96,11 @@ trait ValidatesFreightImportBooking
             'other_costs.*.description' => ['nullable', 'required_with:other_costs.*.amount_bdt', 'string', 'max:255'],
             'other_costs.*.amount_bdt'  => ['required_with:other_costs.*.description', ...$money],
         ];
+    }
+
+    public function messages(): array
+    {
+        return ['customer_id.exists' => 'The selected customer does not belong to Import.'];
     }
 
     public function attributes(): array

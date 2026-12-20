@@ -1,6 +1,6 @@
 # NAS Freights: customer business type (Transport, Import, Export)
 
-**Status:** Plan only
+**Status:** Built and verified on 2026-12-20 by tests and a browser check on a throwaway database. Open: 1.3 and 5.5, because the migration has not been run on the local database.
 **Date:** 2026-12-20
 **Module:** NAS Freights
 **Related:** [028-nas-freights-import-booking-requirements.md](028-nas-freights-import-booking-requirements.md) (import quick add), [031-admin-role-permissions-by-business.md](031-admin-role-permissions-by-business.md) (same three business names), [029-nas-freights-mushak-customer-name.md](029-nas-freights-mushak-customer-name.md)
@@ -9,7 +9,7 @@
 
 - Every new NAS Freights customer belongs to one business type: Transport, Import or Export.
 - A customer name is unique inside its business type. The same name may exist once in each type.
-- Each business module offers and lists only its own customers.
+- Each business module offers only its own customers. The one Customers page separates them with tabs.
 - More business types will be added later.
 - No existing customer row is changed. The new column stays empty on old rows.
 
@@ -18,7 +18,7 @@
 | # | Question | Default |
 |---|---|---|
 | D1 | Old customers have no type. Where do they show? | In the pickers of **every** module, until someone sets a type on the edit form. Hiding them would empty every dropdown. |
-| D2 | What makes a customer unique? | Branch + business type + name. Spaces are collapsed and letter case is ignored. |
+| D2 | What makes a customer unique? | Branch + business type + name. Spaces are collapsed and letter case is ignored. Checked by the create and update requests only, with no unique index (decided 2026-12-20). |
 | D3 | A new name matches an old untyped customer in the same branch | Blocked. The message says to edit that customer and set its type. |
 | D4 | One client works in Transport and Export | Two customer records, each with its own code, due list, receipts and accounting ledger. |
 | D5 | Can the type be set or changed on edit? | Only if all of the customer's records belong to the new type. An untyped customer used by two businesses stays untyped. Once set, it cannot be cleared. |
@@ -55,10 +55,10 @@ Customers                                          [+ Add New Customer]
 ```
 
 - Business Type cell: a badge with the type name, or "Not set". The text carries the meaning, not the colour.
-- A module tab lists only that type. Untyped customers are found under All and Not set.
+- A type tab lists only that type. Untyped customers are found under All and Not set.
 - Add and edit form: **Business Type** is the first field, required, placeholder "Select business type", preselected from the current tab. Its error shows under the field and is linked with `aria-describedby`.
 - Quick add inside a booking form: no new dropdown. The type is fixed by the module and the title names it, for example "New Import Customer".
-- Sidebar: a **Customers** link inside Local Logistics, Freight Import and Freight Export opens the matching tab. Stakeholders > Customers opens All.
+- Sidebar: unchanged. Customers are under Stakeholders only. No Customers link inside the business sections (removed on 2026-12-20 at the user's request).
 
 ## Review of the current code
 
@@ -83,52 +83,52 @@ Seen, not changed here:
 1. Add a case to the enum.
 2. Add its record tables to `businessTypesInUse()`.
 3. Filter its picker with `forBusiness()` and give its quick add the fixed type.
-4. Add its sidebar Customers link. The tabs, form options and badges read the enum.
+4. The tabs, form options and badges read the enum.
 
 ## Phases
 
 ### Phase 1: Column, types and rules
 
-- [ ] 1.1 Add `App\Enums\NasFreights\CustomerBusinessTypeEnum` (`transport`, `import`, `export`) with a label method.
-- [ ] 1.2 Migration: nullable `business_type` string(20) after `branch_id`, unique index on `branch_id`, `business_type`, `name`; `down()` drops both. No data update. Untyped rows are NULL, so the index cannot fail on them.
+- [x] 1.1 Add `App\Enums\NasFreights\CustomerBusinessTypeEnum` (`transport`, `import`, `export`) with a label method.
+- [x] 1.2 Migration: nullable `business_type` string(20) after `branch_id`; `down()` drops it. No data update and no unique index: the form requests keep names unique.
 - [ ] 1.3 Run the migration on the local database, after asking.
-- [ ] 1.4 Model: fillable, enum cast, `forBusiness()` scope (that type or NULL), `businessTypesInUse()` (Transport: bookings, customer bills. Import: freight bookings, import RFQs. Export: export bookings, export RFQs), `nameTaken()`.
-- [ ] 1.5 `StoreCustomerRequest`: `business_type` required and a valid case; duplicate check against the same type and untyped rows of the branch; error on `name`; spaces in the name collapsed.
-- [ ] 1.6 `UpdateCustomerRequest`: D5 rules; duplicate check only when name or type changes, so old duplicate names stay editable. A type-only change is checked against the same type only, so two old rows with one name can be given different types.
-- [ ] 1.7 `CustomerController` store and update save the type.
-- [ ] 1.8 Tests in `tests/Feature/NasFreights/CustomerBusinessTypeTest.php`: required on create; duplicate blocked in the same type and against untyped; allowed in another type and another branch; old customer editable without a type; type change blocked when records belong elsewhere.
+- [x] 1.4 Model: fillable, enum cast, `forBusiness()` scope (that type or NULL), `businessTypesInUse()` (Transport: bookings, customer bills. Import: freight bookings, import RFQs. Export: export bookings, export RFQs), `findByName()`.
+- [x] 1.5 `StoreCustomerRequest`: `business_type` required and a valid case; duplicate check against the same type and untyped rows of the branch; error on `name`; spaces in the name collapsed.
+- [x] 1.6 `UpdateCustomerRequest`: D5 rules; duplicate check only when name or type changes, so old duplicate names stay editable. A type-only change is checked against the same type only, so two old rows with one name can be given different types.
+- [x] 1.7 `CustomerController` store and update save the type.
+- [x] 1.8 Tests in `tests/Feature/NasFreights/CustomerBusinessTypeTest.php`: required on create; duplicate blocked in the same type and against untyped; allowed in another type and another branch; old customer editable without a type; type change blocked when records belong elsewhere.
 
 ### Phase 2: Customers page and menu
 
-- [ ] 2.1 Tabs and tab filter on the list, type kept in the address.
-- [ ] 2.2 Business Type column with badge, included in CSV, Excel, PDF and print.
-- [ ] 2.3 Business Type field in the add and edit form, with preselect, reset, load on edit and inline error.
-- [ ] 2.4 Sidebar Customers links in the three business sections, menu search entries, and correct active state (only one link lit).
-- [ ] 2.5 Tests for the tab filter and the form page.
+- [x] 2.1 Tabs and tab filter on the list, type kept in the address.
+- [x] 2.2 Business Type column with badge, included in CSV, Excel, PDF and print.
+- [x] 2.3 Business Type field in the add and edit form, with preselect, reset, load on edit and inline error.
+- [x] 2.4 Sidebar Customers links in the three business sections: built, then removed on 2026-12-20 at the user's request.
+- [x] 2.5 Tests for the tab filter and the form page.
 
 ### Phase 3: Pickers, quick add and saving
 
-- [ ] 3.1 Transport pickers: booking, customer bill, money receipt, due list.
-- [ ] 3.2 Import booking picker.
-- [ ] 3.3 Export booking picker.
-- [ ] 3.4 RFQ picker follows the RFQ Type; changing the Type clears the chosen customer.
-- [ ] 3.5 Transport quick add sends `transport` and shows the server's error message.
-- [ ] 3.6 Import quick add sends `import` in a hidden field and names the type in its title.
-- [ ] 3.7 Export quick add: the server sets `export` and runs the same duplicate check.
-- [ ] 3.8 Booking and RFQ requests reject a customer of another type.
-- [ ] 3.9 Tests: each picker returns its type plus untyped and nothing else; each quick add saves the right type; wrong type rejected on save.
+- [x] 3.1 Transport pickers: booking, customer bill, money receipt, due list.
+- [x] 3.2 Import booking picker.
+- [x] 3.3 Export booking picker.
+- [x] 3.4 RFQ picker follows the RFQ Type; changing the Type clears the chosen customer.
+- [x] 3.5 Transport quick add sends `transport` and shows the server's error message.
+- [x] 3.6 Import quick add sends `import` in a hidden field and names the type in its title.
+- [x] 3.7 Export quick add: the server sets `export` and runs the same duplicate check.
+- [x] 3.8 Booking and RFQ requests reject a customer of another type.
+- [x] 3.9 Tests: each picker returns its type plus untyped and nothing else; each quick add saves the right type; wrong type rejected on save.
 
 ### Phase 4: Imports and accounting
 
-- [ ] 4.1 Transport Excel imports match Transport and untyped customers only.
-- [ ] 4.2 Export API import matches Export and untyped, creates Export customers, and the preview says so.
-- [ ] 4.3 Accounting party picker shows the type after the name for typed NAS Freights customers.
-- [ ] 4.4 Tests for both imports with one name in two types.
+- [x] 4.1 Transport Excel imports match Transport and untyped customers only.
+- [x] 4.2 Export API import matches Export and untyped, creates Export customers, and the preview says so. Confirmed rows with a customer outside Export are refused.
+- [x] 4.3 Accounting party picker shows the type after the name for typed NAS Freights customers.
+- [x] 4.4 Tests for both imports with one name in two types.
 
 ### Phase 5: Verify
 
-- [ ] 5.1 Add the column to the hand-built customer tables in the NAS Freights tests (bill item description, bill capacity filter, bill report amount, Mushak address, quick customer, export bill bank, export import, export booking, import booking).
-- [ ] 5.2 Run the affected tests and compare failures with the run before the change.
-- [ ] 5.3 Run `vendor/bin/pint --dirty --format agent`.
-- [ ] 5.4 Browser check: each tab, add and edit, each picker, each quick add, at desktop and phone width.
+- [x] 5.1 Add the column to the hand-built customer tables in the NAS Freights tests (bill item description, bill capacity filter, bill report amount, Mushak address, quick customer, export bill bank, export import, export booking, import booking).
+- [x] 5.2 Run the affected tests and compare failures with the run before the change.
+- [x] 5.3 Run `vendor/bin/pint --dirty --format agent`.
+- [x] 5.4 Browser check: each tab, add and edit, each picker, each quick add, at desktop and phone width.
 - [ ] 5.5 Read-only database check: customer count unchanged and every old row still has no type.

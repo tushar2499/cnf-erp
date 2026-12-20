@@ -169,7 +169,7 @@
                 <div class="row g-2 mb-2">
                     <div class="col-md-3">
                         <div class="rfq-label">Type <span class="text-danger">*</span></div>
-                        <select name="type" class="form-select rfq-input" required>
+                        <select name="type" id="rfqType" class="form-select rfq-input" required>
                             @foreach ($types as $val => $label)
                                 <option value="{{ $val }}"
                                     {{ old('type', $rfq?->type ?? 'import') === $val ? 'selected' : '' }}>
@@ -463,12 +463,18 @@
                     dataType: 'json',
                     delay: 300,
                     data: d => ({
-                        q: d.term
+                        q: d.term,
+                        type: $('#rfqType').val()
                     }),
                     processResults: d => ({
                         results: d
                     }),
                 },
+            });
+
+            // A customer belongs to one type, so a changed Type needs a new choice.
+            $('#rfqType').on('change', function() {
+                $('#customerSelect').val(null).trigger('change');
             });
 
             $('#salespersonSelect').select2({

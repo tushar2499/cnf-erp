@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BillActivityEnum;
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\CustomerBill\ConfirmCustomerBillRequest;
 use App\Http\Requests\NasFreights\CustomerBill\CreateCustomerBillRequest;
@@ -515,6 +516,7 @@ class CustomerBillController extends Controller
 
         return response()->json(
             NasFreightsCustomer::where('status', 'Active')
+                ->forBusiness(CustomerBusinessTypeEnum::TRANSPORT)
                 ->where(fn ($q) => $q->where('name', 'like', "%{$term}%")->orWhere('customer_id', 'like', "%{$term}%")->orWhere('mobile', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'customer_id', 'name', 'mobile', 'address'])
                 ->map(fn ($c) => [
