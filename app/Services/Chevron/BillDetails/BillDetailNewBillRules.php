@@ -202,7 +202,7 @@ final class BillDetailNewBillRules
             $seriesKey = BillNumber::seriesKey($seriesBranch, $number['year'], $number['serial'], $number['suffix']);
 
             if (isset($existing['series'][$seriesKey])) {
-                return $stop('serial_taken', 'Another bill of that branch and year has the serial '.$number['serial'].'.');
+                return $stop('serial_taken', 'Another bill already has the serial '.$number['serial'].'.');
             }
         }
 

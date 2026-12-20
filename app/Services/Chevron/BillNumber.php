@@ -2,6 +2,8 @@
 
 namespace App\Services\Chevron;
 
+use App\Models\Chevron\ChevronBill;
+
 /**
  * The bill number 0001/EPL/DK/2026 (context/plans/048): serial, customer prefix, branch of the job, year. A suffix
  * such as `_PB` follows the serial.
@@ -26,11 +28,12 @@ class BillNumber
     }
 
     /**
-     * What one series keeps only once: a serial with its suffix, in a job branch and year.
+     * What an upload may not repeat: a serial with its suffix, in a job branch. Every year from
+     * ChevronBill::SERIAL_CONTINUES_FROM on counts as one. An older year counts on its own.
      */
     public static function seriesKey(int $branchId, int $year, int $serial, string $suffix): string
     {
-        return $branchId.'|'.$year.'|'.$serial.'|'.strtoupper($suffix);
+        return $branchId.'|'.min($year, ChevronBill::SERIAL_CONTINUES_FROM).'|'.$serial.'|'.strtoupper($suffix);
     }
 
     /**

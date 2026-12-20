@@ -29,7 +29,7 @@ Checked on the local `cnf_erp` database on 2026-12-19.
 
 - The serial of an uploaded bill is the one on the paper bill. The statement adds 100,000 to Dhaka numbers and 200,000 to SMC transport numbers. Both offsets are removed.
 - The year is the year in the old number. A new bill takes the current year.
-- Each job branch and year has its own series, as on paper.
+- A new bill takes a serial from one series for all branches, which a new year does not restart (changed 2026-12-20). No bill of any branch or year may already have it. Old bills keep their shared serials. The code checks this; there is no database key for it.
 
 | Now | After |
 |---|---|
@@ -49,14 +49,14 @@ These defaults are used unless changed before the build.
 
 | # | Default | Other choice |
 |---|---|---|
-| D1 | One series for each job branch and year. This replaces decision C2 of plan 034. | One series for all branches |
+| D1 | One series for all branches, not restarted by a new year from 2026 on (changed 2026-12-20; it was one for each branch and year). | One series for each job branch |
 | D2 | `prefix` is the only short name. The form field "Customer Code" becomes "Prefix". The `code` column stays in the table, unused. | Keep using `code` |
 | D3 | Everest gets `EPL` and Aristopharma gets `APL` (your typed codes, same as paper). Transcom stays `TDCL`, Renata stays `RPLC` (paper shows `RP`). | Change the values in section 4 |
 | D4 | A suffix stays (`_PB`, `_PB1`, `_PB2`, `_PJ`). `-PB` becomes `_PB`. SMC transport bills get `_T`. | |
 | D5 | `3120` is kept as typed. `0002` becomes `3121`. | Delete both if they are test bills |
 | D6 | Bill `2026/002678` moves from the customer "845" to Barind Medical College (the job's customer, and `BMCH` on paper). | Leave it |
 | D7 | The statement number stays in `statement_bill_no` and `old_bill_no`, and the bill list search finds it. Receipt descriptions and the activity log keep the old number. | |
-| D8 | A bill moved to a job of another branch takes the next serial of that branch. | |
+| D8 | A bill moved to a job of another branch takes a new serial. | |
 
 ## 4. Prefix values
 
@@ -270,3 +270,9 @@ All checks passed on 2026-12-19, on a copy and then on the local database (the r
 - [x] 7.3 Copy of the local database: all checks of section 8
 - [x] 7.4 Local database: `php artisan migrate --step`, checks again
 - [ ] 7.5 Browser: customer form, bill list, a new bill in each branch, one print (the pages load on the local database; not yet checked in a browser, no new bill saved)
+
+### Phase 8 — One serial series (changed 2026-12-20)
+
+- [x] 8.1 One series for all branches, not restarted by a new year; used serials are passed over
+- [x] 8.2 Uploads refuse a serial that a bill made in the ERP has, in any branch
+- [x] 8.3 Tests, and a parallel save check on a throwaway copy of the bills

@@ -400,7 +400,7 @@ class CnfJobController extends Controller
                     ->map(fn (ChevronJobExpense $expense) => [
                         'label'  => $expense->expense_no,
                         'detail' => ($expense->date?->format('d M Y') ?? '—').' · '.($expense->status ?: '—')
-                            .' · '.number_format((float) $expense->total_expense_amount, 2),
+                        .' · '.number_format((float) $expense->total_expense_amount, 2),
                     ])->all(),
             ];
         }
@@ -418,7 +418,7 @@ class CnfJobController extends Controller
                     ->map(fn (ChevronBill $bill) => [
                         'label'  => $bill->bill_no,
                         'detail' => ($bill->bill_date?->format('d M Y') ?? '—').' · '.($bill->status ?: '—')
-                            .' · '.number_format((float) $bill->net_payable, 2),
+                        .' · '.number_format((float) $bill->net_payable, 2),
                     ])->all(),
             ];
         }
@@ -488,6 +488,7 @@ class CnfJobController extends Controller
             foreach (ChevronJob::LINE_SCALES[$relation] as $column => $scale) {
                 $data[$column] = ChevronJob::totalOf(array_column($rows, $column), $scale);
             }
+
         }
 
         // Null-ify empty strings for date / numeric fields

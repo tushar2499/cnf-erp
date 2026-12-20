@@ -4,14 +4,15 @@ namespace Tests\Feature\Chevron;
 
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
+use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * The bill number 0001/ECL/CTG/2026 (context/plans/048): a serial for each job branch and year, the customer's prefix,
- * the branch of the job and the year the bill is made.
+ * The bill number 0001/ECL/CTG/2026 (context/plans/048): one serial series for all branches that a new year does not
+ * restart, the customer's prefix, the branch of the job and the year the bill is made.
  */
 class BillNumberTest extends AuditTestCase
 {
@@ -61,7 +62,7 @@ class BillNumberTest extends AuditTestCase
         $this->assertSame([1, self::CHITTAGONG, 2026, ''], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year, $bill->bill_suffix]);
     }
 
-    public function test_each_job_branch_and_year_has_its_own_series(): void
+    public function test_all_branches_share_one_series_that_a_new_year_does_not_restart(): void
     {
         $this->saveBill($this->job('Example Co. Ltd'));
         $this->saveBill($this->job('Example Co. Ltd'));
@@ -74,15 +75,16 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Delta Food Mills'));
 
         $this->assertSame(
-            ['0001/ECL/CTG/2026', '0002/ECL/CTG/2026', '0001/BTI/DK/2026', '0001/DFM/CTG/2027'],
+            ['0001/ECL/CTG/2026', '0002/ECL/CTG/2026', '0003/BTI/DK/2026', '0004/DFM/CTG/2027'],
             ChevronBill::orderBy('id')->pluck('bill_no')->all()
         );
     }
 
     /**
-     * The fault this was made for: a bill after an upload started again at 0001.
+     * The fault this was made for: a bill after an upload started again at 0001. The higher serial of 2025 is of the
+     * series that the paper restarted in 2026.
      */
-    public function test_a_new_bill_carries_on_from_the_uploaded_bills_of_its_branch_and_year(): void
+    public function test_a_new_bill_carries_on_from_the_uploaded_bills(): void
     {
         $this->uploadedBill(3121, self::CHITTAGONG, 2026);
         $this->uploadedBill(3418, self::CHITTAGONG, 2025);
@@ -93,9 +95,42 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Beta Trade International', self::DHAKA));
 
         $this->assertSame(
-            ['3122/ECL/CTG/2026', '0514/BTI/DK/2026'],
+            ['3122/ECL/CTG/2026', '3123/BTI/DK/2026'],
             ChevronBill::orderByDesc('id')->limit(2)->pluck('bill_no')->reverse()->values()->all()
         );
+
+        $this->travelTo('2027-01-02 10:00:00');
+        $this->onBranch(self::CHITTAGONG);
+        $this->saveBill($this->job('Example Co. Ltd'));
+
+        $this->assertSame('3124/ECL/CTG/2027', ChevronBill::orderByDesc('id')->value('bill_no'));
+    }
+
+    /**
+     * Old bills share serials, and the database lets them. A new one takes a serial that no bill of any branch or year has.
+     */
+    public function test_a_new_bill_passes_over_a_serial_that_any_bill_has(): void
+    {
+        $this->uploadedBill(1, self::CHITTAGONG, 2026);
+        $this->uploadedBill(2, self::DHAKA, 2025);
+        $this->uploadedBill(3, self::CHITTAGONG, 2025);
+
+        $this->saveBill($this->job('Example Co. Ltd'));
+
+        $this->assertSame('0004/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
+    }
+
+    public function test_an_upload_may_not_repeat_an_erp_serial_in_any_branch(): void
+    {
+        $this->saveBill($this->job('Example Co. Ltd'));
+        $this->uploadedBill(501, self::CHITTAGONG, 2026);
+
+        $taken = ChevronBill::seriesTaken([1, 501]);
+
+        // Made in the ERP: taken in every branch. From a statement: taken in its own branch only.
+        $this->assertArrayHasKey(BillNumber::seriesKey(self::DHAKA, 2026, 1, ''), $taken);
+        $this->assertArrayHasKey(BillNumber::seriesKey(self::CHITTAGONG, 2027, 501, ''), $taken);
+        $this->assertArrayNotHasKey(BillNumber::seriesKey(self::DHAKA, 2026, 501, ''), $taken);
     }
 
     public function test_the_branch_of_the_number_is_the_branch_of_the_job(): void
@@ -148,7 +183,7 @@ class BillNumberTest extends AuditTestCase
         $this->assertSame(1, (int) $bill->fresh()->bill_serial);
     }
 
-    public function test_an_edit_that_moves_the_bill_to_a_job_of_another_branch_takes_the_next_serial_there(): void
+    public function test_an_edit_that_moves_the_bill_to_a_job_of_another_branch_takes_a_new_serial(): void
     {
         $this->uploadedBill(513, self::DHAKA, 2026);
         $this->onBranch(self::DHAKA);
@@ -160,8 +195,8 @@ class BillNumberTest extends AuditTestCase
 
         // The year stays the one the bill was made in.
         $bill->refresh();
-        $this->assertSame('0514/ECL/DK/2026', $bill->bill_no);
-        $this->assertSame([514, self::DHAKA, 2026], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year]);
+        $this->assertSame('0515/ECL/DK/2026', $bill->bill_no);
+        $this->assertSame([515, self::DHAKA, 2026], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year]);
     }
 
     public function test_an_edit_of_a_bill_without_a_customer_follows_the_party_of_a_new_job(): void

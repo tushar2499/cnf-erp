@@ -123,9 +123,8 @@ class BillRenumberMigrationTest extends AuditTestCase
         $this->assertSame('C&F bill 3121/EPL/CTG/2026 — job J', DB::table('acc_vouchers')->where('id', $madeVoucher)->value('narration'));
         $this->assertSame('Sales of 3121/EPL/CTG/2026', DB::table('acc_voucher_lines')->value('narration'));
 
-        // The next bills made in the ERP carry on from here.
-        $this->assertSame(3122, ChevronBill::nextBillSerial(self::CHITTAGONG, 2026));
-        $this->assertSame(236, ChevronBill::nextBillSerial(self::DHAKA, 2026));
+        // The next bill made in the ERP, of either branch, carries on from here.
+        $this->assertSame(3122, ChevronBill::nextBillSerial());
 
         // The importers number a statement bill by the same rule as the migration.
         foreach (DB::table('chevron_bills')->whereNotNull('statement_bill_no')->get() as $bill) {

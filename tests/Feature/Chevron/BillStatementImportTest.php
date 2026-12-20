@@ -240,13 +240,15 @@ class BillStatementImportTest extends TestCase
             $this->row('2025/0001', 'IMPORT', '2026/001500', 100),
             // The same serial of the same branch as the row above.
             $this->row('2025/0001', 'IMPORT', '2026/101500', 100),
+            // A new year does not restart the series, so the serial of 2026 is still taken.
+            $this->row('2025/0001', 'IMPORT', '2027/001447', 100),
         ]);
 
         $this->postJson(self::PREVIEW_URL, ['file' => $file])->assertOk()->assertJsonPath('summary.bills_to_insert', 1);
         $this->postJson(self::IMPORT_URL, ['file' => $file])
             ->assertOk()
             ->assertJsonPath('inserted_bills', 1)
-            ->assertJsonPath('skipped_rows.serial_taken.count', 2);
+            ->assertJsonPath('skipped_rows.serial_taken.count', 3);
         $this->assertSame(2, ChevronBill::count());
     }
 

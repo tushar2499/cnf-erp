@@ -26,6 +26,9 @@ class ChevronBill extends Model
     /** The first serial of the bill number (context/plans/034), written as 0001. */
     public const SERIAL_START = 1;
 
+    /** The paper serials last restarted in this year. From it on, a new year does not restart them. */
+    public const SERIAL_CONTINUES_FROM = 2026;
+
     protected $fillable = [
         'bill_no', 'bill_serial', 'serial_branch_id', 'bill_year', 'bill_suffix', 'statement_bill_no',
         'branch_id', 'bill_type', 'bill_date', 'delivery_date',
@@ -170,22 +173,28 @@ class ChevronBill extends Model
     }
 
     /**
-     * The next serial of the series of one job branch and year (context/plans/048). Call inside the transaction that
-     * saves the bill, the lock makes a second save of that series wait.
+     * The serial of a new bill (context/plans/048). All branches share one series, and no bill of any branch or year
+     * may already have it. It carries on from the highest serial of the years from SERIAL_CONTINUES_FROM and passes
+     * over used ones. Old bills share serials, so this is checked here and not by a database key. Call inside the
+     * transaction that saves the bill: the lock makes a second save wait.
      */
-    public static function nextBillSerial(int $branchId, int $year): int
+    public static function nextBillSerial(): int
     {
-        $last = static::lockForUpdate()
-            ->where('serial_branch_id', $branchId)
-            ->where('bill_year', $year)
-            ->orderByDesc('bill_serial')
-            ->value('bill_serial');
+        $bills = static::lockForUpdate()->toBase()->get(['bill_serial', 'bill_year']);
+        $used = $bills->pluck('bill_serial', 'bill_serial');
+        $serial = max((int) $bills->where('bill_year', '>=', self::SERIAL_CONTINUES_FROM)->max('bill_serial') + 1, self::SERIAL_START);
 
-        return max((int) $last + 1, self::SERIAL_START);
+        while ($used->has($serial)) {
+            $serial++;
+        }
+
+        return $serial;
     }
 
     /**
-     * The entries of the series that bills have among these serials, by BillNumber::seriesKey().
+     * What uploaded bills may not repeat among these serials, by BillNumber::seriesKey(). A serial of a bill made in
+     * the ERP is taken in every branch. A serial of a statement bill is taken in its own branch, because two branches
+     * can have the same one on paper.
      *
      * @param  list<int>  $serials
      * @return array<string, true>
@@ -197,23 +206,27 @@ class ChevronBill extends Model
             $query->lockForUpdate();
         }
 
+        $branchIds = ChevronBranch::pluck('id');
+
         $taken = [];
-        foreach ($query->toBase()->get(['serial_branch_id', 'bill_year', 'bill_serial', 'bill_suffix']) as $bill) {
-            $taken[BillNumber::seriesKey((int) $bill->serial_branch_id, (int) $bill->bill_year, (int) $bill->bill_serial, (string) $bill->bill_suffix)] = true;
+        foreach ($query->toBase()->get(['serial_branch_id', 'bill_year', 'bill_serial', 'bill_suffix', 'statement_bill_no']) as $bill) {
+            foreach ($bill->statement_bill_no === null ? $branchIds : [$bill->serial_branch_id] as $branchId) {
+                $taken[BillNumber::seriesKey((int) $branchId, (int) $bill->bill_year, (int) $bill->bill_serial, (string) $bill->bill_suffix)] = true;
+            }
         }
 
         return $taken;
     }
 
     /**
-     * The number a bill takes in the series of a job branch, with the columns that keep the series. Call inside the
-     * transaction that saves the bill.
+     * The number of a new bill for a job branch, with the columns that keep its parts. Call inside the transaction
+     * that saves the bill.
      *
      * @return array{bill_no: string, bill_serial: int, serial_branch_id: int, bill_year: int, bill_suffix: string}
      */
     public static function numberInSeries(int $branchId, int $year, string $prefix): array
     {
-        $serial = self::nextBillSerial($branchId, $year);
+        $serial = self::nextBillSerial();
 
         return [
             'bill_no'          => BillNumber::format($serial, $prefix, (string) ChevronBranch::whereKey($branchId)->value('code'), $year),
