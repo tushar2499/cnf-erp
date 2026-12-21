@@ -12,11 +12,14 @@
         var allCategories = @json($allExpenseCategoriesJson);
         var existingRows = @json($formRows);
         var billId = @json($bill?->id);
-        // Less E-Payment: for a customer of this bill format, Less Duty & Tax goes into one row under Customs Duty
+        // Less E-Payment: for a customer of this bill format, Income Tax C&F goes into one row under Customs Duty
         var billFormat = @json($billFormat ?? null); // of the selected job's customer
         var ePaymentFormat = @json($lessEPaymentFormat);
-        var customsDutyHeadIds = @json($customsDutyHeadIds);
+        var customsDutyHeadId = @json($customsDutyHeadId);
         var lessEPaymentHeadId = @json($lessEPaymentHead?->id);
+        // Nothing is worked out until Income Tax C&F is changed, so opening a saved bill never alters it
+        var openedIncomeTax = @json($incomeTaxValue ?? 0); // the figure the form opens with
+        var savedEPaymentAmount = @json($savedEPaymentAmount ?? null); // the saved row that holds that figure
         // A bill already saved at 0 without rows may be saved again without an amount
         var savedAtZero = @json($bill !== null && (float) $bill->sub_total === 0.0 && $bill->items->isEmpty());
         var advanceInfoUrl = @json(route('chevron.cnf.bills.advance-info'));
@@ -982,7 +985,7 @@
 
             if (lessEPaymentHeadId && id === lessEPaymentHeadId) {
                 mark = { text: 'Less E-Payment', css: 'bg-info text-dark' };
-            } else if (customsDutyHeadIds.indexOf(id) !== -1) {
+            } else if (customsDutyHeadId && id === customsDutyHeadId) {
                 mark = { text: 'Customs Duty', css: 'bg-warning text-dark' };
             }
 
@@ -1463,11 +1466,22 @@
             refreshItemsState();
         }
 
+        // The head chosen in a row. Read from the option itself: val() gives nothing while that option is disabled.
+        function rowHead($tr) {
+            var select = $tr.find('.head-select')[0];
+
+            return select && select.selectedIndex >= 0 ? select.options[select.selectedIndex].value : '';
+        }
+
+        function incomeTaxChanged(incomeTax) {
+            return Math.abs(incomeTax - openedIncomeTax) >= 0.005;
+        }
+
         // Keeps the Less E-Payment row under the last Customs Duty row, and gives its amount: 0 when there is no row.
         // The same rule as the save (LessEPayment on the server).
-        function syncEPaymentRow(lessDuty) {
+        function syncEPaymentRow(incomeTax) {
             var $dutyRows = $('#rowsBody tr').filter(function() {
-                return customsDutyHeadIds.indexOf(parseInt($(this).find('.head-select').val(), 10)) !== -1;
+                return !!customsDutyHeadId && String($(this).find('.head-select').val() || '') === String(customsDutyHeadId);
             });
             var duty = 0;
             var $row = $('#rowsBody .epayment-row');
@@ -1476,23 +1490,29 @@
                 duty += parseFloat($(this).val()) || 0;
             });
 
-            var auto = billFormat === ePaymentFormat && !!lessEPaymentHeadId && lessDuty > 0 && duty > 0;
+            var $typed = $('#rowsBody tr:not(.epayment-row)').filter(function() {
+                return !!lessEPaymentHeadId && rowHead($(this)) === String(lessEPaymentHeadId);
+            });
+
+            var changed = incomeTaxChanged(incomeTax);
+            var auto = changed && billFormat === ePaymentFormat && !!lessEPaymentHeadId && incomeTax > 0 && duty > 0;
+            var saved = !changed && savedEPaymentAmount !== null && duty > 0; // shown as saved, not worked out
+            var shown = auto || saved;
 
             if (lessEPaymentHeadId) {
                 // While the row is worked out, one typed by hand is replaced, as the save does, and cannot be picked
-                var $typed = $('#rowsBody tr:not(.epayment-row)').filter(function() {
-                    return String($(this).find('.head-select').val() || '') === String(lessEPaymentHeadId);
-                });
-
-                if (auto && $typed.length) {
+                if (shown && $typed.length) {
                     $typed.remove();
                     reindex();
                 }
 
-                $('#rowsBody .head-select option[value="' + lessEPaymentHeadId + '"]').prop('disabled', auto);
+                // A chosen option is never disabled: a disabled one would not be submitted
+                $('#rowsBody .head-select option[value="' + lessEPaymentHeadId + '"]').each(function() {
+                    this.disabled = shown && !this.selected;
+                });
             }
 
-            if (!auto) {
+            if (!shown) {
                 if ($row.length) {
                     $row.remove();
                     numberRows();
@@ -1509,25 +1529,27 @@
                 numberRows();
             }
 
-            var amount = -Math.round((duty + lessDuty) * 100) / 100;
+            var amount = saved ? savedEPaymentAmount : -Math.round((duty + incomeTax) * 100) / 100;
             $row.find('.epayment-amount').val(amount.toFixed(2));
 
             return amount;
         }
 
         // Without this line a Beximco bill with no Customs Duty row would get no Less E-Payment row and no reason why
-        function showEPaymentNote(lessDuty, ePayment) {
+        function showEPaymentNote(incomeTax, ePayment) {
             var note = '';
 
             if (ePayment) {
                 note = 'Included in Less E-Payment';
-            } else if (billFormat === ePaymentFormat && lessDuty > 0) {
-                note = lessEPaymentHeadId ?
-                    'No Less E-Payment: add a Customs Duty row with its amount.' :
-                    'No Less E-Payment: mark the Less E-Payment head in Expense Heads.';
+            } else if (incomeTaxChanged(incomeTax) && billFormat === ePaymentFormat && incomeTax > 0) {
+                var dutyHead = findById(allExpenseHeads, customsDutyHeadId);
+
+                note = dutyHead && lessEPaymentHeadId ?
+                    'No Less E-Payment: add a "' + dutyHead.name + '" row with its amount.' :
+                    'No Less E-Payment: mark Customs Duty and Less E-Payment in Expense Heads.';
             }
 
-            $('#lessDutyInEPayment').text(note)
+            $('#incomeTaxInEPayment').text(note)
                 .toggleClass('d-none', !note)
                 .toggleClass('text-muted', !!ePayment)
                 .toggleClass('text-danger', !ePayment);
@@ -1566,7 +1588,8 @@
 
         function recalcAll() {
             var lessDuty = parseFloat($('#lessDutyTax').val()) || 0;
-            var ePayment = syncEPaymentRow(lessDuty);
+            var incomeTax = parseFloat($('#incomeTax').val()) || 0;
+            var ePayment = syncEPaymentRow(incomeTax);
 
             // Sub total: the sum of the rows. Without a row it is the typed one, and the field takes input.
             var hasRows = $('#rowsBody tr').length > 0;
@@ -1605,10 +1628,9 @@
             var totalPayable = subTotal + commAmt;
             $('#totalPayable').val(totalPayable.toFixed(2));
 
-            // Net payable. Less Duty & Tax that is in the Less E-Payment row is not taken off a second time.
-            var incomeTax = parseFloat($('#incomeTax').val()) || 0;
-            var netPayable = totalPayable - (ePayment ? 0 : lessDuty) - incomeTax;
-            showEPaymentNote(lessDuty, ePayment);
+            // Net payable. Income Tax C&F that is in the Less E-Payment row is not taken off a second time.
+            var netPayable = totalPayable - lessDuty - (ePayment ? 0 : incomeTax);
+            showEPaymentNote(incomeTax, ePayment);
             $('#netPayable').val(netPayable.toFixed(2));
 
             // Due amount

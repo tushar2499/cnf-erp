@@ -1,6 +1,6 @@
 # Expense heads: Customs Duty and Less E-Payment, and the Beximco bill rule
 
-Status: In progress. Code and tests done. Open: run the Less E-Payment local migration (5.2), browser check
+Status: In progress. Code and tests done. Open: browser check
 Date: 2026-12-20
 Module: chevron
 
@@ -25,15 +25,17 @@ A second mark, **Less E-Payment**, works like Customs Duty. One head holds it, a
 The rule applies when all of these are true:
 
 - the customer's bill format is Beximco;
-- Less Duty & Tax is above 0;
+- Income Tax C&F is above 0;
 - the bill has a Customs Duty row;
 - the Less E-Payment head is marked.
 
-A Customs Duty row is a row of the marked head, or of any head whose name starts with "CUSTOMS DUTY" or "CUSTOM DUTY". So the biller needs no particular duty head, and the imported Beximco bills (head `CUSTOMS DUTY`) open and save unchanged.
+A Customs Duty row is a row of the marked head only; a head that is merely named customs duty does not count. A saved bill whose duty head is not marked is shown and saved as it is. The imported Beximco bills use `CUSTOMS DUTY`, so the rule reads them only while that head is the marked one.
 
-The bill then gets a Less E-Payment row under the Customs Duty row, of -(Customs Duty + Less Duty & Tax). It is a real bill row, as on the imported Beximco bills. The amount is taken off the bill once: `less_customs_duty_tax` is saved as 0 and the row carries it. The edit form turns the row back into the Less Duty & Tax figure.
+The bill then gets a Less E-Payment row under the Customs Duty row, of -(Customs Duty + Income Tax C&F). It is a real bill row, as on the imported Beximco bills. The amount is taken off the bill once: `income_tax_cnf_com` is saved as 0 and the row carries it. The edit form turns the row back into the Income Tax C&F figure. Less Duty & Tax is an ordinary deduction and does not add the row. (Until 2026-12-21 the rule wrongly used Less Duty & Tax.)
 
-Example (3102/BPL/CTG/2026): Customs Duty 5,913,692.79, Less Duty & Tax 5,250.66, other charges 405,836.01. Less E-Payment is -5,918,943.45 and the grand total is 400,585.35.
+The row is worked out only when the Income Tax C&F is changed and there is a Customs Duty row. Opening and saving a saved bill never adds, changes or removes anything. A saved row that holds an income tax is shown locked with its saved amount until the Income Tax C&F is changed.
+
+Example (3102/BPL/CTG/2026): Customs Duty 5,913,692.79, Income Tax C&F 5,250.66, other charges 405,836.01. Less E-Payment is -5,918,943.45 and the grand total is 400,585.35.
 
 On the Beximco print, "Customs Duty BDT." in the header shows the bill's Customs Duty rows. Without one it shows the job's duty, as before.
 
@@ -99,7 +101,7 @@ File: `resources/views/chevron/settings/expense-heads/index.blade.php`
 ## Phase 5: Less E-Payment mark
 
 - [x] 5.1 Migration `add_is_less_e_payment_to_chevron_expense_heads_table`: boolean, default `false`
-- [ ] 5.2 Run the migration on the local database (ask first)
+- [x] 5.2 Run the migration on the local database (ask first)
 - [x] 5.3 Model, both requests (one head only, never both marks), controller, list badge and form checkbox
 
 ## Phase 6: Beximco rule
@@ -115,9 +117,9 @@ File: `resources/views/chevron/settings/expense-heads/index.blade.php`
 - [x] 7.1 `tests/Feature/Chevron/LessEPaymentBillTest.php`
 - [x] 7.2 Less E-Payment cases in `ExpenseHeadCustomsDutyTest`
 
-## Phase 8: any customs duty head counts (2026-12-20)
+## Phase 8: which heads count as customs duty
 
-- [x] 8.1 `ChevronExpenseHead::isCustomsDuty` used by the service, the bill form and the Beximco print
+- [x] 8.1 Name-based matching built, then removed on 2026-12-21: only the marked head counts
 - [x] 8.2 Tests for unmarked duty heads and for editing a paper bill
 
 ## Phase 9: minus entry and marks in the head list (2026-12-20)
@@ -127,6 +129,12 @@ File: `resources/views/chevron/settings/expense-heads/index.blade.php`
 - [x] 9.3 `BillVoucherService`: a minus Less E-Payment row does not block posting
 - [x] 9.4 Tests
 
+## Phase 10: the rule uses Income Tax C&F (2026-12-21)
+
+- [x] 10.1 Service, controller, bill form and totals
+- [x] 10.2 Saved bills with a separate income tax deduction stay as saved
+- [x] 10.3 Tests and a check of the old bills
+
 ## Progress checklist
 
-The task boxes in phases 1 to 9 are the checklist.
+The task boxes in phases 1 to 10 are the checklist.

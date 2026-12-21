@@ -33,7 +33,7 @@
     $blocks = ['Receiptable Charge.' => $receiptable, 'Non Receiptable Charge.' => $nonReceiptable];
 
     // The header box shows the bill's Customs Duty rows. A bill without one shows the duty of its job.
-    $dutyItems = $bill->items->filter(fn ($item) => (bool) $item->expenseHead?->isCustomsDuty());
+    $dutyItems = $bill->items->filter(fn ($item) => (bool) $item->expenseHead?->is_customs_duty);
     $customsDuty = (float) ($dutyItems->isNotEmpty() ? $dutyItems->sum('amount') : $bill->job?->duty_amount);
 
     $hasCommission = (float) $bill->commission_amount > 0;

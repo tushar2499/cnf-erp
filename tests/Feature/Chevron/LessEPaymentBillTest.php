@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * A Beximco bill with Less Duty & Tax carries one Less E-Payment row of -(Customs Duty + Less Duty & Tax) under the
+ * A Beximco bill with Income Tax C&F carries one Less E-Payment row of -(Customs Duty + Income Tax C&F) under the
  * Customs Duty row (context/plans/052). The amounts are those of the paper bill 3102/BPL/CTG/2026.
  */
 class LessEPaymentBillTest extends AuditTestCase
@@ -22,7 +22,7 @@ class LessEPaymentBillTest extends AuditTestCase
 
     private const DUTY = 5913692.79;
 
-    private const LESS = 5250.66;
+    private const TAX = 5250.66;
 
     private const OTHER = 405836.01;
 
@@ -60,10 +60,10 @@ class LessEPaymentBillTest extends AuditTestCase
         $bill = $this->store($this->job('beximco'));
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 400585.35, lessDuty: 0, due: 400585.35);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400585.35);
     }
 
-    public function test_the_edit_form_gives_back_less_duty_and_saving_it_again_changes_nothing(): void
+    public function test_the_edit_form_gives_back_the_income_tax_and_saving_it_again_changes_nothing(): void
     {
         $job = $this->job('beximco');
         $bill = $this->store($job);
@@ -71,28 +71,29 @@ class LessEPaymentBillTest extends AuditTestCase
 
         $html = $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/id="lessDutyTax"[^>]*value="5250\.66"/', $html);
-        $this->assertStringNotContainsString('-5918943.45', $html);
+        $this->assertMatchesRegularExpression('/id="incomeTax"[^>]*value="5250\.66"/', $html);
+        $this->assertStringContainsString('var openedIncomeTax = 5250.66;', $html);
+        $this->assertStringContainsString('var savedEPaymentAmount = -5918943.45;', $html);
         $this->assertStringContainsString('var billFormat = "beximco";', $html);
 
         $this->update($bill, $job);
         $bill->refresh();
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 400585.35, lessDuty: 0, due: 400585.35);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400585.35);
         $this->assertSame('Less E-Payment', $bill->items()->where('expense_head_id', $this->ePayment->id)->value('note'));
     }
 
-    public function test_taking_less_duty_away_removes_the_row(): void
+    public function test_taking_the_income_tax_away_removes_the_row(): void
     {
         $job = $this->job('beximco');
         $bill = $this->store($job);
 
-        $this->update($bill, $job, ['less_customs_duty_tax' => 0]);
+        $this->update($bill, $job, ['income_tax_cnf_com' => 0]);
         $bill->refresh();
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 6319528.80, lessDuty: 0, due: 6319528.80);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: 0, due: 6319528.80);
     }
 
     public function test_a_row_of_the_head_sent_with_the_form_is_replaced(): void
@@ -110,29 +111,24 @@ class LessEPaymentBillTest extends AuditTestCase
     {
         $bill = $this->store($this->job('beximco'), [
             'rows'             => [$this->row($this->duty, self::DUTY)],
-            'sub_total'        => -self::LESS,
+            'sub_total'        => -self::TAX,
             'assessable_value' => 10000000,
             'commission_rate'  => 0.1,
         ]);
 
-        $this->assertTotals($bill, subTotal: -self::LESS, lessDuty: 0, due: 4749.34);
+        $this->assertTotals($bill, subTotal: -self::TAX, incomeTax: 0, due: 4749.34);
     }
 
-    public function test_a_head_named_as_customs_duty_counts_without_the_mark(): void
+    public function test_only_the_marked_head_is_customs_duty(): void
     {
-        $this->duty->update(['is_customs_duty' => false]);
+        $head = ChevronExpenseHead::create([
+            'name' => 'CUSTOMS DUTY & TAX LTD TK', 'expense_category_id' => $this->duty->expense_category_id, 'is_bill' => true, 'is_active' => true,
+        ]);
 
-        foreach (['CUSTOMS DUTY & TAX LTD TK', 'CUSTOM DUTY'] as $name) {
-            $head = ChevronExpenseHead::create([
-                'name' => $name, 'expense_category_id' => $this->duty->expense_category_id, 'is_bill' => true, 'is_active' => true,
-            ]);
+        $bill = $this->store($this->job('beximco'), ['rows' => [$this->row($head, self::DUTY), $this->row($this->port, self::OTHER)]]);
 
-            $bill = $this->store($this->job('beximco'), ['rows' => [$this->row($head, self::DUTY), $this->row($this->port, self::OTHER)]]);
-
-            $this->assertRows($bill, [[$head, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
-            $bill->items()->delete();
-            $bill->delete();
-        }
+        $this->assertRows($bill, [[$head, self::DUTY], [$this->port, self::OTHER]]);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: self::TAX, due: 6314278.14);
     }
 
     public function test_a_head_that_only_mentions_customs_duty_does_not_count(): void
@@ -144,34 +140,34 @@ class LessEPaymentBillTest extends AuditTestCase
         $this->assertRows($bill, [[$this->port, self::OTHER]]);
     }
 
-    public function test_editing_a_saved_paper_bill_needs_no_mark_on_its_duty_head(): void
+    public function test_a_saved_bill_whose_duty_head_is_not_marked_is_shown_and_saved_as_it_is(): void
     {
         $job = $this->job('beximco');
         $bill = $this->store($job);
         $this->duty->update(['is_customs_duty' => false]);
+        $rows = [$this->row($this->duty, self::DUTY), $this->row($this->ePayment, self::E_PAYMENT), $this->row($this->port, self::OTHER)];
 
         $html = $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/id="lessDutyTax"[^>]*value="5250\.66"/', $html);
-        $this->assertStringNotContainsString('-5918943.45', $html);
+        $this->assertStringContainsString('-5918943.45', $html);
 
-        $this->update($bill, $job);
+        $this->update($bill, $job, ['rows' => $rows, 'income_tax_cnf_com' => 0]);
         $bill->refresh();
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 400585.35, lessDuty: 0, due: 400585.35);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400585.35);
     }
 
     public function test_less_e_payment_can_be_entered_by_hand_as_a_minus_amount_at_create_and_edit(): void
     {
         $job = $this->job('nuvista');
         $rows = [$this->row($this->duty, self::DUTY), $this->row($this->ePayment, self::E_PAYMENT), $this->row($this->port, self::OTHER)];
-        $bill = $this->store($job, ['rows' => $rows, 'less_customs_duty_tax' => 0]);
+        $bill = $this->store($job, ['rows' => $rows, 'income_tax_cnf_com' => 0]);
 
-        $this->assertTotals($bill, subTotal: 400585.35, lessDuty: 0, due: 400585.35);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400585.35);
 
         $rows[1]['amount'] = -100;
-        $this->update($bill, $job, ['rows' => $rows, 'less_customs_duty_tax' => 0]);
+        $this->update($bill, $job, ['rows' => $rows, 'income_tax_cnf_com' => 0]);
         $bill->refresh();
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, -100], [$this->port, self::OTHER]]);
@@ -185,20 +181,20 @@ class LessEPaymentBillTest extends AuditTestCase
         $this->assertSame(0, ChevronBill::count());
     }
 
-    public function test_another_bill_format_keeps_less_duty_as_a_deduction(): void
+    public function test_another_bill_format_keeps_the_income_tax_as_a_deduction(): void
     {
         $bill = $this->store($this->job('nuvista'));
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 6319528.80, lessDuty: self::LESS, due: 6314278.14);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: self::TAX, due: 6314278.14);
     }
 
-    public function test_without_a_duty_row_less_duty_stays_a_deduction(): void
+    public function test_without_a_duty_row_the_income_tax_stays_a_deduction(): void
     {
         $bill = $this->store($this->job('beximco'), ['rows' => [$this->row($this->port, self::OTHER)]]);
 
         $this->assertRows($bill, [[$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: self::OTHER, lessDuty: self::LESS, due: 400585.35);
+        $this->assertTotals($bill, subTotal: self::OTHER, incomeTax: self::TAX, due: 400585.35);
     }
 
     public function test_without_a_marked_head_nothing_changes(): void
@@ -208,7 +204,7 @@ class LessEPaymentBillTest extends AuditTestCase
         $bill = $this->store($this->job('beximco'));
 
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, self::OTHER]]);
-        $this->assertTotals($bill, subTotal: 6319528.80, lessDuty: self::LESS, due: 6314278.14);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: self::TAX, due: 6314278.14);
     }
 
     public function test_the_bill_form_gets_what_it_needs_to_show_the_row(): void
@@ -218,7 +214,7 @@ class LessEPaymentBillTest extends AuditTestCase
         $html = $this->get(route('chevron.cnf.bills.create'))->assertOk()->getContent();
 
         $this->assertStringContainsString('<template id="ePaymentRowTemplate">', $html);
-        $this->assertStringContainsString('var customsDutyHeadIds = ['.$this->duty->id.'];', $html);
+        $this->assertStringContainsString('var customsDutyHeadId = '.$this->duty->id.';', $html);
         $this->assertStringContainsString('var lessEPaymentHeadId = '.$this->ePayment->id.';', $html);
         // Offered too, for a minus entry by hand on a bill the rule does not work out
         $this->assertMatchesRegularExpression('/<option value="'.$this->ePayment->id.'" data-cat=/', $html);
@@ -238,7 +234,7 @@ class LessEPaymentBillTest extends AuditTestCase
         $this->assertMatchesRegularExpression('/Customs Duty BDT\.<\/td>\s*<td class="v1 right">5,913,692\.79<\/td>/', $html);
         $this->assertStringContainsString('-5,918,943.45', $html);
         $this->assertStringContainsString('400,585.35', $html);
-        $this->assertStringNotContainsString('LESS CUSTOMS DUTY', $html);
+        $this->assertStringNotContainsString('LESS INCOME TAX', $html);
         $particulars = substr($html, strpos($html, 'PARTICULAR'));
         $this->assertLessThan(strpos($particulars, 'LESS E PAYMENT'), strpos($particulars, 'CUSTOMS DUTY'));
         $this->assertLessThan(strpos($particulars, 'PORT CHARGE'), strpos($particulars, 'LESS E PAYMENT'));
@@ -249,6 +245,93 @@ class LessEPaymentBillTest extends AuditTestCase
         $bill = $this->store($this->job('beximco'), ['rows' => [$this->row($this->port, self::OTHER)]]);
 
         $this->assertMatchesRegularExpression('/Customs Duty BDT\.<\/td>\s*<td class="v1 right">777\.00<\/td>/', $this->printed($bill));
+    }
+
+    public function test_less_duty_and_tax_alone_does_not_add_the_row(): void
+    {
+        $bill = $this->store($this->job('beximco'), ['income_tax_cnf_com' => 0, 'less_customs_duty_tax' => 100]);
+
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, self::OTHER]]);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: 0, due: 6319428.80);
+    }
+
+    public function test_less_duty_and_tax_is_still_taken_off_beside_the_row(): void
+    {
+        $bill = $this->store($this->job('beximco'), ['less_customs_duty_tax' => 100]);
+
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400485.35);
+        $this->assertEqualsWithDelta(100, (float) $bill->less_customs_duty_tax, 0.001);
+    }
+
+    public function test_a_saved_bill_that_deducts_income_tax_beside_its_rows_is_not_rewritten(): void
+    {
+        $job = $this->job('beximco');
+        $rows = [$this->row($this->duty, self::DUTY), $this->row($this->ePayment, self::E_PAYMENT), $this->row($this->port, self::OTHER)];
+        $bill = $this->store($job, ['rows' => $rows, 'income_tax_cnf_com' => 0]);
+        DB::table('chevron_bills')->where('id', $bill->id)->update(['income_tax_cnf_com' => 12062]);
+
+        $html = $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->getContent();
+
+        $this->assertStringContainsString('var openedIncomeTax = 12062;', $html);
+        $this->assertStringContainsString('var savedEPaymentAmount = null;', $html);
+        $this->assertMatchesRegularExpression('/id="incomeTax"[^>]*value="12062(\.00)?"/', $html);
+        $this->assertStringContainsString('-5918943.45', $html);
+
+        $this->update($bill, $job, ['rows' => $rows, 'income_tax_cnf_com' => 12062]);
+        $bill->refresh();
+
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 12062, due: 388523.35);
+    }
+
+    public function test_changing_the_income_tax_of_such_a_bill_brings_the_rule_in(): void
+    {
+        $job = $this->job('beximco');
+        $rows = [$this->row($this->duty, self::DUTY), $this->row($this->ePayment, self::E_PAYMENT), $this->row($this->port, self::OTHER)];
+        $bill = $this->store($job, ['rows' => $rows, 'income_tax_cnf_com' => 0]);
+        DB::table('chevron_bills')->where('id', $bill->id)->update(['income_tax_cnf_com' => 12062]);
+
+        $this->update($bill, $job, ['rows' => $rows, 'income_tax_cnf_com' => self::TAX]);
+        $bill->refresh();
+
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
+        $this->assertTotals($bill, subTotal: 400585.35, incomeTax: 0, due: 400585.35);
+    }
+
+    public function test_a_saved_bill_gets_no_row_until_its_income_tax_is_changed(): void
+    {
+        $job = $this->job('beximco');
+        $this->duty->update(['is_customs_duty' => false]);
+        $bill = $this->store($job);
+        $this->duty->update(['is_customs_duty' => true]);
+
+        $html = $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->getContent();
+
+        $this->assertStringContainsString('var savedEPaymentAmount = null;', $html);
+
+        $this->update($bill, $job);
+        $bill->refresh();
+
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, self::OTHER]]);
+        $this->assertTotals($bill, subTotal: 6319528.80, incomeTax: self::TAX, due: 6314278.14);
+
+        $this->update($bill, $job, ['income_tax_cnf_com' => 1020]);
+        $bill->refresh();
+
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, -round(self::DUTY + 1020, 2)], [$this->port, self::OTHER]]);
+        $this->assertEqualsWithDelta(0, (float) $bill->income_tax_cnf_com, 0.001);
+    }
+
+    public function test_changing_only_the_duty_of_a_saved_bill_leaves_its_row_as_saved(): void
+    {
+        $job = $this->job('beximco');
+        $bill = $this->store($job);
+
+        $this->update($bill, $job, ['rows' => [$this->row($this->duty, 6000000), $this->row($this->port, self::OTHER)]]);
+        $bill->refresh();
+
+        $this->assertRows($bill, [[$this->duty, 6000000], [$this->ePayment, self::E_PAYMENT], [$this->port, self::OTHER]]);
+        $this->assertEqualsWithDelta(0, (float) $bill->income_tax_cnf_com, 0.001);
     }
 
     private function job(string $billFormat): ChevronJob
@@ -277,7 +360,7 @@ class LessEPaymentBillTest extends AuditTestCase
     {
         return $overrides + [
             'bill_type'             => 'C&F', 'bill_date' => '2026-12-20', 'job_id' => $job->id,
-            'less_customs_duty_tax' => self::LESS,
+            'income_tax_cnf_com'    => self::TAX,
             'rows'                  => [$this->row($this->duty, self::DUTY), $this->row($this->port, self::OTHER)],
         ];
     }
@@ -318,10 +401,10 @@ class LessEPaymentBillTest extends AuditTestCase
         );
     }
 
-    private function assertTotals(ChevronBill $bill, float $subTotal, float $lessDuty, float $due): void
+    private function assertTotals(ChevronBill $bill, float $subTotal, float $incomeTax, float $due): void
     {
         $this->assertEqualsWithDelta($subTotal, (float) $bill->sub_total, 0.001, 'sub total');
-        $this->assertEqualsWithDelta($lessDuty, (float) $bill->less_customs_duty_tax, 0.001, 'less duty & tax');
+        $this->assertEqualsWithDelta($incomeTax, (float) $bill->income_tax_cnf_com, 0.001, 'income tax C&F');
         $this->assertEqualsWithDelta($due, (float) $bill->due_amount, 0.001, 'due');
     }
 }

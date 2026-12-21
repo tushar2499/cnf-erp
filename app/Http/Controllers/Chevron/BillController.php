@@ -55,7 +55,7 @@ class BillController extends Controller
         $heads = $allHeads->where('is_active', true)->where('is_bill', true)->values();
 
         return [
-            'customsDutyHeadIds'       => $allHeads->filter->isCustomsDuty()->pluck('id')->values()->all(),
+            'customsDutyHeadId'        => $allHeads->firstWhere('is_customs_duty', true)?->id,
             'lessEPaymentHead'         => $lessEPaymentHead,
             'lessEPaymentCategory'     => $allCategories->firstWhere('id', $lessEPaymentHead?->expense_category_id)?->name,
             'lessEPaymentFormat'       => LessEPayment::BILL_FORMAT,
@@ -169,7 +169,7 @@ class BillController extends Controller
         // Two saves of one series at once can deadlock, and the loser runs again.
         DB::transaction(function () use ($request) {
             $entry = $this->billEntry($request);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['lessDuty']), $request);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax']), $request);
 
             $bill = ChevronBill::create(array_merge(
                 $data,
@@ -204,12 +204,13 @@ class BillController extends Controller
         $selectedJob = $this->selectedJob($bill);
 
         return view('chevron.cnf.bills.create', array_merge($this->formData(), [
-            'selectedJob'     => $selectedJob,
-            'bill'            => $bill,
-            'billFormat'      => $this->billCustomer($selectedJob, $bill)?->bill_format,
-            'lessDutyValue'   => $entry['lessDuty'],
-            'assessableValue' => $bill->job?->assessable_value ?? $bill->assessable_value,
-            'existingRows'    => $existingRows,
+            'selectedJob'         => $selectedJob,
+            'bill'                => $bill,
+            'billFormat'          => $this->billCustomer($selectedJob, $bill)?->bill_format,
+            'incomeTaxValue'      => $entry['incomeTax'],
+            'savedEPaymentAmount' => $entry['ePayment'] ? (float) $entry['ePayment']->amount : null,
+            'assessableValue'     => $bill->job?->assessable_value ?? $bill->assessable_value,
+            'existingRows'        => $existingRows,
         ]));
     }
 
@@ -220,7 +221,7 @@ class BillController extends Controller
         $lockReason = DB::transaction(function () use ($request, $bill) {
             $previousCustomerId = $bill->customer_id;
             $entry = $this->billEntry($request, $bill);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['lessDuty']), $request, $bill);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax']), $request, $bill);
 
             // Voucher posting takes the same row lock.
             $bill = ChevronBill::lockForUpdate()->findOrFail($bill->id);
@@ -900,9 +901,9 @@ class BillController extends Controller
     }
 
     /**
-     * The rows and Less Duty & Tax the bill is saved with (see LessEPayment).
+     * The rows and Income Tax C&F the bill is saved with (see LessEPayment).
      *
-     * @return array{rows: array<int, array<string, mixed>>, lessDuty: float}
+     * @return array{rows: array<int, array<string, mixed>>, incomeTax: float}
      */
     private function billEntry(Request $request, ?ChevronBill $bill = null): array
     {
@@ -910,7 +911,7 @@ class BillController extends Controller
 
         return $this->lessEPayment->fold(
             (array) $request->input('rows', []),
-            (float) $request->less_customs_duty_tax,
+            (float) $request->income_tax_cnf_com,
             $this->billCustomer($job, $bill),
             $bill,
         );
@@ -920,7 +921,7 @@ class BillController extends Controller
      * @param  array<int, array<string, mixed>>  $rows
      * @return array<string, mixed>
      */
-    private function prepareData(Request $request, array $rows, float $lessDuty): array
+    private function prepareData(Request $request, array $rows, float $incomeTax): array
     {
 
         // With rows, worked out from them as they are saved: the browser's sub total is not trusted. A bill without
@@ -941,7 +942,7 @@ class BillController extends Controller
         }
 
         $totalPayable = round($subTotal + $commAmt, 2);
-        $incomeTax = (float) $request->income_tax_cnf_com;
+        $lessDuty = (float) $request->less_customs_duty_tax;
         $netPayable = round($totalPayable - $lessDuty - $incomeTax, 2);
         $advance = (float) $request->advance_amount;
         $dueAmount = round($netPayable - $advance, 2);
