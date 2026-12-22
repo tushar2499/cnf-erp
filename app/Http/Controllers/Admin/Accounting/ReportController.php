@@ -23,7 +23,7 @@ class ReportController extends Controller
     public function ledger(LedgerReportRequest $request)
     {
         [$from, $to] = $this->period($request, false);
-        $account = $request->account_id ? AccAccount::with('parent:id,name')->find($request->account_id) : null;
+        $account = $request->account_id ? AccAccount::with('parent:id,code,name')->find($request->account_id) : null;
         $partyType = $request->party_type ?: null;
         $partyId = $request->integer('party_id') ?: null;
         $ledger = null;
@@ -46,6 +46,7 @@ class ReportController extends Controller
 
         return view('admin.accounting.reports.ledger', $this->common($request) + [
             'from'          => $from, 'to' => $to, 'account' => $account, 'ledger' => $ledger, 'entries' => $entries,
+            'bothSides'     => $request->boolean('both'),
             'partyTypes'    => PartyDirectory::TYPES,
             'partyName'     => $partyType && $partyId
                 ? AccVoucherLine::where('party_type', $partyType)->where('party_id', $partyId)->whereNotNull('party_name')->value('party_name')
@@ -124,6 +125,7 @@ class ReportController extends Controller
             'account_id' => $request->integer('account_id'),
             'party_type' => $request->party_type,
             'party_id'   => $request->integer('party_id'),
+            'both'       => (int) $request->boolean('both'),
         ]);
 
         return route('admin.accounting.reports.ledger', $filters + [

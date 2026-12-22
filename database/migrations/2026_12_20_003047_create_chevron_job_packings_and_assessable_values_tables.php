@@ -13,21 +13,25 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('chevron_job_packings', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('job_id')->constrained('chevron_jobs')->cascadeOnDelete();
-            $table->decimal('pack_quantity', 15, 3)->nullable();
-            $table->decimal('gross_weight', 15, 3)->nullable();
-            $table->decimal('net_weight', 15, 3)->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::hasTable('chevron_job_packings')) {
+            Schema::create('chevron_job_packings', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('job_id')->constrained('chevron_jobs')->cascadeOnDelete();
+                $table->decimal('pack_quantity', 15, 3)->nullable();
+                $table->decimal('gross_weight', 15, 3)->nullable();
+                $table->decimal('net_weight', 15, 3)->nullable();
+                $table->timestamps();
+            });
+        }
 
-        Schema::create('chevron_job_assessable_values', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('job_id')->constrained('chevron_jobs')->cascadeOnDelete();
-            $table->decimal('assessable_value', 15, 2)->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::hasTable('chevron_job_assessable_values')) {
+            Schema::create('chevron_job_assessable_values', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('job_id')->constrained('chevron_jobs')->cascadeOnDelete();
+                $table->decimal('assessable_value', 15, 2)->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     public function down(): void

@@ -52,7 +52,7 @@
                         <tr>
                             <td>{{ \Illuminate\Support\Carbon::parse($row['date'])->format('d-m-Y') }}</td>
                             <td><a href="{{ route('admin.accounting.vouchers.show', $row['voucher_id']) }}" target="_blank">{{ $row['voucher_no'] }}</a></td>
-                            <td>{{ $row['particulars'] }}</td>
+                            <td class="side-cell">@include('admin.accounting.reports._entry-sides', ['sides' => $row['others']])</td>
                             <td>{{ $row['narration'] }}</td>
                             <td class="num">{{ $row['debit'] > 0 ? number_format($row['debit'], 2) : '' }}</td>
                             <td class="num">{{ $row['credit'] > 0 ? number_format($row['credit'], 2) : '' }}</td>

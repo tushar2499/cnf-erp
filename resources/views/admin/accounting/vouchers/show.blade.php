@@ -40,7 +40,13 @@
                     <dt>Source</dt>
                     <dd>{{ $sourceLabel ?? ($voucher->is_auto ? $voucher->source_type : 'Manual') }}</dd>
                     <dt>Document</dt>
-                    <dd>{{ $voucher->source_doc_no ?: '—' }}</dd>
+                    <dd>
+                        @if($voucher->source_type === \App\Models\Accounting\AccStatementUpload::SOURCE_TYPE && $voucher->source_doc_no && auth()->user()->hasPermission('admin.accounting.statement.list'))
+                            <a href="{{ route('admin.accounting.statement-uploads.settlements.show', $voucher->source_id) }}" title="Open the settlement">{{ $voucher->source_doc_no }}</a>
+                        @else
+                            {{ $voucher->source_doc_no ?: '—' }}
+                        @endif
+                    </dd>
                     <dt>Job No</dt>
                     <dd>{{ $jobNo ?? '—' }}</dd>
                 </dl>

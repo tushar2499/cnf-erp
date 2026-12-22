@@ -9,17 +9,18 @@ use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\DhkWorkbookReader;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
  * Head Office / Dhaka (branch "DK") job importer.
  *
- * Reads the "DHK JOB INFORMATION" sheet of the Dhaka workbook and must be used
+ * Reads the job sheet ("C&F_Job_D_DHK" or "DHK JOB INFORMATION") of the Dhaka workbook and must be used
  * before the DHK job expense import so expenses link up to existing jobs.
  * A job that was registered from an old bill file (context/plans/046) is not skipped: this list has its real details.
  * Deliberately separate from JobImportController (Chittagong) so the
@@ -27,9 +28,11 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  */
 class DhkJobImportController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(private ActivityLogService $activityLogService, private DhkWorkbookReader $workbookReader) {}
 
     private const HEAD_OFFICE_BRANCH_ID = 5;
+
+    private const SHEET_NAMES = ['C&F_Job_D_DHK', 'DHK JOB INFORMATION'];
 
     private const STATUS_MAP = [
         'submitted' => 'Pending',
@@ -59,13 +62,9 @@ class DhkJobImportController extends Controller
             ->all();
 
         $preview = [];
-        foreach ($rows as $i => $row) {
-            if ($i === 0) {
-                continue;
-            }
-
+        foreach ($rows as $row) {
             $jobNo = trim($row[2] ?? '');
-            if ($jobNo === '') {
+            if ($jobNo === '' || $this->isUnusedJobNo($row)) {
                 continue;
             }
 
@@ -98,13 +97,9 @@ class DhkJobImportController extends Controller
             ->all();
 
         $parsed = [];
-        foreach ($rows as $i => $row) {
-            if ($i === 0) {
-                continue;
-            }
-
+        foreach ($rows as $row) {
             $jobNo = trim($row[2] ?? '');
-            if ($jobNo === '' || isset($existingJobNos[strtolower($jobNo)])) {
+            if ($jobNo === '' || $this->isUnusedJobNo($row) || isset($existingJobNos[strtolower($jobNo)])) {
                 continue;
             }
 
@@ -146,16 +141,24 @@ class DhkJobImportController extends Controller
 
     private function loadRows(string $pathname): array
     {
-        $spreadsheet = IOFactory::load($pathname);
-        $sheet = $spreadsheet->getSheetByName('DHK JOB INFORMATION') ?? $spreadsheet->getActiveSheet();
-        $highestRow = $sheet->getHighestDataRow();
-        $highestCol = $sheet->getHighestDataColumn();
+        set_time_limit(300);
+        ini_set('memory_limit', '512M');
 
-        if ($highestRow <= 1) {
-            return [];
+        return $this->workbookReader->rows($pathname, self::SHEET_NAMES, 'AA');
+    }
+
+    /**
+     * The sheet numbers its rows ahead of use: such a row holds only Sl, Job No, Type and Port.
+     */
+    private function isUnusedJobNo(array $row): bool
+    {
+        foreach ($row as $column => $value) {
+            if (! in_array($column, [0, 1, 2, 5, 6], true) && trim((string) $value) !== '') {
+                return false;
+            }
         }
 
-        return $sheet->rangeToArray('A1:'.$highestCol.$highestRow, null, true, true, false);
+        return true;
     }
 
     // ─── Mapping ──────────────────────────────────────────────────────────────
@@ -194,7 +197,6 @@ class DhkJobImportController extends Controller
     private function mapRow(array $row, array $lookups): array
     {
         $jobNo = trim($row[2] ?? '');
-        $jobDate = trim($row[3] ?? '');
         $jobTypeName = trim($row[5] ?? '');
         $portName = trim($row[6] ?? '');
         $customerName = trim($row[7] ?? '');
@@ -217,7 +219,7 @@ class DhkJobImportController extends Controller
 
         return [
             'job_no'                => $jobNo,
-            'job_date'              => $this->parseDate($jobDate),
+            'job_date'              => $this->parseDate($row[3] ?? ''),
             'service_id'            => 1,
             'job_type_id'           => $jobTypeId,
             'port_id'               => $portId,
@@ -250,6 +252,10 @@ class DhkJobImportController extends Controller
     {
         if ($value === null || $value === '') {
             return null;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return ExcelDate::excelToDateTimeObject($value)->format('Y-m-d');
         }
 
         $value = trim((string) $value);
@@ -351,12 +357,12 @@ class DhkJobImportController extends Controller
     private function validateFile(Request $request): void
     {
         $request->validate(
-            ['file' => 'required|file|mimes:xlsx,xls,csv|max:5120'],
+            ['file' => 'required|file|mimes:xlsx,xlsm,xls,csv|max:20480'],
             [
                 'file.required' => 'Please select a file to upload.',
                 'file.file'     => 'The uploaded value is not a valid file.',
-                'file.mimes'    => 'Only Excel files (.xlsx, .xls) and CSV files are allowed.',
-                'file.max'      => 'The file size must not exceed 5 MB.',
+                'file.mimes'    => 'Only Excel files (.xlsx, .xlsm, .xls) and CSV files are allowed.',
+                'file.max'      => 'The file size must not exceed 20 MB.',
             ]
         );
     }

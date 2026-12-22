@@ -264,7 +264,9 @@ class VoucherAndReportTest extends AccountingTestCase
 
         $this->actingAs($user)->get($url($period + ['party_type' => 'customer', 'party_id' => 7]))->assertOk()
             ->assertSee('<option value="7" selected>ABC Garments</option>', false)
-            ->assertDontSee('0102020001 – MBL Tejgaon');
+            // The bank has no row of its own under a party filter; it only shows as the other side of the party's row.
+            ->assertDontSee('<td class="text-nowrap">MBL Tejgaon</td>', false)
+            ->assertSee('<div class="side-ledger">0102020001 – MBL Tejgaon</div>', false);
 
         $this->actingAs($user)->get($url(['company_id' => $this->freights->id, 'from' => '2026-11-01', 'to' => '2026-11-25']))->assertOk()
             ->assertSee('No entries in this period.')

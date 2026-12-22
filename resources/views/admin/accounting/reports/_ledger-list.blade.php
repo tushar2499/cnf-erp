@@ -1,6 +1,7 @@
 {{--
     All entries of the period as one list, with only the total debit and credit at the end. Pass $entries (as from
-    ReportService::entries).
+    ReportService::entries). The Debit and Credit of a row belong to its own account (Parent, Code, Account); Particulars
+    names the other sides of the voucher, each marked Dr or Cr as the voucher shows it.
 --}}
 <div class="table-responsive">
     <table class="table table-bordered table-sm table-hover report-table">
@@ -34,7 +35,7 @@
                     <td class="text-nowrap">{{ $row['parent_name'] ?? '' }}</td>
                     <td>{{ $row['code'] }}</td>
                     <td class="text-nowrap">{{ $row['account'] }}</td>
-                    <td>{{ $row['particulars'] }}</td>
+                    <td class="side-cell">@include('admin.accounting.reports._entry-sides', ['sides' => $row['others']])</td>
                     <td class="num">{{ $row['debit'] > 0 ? number_format($row['debit'], 2) : '' }}</td>
                     <td class="num">{{ $row['credit'] > 0 ? number_format($row['credit'], 2) : '' }}</td>
                     <td class="text-center no-print">

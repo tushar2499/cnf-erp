@@ -267,6 +267,40 @@ class DhkJobImportTest extends TestCase
         $this->assertSame(ChevronCustomer::where('name', 'GENERAL ELECTRONICS INDUSTRIES')->value('id'), $job->customer_id);
     }
 
+    public function test_the_job_sheet_of_the_whole_workbook_is_read_and_unused_job_numbers_are_left_out(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->setTitle('Job_Exp_Statement')->setCellValue('C1', 'Job NO:');
+        $sheet = $spreadsheet->createSheet()->setTitle('C&F_Job_D_DHK');
+        $sheet->fromArray([self::HEADER], null, 'A4');
+        $sheet->fromArray([
+            $this->makeRow(['3' => 46026]),
+            [2, null, 'CF_IMDK-2026-000002', null, null, 'Import', 'DK'],
+        ], null, 'A5');
+
+        $path = tempnam(sys_get_temp_dir(), 'dhkjob').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => new UploadedFile($path, 'Job Report.xlsm', null, null, true)])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1);
+
+        $this->assertSame('2026-01-04', ChevronJob::query()->sole()->job_date->format('Y-m-d'));
+    }
+
+    public function test_a_sheet_without_a_job_no_header_is_refused(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray([['Name', 'Amount'], ['Someone', 100]]);
+        $path = tempnam(sys_get_temp_dir(), 'dhkjob').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => new UploadedFile($path, 'other.xlsx', null, null, true)])
+            ->assertUnprocessable();
+
+        $this->assertSame(0, ChevronJob::count());
+    }
+
     public function test_import_requires_file(): void
     {
         $this->postJson('/api/chevron/jobs/dhk/import')

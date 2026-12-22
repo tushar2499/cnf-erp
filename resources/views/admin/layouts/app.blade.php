@@ -152,7 +152,8 @@
         @if (auth()->user()->hasPermission('admin.accounting.coa.list') ||
                 auth()->user()->hasPermission('admin.accounting.mapping.list') ||
                 auth()->user()->hasPermission('admin.accounting.posting.list') ||
-                auth()->user()->hasPermission('admin.accounting.voucher.list'))
+                auth()->user()->hasPermission('admin.accounting.voucher.list') ||
+                auth()->user()->hasPermission('admin.accounting.statement.list'))
             <div class="nav-item-group">
                 <div class="nav-section">Accounts</div>
 
@@ -188,6 +189,13 @@
                     <a href="{{ route('admin.accounting.vouchers.index') }}"
                         class="nav-link {{ request()->routeIs('admin.accounting.vouchers.*') && ! request()->routeIs('admin.accounting.vouchers.create') ? 'active' : '' }}">
                         <i class="fa fa-file-invoice-dollar"></i> Vouchers
+                    </a>
+                @endif
+
+                @if (auth()->user()->hasPermission('admin.accounting.statement.list'))
+                    <a href="{{ route('admin.accounting.statement-uploads.index') }}"
+                        class="nav-link {{ request()->routeIs('admin.accounting.statement-uploads.*') ? 'active' : '' }}">
+                        <i class="fa fa-file-arrow-up"></i> Statement Upload
                     </a>
                 @endif
             </div>
@@ -282,6 +290,9 @@
         @endif
         @if (auth()->user()->hasPermission('admin.accounting.voucher.list'))
         { label: 'Vouchers', section: 'Accounts', url: '{{ route("admin.accounting.vouchers.index") }}', icon: 'fa-file-invoice-dollar' },
+        @endif
+        @if (auth()->user()->hasPermission('admin.accounting.statement.list'))
+        { label: 'Statement Upload', section: 'Accounts', url: '{{ route("admin.accounting.statement-uploads.index") }}', icon: 'fa-file-arrow-up' },
         @endif
         @if (auth()->user()->hasPermission('admin.accounting.report.ledger'))
         { label: 'Ledger', section: 'Accounting Reports', url: '{{ route("admin.accounting.reports.ledger") }}', icon: 'fa-book' },

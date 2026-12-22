@@ -22,6 +22,7 @@ class LedgerReportRequest extends FormRequest
             'to'         => ['nullable', 'date', 'after_or_equal:from'],
             'party_type' => ['nullable', 'string', 'max:20'],
             'party_id'   => ['nullable', 'integer'],
+            'both'       => ['nullable', 'boolean'],
         ];
     }
 

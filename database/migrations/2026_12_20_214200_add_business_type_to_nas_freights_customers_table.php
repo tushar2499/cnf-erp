@@ -12,9 +12,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('nas_freights_customers', function (Blueprint $table) {
-            $table->string('business_type', 20)->nullable()->after('branch_id');
-        });
+        if (! Schema::hasColumn('nas_freights_customers', 'business_type')) {
+            Schema::table('nas_freights_customers', function (Blueprint $table) {
+                $table->string('business_type', 20)->nullable()->after('branch_id');
+            });
+        }
     }
 
     public function down(): void

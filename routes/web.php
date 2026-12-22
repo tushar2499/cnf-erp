@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Accounting\MappingController as AccountingMapping
 use App\Http\Controllers\Admin\Accounting\PartyLedgerController as AccountingPartyLedgerController;
 use App\Http\Controllers\Admin\Accounting\PostingController as AccountingPostingController;
 use App\Http\Controllers\Admin\Accounting\ReportController as AccountingReportController;
+use App\Http\Controllers\Admin\Accounting\StatementUploadController as AccountingStatementUploadController;
 use App\Http\Controllers\Admin\Accounting\VoucherController as AccountingVoucherController;
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -177,6 +178,31 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
         Route::get('/vouchers/{voucher}/edit', [AccountingVoucherController::class, 'edit'])->name('vouchers.edit');
         Route::put('/vouchers/{voucher}', [AccountingVoucherController::class, 'update'])->name('vouchers.update');
         Route::post('/vouchers/{voucher}/cancel', [AccountingVoucherController::class, 'cancel'])->name('vouchers.cancel');
+
+        // Fixed paths stand before {statement}, so "sample" and "settlements" are not read as an id.
+        Route::get('/statement-uploads', [AccountingStatementUploadController::class, 'index'])->name('statement-uploads.index');
+        Route::get('/statement-uploads/sample', [AccountingStatementUploadController::class, 'sample'])->name('statement-uploads.sample');
+        Route::get('/statement-uploads/create', [AccountingStatementUploadController::class, 'create'])->name('statement-uploads.create');
+        Route::post('/statement-uploads', [AccountingStatementUploadController::class, 'store'])->name('statement-uploads.store');
+        Route::get('/statement-uploads/settlements/{upload}', [AccountingStatementUploadController::class, 'settlement'])->name('statement-uploads.settlements.show');
+        Route::post('/statement-uploads/settlements/{upload}/undo', [AccountingStatementUploadController::class, 'undo'])->name('statement-uploads.settlements.undo');
+        Route::get('/statement-uploads/{statement}', [AccountingStatementUploadController::class, 'show'])->name('statement-uploads.show');
+        Route::delete('/statement-uploads/{statement}', [AccountingStatementUploadController::class, 'discard'])->name('statement-uploads.discard');
+        Route::get('/statement-uploads/{statement}/lines', [AccountingStatementUploadController::class, 'lines'])->name('statement-uploads.lines');
+        Route::get('/statement-uploads/{statement}/options', [AccountingStatementUploadController::class, 'options'])->name('statement-uploads.options');
+        Route::get('/statement-uploads/{statement}/batch', [AccountingStatementUploadController::class, 'batch'])->name('statement-uploads.batch');
+        Route::get('/statement-uploads/{statement}/demo', [AccountingStatementUploadController::class, 'demo'])->name('statement-uploads.demo');
+        Route::get('/statement-uploads/{statement}/demo/ledger', [AccountingStatementUploadController::class, 'demoLedger'])->name('statement-uploads.demo-ledger');
+        Route::get('/statement-uploads/{statement}/history', [AccountingStatementUploadController::class, 'history'])->name('statement-uploads.history');
+        Route::get('/statement-uploads/{statement}/references', [AccountingStatementUploadController::class, 'references'])->name('statement-uploads.references');
+        Route::post('/statement-uploads/{statement}/lines/bulk', [AccountingStatementUploadController::class, 'bulk'])->name('statement-uploads.bulk');
+        Route::get('/statement-uploads/{statement}/lines/{line}/trail', [AccountingStatementUploadController::class, 'trail'])->name('statement-uploads.trail')->scopeBindings();
+        Route::get('/statement-uploads/{statement}/lines/{line}/voucher', [AccountingStatementUploadController::class, 'voucher'])->name('statement-uploads.voucher')->scopeBindings();
+        Route::patch('/statement-uploads/{statement}/lines/{line}', [AccountingStatementUploadController::class, 'pick'])->name('statement-uploads.pick')->scopeBindings();
+        Route::post('/statement-uploads/{statement}/rematch', [AccountingStatementUploadController::class, 'rematch'])->name('statement-uploads.rematch');
+        Route::post('/statement-uploads/{statement}/check', [AccountingStatementUploadController::class, 'check'])->name('statement-uploads.check');
+        Route::post('/statement-uploads/{statement}/reopen', [AccountingStatementUploadController::class, 'reopen'])->name('statement-uploads.reopen');
+        Route::post('/statement-uploads/{statement}/settle', [AccountingStatementUploadController::class, 'settle'])->name('statement-uploads.settle');
 
         Route::prefix('reports')->name('reports.')->group(function () {
             Route::get('/ledger', [AccountingReportController::class, 'ledger'])->name('ledger');

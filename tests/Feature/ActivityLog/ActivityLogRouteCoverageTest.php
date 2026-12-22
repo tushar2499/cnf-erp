@@ -28,6 +28,12 @@ class ActivityLogRouteCoverageTest extends TestCase
         'Admin\Accounting\MappingController@update',
         'Admin\Accounting\PostingController@post',
         'Admin\Accounting\PostingController@postMany',
+        'Admin\Accounting\StatementUploadController@check',
+        'Admin\Accounting\StatementUploadController@discard',
+        'Admin\Accounting\StatementUploadController@reopen',
+        'Admin\Accounting\StatementUploadController@settle',
+        'Admin\Accounting\StatementUploadController@store',
+        'Admin\Accounting\StatementUploadController@undo',
         'Admin\Accounting\VoucherController@cancel',
         'Admin\Accounting\VoucherController@store',
         'Admin\Accounting\VoucherController@update',
@@ -256,6 +262,9 @@ class ActivityLogRouteCoverageTest extends TestCase
     /** Changes no data (previews, row loaders) or only the session (company and branch switch). */
     private const IGNORED = [
         'Admin\Accounting\AccountController@importPreview',
+        'Admin\Accounting\StatementUploadController@bulk',
+        'Admin\Accounting\StatementUploadController@pick',
+        'Admin\Accounting\StatementUploadController@rematch',
         'Admin\EmployeeController@importPreview',
         'Api\Admin\EmployeeImportController@preview',
         'Api\Chevron\BillStatementImportController@preview',

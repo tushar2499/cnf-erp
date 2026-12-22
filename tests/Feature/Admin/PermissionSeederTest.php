@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 class PermissionSeederTest extends TestCase
 {
-    private const SYSTEM = 45;
+    private const SYSTEM = 48;
 
     private const CHEVRON = 63;
 
@@ -42,7 +42,7 @@ class PermissionSeederTest extends TestCase
     {
         $this->seed(PermissionSeeder::class);
 
-        $this->assertSame(318, self::TOTAL);
+        $this->assertSame(321, self::TOTAL);
         $this->assertSame(self::TOTAL, Permission::count());
         $this->assertSame(self::SYSTEM, Permission::whereNull('company_id')->count());
         $this->assertSame(self::CHEVRON, Permission::where('company_id', 1)->count());

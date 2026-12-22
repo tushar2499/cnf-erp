@@ -13,8 +13,12 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('chevron_bills', function (Blueprint $table) {
-            $table->string('opc_iv_bc_ic')->nullable()->after('bl_date');
-            $table->string('hs_code')->nullable()->after('opc_iv_bc_ic');
+            if (! Schema::hasColumn('chevron_bills', 'opc_iv_bc_ic')) {
+                $table->string('opc_iv_bc_ic')->nullable()->after('bl_date');
+            }
+            if (! Schema::hasColumn('chevron_bills', 'hs_code')) {
+                $table->string('hs_code')->nullable()->after('opc_iv_bc_ic');
+            }
         });
     }
 

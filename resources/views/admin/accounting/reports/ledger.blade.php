@@ -36,6 +36,14 @@
             @endif
         </select>
     </div>
+    @if($account && ! $account->is_group)
+        <div class="col-md-auto">
+            <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" role="switch" id="both" name="both" value="1" @checked($bothSides)>
+                <label class="form-check-label small" for="both">Show both sides</label>
+            </div>
+        </div>
+    @endif
 @endcomponent
 
 @if($account && $account->is_group)
@@ -48,12 +56,12 @@
         <div class="card-body">
             <div class="report-title">
                 <h5>{{ $companyName }}</h5>
-                <div class="fw-semibold">Ledger — {{ $account ? $account->code.' '.$account->name : 'All accounts' }}</div>
+                <div class="fw-semibold">Ledger — {{ $account ? ($account->parent ? $account->parent->name.' › ' : '').$account->code.' '.$account->name : 'All accounts' }}</div>
                 <div class="period">{{ \Illuminate\Support\Carbon::parse($from)->format('d-m-Y') }} to {{ \Illuminate\Support\Carbon::parse($to)->format('d-m-Y') }}</div>
             </div>
 
             @if($account)
-                @include('admin.accounting.reports._ledger-table', ['book' => $ledger])
+                @include('admin.accounting.reports._ledger-table', ['book' => $ledger, 'bothSides' => $bothSides])
             @else
                 @include('admin.accounting.reports._ledger-list')
             @endif
@@ -78,6 +86,7 @@ $(function () {
         },
     });
     $('#party_type, #company_id').on('change', function () { $('#party_id').val(null).trigger('change'); });
+    $('#both').on('change', function () { this.form.submit(); });
 });
 </script>
 @endpush

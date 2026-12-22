@@ -10,21 +10,25 @@ use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Employee;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\DhkWorkbookReader;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
  * Head Office / Dhaka (branch "DK") job expense importer.
  *
- * Handles the "DHK JOB INFO_EXP" workbook produced by the Dhaka office.
+ * Reads the expense sheet ("Job_Exp_Statement" or "DHK JOB INFO_EXP") of the workbook produced by the Dhaka office.
  * Deliberately separate from JobExpenseImportController (Chittagong) so the
  * Chittagong pipeline is never affected by changes made here.
  */
 class DhkJobExpenseImportController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(private ActivityLogService $activityLogService, private DhkWorkbookReader $workbookReader) {}
+
+    private const SHEET_NAMES = ['Job_Exp_Statement', 'DHK JOB INFO_EXP'];
 
     private const CHUNK_SIZE = 200;
 
@@ -60,6 +64,7 @@ class DhkJobExpenseImportController extends Controller
             'new_categories' => 0,
             'new_heads'      => 0,
             'new_employees'  => 0,
+            'already_saved'  => count(array_filter($groups, fn ($group) => $this->isAlreadySaved($lookups, $group))),
         ];
 
         $seenJobs = [];
@@ -159,54 +164,14 @@ class DhkJobExpenseImportController extends Controller
 
     // ─── Spreadsheet loading ─────────────────────────────────────────────────
 
+    /**
+     * DHK workbook columns (0-indexed): 0=empty, 1=SL NO, 2=Job NO, 3=Importer,
+     * 4=Exp Date, 5=Exp. By, 6=Category, 7=Expense Head, 8=Receiptable,
+     * 9=Amount, 10=Completion, 11=Completion Date, 12=Remarks
+     */
     private function loadRows(string $pathname): array
     {
-        // PhpSpreadsheet is too slow/memory-hungry for large DHK xlsx files.
-        // Write a Python script to a temp file and execute it to convert xlsx→CSV.
-        $base = sys_get_temp_dir().'/dhk_exp_'.uniqid();
-        $xlsxPath = $base.'.xlsx'; // openpyxl requires a .xlsx extension
-        $pyPath = $base.'.py';
-        $csvPath = $base.'.csv';
-
-        copy($pathname, $xlsxPath);
-
-        file_put_contents($pyPath,
-            "import csv, openpyxl\n".
-            'wb = openpyxl.load_workbook('.json_encode($xlsxPath, JSON_UNESCAPED_SLASHES).", read_only=True, data_only=True)\n".
-            "ws = wb.active\n".
-            'with open('.json_encode($csvPath, JSON_UNESCAPED_SLASHES).", 'w', newline='', encoding='utf-8') as f:\n".
-            "    w = csv.writer(f)\n".
-            "    from datetime import datetime as dt\n".
-            "    for r in ws.iter_rows():\n".
-            "        row = []\n".
-            "        for c in r[:13]:\n".
-            "            v = c.value\n".
-            "            row.append(v.strftime('%m/%d/%Y') if isinstance(v, dt) else v)\n".
-            "        w.writerow(row)\n".
-            "wb.close()\n"
-        );
-
-        $pyLibs = storage_path('app/pylibs');
-        exec("PYTHONPATH={$pyLibs} /usr/bin/python3 ".escapeshellarg($pyPath).' 2>&1', $output, $exitCode);
-        @unlink($pyPath);
-        @unlink($xlsxPath);
-
-        if ($exitCode !== 0 || ! file_exists($csvPath)) {
-            throw new \RuntimeException('Python xlsx→CSV conversion failed: '.implode("\n", $output));
-        }
-
-        $rows = [];
-        $handle = fopen($csvPath, 'r');
-        while (($row = fgetcsv($handle)) !== false) {
-            $rows[] = $row;
-        }
-        fclose($handle);
-        unlink($csvPath);
-
-        // DHK workbook columns (0-indexed): 0=empty, 1=SL NO, 2=Job NO, 3=Importer,
-        // 4=Exp Date, 5=Exp. By, 6=Category, 7=Expense Head, 8=Receiptable,
-        // 9=Amount, 10=Completion, 11=Completion Date, 12=Remarks
-        return $rows;
+        return $this->workbookReader->rows($pathname, self::SHEET_NAMES, 'M');
     }
 
     // ─── Parsing ─────────────────────────────────────────────────────────────
@@ -215,11 +180,7 @@ class DhkJobExpenseImportController extends Controller
     {
         $groups = [];
 
-        foreach ($rows as $i => $row) {
-            if ($i === 0) {
-                continue;
-            }
-
+        foreach ($rows as $row) {
             $jobNo = trim($row[2] ?? '');  // C = Job NO
             if ($jobNo === '') {
                 continue;
@@ -325,12 +286,12 @@ class DhkJobExpenseImportController extends Controller
 
         $existingExpenses = DB::table('chevron_job_expenses as e')
             ->join('chevron_jobs as j', 'j.id', '=', 'e.job_id')
+            ->leftJoin('employees as m', 'm.id', '=', 'e.employee_id')
             ->where('e.branch_id', self::HEAD_OFFICE_BRANCH_ID)
-            ->select('j.job_no', 'e.date', 'e.employee_id')
+            ->select('j.job_no', 'e.date', 'm.code', 'm.name')
             ->get()
-            ->mapWithKeys(fn ($e) => [
-                strtolower(trim((string) $e->job_no)).'|'.($e->date ?? '').'|'.($e->employee_id ?? '') => true,
-            ])
+            ->flatMap(fn ($e) => $this->expenseKeys((string) $e->job_no, substr((string) $e->date, 0, 10), (string) $e->code, (string) $e->name))
+            ->flip()
             ->all();
 
         $jobs = ChevronJob::pluck('id', 'job_no')
@@ -343,6 +304,41 @@ class DhkJobExpenseImportController extends Controller
             ->all();
 
         return compact('jobs', 'customers', 'heads', 'employees', 'employeesByName', 'existingExpenses', 'headEmpPairs');
+    }
+
+    /**
+     * An expense is already saved when the job, the date and the person match. The person is matched by code or
+     * by name, because an earlier upload saved the whole "code_name_designation" text as the name of an employee.
+     *
+     * @return list<string>
+     */
+    private function expenseKeys(string $jobNo, string $date, string $employeeCode, string $employeeName): array
+    {
+        $employee = $this->parseEmployee($employeeName);
+        $code = strtolower(trim($employeeCode) !== '' ? trim($employeeCode) : $employee['code']);
+        $name = $this->normalizeName($employee['name']);
+        $prefix = strtolower(trim($jobNo)).'|'.$date.'|';
+
+        $keys = [];
+        if ($code !== '') {
+            $keys[] = $prefix.'code:'.$code;
+        }
+        if ($name !== '') {
+            $keys[] = $prefix.'name:'.$name;
+        }
+
+        return $keys ?: [$prefix];
+    }
+
+    private function isAlreadySaved(array $lookups, array $group): bool
+    {
+        foreach ($this->expenseKeys($group['job_no'], $group['date'], $group['employee_code'], $group['employee_name']) as $key) {
+            if (isset($lookups['existingExpenses'][$key])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ─── Entity resolution ────────────────────────────────────────────────────
@@ -582,8 +578,8 @@ class DhkJobExpenseImportController extends Controller
                     $jobId = $lookups['jobs'][$jobKey] ?? null;
                     $empId = $this->resolveEmployeeId($lookups, $group);
 
-                    $dedupKey = $jobKey.'|'.$group['date'].'|'.($empId ?? '');
-                    if (isset($lookups['existingExpenses'][$dedupKey])) {
+                    // Only what was saved before this run counts: the groups of one file are already distinct.
+                    if ($this->isAlreadySaved($lookups, $group)) {
                         $stats['skipped']++;
 
                         continue;
@@ -607,7 +603,6 @@ class DhkJobExpenseImportController extends Controller
                         'updated_at'            => $now,
                     ]);
 
-                    $lookups['existingExpenses'][$dedupKey] = true;
                     $stats['inserted']++;
 
                     foreach ($group['items'] as $item) {
@@ -645,13 +640,16 @@ class DhkJobExpenseImportController extends Controller
             return null;
         }
 
+        if (is_int($value) || is_float($value)) {
+            return ExcelDate::excelToDateTimeObject($value)->format('Y-m-d');
+        }
+
         $value = trim((string) $value);
         if ($value === '') {
             return null;
         }
 
-        // Python serialises dates as MM/DD/YYYY (strftime '%m/%d/%Y').
-        // Additional formats kept for backward compat with any text-formatted cells.
+        // A date typed as text.
         foreach (['m/d/Y', 'n/j/Y', 'Y-m-d', 'd/M/Y', 'j/M/Y'] as $format) {
             try {
                 return Carbon::createFromFormat($format, $value)->format('Y-m-d');
@@ -688,11 +686,11 @@ class DhkJobExpenseImportController extends Controller
     private function validateFile(Request $request): void
     {
         $request->validate(
-            ['file' => 'required|file|mimes:xlsx,xls,csv|max:20480'],
+            ['file' => 'required|file|mimes:xlsx,xlsm,xls,csv|max:20480'],
             [
                 'file.required' => 'Please select a file to upload.',
                 'file.file'     => 'The uploaded value is not a valid file.',
-                'file.mimes'    => 'Only Excel files (.xlsx, .xls) and CSV files are allowed.',
+                'file.mimes'    => 'Only Excel files (.xlsx, .xlsm, .xls) and CSV files are allowed.',
                 'file.max'      => 'The file size must not exceed 20 MB.',
             ]
         );

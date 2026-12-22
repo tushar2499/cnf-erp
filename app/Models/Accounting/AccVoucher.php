@@ -35,7 +35,8 @@ class AccVoucher extends Model
      * @var array<string, string>
      */
     public const LIST_SOURCE_LABELS = [
-        ChevronJobExpense::WIP_SOURCE => 'C&F Operation — Job Expense (Work in Process)',
+        ChevronJobExpense::WIP_SOURCE   => 'C&F Operation — Job Expense (Work in Process)',
+        AccStatementUpload::SOURCE_TYPE => 'Bank and cash statement upload',
     ];
 
     protected $fillable = [

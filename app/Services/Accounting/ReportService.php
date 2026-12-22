@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\DB;
 class ReportService
 {
     /**
+     * Each row also carries "particulars_with_head" (chart head › ledger) and "others", the other sides of its voucher,
+     * each with its debit or credit, chart head and ledger, so a screen can show them as the voucher shows them.
+     *
      * @return array{account: AccAccount, opening: float, rows: list<array<string, mixed>>, total_debit: float, total_credit: float, closing: float}
      */
     public function ledger(AccAccount $account, ?int $companyId, string $from, string $to, ?string $partyType = null, ?int $partyId = null): array
@@ -30,23 +33,27 @@ class ReportService
 
         $lines = $this->periodLines($scope, $from, $to);
 
-        $counterNames = $this->counterAccounts($lines->pluck('voucher_id')->unique()->all());
+        $voucherLines = $this->voucherLines($lines->pluck('voucher_id')->unique()->all());
 
         $balance = $opening;
-        $rows = $lines->map(function ($line) use (&$balance, $counterNames) {
+        $rows = $lines->map(function ($line) use (&$balance, $voucherLines) {
             $balance += $line->debit - $line->credit;
+            $others = collect($voucherLines[$line->voucher_id] ?? [])->where('account_id', '!=', $line->account_id)->values();
 
             return [
                 'date'         => $line->voucher_date,
                 'voucher_id'   => $line->voucher_id,
                 'voucher_no'   => $line->voucher_no,
                 'voucher_type' => $line->voucher_type,
-                'particulars'  => $this->otherAccounts($counterNames[$line->voucher_id] ?? [], $line->account_id),
+                'particulars'  => $others->pluck('name', 'account_id')->implode(', '),
                 'party_name'   => $line->party_name,
                 'narration'    => $line->narration ?: $line->voucher_narration,
                 'debit'        => (float) $line->debit,
                 'credit'       => (float) $line->credit,
                 'balance'      => round($balance, 2),
+
+                'particulars_with_head' => $others->pluck('label', 'account_id')->implode(', '),
+                'others'                => $others->all(),
             ];
         })->all();
 
@@ -62,7 +69,8 @@ class ReportService
 
     /**
      * The period's posted entries of all accounts as one list, voucher by voucher: by date, with each voucher's lines
-     * together in the order the voucher shows them.
+     * together in the order the voucher shows them. Each row names its own account and carries "others", the other
+     * sides of its voucher (see ledger()), because a ledger row's debit or credit belongs to its own account, not to them.
      *
      * @return array{rows: list<array<string, mixed>>, total_debit: float, total_credit: float}
      */
@@ -73,27 +81,32 @@ class ReportService
             ->whereIn('id', $lines->pluck('account_id')->unique()->all())
             ->get(['id', 'parent_id', 'code', 'name'])
             ->keyBy('id');
-        $counterNames = $this->counterAccounts($lines->pluck('voucher_id')->unique()->all());
+        $voucherLines = $this->voucherLines($lines->pluck('voucher_id')->unique()->all());
         $jobNumbers = $this->jobNumbers($lines->pluck('voucher_id')->unique()->all());
 
         $rows = $lines
-            ->map(fn ($line) => [
-                'date'         => $line->voucher_date,
-                'job_no'       => $jobNumbers[$line->voucher_id] ?? null,
-                'source_no'    => $line->source_doc_no,
-                'source_type'  => $line->source_type,
-                'voucher_id'   => $line->voucher_id,
-                'voucher_no'   => $line->voucher_no,
-                'voucher_type' => $line->voucher_type,
-                'account_id'   => $line->account_id,
-                'parent_code'  => $accounts[$line->account_id]->parent?->code,
-                'parent_name'  => $accounts[$line->account_id]->parent?->name,
-                'code'         => $accounts[$line->account_id]->code,
-                'account'      => $accounts[$line->account_id]->name,
-                'particulars'  => $this->otherAccounts($counterNames[$line->voucher_id] ?? [], $line->account_id),
-                'debit'        => (float) $line->debit,
-                'credit'       => (float) $line->credit,
-            ])
+            ->map(function ($line) use ($accounts, $voucherLines, $jobNumbers) {
+                $others = collect($voucherLines[$line->voucher_id] ?? [])->where('account_id', '!=', $line->account_id)->values();
+
+                return [
+                    'date'         => $line->voucher_date,
+                    'job_no'       => $jobNumbers[$line->voucher_id] ?? null,
+                    'source_no'    => $line->source_doc_no,
+                    'source_type'  => $line->source_type,
+                    'voucher_id'   => $line->voucher_id,
+                    'voucher_no'   => $line->voucher_no,
+                    'voucher_type' => $line->voucher_type,
+                    'account_id'   => $line->account_id,
+                    'parent_code'  => $accounts[$line->account_id]->parent?->code,
+                    'parent_name'  => $accounts[$line->account_id]->parent?->name,
+                    'code'         => $accounts[$line->account_id]->code,
+                    'account'      => $accounts[$line->account_id]->name,
+                    'particulars'  => $others->pluck('name', 'account_id')->implode(', '),
+                    'others'       => $others->all(),
+                    'debit'        => (float) $line->debit,
+                    'credit'       => (float) $line->credit,
+                ];
+            })
             ->all();
 
         return [
@@ -327,24 +340,32 @@ class ReportService
     }
 
     /**
+     * The lines of the vouchers with each ledger named under its chart head.
+     *
      * @param  list<int>  $voucherIds
-     * @return array<int, array<int, string>> voucher id => [account id => name]
+     * @return array<int, list<array{account_id: int, code: string, name: string, head_code: ?string, head: ?string, label: string, debit: float, credit: float}>> keyed by voucher id
      */
-    private function counterAccounts(array $voucherIds): array
+    private function voucherLines(array $voucherIds): array
     {
-        if (! $voucherIds) {
-            return [];
-        }
-
         $result = [];
-        // Chunked: a long period over all accounts can pass the database's limit of query parameters.
         foreach (array_chunk($voucherIds, 5000) as $chunk) {
             DB::table('acc_voucher_lines as l')
                 ->join('acc_accounts as a', 'a.id', '=', 'l.account_id')
+                ->leftJoin('acc_accounts as head', 'head.id', '=', 'a.parent_id')
                 ->whereIn('l.voucher_id', $chunk)
-                ->get(['l.voucher_id', 'l.account_id', 'a.name'])
+                ->orderBy('l.voucher_id')->orderBy('l.sort_order')
+                ->get(['l.voucher_id', 'l.account_id', 'l.debit', 'l.credit', 'a.code', 'a.name', 'head.code as head_code', 'head.name as head_name'])
                 ->each(function ($r) use (&$result) {
-                    $result[$r->voucher_id][$r->account_id] = $r->name;
+                    $result[$r->voucher_id][] = [
+                        'account_id' => (int) $r->account_id,
+                        'code'       => $r->code,
+                        'name'       => $r->name,
+                        'head_code'  => $r->head_code,
+                        'head'       => $r->head_name,
+                        'label'      => ($r->head_name ? $r->head_name.' › ' : '').$r->name,
+                        'debit'      => (float) $r->debit,
+                        'credit'     => (float) $r->credit,
+                    ];
                 });
         }
 
@@ -390,16 +411,6 @@ class ReportService
         }
 
         return $jobNumbers;
-    }
-
-    /**
-     * @param  array<int, string>  $names
-     */
-    private function otherAccounts(array $names, int $accountId): string
-    {
-        unset($names[$accountId]);
-
-        return implode(', ', $names);
     }
 
     /**

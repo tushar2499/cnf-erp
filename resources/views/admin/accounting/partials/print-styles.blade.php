@@ -1,3 +1,4 @@
+@include('admin.accounting.partials.entry-side-styles')
 @push('styles')
 <style>
 .report-table th, .report-table td { font-size: .8rem; padding: .35rem .5rem; vertical-align: middle; }
@@ -6,6 +7,7 @@
 .report-table tr.group-row td { background: #f3f6f9; font-weight: 600; }
 .report-table tr.subgroup-row td { background: #fafbfc; font-weight: 600; }
 .report-table tr.total-row td { font-weight: 700; border-top: 2px solid #6c757d; }
+.report-table tr.other-side td { color: #6c757d; }
 .voucher-meta { display: grid; grid-template-columns: 5.5rem 1fr; column-gap: .5rem; row-gap: .15rem; font-size: .85rem; }
 .voucher-meta dt { color: #6c757d; font-weight: 600; }
 .voucher-meta dd { margin: 0; font-variant-numeric: tabular-nums; }

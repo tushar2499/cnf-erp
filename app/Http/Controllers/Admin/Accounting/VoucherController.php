@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\Accounting\Voucher\PartiesVoucherRequest;
 use App\Http\Requests\Admin\Accounting\Voucher\ShowVoucherRequest;
 use App\Http\Requests\Admin\Accounting\Voucher\StoreVoucherRequest;
 use App\Http\Requests\Admin\Accounting\Voucher\UpdateVoucherRequest;
+use App\Models\Accounting\AccStatementUpload;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
@@ -71,7 +72,9 @@ class VoucherController extends Controller
                     if ($canEdit && ! $v->is_auto && $v->status === 'posted') {
                         $html .= '<a href="'.route('admin.accounting.vouchers.edit', $v->id).'" class="btn btn-sm btn-outline-secondary me-1" title="Edit"><i class="fa fa-edit"></i></a>';
                     }
-                    if ($canCancel && $v->status === 'posted') {
+                    if ($v->status === 'posted' && $v->source_type === AccStatementUpload::SOURCE_TYPE) {
+                        $html .= '<span class="btn btn-sm btn-outline-secondary disabled" title="Undo the settlement instead."><i class="fa fa-lock"></i></span>';
+                    } elseif ($canCancel && $v->status === 'posted') {
                         $html .= '<button class="btn btn-sm btn-outline-danger btn-cancel" data-url="'.route('admin.accounting.vouchers.cancel', $v->id).'" data-no="'.e($v->voucher_no).'" title="Cancel"><i class="fa fa-ban"></i></button>';
                     }
 

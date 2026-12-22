@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('chevron_expense_heads', function (Blueprint $table) {
-            $table->boolean('is_less_e_payment')->default(false)->after('is_customs_duty');
-        });
+        if (! Schema::hasColumn('chevron_expense_heads', 'is_less_e_payment')) {
+            Schema::table('chevron_expense_heads', function (Blueprint $table) {
+                $table->boolean('is_less_e_payment')->default(false)->after('is_customs_duty');
+            });
+        }
     }
 
     /**

@@ -17,7 +17,7 @@ use Tests\TestCase;
 class DhkJobExpenseImportTest extends TestCase
 {
     private const HEADER = [
-        'SL NO', 'Job NO:', 'Column1', 'EXP DATE', 'EXP. BY', 'EXPENSE HEAD',
+        null, 'SL NO', 'Job NO:', 'IMPORTER NAME', 'EXP DATE', 'EXP. BY', 'CATEGORY', 'EXPENSE HEAD',
         'RECEIPTABLE', 'AMOUNT', 'Complition', 'Complition Date', 'Remarks',
     ];
 
@@ -144,8 +144,11 @@ class DhkJobExpenseImportTest extends TestCase
         ]);
     }
 
+    /** Each row is given without the empty first column and without the category. */
     private function makeXlsx(array $rows): UploadedFile
     {
+        $rows = array_map(fn (array $row) => [null, ...array_slice($row, 0, 5), null, ...array_slice($row, 5)], $rows);
+
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray([self::HEADER], null, 'A1');
@@ -268,6 +271,23 @@ class DhkJobExpenseImportTest extends TestCase
         $this->assertSame(1, DB::table('chevron_job_expenses')->count());
     }
 
+    public function test_an_expense_saved_under_the_whole_employee_text_is_not_saved_again(): void
+    {
+        $text = 'CLCNFDK04_Mr. Md. Abdul Halim_Assistant Manager_C&F (Marketing)';
+        $old = Employee::create(['name' => $text, 'type' => 'prepare', 'current_status' => 'Active', 'is_active' => true]);
+        $this->seedEmployee('CLCNFDK04', 'Mr. Abdul Halim Mia');
+        $job = ChevronJob::create(['job_no' => 'CF_IMDK-2026-000001', 'branch_id' => 5, 'service_id' => 1, 'status' => 'Active']);
+        DB::table('chevron_job_expenses')->insert(['expense_no' => 'EXP000001', 'branch_id' => 5, 'job_id' => $job->id, 'employee_id' => $old->id, 'date' => '2026-01-04', 'status' => 'Approved']);
+
+        $file = $this->makeXlsx([['1', 'CF_IMDK-2026-000001', 'RENATA PLC.', '1/4/2026', $text, 'MISC EXP', 'NO', 5000, null, null, null]]);
+
+        $this->postJson('/api/chevron/job-expenses/dhk/import/preview', ['file' => $file])->assertOk()->assertJsonPath('summary.already_saved', 1);
+        $this->postJson('/api/chevron/job-expenses/dhk/import', ['file' => $file])
+            ->assertOk()
+            ->assertJsonPath('inserted_expenses', 0)
+            ->assertJsonPath('skipped', 1);
+    }
+
     public function test_employee_without_code_is_matched_by_normalized_name(): void
     {
         $employee = $this->seedEmployee('CLCNFDK24', 'Mr. Md. Mahpujur Rahman');
@@ -387,6 +407,26 @@ class DhkJobExpenseImportTest extends TestCase
         ]);
         $expenseId = DB::table('chevron_job_expenses')->where('job_id', $this->jobId('CF_IMDK-2026-000001'))->value('id');
         $this->assertEqualsWithDelta(6045.36, (float) DB::table('chevron_job_expense_items')->where('job_expense_id', $expenseId)->sum('expense_amount'), 0.001);
+    }
+
+    public function test_the_statement_sheet_of_the_whole_workbook_is_read_below_its_header_row(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->setTitle('Summary')->setCellValue('A1', 'not the statement');
+        $sheet = $spreadsheet->createSheet()->setTitle('Job_Exp_Statement');
+        $sheet->setCellValue('J2', '=SUM(J4:J5)');
+        $sheet->fromArray([self::HEADER], null, 'A3', true);
+        $sheet->fromArray([[null, 1, 'CF_IMDK-2026-000001', '="RENATA "&"PLC."', 46026, 'Brand New Staff', 'General', 'MISC EXP', 'NO', '=26680-5000']], null, 'A4', true);
+
+        $path = tempnam(sys_get_temp_dir(), 'dhk').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        $this->postJson('/api/chevron/job-expenses/dhk/import/preview', ['file' => new UploadedFile($path, 'Job Report.xlsm', null, null, true)])
+            ->assertOk()
+            ->assertJsonPath('summary.total_items', 1)
+            ->assertJsonPath('preview.0.importer_name', 'RENATA PLC.')
+            ->assertJsonPath('preview.0.date', '2026-01-04')
+            ->assertJsonPath('preview.0.total_amount', 21680);
     }
 
     public function test_import_requires_file(): void

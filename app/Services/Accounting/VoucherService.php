@@ -5,6 +5,7 @@ namespace App\Services\Accounting;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\VoucherActivityEnum;
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccStatementUpload;
 use App\Models\Accounting\AccVoucher;
 use App\Services\ActivityLogService;
 use Illuminate\Support\Carbon;
@@ -96,8 +97,26 @@ class VoucherService
 
     /**
      * Cancel keeps the voucher for audit and frees its source document for posting again.
+     * A voucher of a bank statement settlement can only be cancelled by the undo of that settlement.
      */
     public function cancel(AccVoucher $voucher, string $reason, ?int $userId): AccVoucher
+    {
+        if ($voucher->source_type === AccStatementUpload::SOURCE_TYPE) {
+            throw ValidationException::withMessages(['voucher' => 'This voucher belongs to a bank statement settlement. Undo the settlement instead.']);
+        }
+
+        return $this->cancelPosted($voucher, $reason, $userId);
+    }
+
+    /**
+     * The one way to cancel a voucher of a bank statement settlement: the undo of that settlement.
+     */
+    public function cancelForSettlementUndo(AccVoucher $voucher, string $reason, ?int $userId): AccVoucher
+    {
+        return $this->cancelPosted($voucher, $reason, $userId);
+    }
+
+    private function cancelPosted(AccVoucher $voucher, string $reason, ?int $userId): AccVoucher
     {
         if (! $voucher->isPosted()) {
             throw ValidationException::withMessages(['voucher' => 'Voucher is already cancelled.']);
