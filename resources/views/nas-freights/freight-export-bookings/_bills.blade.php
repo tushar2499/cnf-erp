@@ -9,7 +9,7 @@
     $billTypes     = \App\Models\NasFreights\NasFreightsFreightExportBookingBill::billTypes();
     $billsByType   = $exportBooking->bills->sortBy('id')->groupBy('bill_type');
     $billsCreated  = $exportBooking->bills->count();
-    $billsTotalBdt = $exportBooking->bills->sum('total_bdt_amount');
+    $billsTotalBdt = $exportBooking->bills->sum(fn ($bill) => $bill->totalWithVatBdt());
 @endphp
 
 @if($canViewBill || $canPrintBill || $canEditBill || $canCreateBill || $canListBill)
@@ -41,7 +41,7 @@
                     <th>Bill Type</th>
                     <th>Bill No</th>
                     <th>Bill Date</th>
-                    <th class="text-end">Total (BDT)</th>
+                    <th class="text-end">Total incl. VAT (BDT)</th>
                     <th>Status</th>
                     <th>Action</th>
                 </tr>
@@ -65,11 +65,14 @@
                         </span>
                     </td>
                     <td class="text-nowrap" data-label="Bill Date"><span class="cell-value">{{ $bill->bill_date?->format('d M Y') ?? '—' }}</span></td>
-                    <td class="text-end" data-label="Total (BDT)">
+                    <td class="text-end" data-label="Total incl. VAT (BDT)">
                         <span class="cell-value">
-                            {{ number_format($bill->total_bdt_amount, 2) }}
+                            {{ number_format($bill->totalWithVatBdt(), 2) }}
                             @if($bill->currency && $bill->currency !== 'BDT')
-                                <span class="d-block text-muted" style="font-size:.66rem;">{{ number_format($bill->total_amount, 2) }} {{ $bill->currency }}</span>
+                                <span class="d-block text-muted" style="font-size:.66rem;">{{ number_format($bill->totalWithVat(), 2) }} {{ $bill->currency }}</span>
+                            @endif
+                            @if((float) $bill->vat_amount_bdt > 0)
+                                <span class="d-block text-muted" style="font-size:.66rem;">VAT {{ number_format($bill->vat_amount_bdt, 2) }}</span>
                             @endif
                         </span>
                     </td>
@@ -120,7 +123,7 @@
             <tfoot>
                 <tr id="bookingBillsTotalRow" style="background:#ecfeff; font-weight:700; border-top:2px solid #155e75;">
                     <td colspan="3" class="text-end stack-hide">Total</td>
-                    <td class="text-end" style="color:#155e75;" data-label="Total (BDT)"><span class="cell-value">{{ number_format($billsTotalBdt, 2) }}</span></td>
+                    <td class="text-end" style="color:#155e75;" data-label="Total incl. VAT (BDT)"><span class="cell-value">{{ number_format($billsTotalBdt, 2) }}</span></td>
                     <td colspan="2" class="stack-hide"></td>
                 </tr>
             </tfoot>

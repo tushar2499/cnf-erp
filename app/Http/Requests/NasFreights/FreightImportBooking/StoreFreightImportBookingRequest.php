@@ -12,7 +12,9 @@ class StoreFreightImportBookingRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user && $user->hasPermission('freight.import-booking.create');
+        // A job made from an RFQ also needs the right to convert RFQs.
+        return $user && $user->hasPermission('freight.import-booking.create')
+            && (! $this->route('rfq') || $user->hasPermission('freight.rfq.convert'));
     }
 
     protected function failedAuthorization(): void

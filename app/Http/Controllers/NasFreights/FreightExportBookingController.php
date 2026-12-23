@@ -9,6 +9,7 @@ use App\Enums\Activity\OverseasAgentActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
 use App\Http\Requests\NasFreights\FreightExportBooking\CreateFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\DestroyFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\EditFreightExportBookingRequest;
@@ -35,6 +36,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class FreightExportBookingController extends Controller
 {
+    use SearchesListColumns;
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     private function formData(): array
@@ -61,7 +64,7 @@ class FreightExportBookingController extends Controller
             $canManageExpense = $request->user()->hasPermission('freight.export-booking.expense-manage');
             $canManageTransport = $request->user()->hasPermission('freight.export-booking.transport-manage');
 
-            $query = NasFreightsFreightExportBooking::with(['customer', 'shippingCarrier', 'partyInvoices', 'documents'])
+            $query = NasFreightsFreightExportBooking::with(['customer', 'documents', 'bills:id,export_booking_id,total_bdt_amount,vat_amount_bdt'])
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($request->status_filter, fn ($q, $s) => $q->where('status', $s))
                 ->when($fromDate, fn ($q) => $q->whereDate('booking_date', '>=', $fromDate))
@@ -73,15 +76,14 @@ class FreightExportBookingController extends Controller
                 ->editColumn('booking_date', fn ($r) => $r->booking_date?->format('d M Y') ?? '—')
                 ->addColumn('customer_name', fn ($r) => $r->customer?->name ?? '—')
                 ->addColumn('party_bill_ref_no', fn ($r) => $r->party_bill_ref_no ?? '—')
-                ->addColumn('party_invoice_no', fn ($r) => $r->partyInvoices->pluck('invoice_no')->implode(', ') ?: '—')
-                ->addColumn('party_invoice_date', function ($r) {
-                    $dates = $r->partyInvoices->map(fn ($invoice) => $invoice->invoice_date?->format('d M Y'));
-
-                    return $dates->filter()->isEmpty() ? '—' : $dates->map(fn ($date) => $date ?? '—')->implode(', ');
-                })
+                ->editColumn('party_bill_date', fn ($r) => $r->party_bill_date?->format('d M Y') ?? '—')
                 ->addColumn('export_bl_no', fn ($r) => $r->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL) ?: '—')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
-                ->addColumn('carrier', fn ($r) => $r->shippingCarrier?->name ?? '—')
+                ->addColumn('bill_amount', function ($r) {
+                    $total = $r->bills->sum(fn ($bill) => $bill->totalWithVatBdt());
+
+                    return $total > 0 ? number_format($total, 2) : '—';
+                })
                 ->addColumn('transport_amount', fn ($r) => $r->transport_amount > 0 ? number_format($r->transport_amount, 2) : '—')
                 ->addColumn('expense_amount', function ($r) {
                     $total = NasFreightsFreightExportBookingExpense::where('booking_id', $r->id)
@@ -119,10 +121,23 @@ class FreightExportBookingController extends Controller
 
                     return $html;
                 })
-                ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('customer', fn ($s) => $s->where('name', 'like', "%{$k}%")))
+                ->filterColumn('export_booking_no', fn ($q, $k) => $this->whereJobNo($q, 'export_booking_no', $k))
+                ->filterColumn('booking_date', fn ($q, $k) => $this->whereShownDate($q, 'booking_date', $k))
+                ->filterColumn('party_bill_date', fn ($q, $k) => $this->whereShownDate($q, 'party_bill_date', $k))
+                ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('customer', fn ($s) => $this->whereName($s, 'name', $k)))
+                ->filterColumn('route', function ($q, $k) {
+                    $ports = array_map('trim', preg_split('/→|->/u', $k, 2));
+
+                    if (count($ports) === 2) {
+                        $q->when($ports[0], fn ($s, $pol) => $s->where('pol', 'like', "%{$pol}%"))
+                            ->when($ports[1], fn ($s, $pod) => $s->where('pod', 'like', "%{$pod}%"));
+
+                        return;
+                    }
+
+                    $q->where(fn ($s) => $s->where('pol', 'like', "%{$k}%")->orWhere('pod', 'like', "%{$k}%"));
+                })
                 ->filterColumn('party_bill_ref_no', fn ($q, $k) => $q->where('party_bill_ref_no', 'like', "%{$k}%"))
-                ->filterColumn('party_invoice_no', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_no', 'like', "%{$k}%")))
-                ->filterColumn('party_invoice_date', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_date', 'like', "%{$k}%")))
                 ->filterColumn('export_bl_no', fn ($q, $k) => $q->whereHas('documents', fn ($s) => $s->where('doc_type', NasFreightsFreightExportBookingDocument::EXPORT_BL)->where('doc_no', 'like', "%{$k}%")))
                 ->rawColumns(['status_badge', 'action'])
                 ->make(true);
@@ -390,7 +405,8 @@ class FreightExportBookingController extends Controller
             'pod'                   => $request->pod ?: null,
             'place_of_receipt'      => $request->place_of_receipt ?: null,
             'commodity_description' => $request->commodity_description ?: null,
-            'hs_codes'              => $this->normalizeHsCodes($request->input('hs_codes', [])),
+            // The form has no HS Code input: codes saved earlier or imported must survive an update.
+            ...($request->has('hs_codes') ? ['hs_codes' => $this->normalizeHsCodes((array) $request->input('hs_codes'))] : []),
             'vessel_name'           => $request->vessel_name ?: null,
             'voyage_no'             => $request->voyage_no ?: null,
             'booking_note_no'       => $request->booking_note_no ?: null,

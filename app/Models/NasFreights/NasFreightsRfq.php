@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class NasFreightsRfq extends Model
 {
@@ -22,13 +23,38 @@ class NasFreightsRfq extends Model
         'commodity_description', 'remarks',
         'status', 'lost_reason', 'converted_booking_id', 'converted_freight_booking_id',
         'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id',
+        // Booking information of an import RFQ: a job is made from it (plan 058).
+        'cargo_service_type', 'etd', 'eta', 'rfq_tender_no', 'lc_tt_cad_no',
+        'customer_invoice_no', 'customer_invoice_date', 'agent_invoice_no', 'country_of_origin', 'hs_codes',
+        'vessel_name', 'voyage_no', 'move_type', 'flight_no', 'flight_date', 'bl_no',
+        'mbl_mawb_no', 'mbl_mawb_date', 'hbl_hawb_no', 'hbl_hawb_date',
+        'consignment_note_no', 'consignment_note_date', 'igm_no', 'delivery_order_no',
+        'exchange_rate', 'buy_amount', 'buy_bdt_amount', 'sell_amount', 'sell_bdt_amount',
+        'commission_amount', 'commission_exchange_rate', 'commission_bdt_amount', 'do_charge_bdt',
     ];
 
     protected function casts(): array
     {
         return [
-            'rfq_date'    => 'date',
-            'valid_until' => 'date',
+            'rfq_date'                 => 'date',
+            'valid_until'              => 'date',
+            'etd'                      => 'date',
+            'eta'                      => 'date',
+            'customer_invoice_date'    => 'date',
+            'flight_date'              => 'date',
+            'mbl_mawb_date'            => 'date',
+            'hbl_hawb_date'            => 'date',
+            'consignment_note_date'    => 'date',
+            'hs_codes'                 => 'array',
+            'exchange_rate'            => 'decimal:6',
+            'buy_amount'               => 'decimal:3',
+            'buy_bdt_amount'           => 'decimal:3',
+            'sell_amount'              => 'decimal:3',
+            'sell_bdt_amount'          => 'decimal:3',
+            'commission_amount'        => 'decimal:3',
+            'commission_exchange_rate' => 'decimal:6',
+            'commission_bdt_amount'    => 'decimal:3',
+            'do_charge_bdt'            => 'decimal:3',
         ];
     }
 
@@ -65,6 +91,69 @@ class NasFreightsRfq extends Model
     public function items(): HasMany
     {
         return $this->hasMany(NasFreightsRfqItem::class, 'rfq_id');
+    }
+
+    public function otherCosts(): HasMany
+    {
+        return $this->hasMany(NasFreightsRfqOtherCost::class, 'rfq_id')->orderBy('id');
+    }
+
+    /**
+     * Every booking job made from this RFQ. An RFQ may have many.
+     */
+    public function freightBookings(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightBooking::class, 'rfq_id')->orderBy('id');
+    }
+
+    /**
+     * A booking job that is not saved yet, filled from this RFQ: the create job page shows it and
+     * its save starts from it. Later changes to the RFQ never reach a job already made.
+     */
+    public function draftBookingJob(): NasFreightsFreightBooking
+    {
+        $this->loadMissing(['items', 'otherCosts']);
+
+        // An RFQ saved before plan 058 may still hold FCL or LCL as its service type.
+        [$legacyMode, $legacyCargoType] = NasFreightsFreightBooking::fromRfqServiceType($this->service_type);
+        $mode = in_array($this->service_type, NasFreightsFreightBooking::shipmentModes(), true) ? $this->service_type : $legacyMode;
+        $distinct = fn (string $column) => $this->items->pluck($column)
+            ->map(fn ($value) => trim((string) $value))->filter()->unique()->values();
+
+        $job = new NasFreightsFreightBooking(array_merge(
+            $this->only(NasFreightsFreightBooking::rfqCopiedFields()),
+            [
+                'branch_id'          => $this->branch_id,
+                'rfq_id'             => $this->id,
+                'rfq_no'             => $this->rfq_no,
+                'job_source'         => 'rfq',
+                'booking_date'       => now()->toDateString(),
+                'service_type'       => $mode,
+                'cargo_service_type' => $this->cargo_service_type ?: $legacyCargoType,
+                'currency'           => $this->currency ?: 'BDT',
+                'exchange_rate'      => $this->exchange_rate ?? (($this->currency ?: 'BDT') === 'BDT' ? 1 : null),
+                'country_of_origin'  => $this->country_of_origin ?: (Str::limit($distinct('country_of_origin')->implode(', '), 255, '') ?: null),
+                'hs_codes'           => $this->hs_codes ?: ($distinct('hs_code')->all() ?: null),
+                'status'             => 'Draft',
+            ],
+        ));
+
+        $job->setRelation('items', $this->items->map(function (NasFreightsRfqItem $item) use ($mode) {
+            // Air cargo is always packages, but an old RFQ row starts as a container.
+            $type = $mode === 'Air' ? 'package' : $item->item_type;
+
+            return new NasFreightsFreightBookingItem(array_merge(
+                $item->only(['package_type', 'package_qty', 'vehicle_size', 'container_no', 'seal_no', 'quantity',
+                    'net_weight', 'gross_weight', 'chargeable_weight', 'weight_unit', 'volume_cbm',
+                    'is_dangerous_goods', 'special_handling']),
+                ['item_type' => $type, 'container_size' => $type === 'container' ? $item->container_size : null],
+            ));
+        }));
+        $job->setRelation('otherCosts', $this->otherCosts->map(
+            fn (NasFreightsRfqOtherCost $cost) => new NasFreightsFreightBookingOtherCost($cost->only(['description', 'amount_bdt']))
+        ));
+
+        return $job;
     }
 
     public static function generateRfqNo(): string

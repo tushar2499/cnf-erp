@@ -134,13 +134,13 @@
                 $('.other-cost-amount').each(function() {
                     otherCosts += numberIn($(this)) || 0;
                 });
-                var net = round2(sell - (buy || 0) - (commission || 0) - (numberIn($('#fbDoCharge')) || 0) - otherCosts);
+                var net = round3(sell - (buy || 0) - (commission || 0) - (numberIn($('#fbDoCharge')) || 0) - otherCosts);
                 profit = Math.max(net, 0);
                 loss = Math.max(-net, 0);
             }
 
             var toForeign = function(value) {
-                return value === null || isLocal || !rate ? null : round2(value / rate);
+                return value === null || isLocal || !rate ? null : round3(value / rate);
             };
 
             $('#fbBuyBdt').text(money(buy));
@@ -194,23 +194,37 @@
         $form.on('submit', function(event) {
             var form = this;
             var mode = selectedMode();
-            var losesDetails = savedMode && !isRetiredMode && savedMode !== mode;
+            var questions = [];
 
-            if (losesDetails && !form.dataset.modeConfirmed) {
-                event.preventDefault();
-                Swal.fire({
+            if (savedMode && !isRetiredMode && savedMode !== mode) {
+                questions.push({
                     icon: 'warning',
                     title: 'Change shipment mode?',
                     text: 'Changing from ' + savedMode + ' to ' + mode + ' removes the ' + savedMode + ' details.',
-                    showCancelButton: true,
                     confirmButtonColor: '#dc3545',
                     confirmButtonText: 'Yes, change'
-                }).then(function(result) {
-                    if (result.isConfirmed) {
-                        // The submit event fires inside requestSubmit(). The answer covers this attempt only.
-                        form.dataset.modeConfirmed = '1';
+                });
+            }
+
+            // A job from an RFQ is made only after the user says Yes.
+            if (form.dataset.confirm) {
+                questions.push({
+                    icon: 'question',
+                    title: form.dataset.confirm,
+                    confirmButtonColor: '#198754',
+                    confirmButtonText: 'Yes',
+                    cancelButtonText: 'No'
+                });
+            }
+
+            if (questions.length && !form.dataset.confirmed) {
+                event.preventDefault();
+                askInTurn(questions).then(function(yes) {
+                    if (yes) {
+                        // The submit event fires inside requestSubmit(). The answers cover this attempt only.
+                        form.dataset.confirmed = '1';
                         form.requestSubmit();
-                        delete form.dataset.modeConfirmed;
+                        delete form.dataset.confirmed;
                     }
                 });
 
@@ -224,6 +238,17 @@
             $('#fbSubmit').prop('disabled', false);
         });
     });
+
+    // Shows the questions one after another and stops at the first that is not answered Yes.
+    function askInTurn(questions) {
+        return questions.reduce(function(previous, question) {
+            return previous.then(function(yes) {
+                return yes && Swal.fire(Object.assign({ showCancelButton: true }, question)).then(function(result) {
+                    return result.isConfirmed;
+                });
+            });
+        }, Promise.resolve(true));
+    }
 
     // Every fixed-list dropdown in the given part of the page. An empty option becomes the placeholder.
     function initChoices($scope, $dropdownParent) {
@@ -437,15 +462,15 @@
         return isNaN(value) ? null : value;
     }
 
-    function round2(value) {
-        return Math.round((value + Number.EPSILON) * 100) / 100;
+    function round3(value) {
+        return Math.round((value + Number.EPSILON) * 1000) / 1000;
     }
 
     function toBdt(amount, rate) {
-        return amount === null || rate === null ? null : round2(amount * rate);
+        return amount === null || rate === null ? null : round3(amount * rate);
     }
 
     function money(value) {
-        return value === null ? '—' : value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return value === null ? '—' : value.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     }
 </script>

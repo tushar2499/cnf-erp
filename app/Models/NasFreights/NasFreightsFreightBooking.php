@@ -16,7 +16,7 @@ class NasFreightsFreightBooking extends Model
     protected $table = 'nas_freights_freight_bookings';
 
     protected $fillable = [
-        'freight_booking_no', 'branch_id', 'rfq_id', 'rfq_no',
+        'freight_booking_no', 'branch_id', 'rfq_id', 'rfq_no', 'job_source',
         'customer_id', 'customer_invoice_no', 'customer_invoice_date', 'agent_invoice_no',
         'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id',
         'booking_date', 'service_type', 'cargo_service_type', 'incoterms', 'currency',
@@ -27,7 +27,7 @@ class NasFreightsFreightBooking extends Model
         'vessel_name', 'voyage_no', 'move_type', 'flight_no', 'flight_date',
         'bl_no', 'mbl_mawb_no', 'mbl_mawb_date', 'hbl_hawb_no', 'hbl_hawb_date',
         'consignment_note_no', 'consignment_note_date',
-        'lc_no', 'cad_no', 'tt_no', 'rfq_tender_no', 'igm_no', 'delivery_order_no',
+        'lc_no', 'cad_no', 'tt_no', 'lc_tt_cad_no', 'rfq_tender_no', 'igm_no', 'delivery_order_no',
         'etd', 'eta', 'status', 'remarks',
     ];
 
@@ -42,14 +42,14 @@ class NasFreightsFreightBooking extends Model
             'consignment_note_date'    => 'date',
             'hs_codes'                 => 'array',
             'exchange_rate'            => 'decimal:6',
-            'buy_amount'               => 'decimal:2',
-            'buy_bdt_amount'           => 'decimal:2',
-            'sell_amount'              => 'decimal:2',
-            'sell_bdt_amount'          => 'decimal:2',
-            'commission_amount'        => 'decimal:2',
+            'buy_amount'               => 'decimal:3',
+            'buy_bdt_amount'           => 'decimal:3',
+            'sell_amount'              => 'decimal:3',
+            'sell_bdt_amount'          => 'decimal:3',
+            'commission_amount'        => 'decimal:3',
             'commission_exchange_rate' => 'decimal:6',
-            'commission_bdt_amount'    => 'decimal:2',
-            'do_charge_bdt'            => 'decimal:2',
+            'commission_bdt_amount'    => 'decimal:3',
+            'do_charge_bdt'            => 'decimal:3',
             'etd'                      => 'date',
             'eta'                      => 'date',
         ];
@@ -109,7 +109,7 @@ class NasFreightsFreightBooking extends Model
                 - (float) $this->commission_bdt_amount
                 - (float) $this->do_charge_bdt
                 - (float) $this->otherCosts->sum('amount_bdt'),
-            2,
+            3,
         );
         $profit = max($net, 0.0);
         $loss = max(-$net, 0.0);
@@ -118,8 +118,8 @@ class NasFreightsFreightBooking extends Model
         return [
             'profit_bdt' => $profit,
             'loss_bdt'   => $loss,
-            'profit'     => $rate > 0 ? round($profit / $rate, 2) : null,
-            'loss'       => $rate > 0 ? round($loss / $rate, 2) : null,
+            'profit'     => $rate > 0 ? round($profit / $rate, 3) : null,
+            'loss'       => $rate > 0 ? round($loss / $rate, 3) : null,
         ];
     }
 
@@ -146,12 +146,6 @@ class NasFreightsFreightBooking extends Model
     public static function shipmentModes(): array
     {
         return ['Sea', 'Air', 'Road'];
-    }
-
-    /** @return list<string> */
-    public static function cargoServiceTypes(): array
-    {
-        return ['FCL', 'LCL', 'BBK', 'BULK', 'RORO', 'OOG', 'PROJECT'];
     }
 
     /** @return list<string> */
@@ -204,7 +198,6 @@ class NasFreightsFreightBooking extends Model
                 'vessel_name'         => 'Vessel Name',
                 'voyage_no'           => 'Voyage No',
                 'move_type'           => 'Type of Move',
-                'bl_no'               => 'B/L No',
             ],
             'Air' => [
                 'mbl_mawb_no'         => 'MAWB No',
@@ -298,6 +291,25 @@ class NasFreightsFreightBooking extends Model
         }
 
         return $columns;
+    }
+
+    /**
+     * The header columns an RFQ and a job share: a job starts with the RFQ's values (plan 058).
+     *
+     * @return list<string>
+     */
+    public static function rfqCopiedFields(): array
+    {
+        return [
+            'customer_id', 'salesperson_id', 'overseas_agent_id', 'shipping_carrier_id', 'incoterms',
+            'cargo_service_type', 'pol', 'pod', 'place_of_receipt', 'place_of_delivery', 'commodity_description', 'remarks',
+            'etd', 'eta', 'rfq_tender_no', 'lc_tt_cad_no', 'customer_invoice_no', 'customer_invoice_date',
+            'agent_invoice_no', 'vessel_name', 'voyage_no', 'move_type', 'flight_no', 'flight_date',
+            'mbl_mawb_no', 'mbl_mawb_date', 'hbl_hawb_no', 'hbl_hawb_date',
+            'consignment_note_no', 'consignment_note_date', 'igm_no', 'delivery_order_no',
+            'buy_amount', 'buy_bdt_amount', 'sell_amount', 'sell_bdt_amount',
+            'commission_amount', 'commission_exchange_rate', 'commission_bdt_amount', 'do_charge_bdt',
+        ];
     }
 
     /**

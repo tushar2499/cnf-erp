@@ -9,7 +9,7 @@ class NasFreightsFreightExportBookingBillItem extends Model
 {
     protected $table = 'nas_freights_freight_export_booking_bill_items';
 
-    protected $fillable = ['bill_id', 'name', 'amount', 'amount_bdt', 'sort_order'];
+    protected $fillable = ['bill_id', 'name', 'note', 'amount', 'amount_bdt', 'sort_order'];
 
     protected function casts(): array
     {

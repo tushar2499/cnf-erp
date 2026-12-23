@@ -85,10 +85,10 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
             'bank'                  => ['settings.banks', 'bank', 'bank', $bank, ['account_name' => 'Second'] + $bank, 'account_name', 'DBBL 100', 'DBBL 100'],
             'bill item description' => ['settings.bill-item-descriptions', 'bill_item_description', 'bill item description',
                 ['name' => 'Port fee'], ['name' => 'Port charge'], 'name', 'Port fee', 'Port charge'],
-            'branch'           => ['settings.branches', 'branch', 'branch', ['name' => 'Dhaka'], ['name' => 'Chittagong'], 'name', 'Dhaka', 'Chittagong'],
-            'container type'   => ['settings.container-types', 'container_type', 'container type', ['name' => '20FT'], ['name' => '40FT'], 'name', '20FT', '40FT'],
-            'expense category' => ['settings.expense-categories', 'expense_category', 'expense category', ['name' => 'Port'], ['name' => 'Sea'], 'name', 'Port', 'Sea'],
-            'expense head'     => ['settings.expense-heads', 'expense_head', 'expense head',
+            'branch'             => ['settings.branches', 'branch', 'branch', ['name' => 'Dhaka'], ['name' => 'Chittagong'], 'name', 'Dhaka', 'Chittagong'],
+            'container type'     => ['settings.container-types', 'container_type', 'container type', ['name' => '20FT'], ['name' => '40FT'], 'name', '20FT', '40FT'],
+            'expense category'   => ['settings.expense-categories', 'expense_category', 'expense category', ['name' => 'Port'], ['name' => 'Sea'], 'name', 'Port', 'Sea'],
+            'expense head'       => ['settings.expense-heads', 'expense_head', 'expense head',
                 ['name' => 'Wharf', 'type' => 'External'], ['name' => 'Wharfage', 'type' => 'External'], 'name', 'Wharf', 'Wharfage'],
             'overseas agent' => ['settings.overseas-agents', 'overseas_agent', 'overseas agent',
                 ['name' => 'Li', 'country' => 'CN'], ['name' => 'Li Wei', 'country' => 'CN'], 'name', 'Li', 'Li Wei'],
@@ -98,6 +98,15 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
                 ['company_name' => 'ABC', 'taxscope' => 'Exempted'], ['company_name' => 'ABC Ltd', 'taxscope' => 'Exempted'], 'company_name', 'ABC', 'ABC Ltd'],
             'vehicle' => ['vehicles', 'vehicle', 'vehicle', $vehicle, ['vehicle_name' => 'New'] + $vehicle, 'vehicle_name', 'DHK-11', 'DHK-11'],
         ];
+    }
+
+    public function test_saving_a_lookup_returns_its_name_for_add_new(): void
+    {
+        foreach (['container-types' => '45FT', 'package-types' => 'Drum'] as $route => $name) {
+            $this->postJson(route('nas-freights.settings.'.$route.'.store'), ['name' => $name])
+                ->assertOk()
+                ->assertJsonPath('name', $name);
+        }
     }
 
     #[DataProvider('masters')]
@@ -375,7 +384,7 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
 
     public function test_rfq_create_status_convert_update_and_delete(): void
     {
-        $payload = ['rfq_date' => '2026-11-29', 'type' => 'import', 'remarks' => 'first', 'items' => [['item_type' => 'container', 'container_size' => '40FT', 'quantity' => 1]]];
+        $payload = ['rfq_date' => '2026-11-29', 'type' => 'import', 'service_type' => 'Sea', 'remarks' => 'first', 'items' => [['item_type' => 'container', 'container_size' => '40FT', 'quantity' => 1]]];
 
         $this->post(route('nas-freights.rfqs.store'), $payload)->assertSessionHasNoErrors();
         $rfq = NasFreightsRfq::firstOrFail();
@@ -384,7 +393,10 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->patch(route('nas-freights.rfqs.update-status', $rfq), ['status' => 'Win'])->assertSessionHasNoErrors();
         $this->assertSame('Win', $this->assertLogged('nas_freights_rfq', 'STATUS_CHANGE', "Changed RFQ status: {$rfq->rfq_no}")->properties['attributes']['status']);
 
-        $this->post(route('nas-freights.rfqs.convert-freight-booking', $rfq))->assertSessionHasNoErrors();
+        $this->post(route('nas-freights.rfqs.booking-jobs.store', $rfq), [
+            'booking_date' => '2026-11-29', 'service_type' => 'Sea',
+            'customer_id'  => DB::table('nas_freights_customers')->insertGetId(['name' => 'Shipper']),
+        ])->assertSessionHasNoErrors();
         $number = NasFreightsFreightBooking::value('freight_booking_no');
         $this->assertSame($number, $this->assertLogged('nas_freights_rfq', 'CONVERT', "Converted RFQ: {$rfq->rfq_no}")->properties['attributes']['freight_booking']);
 

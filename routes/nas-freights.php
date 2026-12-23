@@ -5,6 +5,7 @@ use App\Http\Controllers\NasFreights\BillItemDescriptionController;
 use App\Http\Controllers\NasFreights\BookingController;
 use App\Http\Controllers\NasFreights\BranchController;
 use App\Http\Controllers\NasFreights\BranchSelectController;
+use App\Http\Controllers\NasFreights\CargoServiceTypeController;
 use App\Http\Controllers\NasFreights\ContainerTypeController;
 use App\Http\Controllers\NasFreights\CustomerBillController;
 use App\Http\Controllers\NasFreights\CustomerController;
@@ -50,7 +51,9 @@ Route::prefix('rfqs')->name('rfqs.')->group(function () {
     Route::get('/{rfq}/edit', [RfqController::class, 'edit'])->name('edit');
     Route::put('/{rfq}', [RfqController::class, 'update'])->name('update');
     Route::patch('/{rfq}/status', [RfqController::class, 'updateStatus'])->name('update-status');
-    Route::post('/{rfq}/convert-freight-booking', [RfqController::class, 'convertToFreightBooking'])->name('convert-freight-booking');
+    // A booking job of this RFQ: the first only shows the filled form, the second saves it.
+    Route::get('/{rfq}/booking-jobs/create', [FreightBookingController::class, 'create'])->name('booking-jobs.create');
+    Route::post('/{rfq}/booking-jobs', [FreightBookingController::class, 'store'])->name('booking-jobs.store');
     Route::delete('/{rfq}', [RfqController::class, 'destroy'])->name('destroy');
 });
 
@@ -269,6 +272,8 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::put('/{containerType}', [ContainerTypeController::class, 'update'])->name('update');
         Route::delete('/{containerType}', [ContainerTypeController::class, 'destroy'])->name('destroy');
     });
+
+    Route::post('cargo-service-types', [CargoServiceTypeController::class, 'store'])->name('cargo-service-types.store');
 
     Route::prefix('package-types')->name('package-types.')->group(function () {
         Route::get('/', [PackageTypeController::class, 'index'])->name('index');

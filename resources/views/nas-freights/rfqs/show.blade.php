@@ -115,6 +115,12 @@
                         <div class="info-label">MOD/Service Type</div>
                         <div class="info-value">{{ $rfq->service_type ?? '—' }}</div>
                     </div>
+                    @if($rfq->type === 'import')
+                    <div class="col-6 col-md-3">
+                        <div class="info-label">Cargo Service Type</div>
+                        <div class="info-value">{{ $rfq->cargo_service_type ?? '—' }}</div>
+                    </div>
+                    @endif
                     <div class="col-6 col-md-3">
                         <div class="info-label">Incoterms</div>
                         <div class="info-value">{{ $rfq->incoterms ?? '—' }}</div>
@@ -217,6 +223,10 @@
             </div>
         </div>
 
+        @if ($rfq->type === 'import')
+            @include('nas-freights.rfqs._booking-information')
+        @endif
+
     </div>
 
     {{-- Right: Status Panel --}}
@@ -228,12 +238,6 @@
                 <div class="status-pill status-{{ $rfq->status }} mb-2">{{ $rfq->status }}</div>
                 @if($rfq->status === 'Lose' && $rfq->lost_reason)
                 <div style="font-size:.75rem; color:#6b7280; margin-top:.3rem;">Reason: {{ $rfq->lost_reason }}</div>
-                @endif
-                @if($rfq->status === 'Win' && $rfq->converted_freight_booking_id)
-                <div class="mt-2" style="font-size:.75rem;">
-                    <i class="fa fa-check-circle text-success me-1"></i>
-                    Freight Import Booking/Job: <a href="{{ route('nas-freights.freight-import-bookings.show', $rfq->converted_freight_booking_id) }}" class="fw-semibold">{{ $rfq->convertedFreightBooking?->freight_booking_no }}</a>
-                </div>
                 @endif
             </div>
         </div>
@@ -278,30 +282,7 @@
             </div>
         </div>
 
-        @if($rfq->status === 'Win' && $rfq->type === 'import')
-        <div class="section-card">
-            <div class="form-header"><i class="fa fa-ship me-1"></i> Convert to Freight Import Booking/Job</div>
-            <div class="section-body">
-                @if($rfq->converted_freight_booking_id)
-                <div class="text-success text-center" style="font-size:.8rem;">
-                    <i class="fa fa-check-circle me-1"></i> Already converted to
-                    <a href="{{ route('nas-freights.freight-import-bookings.show', $rfq->converted_freight_booking_id) }}" class="fw-bold">{{ $rfq->convertedFreightBooking?->freight_booking_no }}</a>
-                </div>
-                @else
-                <p style="font-size:.75rem; color:#6b7280; margin-bottom:.6rem;">
-                    Create a Freight Import Booking/Job from this RFQ. All freight details and cargo items will be pre-filled.
-                </p>
-                <form method="POST" action="{{ route('nas-freights.rfqs.convert-freight-booking', $rfq->id) }}">
-                    @csrf
-                    <button type="submit" class="btn btn-sm btn-success w-100"
-                        onclick="return confirm('Convert RFQ {{ $rfq->rfq_no }} to a Freight Import Booking/Job?')">
-                        <i class="fa fa-ship me-1"></i> Convert to Freight Import Booking/Job
-                    </button>
-                </form>
-                @endif
-            </div>
-        </div>
-        @endif
+        @include('nas-freights.rfqs._booking-jobs')
 
         <div class="section-card">
             <div class="form-header"><i class="fa fa-info-circle me-1"></i> Record Info</div>

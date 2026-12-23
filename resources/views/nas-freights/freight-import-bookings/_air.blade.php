@@ -103,7 +103,7 @@
                 <input type="hidden" name="items[0][item_type]" value="package">
             </td>
             <td data-label="Package Unit" style="min-width:120px">
-                <select name="items[0][package_type]" class="form-select form-select-sm fb-choice" aria-label="Package unit">
+                <select name="items[0][package_type]" data-lookup="package" class="form-select form-select-sm fb-choice" aria-label="Package unit">
                     <option value="">Select unit</option>
                     @foreach ($packageTypes as $packageType)
                         <option value="{{ $packageType }}">{{ $packageType }}</option>

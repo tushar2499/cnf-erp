@@ -401,4 +401,8 @@
 </div>
 @endif
 
+@if($export['visible'])
+    @include('nas-freights.partials.dashboard-export')
+@endif
+
 @endsection

@@ -65,7 +65,7 @@ class PackageTypeController extends Controller
             event: PackageTypeActivityEnum::CREATE->name,
         );
 
-        return response()->json(['message' => 'Package type created.']);
+        return response()->json(['message' => 'Package type created.', 'name' => $packageType->name]);
     }
 
     public function update(UpdatePackageTypeRequest $request, NasFreightsPackageType $packageType)

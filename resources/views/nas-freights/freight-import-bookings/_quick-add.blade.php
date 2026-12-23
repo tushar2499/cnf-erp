@@ -3,7 +3,6 @@
      The code of a new record is generated, so it has no field. --}}
 
 {{-- Same fields as Stakeholders > Customers --}}
-@if (auth()->user()?->hasPermission('freight.customer.create'))
     <div class="modal fade quick-add" id="quickCustomerModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="quickCustomerTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <form class="modal-content" method="POST" action="{{ route('nas-freights.stakeholders.customers.store') }}" novalidate>
@@ -81,10 +80,8 @@
             </form>
         </div>
     </div>
-@endif
 
 {{-- Same fields as Settings > Overseas Agents --}}
-@if (auth()->user()?->hasPermission('freight.overseas-agent.create'))
     <div class="modal fade quick-add" id="quickAgentModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="quickAgentTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <form class="modal-content" method="POST" action="{{ route('nas-freights.settings.overseas-agents.store') }}" novalidate>
@@ -171,7 +168,6 @@
             </form>
         </div>
     </div>
-@endif
 
 {{-- Same fields as Settings > Shipping Carriers. Shipping lines, airlines and transporters are one list,
      so they share this modal and the button sets its title. --}}

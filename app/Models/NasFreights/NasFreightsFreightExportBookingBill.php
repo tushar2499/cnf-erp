@@ -34,6 +34,18 @@ class NasFreightsFreightExportBookingBill extends Model
         ];
     }
 
+    /** Bill total including VAT, in the bill currency. */
+    public function totalWithVat(): float
+    {
+        return round((float) $this->total_amount + (float) $this->vat_amount, 2);
+    }
+
+    /** Bill total including VAT, in BDT. */
+    public function totalWithVatBdt(): float
+    {
+        return round((float) $this->total_bdt_amount + (float) $this->vat_amount_bdt, 2);
+    }
+
     public function exportBooking(): BelongsTo
     {
         return $this->belongsTo(NasFreightsFreightExportBooking::class, 'export_booking_id');

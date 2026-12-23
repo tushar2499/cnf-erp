@@ -13,7 +13,7 @@ class NasFreightsFreightBookingOtherCost extends Model
 
     protected function casts(): array
     {
-        return ['amount_bdt' => 'decimal:2'];
+        return ['amount_bdt' => 'decimal:3'];
     }
 
     public function freightBooking(): BelongsTo

@@ -174,6 +174,7 @@ class FreightExportBookingBillBankTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->string('name');
+            $table->string('note', 500)->nullable();
             $table->decimal('amount', 14, 2)->default(0);
             $table->decimal('amount_bdt', 14, 2)->default(0);
             $table->unsignedInteger('sort_order')->default(0);

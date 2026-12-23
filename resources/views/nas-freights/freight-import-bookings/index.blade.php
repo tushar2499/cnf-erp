@@ -135,7 +135,7 @@
                             <th>Booking/Job No</th>
                             <th>Date</th>
                             <th>Customer</th>
-                            <th>IGM No</th>
+                            <th>RFQ / Job Type</th>
                             <th>Service</th>
                             <th>POL → POD</th>
                             <th>Carrier</th>
@@ -214,8 +214,9 @@
                         name: 'customer_name'
                     },
                     {
-                        data: 'igm_no',
-                        name: 'igm_no'
+                        data: 'source',
+                        name: 'source',
+                        orderable: false
                     },
                     {
                         data: 'service_type',

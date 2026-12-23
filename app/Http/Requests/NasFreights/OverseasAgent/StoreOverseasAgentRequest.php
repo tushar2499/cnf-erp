@@ -2,15 +2,18 @@
 
 namespace App\Http\Requests\NasFreights\OverseasAgent;
 
+use App\Http\Requests\NasFreights\Concerns\ChecksQuickAddPermission;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreOverseasAgentRequest extends FormRequest
 {
+    use ChecksQuickAddPermission;
+
     public function authorize(): bool
     {
         $user = $this->user();
 
-        return $user && $user->hasPermission('freight.overseas-agent.create');
+        return $this->mayAdd($user, 'freight.overseas-agent.create');
     }
 
     public function rules(): array

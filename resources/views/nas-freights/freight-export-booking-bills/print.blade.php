@@ -531,7 +531,7 @@
                     {{-- First item row (or blank placeholder) --}}
                     @if($itemCount > 0)
                         @php $it = $items->first(); @endphp
-                        <td style="padding:2.5px 5px;font-size:12px;">1. {{ $it->name }}</td>
+                        <td style="padding:2.5px 5px;font-size:12px;">1. {{ $it->name }}@if($it->note) <span style="font-size:10.5px;">– {{ $it->note }}</span>@endif</td>
                         @if($showForeign)
                             <td style="padding:2.5px 5px;font-size:12px;text-align:right;white-space:nowrap;">{{ number_format($it->amount, 2) }}</td>
                         @endif
@@ -548,7 +548,7 @@
                 {{-- Remaining item rows --}}
                 @foreach($items->slice(1)->values() as $item)
                 <tr>
-                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $loop->iteration + 1 }}. {{ $item->name }}</td>
+                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $loop->iteration + 1 }}. {{ $item->name }}@if($item->note) <span style="font-size:10.5px;">– {{ $item->note }}</span>@endif</td>
                     @if($showForeign)
                         <td style="padding:2.5px 5px;font-size:12px;text-align:right;white-space:nowrap;border-top:1px solid #ddd;">{{ number_format($item->amount, 2) }}</td>
                     @endif

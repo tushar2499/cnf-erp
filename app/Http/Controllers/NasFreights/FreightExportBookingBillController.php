@@ -5,6 +5,7 @@ namespace App\Http\Controllers\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BillActivityEnum;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\CreateFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\DestroyFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\EditFreightExportBookingBillRequest;
@@ -27,6 +28,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class FreightExportBookingBillController extends Controller
 {
+    use SearchesListColumns;
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     public function index(IndexFreightExportBookingBillRequest $request)
@@ -81,6 +84,13 @@ class FreightExportBookingBillController extends Controller
 
                     return $actions;
                 })
+                ->filterColumn('bill_date', fn ($q, $k) => $this->whereShownDate($q, 'bill_date', $k))
+                ->filterColumn('booking_no', function ($q, $k) {
+                    $jobRefNo = 'CONCAT(export_booking_no, COALESCE('.$q->qualifyColumn('bill_prefix_job').", ''))";
+
+                    $q->whereHas('exportBooking', fn ($s) => $this->whereJobNo($s, $jobRefNo, $k));
+                })
+                ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('exportBooking.customer', fn ($s) => $this->whereName($s, 'name', $k)))
                 ->rawColumns(['status_badge', 'action'])
                 ->make(true);
         }
@@ -165,6 +175,7 @@ class FreightExportBookingBillController extends Controller
                 NasFreightsFreightExportBookingBillItem::create([
                     'bill_id'    => $bill->id,
                     'name'       => $item['name'],
+                    'note'       => $this->nullIfBlank($item['note'] ?? null),
                     'amount'     => $amt,
                     'amount_bdt' => $amtBdt,
                     'sort_order' => $i,
@@ -253,6 +264,7 @@ class FreightExportBookingBillController extends Controller
                 NasFreightsFreightExportBookingBillItem::create([
                     'bill_id'    => $bill->id,
                     'name'       => $item['name'],
+                    'note'       => $this->nullIfBlank($item['note'] ?? null),
                     'amount'     => $amt,
                     'amount_bdt' => $amtBdt,
                     'sort_order' => $i,
@@ -426,7 +438,7 @@ class FreightExportBookingBillController extends Controller
         $document = $document->fresh();
 
         return $this->activityLogService->values($document) + [
-            'rows' => $this->activityLogService->lines($document->items()->get(), ['name' => '', 'amount' => 'amount', 'amount_bdt' => 'bdt']),
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['name' => '', 'amount' => 'amount', 'amount_bdt' => 'bdt', 'note' => 'note']),
         ];
     }
 

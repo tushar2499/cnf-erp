@@ -3,6 +3,7 @@
 namespace App\Http\Requests\NasFreights\Customer;
 
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Http\Requests\NasFreights\Concerns\ChecksQuickAddPermission;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -10,12 +11,13 @@ use Illuminate\Validation\Validator;
 class StoreCustomerRequest extends FormRequest
 {
     use ChecksCustomerName;
+    use ChecksQuickAddPermission;
 
     public function authorize(): bool
     {
         $user = $this->user();
 
-        return $user && $user->hasPermission('freight.customer.create');
+        return $this->mayAdd($user, 'freight.customer.create');
     }
 
     public function rules(): array

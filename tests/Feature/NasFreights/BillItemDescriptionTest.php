@@ -147,6 +147,9 @@ class BillItemDescriptionTest extends TestCase
             $table->string('bill_prefix_ref', 100)->nullable();
             $table->string('bill_prefix_job', 100)->nullable();
             $table->date('bill_date')->nullable();
+            $table->string('attention', 150)->nullable();
+            $table->string('designation', 150)->nullable();
+            $table->unsignedBigInteger('bank_id')->nullable();
             $table->string('currency')->nullable();
             $table->decimal('exchange_rate', 14, 4)->default(1);
             $table->decimal('total_amount', 14, 2)->default(0);
@@ -163,6 +166,7 @@ class BillItemDescriptionTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->string('name');
+            $table->string('note', 500)->nullable();
             $table->decimal('amount', 14, 2)->default(0);
             $table->decimal('amount_bdt', 14, 2)->default(0);
             $table->unsignedInteger('sort_order')->default(0);
@@ -281,6 +285,35 @@ class BillItemDescriptionTest extends TestCase
             route('nas-freights.freight-export-booking-bills.store'),
             $this->billPayload($bookingId, ['Air Freight'], $overrides)
         );
+    }
+
+    public function test_bill_item_note_is_optional_saved_and_updated(): void
+    {
+        $booking = $this->createBooking();
+
+        $this->storeBill($booking->id, ['items' => [
+            ['name' => 'Air Freight', 'amount' => 100, 'note' => '  120 KG at 4.50  '],
+            ['name' => 'Handling', 'amount' => 50, 'note' => ''],
+            ['name' => 'Documentation', 'amount' => 25],
+        ]])->assertSessionHasNoErrors();
+
+        $bill = NasFreightsFreightExportBookingBill::firstOrFail();
+        $this->assertSame(['120 KG at 4.50', null, null], $bill->items()->orderBy('sort_order')->pluck('note')->all());
+
+        $this->put(
+            route('nas-freights.freight-export-booking-bills.update', $bill->id),
+            $this->billPayload($booking->id, [], ['items' => [['name' => 'Air Freight', 'amount' => 100, 'note' => 'Revised rate']]])
+        )->assertSessionHasNoErrors();
+
+        $this->assertSame(['Revised rate'], $bill->items()->pluck('note')->all());
+    }
+
+    public function test_bill_item_note_longer_than_500_characters_is_rejected(): void
+    {
+        $booking = $this->createBooking();
+
+        $this->storeBill($booking->id, ['items' => [['name' => 'Air Freight', 'amount' => 100, 'note' => str_repeat('a', 501)]]])
+            ->assertSessionHasErrors('items.0.note');
     }
 
     // ── Settings CRUD ──────────────────────────────────────────────

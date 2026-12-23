@@ -35,6 +35,7 @@ class UpdateFreightExportBookingBillRequest extends FormRequest
             'items'             => ['required', 'array', 'min:1'],
             'items.*.name'      => ['required', 'string', 'max:255', 'distinct:ignore_case'],
             'items.*.amount'    => ['required', 'numeric', 'min:0'],
+            'items.*.note'      => ['nullable', 'string', 'max:500'],
             'vat_title'         => ['nullable', 'string', 'max:255'],
             'vat_amount'        => ['nullable', 'numeric', 'min:0'],
         ];

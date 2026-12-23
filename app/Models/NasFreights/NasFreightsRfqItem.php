@@ -15,6 +15,7 @@ class NasFreightsRfqItem extends Model
         'gross_weight', 'weight_unit', 'volume_cbm',
         'cargo_value', 'country_of_origin',
         'is_dangerous_goods', 'special_handling',
+        'net_weight', 'chargeable_weight', 'package_qty', 'vehicle_size', 'container_no', 'seal_no',
     ];
 
     protected function casts(): array

@@ -354,12 +354,13 @@
                         <i class="fa fa-plus me-1"></i> Add Row
                     </button>
                 </div>
-                <div class="panel-body p-0">
+                <div class="panel-body p-0 table-responsive">
                     <table class="table table-bordered mb-0" id="itemsTable">
                         <thead>
                             <tr>
                                 <th style="width:40px">#</th>
                                 <th>Description / Name</th>
+                                <th style="min-width:180px">Note <span class="fw-normal">(optional)</span></th>
                                 <th style="width:140px">Amount <span id="currencyLabel" class="currency-badge {{ $initCurrency === 'BDT' ? 'bdt' : '' }}">{{ $initCurrency }}</span></th>
                                 <th style="width:140px">Amount (BDT)</th>
                                 <th style="width:40px"></th>
@@ -371,7 +372,7 @@
                         <tfoot>
                             {{-- Items subtotal --}}
                             <tr class="subtotal-row">
-                                <td colspan="2" class="text-end total-label">Items Subtotal</td>
+                                <td colspan="3" class="text-end total-label">Items Subtotal</td>
                                 <td class="text-end"><span id="totalAmount">0.00</span></td>
                                 <td class="text-end"><span id="totalBdt">0.00</span></td>
                                 <td></td>
@@ -379,7 +380,7 @@
                             {{-- VAT row --}}
                             <tr class="vat-row">
                                 <td class="text-center vat-label">VAT</td>
-                                <td>
+                                <td colspan="2">
                                     <input type="text" name="vat_title" id="vatTitle"
                                         class="form-control form-control-sm"
                                         placeholder="e.g. VAT 15%, AIT…"
@@ -398,7 +399,7 @@
                             </tr>
                             {{-- Grand total --}}
                             <tr class="grand-total-row">
-                                <td colspan="2" class="text-end total-label">Grand Total</td>
+                                <td colspan="3" class="text-end total-label">Grand Total</td>
                                 <td class="text-end"><span id="grandTotalAmt">0.00</span></td>
                                 <td class="text-end"><span id="grandTotalBdt">0.00</span></td>
                                 <td></td>
@@ -452,11 +453,11 @@ $(function () {
     $('#billForm').on('input change', function () { formDirty = true; });
 
     // ── Prefill items from server (edit mode) ──
-    var existingItems = @json(isset($bill) ? $bill->items->map(fn($i) => ['name' => $i->name, 'amount' => $i->amount]) : []);
+    var existingItems = @json(isset($bill) ? $bill->items->map(fn($i) => ['name' => $i->name, 'amount' => $i->amount, 'note' => $i->note]) : []);
     if (existingItems.length) {
-        existingItems.forEach(function (item) { addRow(item.name, item.amount); });
+        existingItems.forEach(function (item) { addRow(item.name, item.amount, item.note); });
     } else {
-        addRow('', ''); // one empty row on create
+        addRow('', '', ''); // one empty row on create
     }
 
     // ── Bank (optional, clearable) ──
@@ -584,9 +585,9 @@ $(function () {
     selectCurrencyMode(isBdt() ? 'BDT' : 'foreign');
 
     // ── Add row ──
-    $('#btnAddRow').on('click', function () { addRow('', ''); });
+    $('#btnAddRow').on('click', function () { addRow('', '', ''); });
 
-    function addRow(name, amount) {
+    function addRow(name, amount, note) {
         var idx = $('#itemsBody tr').length;
         var $tr = $('<tr>');
 
@@ -598,6 +599,10 @@ $(function () {
                     $('<button type="button" class="btn btn-sm btn-outline-secondary btn-desc-mode px-2 py-1">')
                 ),
                 $('<div class="desc-error d-none" role="alert"></div>')
+            ),
+            $('<td>').append(
+                $('<input type="text" class="form-control form-control-sm item-note" maxlength="500" placeholder="e.g. 120 KG @ 4.50" aria-label="Item note">')
+                    .attr('name', 'items[' + idx + '][note]').val(note)
             ),
             $('<td>').append(
                 $('<input type="number" class="form-control form-control-sm item-amount text-end" placeholder="0.00" min="0" step="0.01">')
@@ -857,6 +862,7 @@ $(function () {
             $(this).find('td:first').text(i + 1);
             $(this).find('.item-name').attr('name',   'items[' + i + '][name]');
             $(this).find('.item-amount').attr('name', 'items[' + i + '][amount]');
+            $(this).find('.item-note').attr('name',   'items[' + i + '][note]');
         });
     }
 

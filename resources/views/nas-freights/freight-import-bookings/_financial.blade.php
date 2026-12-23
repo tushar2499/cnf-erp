@@ -49,28 +49,28 @@
                 <tbody>
                     <tr>
                         <th scope="row"><label for="fbBuyAmount">Buying Rate</label></th>
-                        <td><input type="number" id="fbBuyAmount" name="buy_amount" class="form-control text-end" step="0.01" min="0" placeholder="e.g. 1000" value="{{ $amountOf('buy_amount') }}"></td>
+                        <td><input type="number" id="fbBuyAmount" name="buy_amount" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 1000.250" inputmode="decimal" value="{{ $amountOf('buy_amount') }}"></td>
                         <td></td>
                         <td><output class="fin-output" id="fbBuyBdt" aria-label="Buying rate in BDT">—</output></td>
                         <td></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="fbSellAmount">Selling Rate</label></th>
-                        <td><input type="number" id="fbSellAmount" name="sell_amount" class="form-control text-end" step="0.01" min="0" placeholder="e.g. 1200" value="{{ $amountOf('sell_amount') }}"></td>
+                        <td><input type="number" id="fbSellAmount" name="sell_amount" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 1200.500" inputmode="decimal" value="{{ $amountOf('sell_amount') }}"></td>
                         <td></td>
                         <td><output class="fin-output" id="fbSellBdt" aria-label="Selling rate in BDT">—</output></td>
                         <td></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="fbCommissionAmount">Commission</label></th>
-                        <td><input type="number" id="fbCommissionAmount" name="commission_amount" class="form-control text-end" step="0.01" min="0" placeholder="e.g. 50" value="{{ $amountOf('commission_amount') }}"></td>
+                        <td><input type="number" id="fbCommissionAmount" name="commission_amount" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 50.125" inputmode="decimal" value="{{ $amountOf('commission_amount') }}"></td>
                         <td><input type="number" id="fbCommissionRate" name="commission_exchange_rate" class="form-control text-end" step="0.000001" min="0" placeholder="e.g. 110" aria-label="Commission exchange rate" value="{{ $amountOf('commission_exchange_rate') }}"></td>
                         <td><output class="fin-output" id="fbCommissionBdt" aria-label="Commission in BDT">—</output></td>
                         <td></td>
                     </tr>
                     <tr>
                         <th scope="row" colspan="2"><label for="fbDoCharge">D/O Charges (BDT)</label></th>
-                        <td colspan="2"><input type="number" id="fbDoCharge" name="do_charge_bdt" class="form-control text-end" step="0.01" min="0" placeholder="e.g. 3000" value="{{ $amountOf('do_charge_bdt') }}"></td>
+                        <td colspan="2"><input type="number" id="fbDoCharge" name="do_charge_bdt" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 3000.000" inputmode="decimal" value="{{ $amountOf('do_charge_bdt') }}"></td>
                         <td></td>
                     </tr>
                 </tbody>
@@ -110,8 +110,8 @@
                 placeholder="e.g. Port handling" aria-label="Other cost description">
         </td>
         <td colspan="2">
-            <input type="number" name="other_costs[0][amount_bdt]" class="form-control text-end other-cost-amount" step="0.01" min="0"
-                placeholder="e.g. 2000" aria-label="Other cost amount in BDT">
+            <input type="number" name="other_costs[0][amount_bdt]" class="form-control text-end other-cost-amount" step="0.001" min="0"
+                placeholder="e.g. 2000.750" inputmode="decimal" aria-label="Other cost amount in BDT">
         </td>
         <td class="text-center">
             <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 remove-other-cost" aria-label="Remove other cost">

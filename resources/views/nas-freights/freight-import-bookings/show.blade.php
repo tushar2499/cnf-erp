@@ -60,7 +60,7 @@
 
 @section('content')
 @php
-    $money = fn ($value) => $value !== null ? number_format((float) $value, 2) : '—';
+    $money = fn ($value) => $value !== null ? number_format((float) $value, 3) : '—';
     $date = fn ($value) => $value?->format('d M Y') ?? '—';
     $rateText = fn ($value) => $value !== null ? rtrim(rtrim(number_format((float) $value, 6), '0'), '.') : '—';
     $cargoColumns = $freightBooking->cargoColumnsToShow();
@@ -71,17 +71,15 @@
 
     $commonFields = [
         'Booking/Job Date'    => $date($freightBooking->booking_date),
-        'Cargo Service Type'  => $freightBooking->cargo_service_type,
         'Salesperson'         => $freightBooking->salesperson?->name,
+        'Cargo Service Type'  => $freightBooking->cargo_service_type,
         'Incoterms'           => $freightBooking->incoterms,
         'Port of Loading (POL)'   => $freightBooking->pol,
         'Port of Discharge (POD)' => $freightBooking->pod,
         \App\Models\NasFreights\NasFreightsFreightBooking::etdLabel($freightBooking->service_type) => $date($freightBooking->etd),
         'Arrival Date / ETA'  => $date($freightBooking->eta),
         'RFQ/Tender No'       => $freightBooking->rfq_tender_no,
-        'LC No'               => $freightBooking->lc_no,
-        'TT No'               => $freightBooking->tt_no,
-        'CAD No'              => $freightBooking->cad_no,
+        'LC / TT / CAD No'    => $freightBooking->lc_tt_cad_no,
         'Customer Invoice No'   => $freightBooking->customer_invoice_no,
         'Customer Invoice Date' => $date($freightBooking->customer_invoice_date),
         'Agent Invoice No'    => $freightBooking->agent_invoice_no,
@@ -149,6 +147,11 @@
                         <div class="info-value">{{ filled($value) ? $value : '—' }}</div>
                     </div>
                     @endforeach
+
+                    <div class="col-6 col-md-3">
+                        <div class="info-label">Booking Job Type</div>
+                        <div class="info-value">{{ \App\Enums\NasFreights\FreightJobSourceEnum::tryFrom((string) $freightBooking->job_source)?->label() ?? '—' }}</div>
+                    </div>
 
                     @if($freightBooking->rfq_no)
                     <div class="col-6 col-md-3">

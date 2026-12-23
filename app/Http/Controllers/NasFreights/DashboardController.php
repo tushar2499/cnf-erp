@@ -7,10 +7,14 @@ use App\Models\NasFreights\NasFreightsBooking;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
+use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
+use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Models\NasFreights\NasFreightsMoneyReceipt;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
+use App\Models\User;
 
 class DashboardController extends Controller
 {
@@ -86,10 +90,83 @@ class DashboardController extends Controller
             ? NasFreightsSupplierBill::where('status', 'Approved')->latest('bill_date')->limit(6)->get()
             : collect();
 
+        $export = $this->exportOverview($user);
+
         return view('nas-freights.dashboard', compact(
             'stats', 'recentBookings', 'billedBookingIds', 'customerDueBills', 'supplierDueBills',
             'canSeeBooking', 'canSeeCustomerBill', 'canSeeSupplierBill', 'canSeeDueList',
-            'canSeeMoneyReceipt', 'canSeeSupplierPayment', 'canSeeCustomer', 'canSeeSupplier',
+            'canSeeMoneyReceipt', 'canSeeSupplierPayment', 'canSeeCustomer', 'canSeeSupplier', 'export',
         ));
+    }
+
+    /**
+     * Freight Export figures of the active branch. A figure is only queried when the user holds the
+     * permission of its module.
+     *
+     * @return array<string, mixed>
+     */
+    private function exportOverview(User $user): array
+    {
+        $can = [
+            'jobs'      => $user->hasPermission('freight.export-booking.list'),
+            'viewJob'   => $user->hasPermission('freight.export-booking.view'),
+            'createJob' => $user->hasPermission('freight.export-booking.create'),
+            'bills'     => $user->hasPermission('freight.export-booking-bill.list'),
+            'viewBill'  => $user->hasPermission('freight.export-booking-bill.view'),
+            'expense'   => $user->hasPermission('freight.export-booking.expense-manage'),
+            'transport' => $user->hasPermission('freight.export-booking.transport-manage'),
+        ];
+
+        $export = [
+            'can'     => $can,
+            'visible' => $can['jobs'] || $can['bills'] || $can['expense'] || $can['transport'],
+        ];
+
+        $branchId = session('nas_freights_branch_id');
+        $monthStart = now()->startOfMonth()->toDateString();
+        $monthEnd = now()->endOfMonth()->toDateString();
+
+        $jobs = fn () => NasFreightsFreightExportBooking::where('branch_id', $branchId);
+        $bills = fn () => NasFreightsFreightExportBookingBill::where('branch_id', $branchId);
+        $thisMonth = fn ($query, string $column) => $query
+            ->whereDate($column, '>=', $monthStart)
+            ->whereDate($column, '<=', $monthEnd);
+
+        if ($can['jobs']) {
+            $counts = $jobs()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+
+            $export['statusCounts'] = collect(NasFreightsFreightExportBooking::statuses())
+                ->mapWithKeys(fn (string $status) => [$status => (int) ($counts[$status] ?? 0)]);
+            $export['jobsTotal'] = (int) $counts->sum();
+            $export['jobsMonth'] = $thisMonth($jobs(), 'booking_date')->count();
+            $export['recentJobs'] = $jobs()->with('customer')
+                ->when($can['bills'], fn ($query) => $query->withExists('bills'))
+                ->latest('booking_date')->latest('id')->limit(6)->get();
+        }
+
+        if ($can['bills']) {
+            $export['billedMonth'] = (float) $thisMonth($bills(), 'bill_date')
+                ->selectRaw('COALESCE(SUM(total_bdt_amount + vat_amount_bdt), 0) as total')
+                ->value('total');
+            $export['draftBills'] = $bills()->where('status', 'Draft')->count();
+            $export['recentBills'] = $bills()->with('exportBooking.customer')
+                ->latest('bill_date')->latest('id')->limit(6)->get();
+
+            if ($can['jobs']) {
+                $export['unbilledJobs'] = $jobs()->where('status', '!=', 'Cancelled')->doesntHave('bills')->count();
+            }
+        }
+
+        if ($can['expense']) {
+            $export['expenseMonth'] = (float) $thisMonth(NasFreightsFreightExportBookingExpense::query(), 'date')
+                ->whereIn('booking_id', $jobs()->select('id'))
+                ->sum('total_expense_amount');
+        }
+
+        if ($can['transport']) {
+            $export['transportMonth'] = (float) $thisMonth($jobs(), 'booking_date')->sum('transport_amount');
+        }
+
+        return $export;
     }
 }

@@ -169,10 +169,14 @@
                 <div class="row g-2 mb-2">
                     <div class="col-md-3">
                         <div class="rfq-label">Type <span class="text-danger">*</span></div>
-                        <select name="type" id="rfqType" class="form-select rfq-input" required>
+                        {{-- The type of a saved RFQ never changes; a new RFQ of the other type opens its own form. --}}
+                        @if ($rfq)
+                            <input type="hidden" name="type" value="{{ $rfq->type }}">
+                        @endif
+                        <select @unless ($rfq) name="type" @endunless id="rfqType" class="form-select rfq-input" required @disabled($rfq)>
                             @foreach ($types as $val => $label)
                                 <option value="{{ $val }}"
-                                    {{ old('type', $rfq?->type ?? 'import') === $val ? 'selected' : '' }}>
+                                    {{ old('type', $rfq?->type ?? 'export') === $val ? 'selected' : '' }}>
                                     {{ $label }}</option>
                             @endforeach
                         </select>
@@ -321,23 +325,6 @@
                                 @endforeach
                             </select>
                         </div>
-                        @if ($rfq->status === 'Win' && $rfq->type === 'import')
-                            <div class="col-auto">
-                                @if ($rfq->converted_freight_booking_id)
-                                    <span class="d-inline-flex align-items-center gap-2"
-                                        style="font-size:.8rem; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:.4rem; padding:.4rem .75rem; color:#166534;">
-                                        <i class="fa fa-check-circle"></i> Converted to Freight Import Booking/Job:
-                                        <a href="{{ route('nas-freights.freight-import-bookings.show', $rfq->converted_freight_booking_id) }}"
-                                            class="fw-bold text-success">{{ $rfq->convertedFreightBooking?->freight_booking_no }}</a>
-                                    </span>
-                                @else
-                                    <label class="rfq-label d-block mb-1">&nbsp;</label>
-                                    <button type="button" class="btn btn-sm btn-success" id="btnConvertBooking">
-                                        <i class="fa fa-ship me-1"></i> Convert to Freight Import Booking/Job
-                                    </button>
-                                @endif
-                            </div>
-                        @endif
                     </div>
                 </div>
             </div>
@@ -354,14 +341,6 @@
         </div>
 
     </form>
-
-    {{-- Convert-to-booking form lives OUTSIDE the main form to avoid nested-form HTML violation --}}
-    @if ($rfq && $rfq->status === 'Win' && $rfq->type === 'import' && !$rfq->converted_freight_booking_id)
-        <form id="convertBookingForm" method="POST"
-            action="{{ route('nas-freights.rfqs.convert-freight-booking', $rfq->id) }}">
-            @csrf
-        </form>
-    @endif
 
     {{-- Item row template --}}
     <template id="itemTemplate">
@@ -384,7 +363,7 @@
             </td>
             <td>
                 {{-- Container size (shown when type=container) --}}
-                <select name="items[0][container_size]" class="form-select form-select-sm container-size-sel"
+                <select name="items[0][container_size]" data-lookup="container" class="form-select form-select-sm container-size-sel"
                     style="font-size:.72rem;">
                     <option value="">-- Size --</option>
                     @foreach ($containerSizes as $cs)
@@ -392,7 +371,7 @@
                     @endforeach
                 </select>
                 {{-- Package type (shown when type=package) --}}
-                <select name="items[0][package_type]" class="form-select form-select-sm package-type-sel d-none"
+                <select name="items[0][package_type]" data-lookup="package" class="form-select form-select-sm package-type-sel d-none"
                     style="font-size:.72rem;">
                     <option value="">-- Type --</option>
                     @foreach ($packageTypes as $pt)
@@ -442,6 +421,7 @@
 @endsection
 
 @push('scripts')
+    @include('nas-freights.partials._lookup-quick-add')
     <script>
         // Auto-collapse sidebar for the wide RFQ form
         // $(function () {
@@ -474,6 +454,13 @@
 
             // A customer belongs to one type, so a changed Type needs a new choice.
             $('#rfqType').on('change', function() {
+                if (this.value === 'import') {
+                    // An import RFQ has the shipment form, which is its own page.
+                    window.location.href = '{{ route('nas-freights.rfqs.create', ['type' => 'import']) }}';
+
+                    return;
+                }
+
                 $('#customerSelect').val(null).trigger('change');
             });
 
@@ -553,11 +540,6 @@
                 toggleItemTypeFields($(this).closest('tr'));
             });
 
-            $('#btnConvertBooking').on('click', function() {
-                if (confirm('Convert RFQ to a Booking? Customer and cargo details will be pre-filled.')) {
-                    document.getElementById('convertBookingForm').submit();
-                }
-            });
         });
 
         function addItemRow(data) {
@@ -569,8 +551,8 @@
             if (data) {
                 $row.find('.item-type-sel').val(data.item_type || 'container');
                 toggleItemTypeFields($row);
-                $row.find('.container-size-sel').val(data.container_size || '');
-                $row.find('.package-type-sel').val(data.package_type || '');
+                setLookupValue($row.find('.container-size-sel'), data.container_size);
+                setLookupValue($row.find('.package-type-sel'), data.package_type);
                 $row.find('[name$="[hs_code]"]').val(data.hs_code || '');
                 $row.find('[name$="[commodity]"]').val(data.commodity || '');
                 $row.find('[name$="[quantity]"]').val(data.quantity || 1);

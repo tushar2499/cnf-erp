@@ -71,11 +71,6 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-12 col-sm-6 col-lg-3">
-                <label class="fb-label" for="fbSea_bl_no">B/L No</label>
-                <input type="text" name="bl_no" id="fbSea_bl_no" class="form-control fb-input" maxlength="255"
-                    value="{{ $showsValues ? old('bl_no', $freightBooking?->bl_no) : '' }}" placeholder="e.g. BL-2026-0001">
-            </div>
         </div>
     </div>
 
@@ -131,7 +126,7 @@
             {{-- A container row picks a size, a package row picks a package type. --}}
             <td class="size-cell" data-label="Container Size" style="min-width:120px">
                 <div class="container-size-choice">
-                    <select name="items[0][container_size]" class="form-select form-select-sm fb-choice" aria-label="Container size">
+                    <select name="items[0][container_size]" data-lookup="container" class="form-select form-select-sm fb-choice" aria-label="Container size">
                         <option value="">Select size</option>
                         @foreach ($containerSizes as $containerSize)
                             <option value="{{ $containerSize }}">{{ $containerSize }}</option>
@@ -139,7 +134,7 @@
                     </select>
                 </div>
                 <div class="package-type-choice d-none">
-                    <select name="items[0][package_type]" class="form-select form-select-sm fb-choice" aria-label="Package type">
+                    <select name="items[0][package_type]" data-lookup="package" class="form-select form-select-sm fb-choice" aria-label="Package type">
                         <option value="">Select type</option>
                         @foreach ($packageTypes as $packageType)
                             <option value="{{ $packageType }}">{{ $packageType }}</option>
@@ -152,7 +147,7 @@
                     placeholder="e.g. 500" aria-label="Package quantity inside container">
             </td>
             <td class="container-only" data-label="Pkg Unit" style="min-width:100px">
-                <select name="items[0][package_unit]" class="form-select form-select-sm fb-choice" aria-label="Package unit inside container">
+                <select name="items[0][package_unit]" data-lookup="package" class="form-select form-select-sm fb-choice" aria-label="Package unit inside container">
                     <option value="">Select unit</option>
                     @foreach ($packageTypes as $packageType)
                         <option value="{{ $packageType }}">{{ $packageType }}</option>

@@ -9,6 +9,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBookingPartyInvoice;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
@@ -29,8 +30,103 @@ class FreightExportBookingTest extends TestCase
             2
         );
 
+        DB::connection()->getPdo()->sqliteCreateFunction(
+            'DATE_FORMAT',
+            fn ($date, $format) => $date === null ? null : Carbon::parse($date)->format(strtr($format, ['%d' => 'd', '%b' => 'M', '%Y' => 'Y'])),
+            2
+        );
+        DB::connection()->getPdo()->sqliteCreateFunction('CONCAT', fn (...$parts) => implode('', $parts), -1);
+
         $this->createSchema();
         $this->seedUserAndCompany();
+    }
+
+    /**
+     * Signs in a non-super user whose role holds exactly the given permissions.
+     *
+     * @param  array<int, string>  $permissions
+     */
+    private function actingAsUserWith(array $permissions): void
+    {
+        Schema::create('permissions', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+        Schema::create('roles', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+        Schema::create('role_has_permissions', function (Blueprint $table) {
+            $table->unsignedBigInteger('permission_id');
+            $table->unsignedBigInteger('role_id');
+        });
+
+        $roleId = DB::table('roles')->insertGetId(['name' => 'Export']);
+
+        foreach ($permissions as $permission) {
+            DB::table('role_has_permissions')->insert([
+                'role_id'       => $roleId,
+                'permission_id' => DB::table('permissions')->insertGetId(['name' => $permission]),
+            ]);
+        }
+
+        $user = User::create(['name' => 'Export User', 'username' => 'export', 'password' => bcrypt('secret'), 'is_active' => true]);
+        $user->forceFill(['role_id' => $roleId])->save();
+
+        $this->actingAs($user);
+    }
+
+    public function test_dashboard_shows_export_figures_of_the_active_branch(): void
+    {
+        $this->actingAsUserWith(['freight.export-booking.list', 'freight.export-booking-bill.list']);
+        $this->withSession($this->sessionWithBranch());
+
+        $billed = $this->createBooking(['export_booking_no' => 'EXP-BILLED', 'status' => 'Confirmed']);
+        $this->createBooking(['export_booking_no' => 'EXP-OPEN']);
+        $this->createBooking(['export_booking_no' => 'EXP-OTHER', 'branch_id' => 2]);
+        $billed->bills()->create([
+            'bill_no'          => 'FEB-1', 'branch_id' => 1, 'bill_type' => 'Customer', 'bill_date' => now()->toDateString(),
+            'total_bdt_amount' => 1000, 'vat_amount_bdt' => 150, 'status' => 'Draft',
+        ]);
+
+        $response = $this->get(route('nas-freights.dashboard'))
+            ->assertOk()
+            ->assertSee('Recent Export Jobs')
+            ->assertSee('Recent Export Bills')
+            ->assertSee('EXP-OPEN')
+            ->assertDontSee('EXP-OTHER')
+            ->assertDontSee('Export Expense (Month)')
+            ->assertDontSee('Transport (Month)');
+
+        $export = $response->viewData('export');
+
+        $this->assertSame(2, $export['jobsTotal']);
+        $this->assertSame(1, $export['unbilledJobs']);
+        $this->assertSame(1150.0, $export['billedMonth']);
+    }
+
+    public function test_dashboard_shows_only_the_export_modules_the_user_holds(): void
+    {
+        $this->actingAsUserWith(['freight.export-booking.expense-manage']);
+        $this->withSession($this->sessionWithBranch());
+
+        $this->get(route('nas-freights.dashboard'))
+            ->assertOk()
+            ->assertSee('Export Expense (Month)')
+            ->assertDontSee('Recent Export Jobs')
+            ->assertDontSee('Recent Export Bills');
+    }
+
+    public function test_dashboard_hides_the_export_section_without_export_permissions(): void
+    {
+        $this->actingAsUserWith([]);
+        $this->withSession($this->sessionWithBranch());
+
+        $this->get(route('nas-freights.dashboard'))
+            ->assertOk()
+            ->assertDontSee('export-overview-title');
     }
 
     private function createSchema(): void
@@ -277,6 +373,9 @@ class FreightExportBookingTest extends TestCase
             $table->decimal('exchange_rate', 14, 4)->default(1);
             $table->decimal('total_amount', 14, 2)->default(0);
             $table->decimal('total_bdt_amount', 14, 2)->default(0);
+            $table->string('vat_title')->nullable();
+            $table->decimal('vat_amount', 15, 2)->default(0);
+            $table->decimal('vat_amount_bdt', 15, 2)->default(0);
             $table->string('status')->default('Draft');
             $table->text('remarks')->nullable();
             $table->timestamps();
@@ -286,6 +385,7 @@ class FreightExportBookingTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->string('name');
+            $table->string('note', 500)->nullable();
             $table->decimal('amount', 14, 2)->default(0);
             $table->decimal('amount_bdt', 14, 2)->default(0);
             $table->unsignedInteger('sort_order')->default(0);
@@ -1743,7 +1843,7 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame('Carton', $booking->items()->first()->package_type);
     }
 
-    public function test_update_clears_hs_codes_when_none_submitted(): void
+    public function test_update_keeps_hs_codes_when_the_form_does_not_send_them(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -1756,10 +1856,10 @@ class FreightExportBookingTest extends TestCase
             'service_type' => 'FCL',
         ])->assertRedirect();
 
-        $this->assertNull($booking->fresh()->hs_codes);
+        $this->assertSame(['1111.11'], $booking->fresh()->hs_codes);
     }
 
-    public function test_edit_page_shows_party_dates_hs_codes_and_no_item_hs_code_or_commodity(): void
+    public function test_edit_page_shows_party_dates_and_no_hs_code_input(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -1783,12 +1883,9 @@ class FreightExportBookingTest extends TestCase
             ->assertSee('name="party_documents[1][party_invoice][no]"', false)
             ->assertSee('value="PI-0002"', false)
             ->assertSee('value="2026-08-23"', false)
-            ->assertSeeInOrder(['Commodity Description', 'HS Code'])
+            ->assertDontSee('HS Code')
             ->assertDontSee('Add More')
-            ->assertSee('id="hsCodeList"', false)
-            ->assertSee('hs-code-action', false)
-            ->assertSee('name="hs_codes[]"', false)
-            ->assertSee('["6109.10","4203.21"]', false)
+            ->assertDontSee('name="hs_codes[]"', false)
             ->assertDontSee('[hs_code]', false)
             ->assertDontSee('[commodity]', false);
     }
@@ -2104,8 +2201,9 @@ class FreightExportBookingTest extends TestCase
 
         $booking = $this->createBooking();
         $booking->bills()->create([
-            'bill_no'  => 'FEB-BILL-2026-0001', 'bill_type' => 'Customer', 'bill_date' => '2026-09-10',
-            'currency' => 'USD', 'exchange_rate' => 120, 'total_amount' => 1000, 'total_bdt_amount' => 120000, 'status' => 'Draft',
+            'bill_no'    => 'FEB-BILL-2026-0001', 'bill_type' => 'Customer', 'bill_date' => '2026-09-10',
+            'currency'   => 'USD', 'exchange_rate' => 120, 'total_amount' => 1000, 'total_bdt_amount' => 120000, 'status' => 'Draft',
+            'vat_amount' => 150, 'vat_amount_bdt' => 18000,
         ]);
         $booking->bills()->create([
             'bill_no'  => 'FEB-BILL-2026-0002', 'bill_type' => 'Customer', 'bill_date' => '2026-09-11',
@@ -2127,8 +2225,11 @@ class FreightExportBookingTest extends TestCase
             $this->assertGreaterThan(strpos($html, 'FEB-BILL-2026-0003'), $start);
 
             $row = substr($html, $start, strpos($html, '</tr>', $start) - $start);
-            $this->assertStringContainsString('>161,000.75<', $row);
-            $this->assertStringContainsString('data-label="Total (BDT)"', $row);
+            $this->assertStringContainsString('>179,000.75<', $row);
+            $this->assertStringContainsString('data-label="Total incl. VAT (BDT)"', $row);
+            $this->assertStringContainsString('138,000.00', $html);
+            $this->assertStringContainsString('1,150.00 USD', $html);
+            $this->assertStringContainsString('VAT 18,000.00', $html);
         }
     }
 
@@ -2348,7 +2449,7 @@ class FreightExportBookingTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder([
                 'Booking/Job No', 'Customer (Exporter)', 'Party Bill Ref No', 'Shipping Carrier',
-                'Vessel Name', 'Commodity Description', 'HS Code', 'Party Documents', 'Export B/L', 'EXP', 'Remarks',
+                'Vessel Name', 'Commodity Description', 'Party Documents', 'Export B/L', 'EXP', 'Remarks',
             ], false)
             ->assertDontSee('fb-group-title', false)
             ->assertSee('value="EXP-2026-0001"', false)
@@ -3077,7 +3178,7 @@ class FreightExportBookingTest extends TestCase
             ->assertSee(route('nas-freights.freight-export-booking-bills.edit', $bill->id), false);
     }
 
-    public function test_create_page_renders_hs_code_and_party_fields_without_item_hs_code_or_commodity(): void
+    public function test_create_page_renders_party_fields_without_hs_code_or_commodity(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -3085,7 +3186,8 @@ class FreightExportBookingTest extends TestCase
             ->assertOk()
             ->assertSee('Party Bill Ref Date')
             ->assertSee('Party Invoice Date')
-            ->assertSee('id="hsCodeList"', false)
+            ->assertDontSee('HS Code')
+            ->assertDontSee('hsCode', false)
             ->assertDontSee('Add More')
             ->assertDontSee('[hs_code]', false)
             ->assertDontSee('[commodity]', false);
@@ -3212,56 +3314,45 @@ class FreightExportBookingTest extends TestCase
      * @param  array<string, mixed>  $extra
      * @return array<int, array<string, mixed>>
      */
-    private function listedPartyInvoiceRows(array $extra = []): array
+    private function listedBookingRows(): array
     {
-        $column = fn (string $name, string $search = '') => [
-            'data'       => $name,
-            'name'       => $name,
-            'searchable' => 'true',
-            'orderable'  => 'false',
-            'search'     => ['value' => $search, 'regex' => 'false'],
-        ];
-
         return $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
-            ->getJson(route('nas-freights.freight-export-bookings.index', [
-                'draw'    => 1,
-                'start'   => 0,
-                'length'  => 15,
-                'columns' => [
-                    $column('party_invoice_no', $extra['no'] ?? ''),
-                    $column('party_invoice_date', $extra['date'] ?? ''),
-                ],
-                'order'  => [['column' => 0, 'dir' => 'asc']],
-                'search' => ['value' => $extra['global'] ?? '', 'regex' => 'false'],
-            ]))
+            ->getJson(route('nas-freights.freight-export-bookings.index', ['draw' => 1, 'start' => 0, 'length' => 15]))
             ->assertOk()
             ->json('data');
     }
 
-    public function test_index_lists_and_searches_all_party_invoice_numbers_and_dates(): void
+    public function test_index_shows_party_bill_ref_and_bill_total_with_vat_without_invoice_or_carrier(): void
     {
         $this->withSession($this->sessionWithBranch());
 
-        $first = $this->createBooking();
-        $first->partyInvoices()->create(['invoice_no' => 'ALPHA-1', 'invoice_date' => '2026-08-22']);
-        $first->partyInvoices()->create(['invoice_no' => 'BETA-2', 'sort_order' => 1]);
-        $second = $this->createBooking();
-        $second->partyInvoices()->create(['invoice_no' => 'GAMMA-3', 'invoice_date' => '2026-09-30']);
+        $billed = $this->createBooking(['party_bill_ref_no' => 'PB-1', 'party_bill_date' => '2026-08-20']);
+        $billed->partyInvoices()->create(['invoice_no' => 'ALPHA-1', 'invoice_date' => '2026-08-22']);
+        foreach (['Customer' => [1000, 150], 'Overseas Agent' => [500.50, 0]] as $type => [$total, $vat]) {
+            $billed->bills()->create([
+                'bill_no'      => 'FEB-BILL-'.$type, 'bill_type' => $type, 'bill_date' => '2026-09-10', 'currency' => 'BDT',
+                'total_amount' => $total, 'total_bdt_amount' => $total, 'vat_amount' => $vat, 'vat_amount_bdt' => $vat,
+            ]);
+        }
         $this->createBooking();
 
-        $rows = collect($this->listedPartyInvoiceRows());
-        $this->assertEqualsCanonicalizing(
-            ["\u{2014}", 'ALPHA-1, BETA-2', 'GAMMA-3'],
-            $rows->pluck('party_invoice_no')->all()
-        );
-        $this->assertEqualsCanonicalizing(
-            ["\u{2014}", '22 Aug 2026, '."\u{2014}", '30 Sep 2026'],
-            $rows->pluck('party_invoice_date')->all()
-        );
+        $rows = collect($this->listedBookingRows())->keyBy('export_booking_no');
+        $row = $rows[$billed->export_booking_no];
 
-        $this->assertSame(['ALPHA-1, BETA-2'], collect($this->listedPartyInvoiceRows(['no' => 'BETA']))->pluck('party_invoice_no')->all());
-        $this->assertSame(['GAMMA-3'], collect($this->listedPartyInvoiceRows(['date' => '2026-09']))->pluck('party_invoice_no')->all());
-        $this->assertSame(['GAMMA-3'], collect($this->listedPartyInvoiceRows(['global' => 'GAMMA']))->pluck('party_invoice_no')->all());
+        $this->assertSame('PB-1', $row['party_bill_ref_no']);
+        $this->assertSame('20 Aug 2026', $row['party_bill_date']);
+        $this->assertSame('1,650.50', $row['bill_amount']);
+        $this->assertArrayNotHasKey('party_invoice_no', $row);
+        $this->assertArrayNotHasKey('party_invoice_date', $row);
+        $this->assertArrayNotHasKey('carrier', $row);
+        $this->assertSame(["\u{2014}"], $rows->except($billed->export_booking_no)->pluck('bill_amount')->values()->all());
+
+        $this->flushHeaders();
+        $this->get(route('nas-freights.freight-export-bookings.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['<th>Party Bill Ref No</th>', '<th>Party Bill Ref Date</th>', '<th>Bill Amt (incl. VAT)</th>', '<th>Transport Amt</th>'], false)
+            ->assertDontSee('<th>Party Invoice No</th>', false)
+            ->assertDontSee('<th>Carrier</th>', false);
     }
 
     public function test_show_page_lists_every_party_document_with_its_own_pairs(): void
@@ -3314,6 +3405,28 @@ class FreightExportBookingTest extends TestCase
             ->assertOk()
             ->assertSee('PI-0001, PI-0002')
             ->assertSee('22.08.2026, 23.08.2026');
+    }
+
+    public function test_bill_pages_show_the_item_note_only_when_it_is_filled(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+        $bill = $this->createBillFor($booking, 'FEB-BILL-2026-0900');
+        $bill->items()->create(['name' => 'Air Freight', 'note' => '120 KG at 4.50', 'amount' => 300, 'amount_bdt' => 300]);
+        $bill->items()->create(['name' => 'Handling', 'note' => 'Night <shift>', 'amount' => 200, 'amount_bdt' => 200, 'sort_order' => 1]);
+
+        foreach (['show', 'print'] as $page) {
+            $this->get(route('nas-freights.freight-export-booking-bills.'.$page, $bill->id))
+                ->assertOk()
+                ->assertSeeInOrder(['Air Freight', '120 KG at 4.50', 'Handling', 'Night <shift>']);
+        }
+
+        $this->get(route('nas-freights.freight-export-booking-bills.edit', $bill->id))
+            ->assertOk()
+            ->assertSee('120 KG at 4.50')
+            ->assertSee('item-note', false)
+            ->assertSeeInOrder(['Description / Name</th>', '>Note <span', 'Amount <span id="currencyLabel"'], false);
     }
 
     private function createBillFor(NasFreightsFreightExportBooking $booking, string $billNo): NasFreightsFreightExportBookingBill
@@ -4022,5 +4135,137 @@ class FreightExportBookingTest extends TestCase
         $this->assertNotNull($expense);
         $this->assertEmpty($expense->bl_no);
         $this->assertEmpty($expense->invoice_no);
+    }
+
+    /**
+     * Rows of one list for a header search box (or the top Search box), sending the columns the
+     * view sends.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function searchList(string $list, string $column = '', string $keyword = '', string $global = ''): array
+    {
+        $names = [
+            'freight-export-bookings'      => ['export_booking_no', 'booking_date', 'customer_name', 'party_bill_ref_no', 'party_bill_date', 'export_bl_no', 'service_type', 'route'],
+            'freight-export-booking-bills' => ['bill_no', 'bill_date', 'booking_no', 'customer_name'],
+        ][$list];
+
+        return $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
+            ->getJson(route('nas-freights.'.$list.'.index', [
+                'draw'    => 1,
+                'start'   => 0,
+                'length'  => 15,
+                'columns' => array_map(fn (string $name) => [
+                    'data'       => $name,
+                    'name'       => $name,
+                    'searchable' => 'true',
+                    'orderable'  => 'false',
+                    'search'     => ['value' => $name === $column ? $keyword : '', 'regex' => 'false'],
+                ], $names),
+                'search' => ['value' => $global, 'regex' => 'false'],
+            ]))
+            ->assertOk()
+            ->assertJsonMissingPath('error')
+            ->json('data');
+    }
+
+    /**
+     * Two bookings with one bill each; only the first one is what the searches below look for.
+     */
+    private function createSearchableBookings(): void
+    {
+        foreach ([
+            ['NAS EXP26017', 'NOVARTIS  LIMITED', '2026-08-20', 'Dhaka', 'Hamburg', 'ALPHA', '_PJ'],
+            ['NASEXP26002', 'Square Ltd', '2026-01-05', 'Chattogram', 'Dubai', 'BETA', null],
+        ] as [$jobNo, $customer, $date, $pol, $pod, $key, $suffix]) {
+            $customerId = DB::table('nas_freights_customers')->insertGetId(['customer_id' => 'CUS-'.$key, 'name' => $customer]);
+
+            $booking = $this->createBooking([
+                'export_booking_no' => $jobNo, 'customer_id' => $customerId, 'booking_date' => $date,
+                'party_bill_ref_no' => 'REF-'.$key, 'party_bill_date' => $date, 'pol' => $pol, 'pod' => $pod,
+                'service_type'      => $key === 'ALPHA' ? 'Air' : 'FCL',
+            ]);
+            $this->addDocuments($booking, [['export_bl', 'BL-'.$key, null]]);
+            $booking->bills()->create([
+                'branch_id' => 1, 'bill_no' => 'FEB-'.$key, 'bill_prefix_job' => $suffix, 'bill_type' => 'Customer',
+                'bill_date' => $date, 'currency' => 'BDT', 'total_amount' => 1, 'total_bdt_amount' => 1,
+            ]);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function bookingSearchProvider(): array
+    {
+        return [
+            'job no'                     => ['export_booking_no', '26017'],
+            'job no without its space'   => ['export_booking_no', 'nasexp26017'],
+            'date as shown'              => ['booking_date', '20 Aug 2026'],
+            'date month'                 => ['booking_date', 'aug'],
+            'date as stored'             => ['booking_date', '2026-08'],
+            'customer with double space' => ['customer_name', 'novartis limited'],
+            'party bill ref no'          => ['party_bill_ref_no', 'alpha'],
+            'party bill ref date'        => ['party_bill_date', '20 Aug'],
+            'export bl no'               => ['export_bl_no', 'bl-alpha'],
+            'service'                    => ['service_type', 'air'],
+            'pol'                        => ['route', 'dhaka'],
+            'pod'                        => ['route', 'hamb'],
+            'route with arrow'           => ['route', 'Dhaka → Hamburg'],
+            'route with typed arrow'     => ['route', 'dhaka->ham'],
+        ];
+    }
+
+    #[DataProvider('bookingSearchProvider')]
+    public function test_booking_list_column_search(string $column, string $keyword): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $this->createSearchableBookings();
+
+        $this->assertSame(['NAS EXP26017'], array_column($this->searchList('freight-export-bookings', $column, $keyword), 'export_booking_no'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function billSearchProvider(): array
+    {
+        return [
+            'bill no'                    => ['bill_no', 'alpha'],
+            'bill date as shown'         => ['bill_date', '20 Aug 2026'],
+            'bill date as stored'        => ['bill_date', '2026-08'],
+            'job no'                     => ['booking_no', '26017'],
+            'job no with suffix'         => ['booking_no', 'nasexp26017_pj'],
+            'customer with double space' => ['customer_name', 'novartis limited'],
+        ];
+    }
+
+    #[DataProvider('billSearchProvider')]
+    public function test_bill_list_column_search(string $column, string $keyword): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $this->createSearchableBookings();
+
+        $this->assertSame(['FEB-ALPHA'], array_column($this->searchList('freight-export-booking-bills', $column, $keyword), 'bill_no'));
+    }
+
+    public function test_top_search_box_finds_shown_dates_and_names_on_both_lists(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $this->createSearchableBookings();
+
+        foreach (['20 Aug 2026', 'novartis', 'NASEXP26017'] as $keyword) {
+            $this->assertSame(['NAS EXP26017'], array_column($this->searchList('freight-export-bookings', global: $keyword), 'export_booking_no'), $keyword);
+            $this->assertSame(['FEB-ALPHA'], array_column($this->searchList('freight-export-booking-bills', global: $keyword), 'bill_no'), $keyword);
+        }
+    }
+
+    public function test_route_column_is_searchable_in_the_booking_list_view(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $html = $this->get(route('nas-freights.freight-export-bookings.index'))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression("/name: 'route',\s*orderable: false\s*\}/", $html);
     }
 }

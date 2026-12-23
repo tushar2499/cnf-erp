@@ -65,7 +65,7 @@ class ContainerTypeController extends Controller
             event: ContainerTypeActivityEnum::CREATE->name,
         );
 
-        return response()->json(['message' => 'Container type created.']);
+        return response()->json(['message' => 'Container type created.', 'name' => $containerType->name]);
     }
 
     public function update(UpdateContainerTypeRequest $request, NasFreightsContainerType $containerType)

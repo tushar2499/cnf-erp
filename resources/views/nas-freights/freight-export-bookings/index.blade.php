@@ -136,12 +136,11 @@
                             <th>Date</th>
                             <th>Customer</th>
                             <th>Party Bill Ref No</th>
-                            <th>Party Invoice No</th>
-                            <th>Party Invoice Date</th>
+                            <th>Party Bill Ref Date</th>
                             <th>Export B/L No</th>
                             <th>Service</th>
                             <th>POL → POD</th>
-                            <th>Carrier</th>
+                            <th>Bill Amt (incl. VAT)</th>
                             <th>Transport Amt</th>
                             <th>Expense Amt</th>
                             <th>Status</th>
@@ -150,15 +149,14 @@
                             <th></th>
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th></th>
                             <th></th>
                             <th></th>
@@ -230,14 +228,8 @@
                         name: 'party_bill_ref_no'
                     },
                     {
-                        data: 'party_invoice_no',
-                        name: 'party_invoice_no',
-                        orderable: false
-                    },
-                    {
-                        data: 'party_invoice_date',
-                        name: 'party_invoice_date',
-                        orderable: false
+                        data: 'party_bill_date',
+                        name: 'party_bill_date'
                     },
                     {
                         data: 'export_bl_no',
@@ -250,13 +242,14 @@
                     {
                         data: 'route',
                         name: 'route',
-                        orderable: false,
-                        searchable: false
+                        orderable: false
                     },
                     {
-                        data: 'carrier',
-                        name: 'shippingCarrier.name',
-                        defaultContent: '—'
+                        data: 'bill_amount',
+                        name: 'bill_amount',
+                        className: 'text-end',
+                        orderable: false,
+                        searchable: false
                     },
                     {
                         data: 'transport_amount',

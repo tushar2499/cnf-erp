@@ -143,7 +143,12 @@
                         @foreach($bill->items as $i => $item)
                         <tr>
                             <td class="text-center text-muted">{{ $i + 1 }}</td>
-                            <td>{{ $item->name }}</td>
+                            <td>
+                                {{ $item->name }}
+                                @if($item->note)
+                                    <span class="text-muted ms-1" style="font-size:.72rem;">– {{ $item->note }}</span>
+                                @endif
+                            </td>
                             @if($showForeign)
                                 <td class="text-end">{{ number_format($item->amount, 2) }}</td>
                             @endif

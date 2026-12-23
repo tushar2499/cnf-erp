@@ -5,25 +5,29 @@
 
         <fieldset class="fb-group" aria-label="Job &amp; Parties">
             <div class="row g-2 align-items-end">
+                @unless ($isRfqForm ?? false)
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbBookingDate">Booking/Job Date <span class="text-danger">*</span></label>
                     <input type="date" id="fbBookingDate" name="booking_date" class="form-control fb-input"
                         value="{{ old('booking_date', $freightBooking?->booking_date?->format('Y-m-d') ?? $today) }}" required>
                 </div>
-                <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbCargoServiceType">Cargo Service Type</label>
-                    <select name="cargo_service_type" id="fbCargoServiceType" class="form-select fb-input fb-choice">
-                        <option value="">Select cargo service type</option>
-                        @foreach ($cargoServiceTypes as $type)
-                            <option value="{{ $type }}" @selected(old('cargo_service_type', $freightBooking?->cargo_service_type) === $type)>{{ $type }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                @endunless
+                @unless ($isRfqForm ?? false)
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbStatus">Status</label>
                     <select name="status" id="fbStatus" class="form-select fb-input fb-choice">
                         @foreach ($statuses as $status)
                             <option value="{{ $status }}" @selected(old('status', $freightBooking?->status ?? 'Draft') === $status)>{{ $status }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                @endunless
+                <div class="col-12 col-sm-6 col-lg-3">
+                    <label class="fb-label" for="fbCargoServiceType">Cargo Service Type</label>
+                    <select name="cargo_service_type" id="fbCargoServiceType" data-lookup="cargo" class="form-select fb-input fb-choice">
+                        <option value="">Select cargo service type</option>
+                        @foreach ($cargoServiceTypes as $type)
+                            <option value="{{ $type }}" @selected(old('cargo_service_type', $freightBooking?->cargo_service_type) === $type)>{{ $type }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -38,19 +42,25 @@
                 </div>
 
                 <div class="col-12 col-lg-6">
-                    <label class="fb-label" for="customerSelect">Customer (Importer) <span class="text-danger">*</span></label>
+                    <label class="fb-label" for="customerSelect">Customer (Importer) @unless ($isRfqForm ?? false)<span class="text-danger">*</span>@endunless</label>
                     <div class="fb-pick">
-                        <select name="customer_id" id="customerSelect" class="form-select fb-input" style="width:100%" required>
+                        {{-- A job made from an RFQ keeps the RFQ's customer: the select is shown, the hidden input is sent. --}}
+                        @if ($lockCustomer ?? false)
+                            <input type="hidden" name="customer_id" value="{{ $selectedCustomer?->id }}">
+                        @endif
+                        <select @unless ($lockCustomer ?? false) name="customer_id" @endunless id="customerSelect" class="form-select fb-input" style="width:100%"
+                            @required(! ($isRfqForm ?? false)) @disabled($lockCustomer ?? false)>
                             @if ($selectedCustomer)
                                 <option value="{{ $selectedCustomer->id }}" selected>{{ $selectedCustomer->customer_id }} — {{ $selectedCustomer->name }}</option>
                             @endif
                         </select>
-                        @if (auth()->user()?->hasPermission('freight.customer.create'))
+                        {{-- Always offered, except when the RFQ fixed the customer of a job. --}}
+                        @unless ($lockCustomer ?? false)
                             <button type="button" class="btn btn-success fb-add-btn" data-bs-toggle="modal" data-bs-target="#quickCustomerModal"
                                 data-select="#customerSelect" title="Add new customer" aria-label="Add new customer">
                                 <i class="fa fa-plus" aria-hidden="true"></i>
                             </button>
-                        @endif
+                        @endunless
                     </div>
                 </div>
                 <div class="col-12 col-sm-6 col-lg-3">
@@ -69,12 +79,10 @@
                                 <option value="{{ $selectedAgent->id }}" selected>{{ $selectedAgent->agent_code }} — {{ $selectedAgent->name }} ({{ $selectedAgent->country }})</option>
                             @endif
                         </select>
-                        @if (auth()->user()?->hasPermission('freight.overseas-agent.create'))
-                            <button type="button" class="btn btn-success fb-add-btn" data-bs-toggle="modal" data-bs-target="#quickAgentModal"
-                                data-select="#overseasAgentSelect" title="Add new overseas agent" aria-label="Add new overseas agent">
-                                <i class="fa fa-plus" aria-hidden="true"></i>
-                            </button>
-                        @endif
+                        <button type="button" class="btn btn-success fb-add-btn" data-bs-toggle="modal" data-bs-target="#quickAgentModal"
+                            data-select="#overseasAgentSelect" title="Add new overseas agent" aria-label="Add new overseas agent">
+                            <i class="fa fa-plus" aria-hidden="true"></i>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -112,26 +120,16 @@
                     <input type="text" id="fbRfqTenderNo" name="rfq_tender_no" class="form-control fb-input" maxlength="255"
                         value="{{ old('rfq_tender_no', $freightBooking?->rfq_tender_no) }}" placeholder="e.g. TND-2026-0001">
                 </div>
-                @if ($freightBooking?->rfq_no)
+                @if (! ($isRfqForm ?? false) && $freightBooking?->rfq_no)
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbFromRfq">From RFQ</label>
                         <input type="text" id="fbFromRfq" class="form-control fb-input bg-light" value="{{ $freightBooking->rfq_no }}" readonly>
                     </div>
                 @endif
                 <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbLcNo">LC No</label>
-                    <input type="text" id="fbLcNo" name="lc_no" class="form-control fb-input" maxlength="255"
-                        value="{{ old('lc_no', $freightBooking?->lc_no) }}" placeholder="e.g. LC-2026-0001">
-                </div>
-                <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbTtNo">TT No</label>
-                    <input type="text" id="fbTtNo" name="tt_no" class="form-control fb-input" maxlength="255"
-                        value="{{ old('tt_no', $freightBooking?->tt_no) }}" placeholder="e.g. TT-2026-0001">
-                </div>
-                <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbCadNo">CAD No</label>
-                    <input type="text" id="fbCadNo" name="cad_no" class="form-control fb-input" maxlength="255"
-                        value="{{ old('cad_no', $freightBooking?->cad_no) }}" placeholder="e.g. CAD-2026-0001">
+                    <label class="fb-label" for="fbLcTtCadNo">LC / TT / CAD No</label>
+                    <input type="text" id="fbLcTtCadNo" name="lc_tt_cad_no" class="form-control fb-input" maxlength="255"
+                        value="{{ old('lc_tt_cad_no', $freightBooking?->lc_tt_cad_no) }}" placeholder="e.g. LC-2026-0001 or TT-2026-0001">
                 </div>
             </div>
         </fieldset>

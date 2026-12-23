@@ -46,18 +46,6 @@
             line-height: 1.6;
         }
 
-        .hs-code-list {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: .5rem;
-        }
-
-        @media (max-width: 575.98px) {
-            .hs-code-list {
-                grid-template-columns: minmax(0, 1fr);
-            }
-        }
-
         .pd-list {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -118,10 +106,6 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-        }
-
-        .hs-code-item .hs-code-action {
-            font-size: .75rem;
         }
 
         #itemsTable th {
@@ -400,15 +384,11 @@
 
                 {{-- Group 5: Cargo description --}}
                 <div class="row g-2 mb-2">
-                    <div class="col-12 col-lg-6">
+                    <div class="col-12">
                         <label class="fb-label" for="fbCommodityDescription">Commodity Description</label>
                         <input type="text" id="fbCommodityDescription" name="commodity_description" class="form-control fb-input"
                             value="{{ old('commodity_description', $exportBooking?->commodity_description) }}"
                             placeholder="e.g. Garments, ceramics">
-                    </div>
-                    <div class="col-12 col-lg-6">
-                        <div class="fb-label"><span id="hsCodeLabel">HS Code</span></div>
-                        <div id="hsCodeList" class="hs-code-list" role="group" aria-labelledby="hsCodeLabel"></div>
                     </div>
                 </div>
 
@@ -529,14 +509,6 @@
         ])
     </template>
 
-    <template id="hsCodeTemplate">
-        <div class="input-group hs-code-item">
-            <input type="text" name="hs_codes[]" class="form-control fb-input hs-code-input" maxlength="50"
-                placeholder="e.g. 6109.10">
-            <button type="button" class="btn py-0 px-2 hs-code-action"></button>
-        </div>
-    </template>
-
     <template id="itemTemplate">
         <tr>
             <td class="sl-no text-center fw-bold" style="font-size:.72rem;"></td>
@@ -556,14 +528,14 @@
                     style="font-size:.72rem;" value="1" min="1" placeholder="1">
             </td>
             <td>
-                <select name="items[0][container_size]" class="form-select form-select-sm container-size-sel"
+                <select name="items[0][container_size]" data-lookup="container" class="form-select form-select-sm container-size-sel"
                     style="font-size:.72rem;">
                     <option value="">-- Size --</option>
                     @foreach ($containerSizes as $cs)
                         <option value="{{ $cs }}">{{ $cs }}</option>
                     @endforeach
                 </select>
-                <select name="items[0][package_type]" class="form-select form-select-sm package-type-sel d-none"
+                <select name="items[0][package_type]" data-lookup="package" class="form-select form-select-sm package-type-sel d-none"
                     style="font-size:.72rem;">
                     <option value="">-- Type --</option>
                     @foreach ($packageTypes as $pt)
@@ -577,7 +549,7 @@
                     min="1" step="1" placeholder="e.g. 500" aria-label="Package quantity inside container">
             </td>
             <td>
-                <select name="items[0][package_unit]" class="form-select form-select-sm pkg-unit-sel"
+                <select name="items[0][package_unit]" data-lookup="package" class="form-select form-select-sm pkg-unit-sel"
                     style="font-size:.72rem;" aria-label="Package unit inside container">
                     <option value="">-- Unit --</option>
                     @foreach ($packageTypes as $pt)
@@ -756,9 +728,9 @@
 @endsection
 
 @push('scripts')
+    @include('nas-freights.partials._lookup-quick-add')
     <script>
         var existingItems = @json($existingItems);
-        var existingHsCodes = @json(old('hs_codes', $exportBooking?->hs_codes ?? []));
         var QUICK_STORE_CUSTOMER = '{{ route('nas-freights.freight-export-bookings.quick-store-customer') }}';
         var QUICK_STORE_AGENT = '{{ route('nas-freights.freight-export-bookings.quick-store-overseas-agent') }}';
 
@@ -891,23 +863,6 @@
 
             $(document).on('input change', '#partyDocumentList .is-invalid', function() {
                 $(this).removeClass('is-invalid');
-            });
-
-            if (existingHsCodes.length > 0) {
-                existingHsCodes.forEach(function(code) {
-                    addHsCodeRow(code);
-                });
-            } else {
-                addHsCodeRow();
-            }
-
-            $(document).on('click', '.add-hs-code', function() {
-                addHsCodeRow().find('.hs-code-input').trigger('focus');
-            });
-
-            $(document).on('click', '.remove-hs-code', function() {
-                $(this).closest('.hs-code-item').remove();
-                reindexHsCodes();
             });
 
             if (existingItems.length > 0) {
@@ -1062,10 +1017,10 @@
             if (data) {
                 $row.find('.item-type-sel').val(data.item_type || 'container');
                 toggleItemTypeFields($row);
-                $row.find('.container-size-sel').val(data.container_size || '');
-                $row.find('.package-type-sel').val(data.package_type || '');
+                setLookupValue($row.find('.container-size-sel'), data.container_size);
+                setLookupValue($row.find('.package-type-sel'), data.package_type);
                 $row.find('.pkg-qty-input').val(data.package_qty || '');
-                $row.find('.pkg-unit-sel').val(data.package_unit || '');
+                setLookupValue($row.find('.pkg-unit-sel'), data.package_unit);
                 $row.find('[name$="[container_no]"]').val(data.container_no || '');
                 $row.find('[name$="[seal_no]"]').val(data.seal_no || '');
                 $row.find('[name$="[quantity]"]').val(data.quantity || 1);
@@ -1122,31 +1077,6 @@
                         $input.attr('aria-label', $input.attr('aria-label').replace(/Party Document.*$/, 'Party Document ' + number));
                     }
                 });
-            });
-        }
-
-        function addHsCodeRow(value) {
-            var $item = $(document.getElementById('hsCodeTemplate').content.cloneNode(true).querySelector('.hs-code-item'));
-            $item.find('.hs-code-input').val(value || '');
-            $('#hsCodeList').append($item);
-            reindexHsCodes();
-            return $item;
-        }
-
-        function reindexHsCodes() {
-            $('#hsCodeList .hs-code-item').each(function(i) {
-                var $action = $(this).find('.hs-code-action');
-                $(this).find('.hs-code-input').attr('aria-label', 'HS Code ' + (i + 1));
-
-                if (i === 0) {
-                    $action.removeClass('btn-outline-danger remove-hs-code').addClass('btn-success add-hs-code')
-                        .attr({ title: 'Add another HS code', 'aria-label': 'Add another HS code' })
-                        .html('<i class="fa fa-plus"></i>');
-                } else {
-                    $action.removeClass('btn-success add-hs-code').addClass('btn-outline-danger remove-hs-code')
-                        .attr({ title: 'Remove HS code', 'aria-label': 'Remove HS Code ' + (i + 1) })
-                        .html('<i class="fa fa-times"></i>');
-                }
             });
         }
 
