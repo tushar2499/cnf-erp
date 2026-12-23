@@ -12,10 +12,13 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\CreatesFreightReceiptAllocations;
 use Tests\TestCase;
 
 class FreightImportBookingTest extends TestCase
 {
+    use CreatesFreightReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,6 +32,7 @@ class FreightImportBookingTest extends TestCase
         );
 
         $this->createSchema();
+        $this->createFreightReceiptAllocationTable();
         $this->seedUserAndCompany();
     }
 

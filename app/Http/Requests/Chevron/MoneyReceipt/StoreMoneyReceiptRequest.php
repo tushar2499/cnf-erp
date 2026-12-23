@@ -29,7 +29,7 @@ class StoreMoneyReceiptRequest extends FormRequest
             'receipt_type'                 => ['required', Rule::in(ChevronMoneyReceipt::receiptTypes())],
             'party_id'                     => ['nullable', 'integer'],
             'party_name'                   => ['required', 'string', 'max:255'],
-            'pay_type'                     => ['required', 'string'],
+            'pay_type'                     => ['required_with:items', 'nullable', 'string'],
             'description'                  => ['nullable', 'string'],
             'advance_mode'                 => ['nullable', Rule::in(['general', 'job'])],
             'job_allocations'              => ['nullable', 'array'],
@@ -37,8 +37,12 @@ class StoreMoneyReceiptRequest extends FormRequest
             'job_allocations.*.amount'     => ['required', 'numeric', 'min:0.01'],
             'allocations'                  => ['required_if:receipt_type,'.ChevronMoneyReceipt::TYPE_BILL, 'nullable', 'array'],
             'allocations.*.bill_id'        => ['required', 'integer', 'distinct'],
-            'allocations.*.amount'         => ['required', 'numeric', 'min:0.01'],
-            'items'                        => ['required', 'array', 'min:1'],
+            'allocations.*.amount'         => ['nullable', 'numeric', 'min:0'],
+            'allocations.*.ait'            => ['nullable', 'numeric', 'min:0'],
+            'allocations.*.vat'            => ['nullable', 'numeric', 'min:0'],
+            'allocations.*.settle'         => ['nullable', 'boolean'],
+            // A bill receipt that only records AIT, VAT or a settlement moves no money, so it has no payment row.
+            'items'                        => ['required_if:receipt_type,'.ChevronMoneyReceipt::TYPE_ADVANCE, 'nullable', 'array'],
             'items.*.payment_type'         => ['required', 'string'],
             'items.*.account_id'           => ['nullable', 'integer'],
             'items.*.account_no'           => ['nullable', 'string', 'max:100'],
@@ -56,6 +60,7 @@ class StoreMoneyReceiptRequest extends FormRequest
     {
         return [
             'allocations.required_if' => 'Select at least one bill to collect against.',
+            'items.required_if'       => 'Add at least one payment row.',
         ];
     }
 

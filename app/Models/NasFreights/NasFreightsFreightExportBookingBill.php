@@ -3,6 +3,7 @@
 namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
+use App\Models\Concerns\HasBillCollections;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 class NasFreightsFreightExportBookingBill extends Model
 {
     use HasAuditUsers;
+    use HasBillCollections;
 
     protected $table = 'nas_freights_freight_export_booking_bills';
 
@@ -32,6 +34,17 @@ class NasFreightsFreightExportBookingBill extends Model
             'vat_amount'       => 'decimal:2',
             'vat_amount_bdt'   => 'decimal:2',
         ];
+    }
+
+    /** Money receipt rows collected against this bill (context/plans/068). */
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightReceiptAllocation::class, 'export_bill_id');
+    }
+
+    public function collectableAmount(): float
+    {
+        return $this->totalWithVat();
     }
 
     /** Bill total including VAT, in the bill currency. */

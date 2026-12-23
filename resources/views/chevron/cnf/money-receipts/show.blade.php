@@ -33,6 +33,9 @@
     $advanceRows = $moneyReceipt->allocations->whereNull('bill_id')->sortBy(fn ($a) => $a->job_id === null ? 1 : 0)->values();
     $allocatedTotal = (float) $moneyReceipt->allocations->sum('amount');
     $paymentTotal   = (float) $moneyReceipt->items->sum('amount');
+    // Columns that only appear when a row of this receipt has a value in them.
+    $extraColumns = collect(['ait_amount' => 'AIT', 'vat_amount' => 'VAT', 'settled_amount' => 'Settled', 'excess_amount' => 'Excess'])
+        ->filter(fn ($label, $column) => (float) $billRows->sum($column) > 0);
 @endphp
 
 <div class="page-header">
@@ -140,6 +143,9 @@
                             <th>Job No</th>
                             <th class="num">Bill Amount</th>
                             <th class="num">Collected (this receipt)</th>
+                            @foreach ($extraColumns as $label)
+                                <th class="num">{{ $label }}</th>
+                            @endforeach
                             <th class="num">Balance Now</th>
                             <th>Bill Status</th>
                         </tr>
@@ -157,6 +163,9 @@
                                 <td>{{ $row->job?->job_no ?? $bill?->job_no ?? '—' }}</td>
                                 <td class="num">{{ $bill ? number_format($bill->due_amount, 2) : '—' }}</td>
                                 <td class="num fw-semibold">{{ number_format($row->amount, 2) }}</td>
+                                @foreach ($extraColumns as $column => $label)
+                                    <td class="num">{{ number_format($row->{$column}, 2) }}</td>
+                                @endforeach
                                 <td class="num">{{ $balance !== null ? number_format($balance, 2) : '—' }}</td>
                                 <td>
                                     @if ($balance !== null && $balance <= 0)
@@ -172,6 +181,9 @@
                         <tr>
                             <th colspan="5" class="text-end">Total collected</th>
                             <th class="num">{{ number_format($allocatedTotal, 2) }}</th>
+                            @foreach ($extraColumns as $column => $label)
+                                <th class="num">{{ number_format($billRows->sum($column), 2) }}</th>
+                            @endforeach
                             <th colspan="2"></th>
                         </tr>
                     </tfoot>

@@ -82,3 +82,5 @@ Design and implementation plans for the ERP, kept in git next to the code.
 | 064 | [Import job expense, made the same way as export](064-nas-freights-import-job-expense.md) | NAS Freights | Implemented and tested 2026-12-23; browser check open. Expense button and Expense Amt on the import job list; one expense per job with many lines; no migration; old Import Expenses module removed |
 | 065 | [Bills on an import booking/job](065-nas-freights-import-job-bills.md) | NAS Freights | In progress. Code and tests done 2026-12-23; local migration and browser check open |
 | 066 | [Import job bill prints as a Debit Note](066-nas-freights-import-bill-debit-note-print.md) | NAS Freights | Implemented and verified 2026-12-23; browser check open |
+| 067 | [Money receipt: partial collection, AIT, VAT, settle, over-collection](067-chevron-money-receipt-partial-collection.md) | Chevron | Built and tested 2026-12-24, browser check open |
+| 068 | [Export and import money receipts](068-nas-freights-export-import-money-receipts.md) | NAS Freights | Built and tested 2026-12-24, browser check open |

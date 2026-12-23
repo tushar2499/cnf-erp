@@ -10,10 +10,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Tests\CreatesFreightReceiptAllocations;
 use Tests\TestCase;
 
 class BillItemDescriptionTest extends TestCase
 {
+    use CreatesFreightReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -21,6 +24,7 @@ class BillItemDescriptionTest extends TestCase
         $this->createActivityLogTable();
 
         $this->createSchema();
+        $this->createFreightReceiptAllocationTable();
         $this->actingAsSuperUser();
         $this->withSession($this->sessionWithBranch());
     }

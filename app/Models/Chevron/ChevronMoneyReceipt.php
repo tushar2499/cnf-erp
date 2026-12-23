@@ -4,6 +4,7 @@ namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -148,16 +149,36 @@ class ChevronMoneyReceipt extends Model
     }
 
     /**
-     * Advance money received from a customer (Advance receipts) in a branch, optionally ignoring one receipt.
+     * Bill receipt rows of a branch that collected more than the bill. That money is the customer's advance.
+     *
+     * @return Builder<ChevronMoneyReceiptAllocation>
+     */
+    public static function excessAllocations(int $branchId): Builder
+    {
+        return ChevronMoneyReceiptAllocation::query()
+            ->where('excess_amount', '>', 0)
+            ->whereHas('receipt', fn ($q) => $q->where('branch_id', $branchId)->where('receipt_type', self::TYPE_BILL));
+    }
+
+    /**
+     * Advance money received from a customer in a branch: Advance receipts plus what Bill receipts collected above
+     * their bills, optionally ignoring one receipt.
      */
     public static function advanceReceived(int $branchId, int $partyId, ?int $exceptReceiptId = null): float
     {
-        return round((float) static::query()
+        $advances = (float) static::query()
             ->where('branch_id', $branchId)
             ->where('party_id', $partyId)
             ->where('receipt_type', self::TYPE_ADVANCE)
             ->when($exceptReceiptId, fn ($q) => $q->where('id', '!=', $exceptReceiptId))
-            ->sum('total_amount'), 2);
+            ->sum('total_amount');
+
+        $excess = (float) self::excessAllocations($branchId)
+            ->whereHas('receipt', fn ($q) => $q->where('party_id', $partyId))
+            ->when($exceptReceiptId, fn ($q) => $q->where('receipt_id', '!=', $exceptReceiptId))
+            ->sum('excess_amount');
+
+        return round($advances + $excess, 2);
     }
 
     /**

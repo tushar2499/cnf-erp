@@ -388,9 +388,9 @@
                                     });
                                     table.ajax.reload();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail((x) => Swal.fire({
                                     icon: 'error',
-                                    title: 'Delete failed.'
+                                    title: x.responseJSON?.message || 'Delete failed.'
                                 }));
                         }
                     });

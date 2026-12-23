@@ -344,6 +344,22 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.customer-bill-summary', 'sorting_order' => 264],
             ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.supplier-payments', 'sorting_order' => 265],
 
+            // Export Money Receipts
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.list', 'sorting_order' => 270],
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.view', 'sorting_order' => 271],
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.create', 'sorting_order' => 272],
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.edit', 'sorting_order' => 273],
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.delete', 'sorting_order' => 274],
+            ['company_id' => 2, 'module' => 'Export Money Receipts', 'name' => 'freight.export-money-receipt.print', 'sorting_order' => 275],
+
+            // Import Money Receipts
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.list', 'sorting_order' => 276],
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.view', 'sorting_order' => 277],
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.create', 'sorting_order' => 278],
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.edit', 'sorting_order' => 279],
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.delete', 'sorting_order' => 280],
+            ['company_id' => 2, 'module' => 'Import Money Receipts', 'name' => 'freight.import-money-receipt.print', 'sorting_order' => 281],
+
             // ── NAS Trading — company_id = 3 ──────────────────────────────
 
             // LCs

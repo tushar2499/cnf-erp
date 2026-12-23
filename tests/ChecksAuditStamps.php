@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
 trait ChecksAuditStamps
 {
     /** The system works these out by itself, so a change to them is not an edit by a user. */
-    private const SYSTEM_COLUMNS = ['updated_at', 'updated_by', 'remember_token', 'advance_balance', 'received_amount', 'next_serial'];
+    private const SYSTEM_COLUMNS = ['updated_at', 'updated_by', 'remember_token', 'advance_balance', 'received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount', 'next_serial'];
 
     protected bool $checksAuditStamps = true;
 

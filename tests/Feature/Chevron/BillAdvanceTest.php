@@ -369,6 +369,22 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(400, $this->advanceInfo(['job_id' => $job->id, 'bill_id' => $legacy->id])['available']);
     }
 
+    public function test_a_collected_bill_cannot_drop_below_money_ait_and_vat_together(): void
+    {
+        $job = $this->makeJobFor(null, 'Unknown Party');
+        $bill = ChevronBill::create([
+            'bill_no'     => 'BIL000100', 'branch_id' => self::BRANCH, 'job_id' => $job->id,
+            'net_payable' => 1200, 'advance_amount' => 0, 'due_amount' => 1200,
+            'received_amount' => 300, 'received_ait' => 60, 'received_vat' => 40,
+        ]);
+
+        $errors = $this->updateBillExpectingErrors($bill, $this->billPayload($job, 399, 0));
+        $this->assertArrayHasKey('advance_amount', $errors);
+
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 400, 0));
+        $this->assertEquals(0, $bill->fresh()->balance);
+    }
+
     public function test_advance_statement_lists_the_advance_used_on_a_bill(): void
     {
         $customer = $this->makeCustomer(7, 'Acme');
@@ -937,5 +953,7 @@ class BillAdvanceTest extends TestCase
             $table->decimal('amount', 15, 2)->default(0);
             $table->timestamps();
         });
+
+        (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
     }
 }

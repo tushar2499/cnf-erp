@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\BillActivityEnum;
+use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\LogsImportBookingBill;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
@@ -22,6 +23,7 @@ use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightImportBookingBillController extends Controller
@@ -56,6 +58,8 @@ class FreightImportBookingBillController extends Controller
             ->editColumn('total_amount', fn ($r) => number_format($r->total_amount, 2).' '.$r->currency)
             ->editColumn('total_bdt_amount', fn ($r) => number_format($r->total_bdt_amount, 2))
             ->addColumn('booking_no', fn ($r) => $r->jobRefNo() ?? '—')
+            ->addColumn('received_html', fn ($r) => CollectionCell::received($r))
+            ->addColumn('balance_html', fn ($r) => CollectionCell::balance($r))
             ->addColumn('customer_name', fn ($r) => $r->freightBooking?->customer?->name ?? '—')
             ->addColumn('status_badge', fn ($r) => $r->status === 'Confirmed'
                 ? '<span class="badge bg-success">CONFIRMED</span>'
@@ -93,7 +97,7 @@ class FreightImportBookingBillController extends Controller
                 $q->whereHas('freightBooking', fn ($s) => $this->whereJobNo($s, $jobRefNo, $k));
             })
             ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('freightBooking.customer', fn ($s) => $this->whereName($s, 'name', $k)))
-            ->rawColumns(['status_badge', 'action'])
+            ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
             ->make(true);
     }
 
@@ -153,12 +157,24 @@ class FreightImportBookingBillController extends Controller
         $input = $request->validated();
 
         DB::transaction(function () use ($input, $bill) {
+            // Receipts take the same row lock, so the collected amounts cannot move while this saves.
+            $locked = NasFreightsFreightImportBookingBill::lockForUpdate()->findOrFail($bill->id);
             $before = $this->billSnapshot($bill);
             $rows = $this->itemRows($input);
+            $data = $this->billData($input, $rows);
+            $problem = $locked->receiptedChangeProblem($data['currency'], (float) $data['total_amount'] + (float) $data['vat_amount']);
+
+            if (! $problem && $locked->allocations()->exists() && $data['freight_booking_id'] !== (int) $locked->freight_booking_id) {
+                $problem = ['freight_booking_id', 'This bill has money receipts, so its booking/job cannot change.'];
+            }
+
+            if ($problem) {
+                throw ValidationException::withMessages([$problem[0] => $problem[1]]);
+            }
 
             $bill->items()->delete();
             $bill->items()->createMany($rows);
-            $bill->update($this->billData($input, $rows));
+            $bill->update($data);
             // Rows may be all that changed: the shown "last updated" date must still move.
             $bill->touch();
 
@@ -185,6 +201,10 @@ class FreightImportBookingBillController extends Controller
     public function destroy(DestroyFreightImportBookingBillRequest $request, NasFreightsFreightImportBookingBill $freightImportBookingBill)
     {
         $this->ensureInActiveBranch($freightImportBookingBill);
+
+        if ($freightImportBookingBill->allocations()->exists()) {
+            return response()->json(['message' => 'This bill has money receipts, so it cannot be deleted.'], 422);
+        }
 
         DB::transaction(function () use ($freightImportBookingBill) {
             $this->logBillActivity($freightImportBookingBill, BillActivityEnum::DELETE, ['old' => $this->billSnapshot($freightImportBookingBill)]);

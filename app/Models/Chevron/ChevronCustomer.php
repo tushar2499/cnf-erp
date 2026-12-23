@@ -214,6 +214,9 @@ class ChevronCustomer extends Model
             ->where('receipt_type', ChevronMoneyReceipt::TYPE_ADVANCE)
             ->sum('total_amount');
 
+        $received += (float) ChevronMoneyReceiptAllocation::whereHas('receipt', fn ($q) => $q->where('party_id', $customerId)->where('receipt_type', ChevronMoneyReceipt::TYPE_BILL))
+            ->sum('excess_amount');
+
         $adjusted = (float) ChevronMoneyReceiptItem::where('payment_type', ChevronMoneyReceipt::ADVANCE_ADJUSTMENT)
             ->whereHas('receipt', fn ($q) => $q->where('party_id', $customerId)->where('receipt_type', ChevronMoneyReceipt::TYPE_BILL))
             ->sum('amount');

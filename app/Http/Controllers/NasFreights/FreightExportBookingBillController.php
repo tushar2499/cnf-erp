@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BillActivityEnum;
+use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\CreateFreightExportBookingBillRequest;
@@ -55,6 +56,8 @@ class FreightExportBookingBillController extends Controller
                 ->editColumn('total_amount', fn ($r) => number_format($r->total_amount, 2).' '.$r->currency)
                 ->editColumn('total_bdt_amount', fn ($r) => number_format($r->total_bdt_amount, 2))
                 ->addColumn('booking_no', fn ($r) => $r->jobRefNo() ?? '—')
+                ->addColumn('received_html', fn ($r) => CollectionCell::received($r))
+                ->addColumn('balance_html', fn ($r) => CollectionCell::balance($r))
                 ->addColumn('customer_name', fn ($r) => $r->exportBooking?->customer?->name ?? '—')
                 ->addColumn('status_badge', fn ($r) => $r->status === 'Confirmed'
                     ? '<span class="badge bg-success">CONFIRMED</span>'
@@ -91,7 +94,7 @@ class FreightExportBookingBillController extends Controller
                     $q->whereHas('exportBooking', fn ($s) => $this->whereJobNo($s, $jobRefNo, $k));
                 })
                 ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('exportBooking.customer', fn ($s) => $this->whereName($s, 'name', $k)))
-                ->rawColumns(['status_badge', 'action'])
+                ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
                 ->make(true);
         }
 
@@ -244,7 +247,20 @@ class FreightExportBookingBillController extends Controller
 
         $prefixValues = $this->resolvePrefixValuesForUpdate($request);
 
-        DB::transaction(function () use ($request, $bill, $exchangeRate, $newBookingId, $prefixValues) {
+        DB::transaction(function () use ($request, $bill, $exchangeRate, $newBookingId, $bookingChanged, $prefixValues) {
+            // Receipts take the same row lock, so the collected amounts cannot move while this saves.
+            $locked = NasFreightsFreightExportBookingBill::lockForUpdate()->findOrFail($bill->id);
+            $newTotal = round((float) collect($request->items)->sum('amount') + (float) ($request->vat_amount ?? 0), 2);
+            $problem = $locked->receiptedChangeProblem((string) $request->currency, $newTotal);
+
+            if (! $problem && $locked->allocations()->exists() && ($bookingChanged || $request->bill_type !== $locked->bill_type)) {
+                $problem = ['bill_type', 'This bill has money receipts, so its booking/job and bill type cannot change.'];
+            }
+
+            if ($problem) {
+                throw ValidationException::withMessages([$problem[0] => $problem[1]]);
+            }
+
             $before = $this->activitySnapshot($bill);
 
             $vatAmount = round((float) ($request->vat_amount ?? 0), 2);
@@ -312,6 +328,10 @@ class FreightExportBookingBillController extends Controller
 
     public function destroy(DestroyFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
+        if ($freightExportBookingBill->allocations()->exists()) {
+            return response()->json(['message' => 'This bill has money receipts, so it cannot be deleted.'], 422);
+        }
+
         DB::transaction(function () use ($freightExportBookingBill) {
             $this->logActivity($freightExportBookingBill, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightExportBookingBill)]);
 

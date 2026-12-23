@@ -588,5 +588,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
             $table->decimal('received_amount', 15, 2)->default(0);
             $table->timestamps();
         });
+
+        (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
     }
 }

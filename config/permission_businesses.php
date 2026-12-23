@@ -40,12 +40,14 @@ return [
             'RFQ'                     => ['import'],
             'Freight Import Bookings' => ['import'],
             'Import Expenses'         => ['import'],
+            'Import Money Receipts'   => ['import'],
 
             // Export
             'Freight Export Bookings' => ['export'],
             'Export Booking Bills'    => ['export'],
             'Banks'                   => ['export'],
             'Bill Item Descriptions'  => ['export'],
+            'Export Money Receipts'   => ['export'],
 
             // Import + Export
             'Overseas Agents'    => ['import', 'export'],

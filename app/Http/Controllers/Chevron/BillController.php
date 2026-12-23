@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Chevron;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BillActivityEnum;
+use App\Helpers\CollectionCell;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chevron\Bill\CreateBillRequest;
@@ -113,8 +114,8 @@ class BillController extends Controller
                 ->addColumn('sub_total_fmt', fn ($r) => number_format($r->sub_total, 2))
                 ->addColumn('net_payable_fmt', fn ($r) => number_format($r->net_payable, 2))
                 ->addColumn('due_amount_fmt', fn ($r) => number_format($r->due_amount, 2))
-                ->addColumn('received_amount_fmt', fn ($r) => number_format($r->received_amount, 2))
-                ->addColumn('balance_fmt', fn ($r) => number_format($r->balance, 2))
+                ->addColumn('received_amount_fmt', fn ($r) => CollectionCell::received($r))
+                ->addColumn('balance_fmt', fn ($r) => CollectionCell::balance($r))
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Submitted' => '<span class="badge bg-warning text-dark">Submitted</span>',
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
@@ -138,7 +139,7 @@ class BillController extends Controller
                 ->filterColumn('party_name', fn (Builder $builder, string $keyword) => $this->filterByPartyName($builder, $keyword))
                 ->orderColumn('party_name', fn (Builder $builder, string $direction) => $this->orderByPartyName($builder, $direction))
                 ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered))
-                ->rawColumns(['status_badge', 'voucher', 'action']);
+                ->rawColumns(['status_badge', 'voucher', 'action', 'received_amount_fmt', 'balance_fmt']);
 
             // After the column the user sorted by: newest first.
             $dataTable->getFilteredQuery()->orderByDesc('id');
@@ -230,9 +231,9 @@ class BillController extends Controller
                 return $reason;
             }
 
-            if (round($data['due_amount'] - (float) $bill->received_amount, 2) < 0) {
+            if (round($data['due_amount'] - $bill->coveredAmount(), 2) < 0) {
                 throw ValidationException::withMessages([
-                    'advance_amount' => 'Due amount cannot be lower than '.number_format((float) $bill->received_amount, 2).', already received through money receipts.',
+                    'advance_amount' => 'Due amount cannot be lower than '.number_format($bill->coveredAmount(), 2).', already received through money receipts.',
                 ]);
             }
 
@@ -1036,14 +1037,16 @@ class BillController extends Controller
     private function listTotals(Builder $filtered): array
     {
         $columns = ['sub_total', 'net_payable', 'advance_amount', 'due_amount', 'received_amount'];
+        $sumSql = [...array_map(fn (string $column) => "SUM({$column}) as {$column}", $columns), 'SUM('.ChevronBill::COVERED_SQL.') as covered'];
 
         // The filtered query still has the list's order and page offset.
         $row = (clone $filtered)->toBase()->reorder()->offset(0)
-            ->selectRaw(implode(', ', array_map(fn (string $column) => "SUM({$column}) as {$column}", $columns)))
+            ->selectRaw(implode(', ', $sumSql))
             ->first();
 
         $sums = array_map(fn ($sum) => (float) $sum, (array) $row);
-        $sums['balance'] = round($sums['due_amount'] - $sums['received_amount'], 2);
+        $sums['balance'] = round($sums['due_amount'] - $sums['covered'], 2);
+        unset($sums['covered']);
 
         return array_map(fn (float $sum) => number_format($sum, 2), $sums);
     }

@@ -5,7 +5,7 @@
 @push('styles')
 <style>
     #billsTable th, #billsTable td { font-size: .78rem; vertical-align: middle; white-space: nowrap; }
-    #billsTable .alloc-amount { min-width: 130px; }
+    #billsTable .alloc-amount, #billsTable .alloc-ait, #billsTable .alloc-vat { min-width: 110px; }
     #billsTable .invalid-feedback { white-space: normal; }
     #balanceCheck.is-ok { color: var(--bs-success); }
     #balanceCheck.is-bad { color: var(--bs-danger); }
@@ -158,9 +158,13 @@
                             <th>Bill Date</th>
                             <th>Job No</th>
                             <th class="text-end">Bill Amount</th>
-                            <th class="text-end">Received</th>
+                            <th class="text-end">Collected</th>
                             <th class="text-end">Balance</th>
-                            <th style="width:170px" class="text-end">Collect Now</th>
+                            <th class="text-end">Amount</th>
+                            <th class="text-end">AIT</th>
+                            <th class="text-end">VAT</th>
+                            <th class="text-center">Settle</th>
+                            <th class="text-end">Remaining</th>
                         </tr>
                     </thead>
                     <tbody id="billsBody"></tbody>
@@ -169,6 +173,9 @@
                             <th colspan="6" class="text-end">Selected</th>
                             <th class="text-end" id="selectedBalance">0.00</th>
                             <th class="text-end" id="allocTotal">0.00</th>
+                            <th class="text-end" id="aitTotal">0.00</th>
+                            <th class="text-end" id="vatTotal">0.00</th>
+                            <th colspan="2"></th>
                         </tr>
                     </tfoot>
                 </table>
@@ -230,7 +237,7 @@ var accounts       = @json($accounts);
 var rowPayTypes    = @json($rowPayTypes);
 var existing       = @json($existingItems);
 var pendingAllocs  = {};
-@json($existingAllocations).forEach(function (a) { pendingAllocs[a.bill_id] = a.amount; });
+@json($existingAllocations).forEach(function (a) { pendingAllocs[a.bill_id] = a; });
 var existingJobs   = @json($existingJobAllocations);
 var serverErrors   = @json($errors->getMessages());
 var receiptId      = @json($receipt->id ?? null);
@@ -414,6 +421,34 @@ function allocatedTotal() {
     return Math.round(total * 100) / 100;
 }
 
+function money(v) {
+    return Math.round((parseFloat(v) || 0) * 100) / 100;
+}
+
+// What one ticked bill row takes: money, tax deducted at source, and whether the rest is written off.
+function rowValues($tr) {
+    var balance = parseFloat($tr.data('balance')) || 0;
+    var amount = money($tr.find('.alloc-amount').val());
+    var ait = money($tr.find('.alloc-ait').val());
+    var vat = money($tr.find('.alloc-vat').val());
+    return { balance: balance, amount: amount, ait: ait, vat: vat, settle: $tr.find('.alloc-settle').is(':checked'), left: money(balance - amount - ait - vat) };
+}
+
+function showRemaining($tr) {
+    var $cell = $tr.find('.alloc-left');
+    if (!$tr.find('.bill-check').is(':checked')) { $cell.text('—'); return; }
+    var v = rowValues($tr);
+    if (v.left < 0) { $cell.text('Excess ' + number_fmt(-v.left)); }
+    else if (v.left === 0) { $cell.text('Paid'); }
+    else { $cell.text((v.settle ? 'Settles ' : 'Due ') + number_fmt(v.left)); }
+}
+
+function columnTotal(selector) {
+    var total = 0;
+    $('#billsBody ' + selector + ':not(:disabled)').each(function () { total += parseFloat($(this).val()) || 0; });
+    return money(total);
+}
+
 function recalcAll() {
     var collected = collectedTotal();
     $('#totalAmountDisplay').val(number_fmt(collected));
@@ -427,6 +462,9 @@ function recalcAll() {
     var allocated = allocatedTotal();
     $('#selectedBalance').text(number_fmt(selectedBalance));
     $('#allocTotal').text(number_fmt(allocated));
+    $('#aitTotal').text(number_fmt(columnTotal('.alloc-ait')));
+    $('#vatTotal').text(number_fmt(columnTotal('.alloc-vat')));
+    $('#billsBody tr[data-bill-id]').each(function () { showRemaining($(this)); });
     updateBillCount();
 
     var jobTotal = jobAssignedTotal();
@@ -445,7 +483,7 @@ function recalcAll() {
     } else if (type === 'Advance' && currentAdvanceMode() === 'job' && unassigned < 0) {
         $check.removeClass('d-none').addClass('is-bad').html('<i class="fa fa-exclamation-triangle me-1"></i>Job-wise advance ' + number_fmt(jobTotal) +
             ' exceeds the collected total ' + number_fmt(collected) + ' by ' + number_fmt(Math.abs(unassigned)) + '.');
-    } else if (type === 'Bill' && allocated > 0) {
+    } else if (type === 'Bill' && (allocated > 0 || (collected > 0 && $('#billsBody .bill-check:checked').length))) {
         var diff = Math.round((collected - allocated) * 100) / 100;
         if (diff !== 0) {
             $check.removeClass('d-none').addClass('is-bad').html('<i class="fa fa-exclamation-triangle me-1"></i>Collected ' + number_fmt(collected) +
@@ -628,16 +666,20 @@ function setRowError($tr, message) {
 }
 
 function allocMessage($tr) {
-    var $input = $tr.find('.alloc-amount');
-    if ($input.prop('disabled')) { return ''; }
-    var balance = parseFloat($tr.data('balance')) || 0;
-    var value = parseFloat($input.val());
+    if ($tr.find('.alloc-amount').prop('disabled')) { return ''; }
+    var v = rowValues($tr);
     var billNo = $.trim($tr.find('label').text());
-    if (isNaN(value) || value <= 0) {
-        return billNo + ': enter an amount greater than 0.';
+    if (v.amount < 0 || v.ait < 0 || v.vat < 0) {
+        return billNo + ': amounts cannot be negative.';
     }
-    if (Math.round((value - balance) * 100) / 100 > 0) {
-        return billNo + ': cannot collect more than the bill balance of ' + number_fmt(balance) + '.';
+    if (v.amount + v.ait + v.vat <= 0 && !v.settle) {
+        return billNo + ': enter an Amount, AIT or VAT, or tick Settle.';
+    }
+    if (money(v.ait + v.vat - v.balance) > 0) {
+        return billNo + ': AIT and VAT together cannot be more than the balance of ' + number_fmt(v.balance) + '.';
+    }
+    if (v.left < 0 && !$('#partySelect').val()) {
+        return billNo + ': select the party from the list to collect more than the balance.';
     }
     return '';
 }
@@ -650,7 +692,7 @@ function validateAllocRow($tr) {
 
 function syncRow($tr) {
     var on = $tr.find('.bill-check').is(':checked') && currentType() === 'Bill';
-    $tr.find('.alloc-amount, .alloc-bill').prop('disabled', !on);
+    $tr.find('.alloc-amount, .alloc-ait, .alloc-vat, .alloc-settle, .alloc-bill').prop('disabled', !on);
     if (!on) { setRowError($tr, ''); }
 }
 
@@ -659,7 +701,7 @@ function renderBills(bills) {
     $('#billCheckAll').prop('checked', false);
 
     if (!bills.length) {
-        $body.html('<tr><td colspan="8" class="text-center text-muted py-3"><i class="fa fa-inbox me-1"></i>No outstanding bills for this party.</td></tr>');
+        $body.html('<tr><td colspan="12" class="text-center text-muted py-3"><i class="fa fa-inbox me-1"></i>No outstanding bills for this party.</td></tr>');
         recalcAll();
         return;
     }
@@ -677,27 +719,39 @@ function renderBills(bills) {
             '<td class="text-end fw-semibold">' + number_fmt(b.balance) + '</td>' +
             '<td>' +
                 '<input type="number" class="form-control form-control-sm text-end alloc-amount" id="collect-' + id + '" name="allocations[' + id + '][amount]" ' +
-                    'min="0.01" max="' + b.balance + '" step="0.01" placeholder="0.00" aria-label="Amount to collect for ' + esc(b.bill_no) + '" disabled>' +
+                    'min="0" step="0.01" placeholder="e.g. 5000.00" aria-label="Amount to collect for ' + esc(b.bill_no) + '" disabled>' +
                 '<input type="hidden" class="alloc-bill" name="allocations[' + id + '][bill_id]" value="' + id + '" disabled>' +
             '</td>' +
+            '<td><input type="number" class="form-control form-control-sm text-end alloc-ait" id="ait-' + id + '" name="allocations[' + id + '][ait]" ' +
+                'min="0" step="0.01" placeholder="AIT e.g. 500.00" aria-label="AIT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
+            '<td><input type="number" class="form-control form-control-sm text-end alloc-vat" id="vat-' + id + '" name="allocations[' + id + '][vat]" ' +
+                'min="0" step="0.01" placeholder="VAT e.g. 750.00" aria-label="VAT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
+            '<td class="text-center"><input type="checkbox" class="form-check-input alloc-settle" name="allocations[' + id + '][settle]" value="1" ' +
+                'aria-label="Settle bill ' + esc(b.bill_no) + '" disabled></td>' +
+            '<td class="text-end text-nowrap alloc-left">—</td>' +
             '</tr>'
         );
         $body.append($tr);
 
         if (pendingAllocs[id] !== undefined) {
             $tr.find('.bill-check').prop('checked', true);
-            $tr.find('.alloc-amount').val(pendingAllocs[id]);
+            var saved = pendingAllocs[id];
+            $tr.find('.alloc-amount').val(saved.amount);
+            $tr.find('.alloc-ait').val(parseFloat(saved.ait) ? saved.ait : '');
+            $tr.find('.alloc-vat').val(parseFloat(saved.vat) ? saved.vat : '');
+            $tr.find('.alloc-settle').prop('checked', !!Number(saved.settle));
         }
         syncRow($tr);
 
         var key = 'allocations.' + id + '.amount';
         var keyBill = 'allocations.' + id + '.bill_id';
-        if (serverErrors[key] || serverErrors[keyBill]) {
-            setRowError($tr, (serverErrors[key] || serverErrors[keyBill])[0]);
+        var rowError = serverErrors[key] || serverErrors[keyBill] || serverErrors['allocations.' + id + '.ait'];
+        if (rowError) {
+            setRowError($tr, rowError[0]);
         }
     });
 
-    $body.append('<tr id="billNoMatch" class="d-none"><td colspan="8" class="text-center text-muted py-3"><i class="fa fa-search me-1"></i>No bills match the filter.</td></tr>');
+    $body.append('<tr id="billNoMatch" class="d-none"><td colspan="12" class="text-center text-muted py-3"><i class="fa fa-search me-1"></i>No bills match the filter.</td></tr>');
 
     pendingAllocs = {};
     applyBillFilter();
@@ -709,13 +763,13 @@ function loadBills() {
     var $body = $('#billsBody');
 
     if (!name) {
-        $body.html('<tr><td colspan="8" class="text-center text-muted py-3">Select a party to see their outstanding bills.</td></tr>');
+        $body.html('<tr><td colspan="12" class="text-center text-muted py-3">Select a party to see their outstanding bills.</td></tr>');
         recalcAll();
         return;
     }
 
     var seq = ++billsRequest;
-    $body.html('<tr><td colspan="8" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading bills...</td></tr>');
+    $body.html('<tr><td colspan="12" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading bills...</td></tr>');
 
     $.get('{{ route('chevron.cnf.money-receipts.party-bills') }}', {
         party_id: $('#partySelect').val() || '',
@@ -725,7 +779,7 @@ function loadBills() {
         if (seq === billsRequest) { renderBills(r.bills); }
     }).fail(function () {
         if (seq === billsRequest) {
-            $body.html('<tr><td colspan="8" class="text-center text-danger py-3"><i class="fa fa-exclamation-triangle me-1"></i>Could not load bills. Re-select the party to retry.</td></tr>');
+            $body.html('<tr><td colspan="12" class="text-center text-danger py-3"><i class="fa fa-exclamation-triangle me-1"></i>Could not load bills. Re-select the party to retry.</td></tr>');
         }
     });
 }
@@ -827,7 +881,8 @@ $(function () {
             if (!$amount.val()) { $amount.val($tr.data('balance')); }
             validateAllocRow($tr);
         } else {
-            $amount.val('');
+            $tr.find('.alloc-amount, .alloc-ait, .alloc-vat').val('');
+            $tr.find('.alloc-settle').prop('checked', false);
         }
         recalcAll();
     });
@@ -837,12 +892,17 @@ $(function () {
         $('#billsBody tr[data-bill-id]:not(.d-none) .bill-check').prop('checked', on).trigger('change');
     });
 
-    $(document).on('input', '.alloc-amount', function () {
+    $(document).on('change', '.alloc-settle', function () {
         validateAllocRow($(this).closest('tr'));
         recalcAll();
     });
 
-    $(document).on('change', '.alloc-amount', function () {
+    $(document).on('input', '.alloc-amount, .alloc-ait, .alloc-vat', function () {
+        validateAllocRow($(this).closest('tr'));
+        recalcAll();
+    });
+
+    $(document).on('change', '.alloc-amount, .alloc-ait, .alloc-vat', function () {
         var message = allocMessage($(this).closest('tr'));
         if (message) { toastErrors(message); }
     });
@@ -894,13 +954,20 @@ $(function () {
 
         if (!$('#receiptDate').val()) { errors.push({ id: 'receiptDate', msg: 'Select the receipt date.' }); }
         if (!$('#partyName').val()) { errors.push({ id: 'partySelect', msg: 'Select a party.' }); }
-        if (!$('#payType').val()) { errors.push({ id: 'payType', msg: 'Select the payment method.' }); }
         if (!type) { errors.push({ id: 'receiptTypeGroup', msg: 'Select what this receipt is for: Advance or Bill.' }); }
 
-        if ($('#itemsBody tr').length === 0) {
-            errors.push({ id: 'itemsTable', msg: 'Add at least one payment row.' });
+        // AIT, VAT or a settlement alone moves no money, so blank payment rows are left out.
+        var noMoney = type === 'Bill' && $('#billsBody .bill-check:checked').length > 0 && allocatedTotal() === 0;
+        var $payRows = $('#itemsBody tr').filter(function () {
+            return !(noMoney && !$(this).find('.row-type').val() && !$(this).find('.row-amount').val());
+        });
+
+        if ($payRows.length && !$('#payType').val()) { errors.push({ id: 'payType', msg: 'Select the payment method.' }); }
+
+        if ($payRows.length === 0) {
+            if (!noMoney) { errors.push({ id: 'itemsTable', msg: 'Add at least one payment row.' }); }
         } else {
-            $('#itemsBody tr').each(function (i) {
+            $payRows.each(function (i) {
                 var $type = $(this).find('.row-type');
                 var $amount = $(this).find('.row-amount');
                 if (!$type.val()) { errors.push({ id: $type.attr('id') || 'itemsTable', msg: 'Payment row ' + (i + 1) + ': select a type.' }); }
@@ -980,6 +1047,7 @@ $(function () {
             return false;
         }
 
+        $('#itemsBody tr').not($payRows).find(':input').prop('disabled', true);
         $('#btnSave').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Saving...');
     });
 });

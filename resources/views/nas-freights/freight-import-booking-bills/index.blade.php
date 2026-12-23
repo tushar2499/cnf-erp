@@ -94,6 +94,8 @@
                         <th>Currency</th>
                         <th>Total Amount</th>
                         <th>Total (BDT)</th>
+                        <th class="text-end">Received</th>
+                        <th class="text-end">Balance</th>
                         <th>Status</th>
                     </tr>
                     <tr>
@@ -103,6 +105,8 @@
                         <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th></th>
                         <th></th>
                         <th></th>
                         <th></th>
@@ -144,6 +148,8 @@ $(function () {
             { data: 'currency',         name: 'currency',         orderable: false, searchable: false },
             { data: 'total_amount',     name: 'total_amount',     className: 'text-end', orderable: false, searchable: false },
             { data: 'total_bdt_amount', name: 'total_bdt_amount', className: 'text-end fw-bold', orderable: false, searchable: false },
+            { data: 'received_html',    name: 'received_amount',  className: 'text-end', orderable: false, searchable: false },
+            { data: 'balance_html',     name: 'balance_html',     className: 'text-end fw-semibold', orderable: false, searchable: false },
             { data: 'status_badge',     name: 'status',           orderable: false, searchable: false, className: 'text-center' },
         ],
         dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
@@ -186,7 +192,7 @@ $(function () {
                 if (res.isConfirmed) {
                     $.ajax({ url, method: 'DELETE', data: { _token: $('meta[name="csrf-token"]').attr('content') } })
                         .done(r => { Swal.fire({ icon: 'success', title: r.message, timer: 1500, showConfirmButton: false }); table.ajax.reload(); })
-                        .fail(() => Swal.fire({ icon: 'error', title: 'Delete failed.' }));
+                        .fail((x) => Swal.fire({ icon: 'error', title: x.responseJSON?.message || 'Delete failed.' }));
                 }
             });
     });

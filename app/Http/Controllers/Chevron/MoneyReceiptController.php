@@ -22,6 +22,7 @@ use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Company;
 use App\Services\ActivityLogService;
+use App\Services\MoneyReceipt\CollectionSplit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -156,7 +157,13 @@ class MoneyReceiptController extends Controller
 
         $existingAllocations = $moneyReceipt->allocations
             ->whereNotNull('bill_id')
-            ->map(fn ($a) => ['bill_id' => $a->bill_id, 'amount' => (float) $a->amount])
+            ->map(fn ($a) => [
+                'bill_id' => $a->bill_id,
+                'amount'  => (float) $a->amount,
+                'ait'     => (float) $a->ait_amount,
+                'vat'     => (float) $a->vat_amount,
+                'settle'  => (bool) $a->is_settled,
+            ])
             ->values()
             ->all();
 
@@ -275,6 +282,7 @@ class MoneyReceiptController extends Controller
     /**
      * Outstanding bills of a party. When editing, `receipt_id` adds that receipt's own
      * allocation back so its earlier payment does not reduce what it may collect.
+     * `received_amount` is what other receipts have covered: money, AIT, VAT and settled amounts.
      */
     public function partyBills(IndexMoneyReceiptRequest $request): JsonResponse
     {
@@ -283,7 +291,10 @@ class MoneyReceiptController extends Controller
         if ($request->filled('receipt_id')) {
             $receipt = ChevronMoneyReceipt::where('branch_id', session('active_branch_id'))->find($request->integer('receipt_id'));
             $own = $receipt
-                ? $receipt->allocations()->whereNotNull('bill_id')->pluck('amount', 'bill_id')
+                ? $receipt->allocations()->whereNotNull('bill_id')->get()->mapWithKeys(fn ($a) => [
+                    $a->bill_id => (float) $a->amount + (float) $a->ait_amount + (float) $a->vat_amount
+                        + (float) $a->settled_amount - (float) $a->excess_amount,
+                ])
                 : collect();
         }
 
@@ -301,7 +312,7 @@ class MoneyReceiptController extends Controller
                     'bill_date'       => $bill->bill_date?->format('d-M-Y'),
                     'job_no'          => $bill->job_no,
                     'due_amount'      => (float) $bill->due_amount,
-                    'received_amount' => round((float) $bill->received_amount - $ownAmount, 2),
+                    'received_amount' => round($bill->coveredAmount() - $ownAmount, 2),
                     'balance'         => round($bill->balance + $ownAmount, 2),
                 ];
             })
@@ -358,19 +369,20 @@ class MoneyReceiptController extends Controller
     }
 
     /**
-     * Create or update a receipt together with its payment rows and allocations, enforcing
-     * that a Bill receipt never collects more than a bill's outstanding balance.
+     * Create or update a receipt together with its payment rows and allocations. A bill row may collect part of
+     * the balance, settle it, or take more than it; what is above the balance becomes the customer's advance.
      */
     private function persist(StoreMoneyReceiptRequest $request, ?ChevronMoneyReceipt $receipt = null): ChevronMoneyReceipt
     {
         return DB::transaction(function () use ($request, $receipt) {
             $type = $request->receipt_type;
             $partyId = $request->party_id ? (int) $request->party_id : null;
-            $totalAmount = round((float) collect($request->items)->sum('amount'), 2);
+            $items = collect($request->items ?? []);
+            $totalAmount = round((float) $items->sum('amount'), 2);
             $allocations = collect($request->allocations ?? []);
 
             $branchId = (int) session('active_branch_id');
-            $adjustmentTotal = round((float) collect($request->items)
+            $adjustmentTotal = round((float) $items
                 ->filter(fn ($item) => ($item['payment_type'] ?? '') === ChevronMoneyReceipt::ADVANCE_ADJUSTMENT)
                 ->sum('amount'), 2);
 
@@ -431,6 +443,8 @@ class MoneyReceiptController extends Controller
                     ->flip();
 
                 $allocatedTotal = 0.0;
+                $excessTotal = 0.0;
+                $listedCustomer = $partyId && ChevronCustomer::whereKey($partyId)->exists();
 
                 foreach ($allocations as $key => $row) {
                     $bill = $bills->get((int) $row['bill_id']);
@@ -441,17 +455,29 @@ class MoneyReceiptController extends Controller
                         ]);
                     }
 
-                    $amount = round((float) $row['amount'], 2);
+                    $balance = $bill->balance;
+                    $split = CollectionSplit::make($balance, (float) ($row['amount'] ?? 0), (float) ($row['ait'] ?? 0), (float) ($row['vat'] ?? 0), ! empty($row['settle']));
+                    $problem = CollectionSplit::problem($balance, $split);
 
-                    if (round($amount - $bill->balance, 2) > 0) {
-                        throw ValidationException::withMessages([
-                            "allocations.{$key}.amount" => $bill->bill_no.': cannot collect more than the bill balance of '.number_format($bill->balance, 2).'.',
-                        ]);
+                    if (! $problem && $split['excess_amount'] > 0 && ! $listedCustomer) {
+                        $problem = ['amount', 'To collect more than the balance, select the party from the list.'];
                     }
 
-                    $allocatedTotal += $amount;
-                    $payableAmount += $bill->balance;
-                    $allocationRows[] = ['bill_id' => $bill->id, 'job_id' => $bill->job_id, 'amount' => $amount];
+                    if ($problem) {
+                        throw ValidationException::withMessages(["allocations.{$key}.{$problem[0]}" => $bill->bill_no.': '.$problem[1]]);
+                    }
+
+                    $allocatedTotal += $split['amount'];
+                    $excessTotal += $split['excess_amount'];
+                    $payableAmount += $balance;
+                    $allocationRows[] = ['bill_id' => $bill->id, 'job_id' => $bill->job_id] + $split;
+                }
+
+                // Only money can go above a bill: an advance cannot be turned into a new advance.
+                if (round($excessTotal - ($totalAmount - $adjustmentTotal), 2) > 0) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Advance adjustment cannot be more than what the bills still need.',
+                    ]);
                 }
 
                 if (round($allocatedTotal - $totalAmount, 2) !== 0.0) {
@@ -501,7 +527,8 @@ class MoneyReceiptController extends Controller
                 'receipt_type'   => $type,
                 'party_id'       => $partyId,
                 'party_name'     => $request->party_name,
-                'pay_type'       => $request->pay_type,
+                // The column is not nullable; a receipt without payment rows moved no money.
+                'pay_type'       => $request->pay_type ?: 'No Payment',
                 'payable_amount' => round($payableAmount, 2),
                 'total_amount'   => $totalAmount,
                 'description'    => $request->description,
@@ -522,7 +549,7 @@ class MoneyReceiptController extends Controller
                 ]);
             }
 
-            foreach ($request->items as $item) {
+            foreach ($items as $item) {
                 $isAdjustment = $item['payment_type'] === ChevronMoneyReceipt::ADVANCE_ADJUSTMENT;
 
                 $receipt->items()->create([
@@ -660,7 +687,11 @@ class MoneyReceiptController extends Controller
                 ->map(fn ($item) => $item->payment_type.($item->account ? " ({$item->account->account_name})" : '').': '.number_format((float) $item->amount, 2))
                 ->implode('; '),
             'allocations' => $receipt->allocations
-                ->map(fn ($row) => ($row->bill?->bill_no ?? $row->job?->job_no ?? 'Unassigned').': '.number_format((float) $row->amount, 2))
+                ->map(fn ($row) => ($row->bill?->bill_no ?? $row->job?->job_no ?? 'Unassigned').': '.number_format((float) $row->amount, 2)
+                    .collect(['AIT' => $row->ait_amount, 'VAT' => $row->vat_amount, 'Settled' => $row->settled_amount, 'Excess' => $row->excess_amount])
+                        ->filter(fn ($value) => (float) $value > 0)
+                        ->map(fn ($value, $label) => ", {$label} ".number_format((float) $value, 2))
+                        ->implode(''))
                 ->implode('; '),
         ];
     }

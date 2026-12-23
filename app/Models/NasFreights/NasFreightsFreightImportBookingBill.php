@@ -3,6 +3,7 @@
 namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
+use App\Models\Concerns\HasBillCollections;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 class NasFreightsFreightImportBookingBill extends Model
 {
     use HasAuditUsers;
+    use HasBillCollections;
 
     /** What the form puts in an extra bill's Bill Ref and Job No. The user can change both. */
     public const EXTRA_BILL_PREFIX_REF = '_PB';
@@ -39,6 +41,17 @@ class NasFreightsFreightImportBookingBill extends Model
             'vat_amount'       => 'decimal:2',
             'vat_amount_bdt'   => 'decimal:2',
         ];
+    }
+
+    /** Money receipt rows collected against this bill (context/plans/068). */
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightReceiptAllocation::class, 'import_bill_id');
+    }
+
+    public function collectableAmount(): float
+    {
+        return $this->totalWithVat();
     }
 
     /** Bill total including VAT, in the bill currency. */

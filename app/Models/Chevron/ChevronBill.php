@@ -4,6 +4,7 @@ namespace App\Models\Chevron;
 
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
+use App\Models\Concerns\HasBillCollections;
 use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,7 @@ use Illuminate\Support\Collection;
 class ChevronBill extends Model
 {
     use HasAuditUsers;
+    use HasBillCollections;
 
     /** Billing money that is not earned yet, so it has no revenue voucher. */
     public const TYPE_ADVANCE = 'Advance';
@@ -45,6 +47,7 @@ class ChevronBill extends Model
         'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com',
         'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'status',
+        'received_ait', 'received_vat', 'settled_amount', 'excess_amount',
     ];
 
     protected function casts(): array
@@ -338,20 +341,9 @@ class ChevronBill extends Model
             ->values();
     }
 
-    /**
-     * Amount still collectable on this bill: due at billing time minus money receipts allocated to it.
-     */
-    protected function balance(): Attribute
+    /** Money receipts collect against what was due when the bill was made (see HasBillCollections). */
+    public function collectableAmount(): float
     {
-        return Attribute::get(fn () => round((float) $this->due_amount - (float) $this->received_amount, 2));
-    }
-
-    /**
-     * Recalculate the cached received amount from the money receipt allocations (the source of truth).
-     */
-    public function syncReceivedAmount(): void
-    {
-        // A collection does not change the bill itself. Keeping updated_at stops a posted bill from showing as changed.
-        static::withoutTimestamps(fn () => $this->update(['received_amount' => round((float) $this->allocations()->sum('amount'), 2)]));
+        return (float) $this->due_amount;
     }
 }

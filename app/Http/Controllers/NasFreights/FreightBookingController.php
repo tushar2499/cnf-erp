@@ -23,6 +23,7 @@ use App\Http\Requests\NasFreights\FreightImportBooking\UpdateFreightImportBookin
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
+use App\Models\NasFreights\NasFreightsFreightReceiptAllocation;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -216,6 +217,10 @@ class FreightBookingController extends Controller
 
     public function destroy(DestroyFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
+        if (NasFreightsFreightReceiptAllocation::where('import_booking_id', $freightBooking->id)->exists()) {
+            return response()->json(['message' => 'This booking/job has money receipts, so it cannot be deleted.'], 422);
+        }
+
         $this->ensureInActiveBranch($freightBooking);
 
         DB::transaction(function () use ($freightBooking) {

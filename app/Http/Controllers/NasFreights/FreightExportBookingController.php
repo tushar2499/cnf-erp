@@ -25,6 +25,7 @@ use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
+use App\Models\NasFreights\NasFreightsFreightReceiptAllocation;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -245,6 +246,10 @@ class FreightExportBookingController extends Controller
 
     public function destroy(DestroyFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
+        if (NasFreightsFreightReceiptAllocation::where('export_booking_id', $exportBooking->id)->exists()) {
+            return response()->json(['message' => 'This booking/job has money receipts, so it cannot be deleted.'], 422);
+        }
+
         DB::transaction(function () use ($exportBooking) {
             $this->logActivity($exportBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($exportBooking)]);
 

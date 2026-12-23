@@ -79,6 +79,8 @@ table.grid tfoot td, table.grid tfoot th { background: #f3f5f8; border: 1px soli
     $isAdvance  = $moneyReceipt->receipt_type === \App\Models\Chevron\ChevronMoneyReceipt::TYPE_ADVANCE;
     $billRows   = $moneyReceipt->allocations->whereNotNull('bill_id')->values();
     $advanceRows = $moneyReceipt->allocations->whereNull('bill_id')->sortBy(fn ($a) => $a->job_id === null ? 1 : 0)->values();
+    $extraColumns = collect(['ait_amount' => 'AIT', 'vat_amount' => 'VAT', 'settled_amount' => 'Settled'])
+        ->filter(fn ($label, $column) => (float) $billRows->sum($column) > 0);
     $hasCheque  = $moneyReceipt->items->contains(fn ($i) => stripos((string) $i->payment_type, 'cheque') !== false);
     $typeLabel  = $isBill ? 'Bill Payment' : ($isAdvance ? 'Advance Payment' : 'Payment');
 @endphp
@@ -150,6 +152,9 @@ table.grid tfoot td, table.grid tfoot th { background: #f3f5f8; border: 1px soli
                     <th>Job No</th>
                     <th class="num">Bill Amount</th>
                     <th class="num">Received Now</th>
+                    @foreach ($extraColumns as $label)
+                        <th class="num">{{ $label }}</th>
+                    @endforeach
                     <th class="num">Balance</th>
                 </tr>
             </thead>
@@ -163,6 +168,9 @@ table.grid tfoot td, table.grid tfoot th { background: #f3f5f8; border: 1px soli
                         <td>{{ $row->job?->job_no ?? $bill?->job_no ?? '—' }}</td>
                         <td class="num">{{ $bill ? number_format($bill->due_amount, 2) : '—' }}</td>
                         <td class="num"><strong>{{ number_format($row->amount, 2) }}</strong></td>
+                        @foreach ($extraColumns as $column => $label)
+                            <td class="num">{{ number_format($row->{$column}, 2) }}</td>
+                        @endforeach
                         <td class="num">{{ $bill ? number_format($bill->balance, 2) : '—' }}</td>
                     </tr>
                 @endforeach
@@ -171,6 +179,9 @@ table.grid tfoot td, table.grid tfoot th { background: #f3f5f8; border: 1px soli
                 <tr>
                     <td colspan="5" class="num">Total</td>
                     <td class="num">{{ number_format($billRows->sum('amount'), 2) }}</td>
+                    @foreach ($extraColumns as $column => $label)
+                        <td class="num">{{ number_format($billRows->sum($column), 2) }}</td>
+                    @endforeach
                     <td></td>
                 </tr>
             </tfoot>

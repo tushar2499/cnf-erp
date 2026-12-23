@@ -15,7 +15,7 @@ class PermissionSeederTest extends TestCase
 
     private const CHEVRON = 63;
 
-    private const NAS_FREIGHTS = 118;
+    private const NAS_FREIGHTS = 130;
 
     private const NAS_TRADING = 92;
 
@@ -42,7 +42,7 @@ class PermissionSeederTest extends TestCase
     {
         $this->seed(PermissionSeeder::class);
 
-        $this->assertSame(321, self::TOTAL);
+        $this->assertSame(333, self::TOTAL);
         $this->assertSame(self::TOTAL, Permission::count());
         $this->assertSame(self::SYSTEM, Permission::whereNull('company_id')->count());
         $this->assertSame(self::CHEVRON, Permission::where('company_id', 1)->count());

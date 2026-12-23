@@ -37,6 +37,10 @@ class AdvanceBalanceController extends Controller
                 ->where('adjusting.receipt_type', ChevronMoneyReceipt::TYPE_BILL)
                 ->where('chevron_money_receipt_items.payment_type', ChevronMoneyReceipt::ADVANCE_ADJUSTMENT);
 
+            $excess = ChevronMoneyReceipt::excessAllocations($branchId)
+                ->selectRaw('COALESCE(SUM(excess_amount), 0)')
+                ->whereHas('receipt', fn ($q) => $q->whereColumn('party_id', 'chevron_customers.id'));
+
             $appliedOnBills = ChevronBill::query()
                 ->selectRaw('COALESCE(SUM(chevron_bills.advance_amount), 0)')
                 ->whereColumn('chevron_bills.customer_id', 'chevron_customers.id')
@@ -47,19 +51,25 @@ class AdvanceBalanceController extends Controller
                 ->selectSub($received, 'advance_received')
                 ->selectSub($adjusted, 'advance_adjusted_receipts')
                 ->selectSub($appliedOnBills, 'advance_adjusted_bills')
+                ->selectSub($excess, 'advance_excess')
+                // Customers with an Advance receipt, or with money collected above a bill.
                 ->whereExists(fn ($q) => $q->selectRaw('1')
                     ->from('chevron_money_receipts as advance_receipts')
                     ->whereColumn('advance_receipts.party_id', 'chevron_customers.id')
                     ->where('advance_receipts.branch_id', $branchId)
-                    ->where('advance_receipts.receipt_type', ChevronMoneyReceipt::TYPE_ADVANCE));
+                    ->where(fn ($type) => $type->where('advance_receipts.receipt_type', ChevronMoneyReceipt::TYPE_ADVANCE)
+                        ->orWhereExists(fn ($excessRow) => $excessRow->selectRaw('1')
+                            ->from('chevron_money_receipt_allocations as excess_rows')
+                            ->whereColumn('excess_rows.receipt_id', 'advance_receipts.id')
+                            ->where('excess_rows.excess_amount', '>', 0))));
 
             return DataTables::of($query)
                 ->addIndexColumn()
-                ->editColumn('advance_received', fn ($r) => number_format($r->advance_received, 2))
+                ->editColumn('advance_received', fn ($r) => number_format($r->advance_received + $r->advance_excess, 2))
                 ->addColumn('advance_adjusted', fn ($r) => number_format($r->advance_adjusted_receipts + $r->advance_adjusted_bills, 2))
-                ->addColumn('balance', fn ($r) => number_format($r->advance_received - $r->advance_adjusted_receipts - $r->advance_adjusted_bills, 2))
+                ->addColumn('balance', fn ($r) => number_format($r->advance_received + $r->advance_excess - $r->advance_adjusted_receipts - $r->advance_adjusted_bills, 2))
                 ->addColumn('action', fn ($r) => '<a href="'.route('chevron.cnf.advance-balances.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-2" title="View statement"><i class="fa fa-file-lines me-1"></i>Statement</a>')
-                ->orderColumn('advance_received', 'advance_received $1')
+                ->orderColumn('advance_received', '(advance_received + advance_excess) $1')
                 ->orderColumn('advance_adjusted', '(advance_adjusted_receipts + advance_adjusted_bills) $1')
                 ->rawColumns(['action'])
                 ->make(true);
@@ -69,6 +79,9 @@ class AdvanceBalanceController extends Controller
             ->where('receipt_type', ChevronMoneyReceipt::TYPE_ADVANCE)
             ->whereNotNull('party_id')
             ->sum('total_amount');
+        $received += (float) ChevronMoneyReceipt::excessAllocations($branchId)
+            ->whereHas('receipt', fn ($q) => $q->whereNotNull('party_id'))
+            ->sum('excess_amount');
         $adjusted = (float) ChevronMoneyReceiptItem::where('payment_type', ChevronMoneyReceipt::ADVANCE_ADJUSTMENT)
             ->whereHas('receipt', fn ($q) => $q->where('branch_id', $branchId)->where('receipt_type', ChevronMoneyReceipt::TYPE_BILL))
             ->sum('amount');
@@ -126,6 +139,28 @@ class AdvanceBalanceController extends Controller
                 ];
             });
 
+        $excessCredits = ChevronMoneyReceipt::excessAllocations($branchId)
+            ->whereHas('receipt', fn ($q) => $q->where('party_id', $partyId))
+            ->with(['receipt', 'bill:id,bill_no'])
+            ->get()
+            ->groupBy('receipt_id')
+            ->map(function (Collection $rows) {
+                $receipt = $rows->first()->receipt;
+
+                return [
+                    'sort'      => $receipt->receipt_date?->format('Y-m-d').'-0-'.str_pad((string) $receipt->id, 10, '0', STR_PAD_LEFT),
+                    'date'      => $receipt->receipt_date,
+                    'receipt'   => $receipt,
+                    'bill'      => null,
+                    'kind'      => 'Received',
+                    'reference' => 'Over '.($rows->pluck('bill.bill_no')->filter()->implode(', ') ?: 'bill'),
+                    'credit'    => (float) $rows->sum('excess_amount'),
+                    'debit'     => 0.0,
+                ];
+            })
+            ->values()
+            ->toBase();
+
         $debits = ChevronMoneyReceiptItem::with('receipt.allocations.bill:id,bill_no')
             ->where('payment_type', ChevronMoneyReceipt::ADVANCE_ADJUSTMENT)
             ->whereHas('receipt', fn ($q) => $q
@@ -166,7 +201,7 @@ class AdvanceBalanceController extends Controller
 
         $running = 0.0;
 
-        return $credits->concat($debits)->concat($billDebits)
+        return $credits->toBase()->concat($excessCredits)->concat($debits)->concat($billDebits)
             ->sortBy('sort')
             ->values()
             ->map(function (array $entry) use (&$running) {

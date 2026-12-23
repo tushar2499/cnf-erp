@@ -120,8 +120,8 @@ class RolePermissionBusinessTest extends TestCase
         $this->assertSame(
             [
                 'Transport'          => 38,
-                'Import'             => 17,
-                'Export'             => 21,
+                'Import'             => 23,
+                'Export'             => 27,
                 'Import + Export'    => 24,
                 'Transport + Export' => 9,
                 'All businesses'     => 9,
@@ -154,7 +154,7 @@ class RolePermissionBusinessTest extends TestCase
     {
         $group = $this->build('freight', self::NAS_FREIGHTS)['groups']->firstWhere('label', 'Import');
 
-        $this->assertSame(['RFQ', 'Freight Import Bookings', 'Import Expenses'], $group['modules']->keys()->all());
+        $this->assertSame(['RFQ', 'Freight Import Bookings', 'Import Expenses', 'Import Money Receipts'], $group['modules']->keys()->all());
     }
 
     public function test_modules_keep_their_actions_in_order(): void

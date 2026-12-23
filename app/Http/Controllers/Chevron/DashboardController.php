@@ -33,7 +33,7 @@ class DashboardController extends Controller
         $closedJobs = $canJob ? ChevronJob::where('branch_id', $branchId)->where('status', 'Closed')->count() : null;
 
         $totalBills = $canBill ? ChevronBill::where('branch_id', $branchId)->count() : null;
-        $totalReceivable = $canBill ? ChevronBill::where('branch_id', $branchId)->sum(DB::raw('due_amount - received_amount')) : null;
+        $totalReceivable = $canBill ? ChevronBill::where('branch_id', $branchId)->sum(DB::raw('due_amount - ('.ChevronBill::COVERED_SQL.')')) : null;
         $totalNetPayable = $canBill ? ChevronBill::where('branch_id', $branchId)->sum('net_payable') : null;
 
         // Money actually received: advance adjustments only move money already counted when the advance came in.

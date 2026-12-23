@@ -7,7 +7,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ChevronMoneyReceiptAllocation extends Model
 {
-    protected $fillable = ['receipt_id', 'bill_id', 'job_id', 'amount'];
+    protected $fillable = [
+        'receipt_id', 'bill_id', 'job_id', 'amount', 'ait_amount', 'vat_amount', 'settled_amount', 'excess_amount', 'is_settled',
+    ];
+
+    protected function casts(): array
+    {
+        return ['is_settled' => 'boolean'];
+    }
 
     public function receipt(): BelongsTo
     {

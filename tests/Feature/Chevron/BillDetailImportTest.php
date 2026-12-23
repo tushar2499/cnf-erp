@@ -1091,6 +1091,8 @@ class BillDetailImportTest extends TestCase
             $table->timestamps();
         });
 
+        (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
+
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
             $table->string('code');

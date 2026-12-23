@@ -14,10 +14,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\CreatesFreightReceiptAllocations;
 use Tests\TestCase;
 
 class FreightExportBookingTest extends TestCase
 {
+    use CreatesFreightReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -38,6 +41,7 @@ class FreightExportBookingTest extends TestCase
         DB::connection()->getPdo()->sqliteCreateFunction('CONCAT', fn (...$parts) => implode('', $parts), -1);
 
         $this->createSchema();
+        $this->createFreightReceiptAllocationTable();
         $this->seedUserAndCompany();
     }
 

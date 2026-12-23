@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chevron;
 
+use App\Helpers\CollectionCell;
 use App\Http\Controllers\Chevron\AdvanceBalanceController;
 use App\Http\Controllers\Chevron\BillController;
 use App\Http\Controllers\Chevron\CustomerController;
@@ -994,8 +995,10 @@ class MoneyReceiptTest extends TestCase
         ], $rules)->errors()->toArray());
         $this->assertArrayHasKey('allocations.0.amount', Validator::make($base + [
             'receipt_type' => 'Bill',
-            'allocations'  => [['bill_id' => 4, 'amount' => 0]],
+            'allocations'  => [['bill_id' => 4, 'amount' => -1]],
         ], $rules)->errors()->toArray());
+        $this->assertTrue(Validator::make(['receipt_type' => 'Bill', 'allocations' => [['bill_id' => 4, 'ait' => 10]]] + Arr::except($base, ['items', 'pay_type']), $rules)->passes());
+        $this->assertArrayHasKey('items', Validator::make(['receipt_type' => 'Advance'] + Arr::except($base, ['items']), $rules)->errors()->toArray());
         $this->assertTrue(Validator::make($base + [
             'receipt_type'    => 'Advance',
             'job_allocations' => [['job_id' => 4, 'amount' => 10], ['job_id' => 5, 'amount' => 10]],
@@ -1077,6 +1080,146 @@ class MoneyReceiptTest extends TestCase
         $view = app(MoneyReceiptController::class)->show($this->requestAs(ShowMoneyReceiptRequest::class), $receipt);
 
         return html_entity_decode($view->render());
+    }
+
+    public function test_a_bill_is_collected_in_parts_with_ait_and_vat(): void
+    {
+        $bill = $this->makeBill(1000);
+
+        $this->storeReceipt($this->billPayload([], 600, $this->rows($bill, ['amount' => 600, 'ait' => 50, 'vat' => 75])));
+
+        $bill->refresh();
+        $this->assertEquals(600, $bill->received_amount);
+        $this->assertEquals(50, $bill->received_ait);
+        $this->assertEquals(75, $bill->received_vat);
+        $this->assertEquals(275, $bill->balance);
+        $this->assertSame('Partial', $bill->collectionState());
+        $this->assertEquals(600, ChevronMoneyReceipt::firstOrFail()->total_amount);
+    }
+
+    public function test_ait_alone_needs_no_payment_row(): void
+    {
+        $bill = $this->makeBill(1000);
+
+        $this->storeReceipt($this->billPayload([], 0, $this->rows($bill, ['ait' => 100]) + ['items' => [], 'pay_type' => null]));
+
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $this->assertEquals(0, $receipt->total_amount);
+        $this->assertSame('No Payment', $receipt->pay_type);
+        $this->assertSame(0, $receipt->items()->count());
+        $this->assertEquals(900, $bill->fresh()->balance);
+    }
+
+    public function test_settle_writes_off_the_rest_until_the_receipt_is_deleted(): void
+    {
+        $bill = $this->makeBill(1000);
+
+        $this->storeReceipt($this->billPayload([], 900, $this->rows($bill, ['amount' => 900, 'settle' => '1'])));
+
+        $bill->refresh();
+        $this->assertEquals(100, $bill->settled_amount);
+        $this->assertEquals(0, $bill->balance);
+        $this->assertSame('Settled', $bill->collectionState());
+
+        app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::firstOrFail());
+
+        $this->assertEquals(0, $bill->fresh()->settled_amount);
+        $this->assertEquals(1000, $bill->fresh()->balance);
+    }
+
+    public function test_money_above_the_balance_becomes_the_customers_advance(): void
+    {
+        $this->makeCustomer(7, 'Acme');
+        $first = $this->makeBill(1000);
+
+        $this->storeReceipt($this->billPayload([[$first->id, 1300]], 1300, ['party_id' => 7]));
+
+        $first->refresh();
+        $this->assertEquals(1300, $first->received_amount);
+        $this->assertEquals(300, $first->excess_amount);
+        $this->assertEquals(0, $first->balance);
+        $this->assertSame('Excess', $first->collectionState());
+        $this->assertEquals(300, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+        $this->assertEquals(300, ChevronCustomer::find(7)->advance_balance);
+
+        $second = $this->makeBill(500, 'BIL000002');
+        $this->storeReceipt($this->billPayload([[$second->id, 300]], 300, [
+            'party_id' => 7,
+            'items'    => [['payment_type' => 'Advance Adjustment', 'amount' => 300]],
+        ]));
+
+        $this->assertEquals(0, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+
+        // The excess is used now, so the receipt that brought it cannot be removed.
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::orderBy('id')->firstOrFail());
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(2, ChevronMoneyReceipt::count());
+    }
+
+    public function test_rows_that_cannot_be_collected_are_rejected(): void
+    {
+        $bill = $this->makeBill(1000);
+        $noMoney = ['items' => [], 'pay_type' => null];
+
+        $this->assertArrayHasKey("allocations.{$bill->id}.amount", $this->storeExpectingErrors($this->billPayload([], 0, $this->rows($bill, ['amount' => 0]) + $noMoney)));
+        $this->assertArrayHasKey("allocations.{$bill->id}.ait", $this->storeExpectingErrors($this->billPayload([], 0, $this->rows($bill, ['ait' => 600, 'vat' => 500]) + $noMoney)));
+        $this->assertSame(0, ChevronMoneyReceipt::count());
+    }
+
+    public function test_an_advance_cannot_be_collected_above_a_bill(): void
+    {
+        $this->makeCustomer(7, 'Acme');
+        $this->storeReceipt($this->advancePayload(500, ['party_id' => 7]));
+        $bill = $this->makeBill(100);
+
+        $errors = $this->storeExpectingErrors($this->billPayload([[$bill->id, 200]], 200, [
+            'party_id' => 7,
+            'items'    => [['payment_type' => 'Advance Adjustment', 'amount' => 200]],
+        ]));
+
+        $this->assertArrayHasKey('items', $errors);
+        $this->assertEquals(100, $bill->fresh()->balance);
+    }
+
+    public function test_editing_a_settled_receipt_recalculates_the_bill(): void
+    {
+        $bill = $this->makeBill(1000);
+        $this->storeReceipt($this->billPayload([], 500, $this->rows($bill, ['amount' => 500, 'ait' => 100, 'vat' => 100, 'settle' => '1'])));
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $this->assertEquals(0, $bill->fresh()->balance);
+
+        $request = IndexMoneyReceiptRequest::create('/', 'GET', ['party_name' => 'Acme', 'receipt_id' => $receipt->id]);
+        $listed = app(MoneyReceiptController::class)->partyBills($request)->getData(true)['bills'];
+        $this->assertEquals(1000, $listed[0]['balance']);
+        $this->assertEquals(0, $listed[0]['received_amount']);
+
+        $this->updateReceipt($receipt, $this->billPayload([], 500, $this->rows($bill, ['amount' => 500, 'ait' => 100])));
+
+        $this->assertEquals(400, $bill->fresh()->balance);
+        $this->assertEquals(0, $bill->fresh()->settled_amount);
+        $this->assertEquals(0, $bill->fresh()->received_vat);
+    }
+
+    public function test_bill_list_cells_show_what_was_collected(): void
+    {
+        $bill = new ChevronBill(['due_amount' => 1000, 'received_amount' => 600, 'received_ait' => 50]);
+
+        $received = CollectionCell::received($bill);
+        $this->assertStringContainsString('600.00', $received);
+        $this->assertStringContainsString('AIT 50.00', $received);
+        $this->assertStringNotContainsString('VAT', $received);
+        $this->assertStringContainsString('350.00', CollectionCell::balance($bill));
+        $this->assertStringContainsString('Partial', CollectionCell::balance($bill));
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function rows(ChevronBill $bill, array $values): array
+    {
+        return ['allocations' => [$bill->id => ['bill_id' => $bill->id] + $values]];
     }
 
     private function userWithAllPermissions(): User
@@ -1371,5 +1514,7 @@ class MoneyReceiptTest extends TestCase
             $table->decimal('amount', 15, 2)->default(0);
             $table->timestamps();
         });
+
+        (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
     }
 }
