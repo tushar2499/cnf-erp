@@ -14,11 +14,11 @@ use App\Http\Controllers\NasFreights\DueListController;
 use App\Http\Controllers\NasFreights\ExpenseCategoryController;
 use App\Http\Controllers\NasFreights\ExpenseHeadController;
 use App\Http\Controllers\NasFreights\FreightBookingController;
-use App\Http\Controllers\NasFreights\FreightBookingExpenseController;
 use App\Http\Controllers\NasFreights\FreightExportBookingBillController;
 use App\Http\Controllers\NasFreights\FreightExportBookingController;
 use App\Http\Controllers\NasFreights\FreightExportBookingExpenseController;
 use App\Http\Controllers\NasFreights\FreightExportBookingTransportController;
+use App\Http\Controllers\NasFreights\FreightImportBookingExpenseController;
 use App\Http\Controllers\NasFreights\ImportController;
 use App\Http\Controllers\NasFreights\MoneyReceiptController;
 use App\Http\Controllers\NasFreights\OverseasAgentController;
@@ -70,6 +70,8 @@ Route::prefix('freight-import-bookings')->name('freight-import-bookings.')->grou
     Route::get('/{freightBooking}/edit', [FreightBookingController::class, 'edit'])->name('edit');
     Route::put('/{freightBooking}', [FreightBookingController::class, 'update'])->name('update');
     Route::delete('/{freightBooking}', [FreightBookingController::class, 'destroy'])->name('destroy');
+    Route::get('/{freightBooking}/expense', [FreightImportBookingExpenseController::class, 'edit'])->name('expense.edit');
+    Route::put('/{freightBooking}/expense', [FreightImportBookingExpenseController::class, 'update'])->name('expense.update');
 });
 
 // Freight Export Bookings (separate tables; new export field additions never touch import)
@@ -324,16 +326,4 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::put('/{bank}', [BankController::class, 'update'])->name('update');
         Route::delete('/{bank}', [BankController::class, 'destroy'])->name('destroy');
     });
-});
-
-// Import Booking Expenses (standalone CRUD; export expenses are nested under freight-export-bookings)
-Route::prefix('import-expenses')->name('import-expenses.')->group(function () {
-    Route::get('/search-bookings', [FreightBookingExpenseController::class, 'searchBookings'])->name('search-bookings');
-    Route::get('/', [FreightBookingExpenseController::class, 'index'])->name('index');
-    Route::get('/create', [FreightBookingExpenseController::class, 'create'])->name('create');
-    Route::post('/', [FreightBookingExpenseController::class, 'store'])->name('store');
-    Route::get('/{freightBookingExpense}', [FreightBookingExpenseController::class, 'show'])->name('show');
-    Route::get('/{freightBookingExpense}/edit', [FreightBookingExpenseController::class, 'edit'])->name('edit');
-    Route::put('/{freightBookingExpense}', [FreightBookingExpenseController::class, 'update'])->name('update');
-    Route::delete('/{freightBookingExpense}', [FreightBookingExpenseController::class, 'destroy'])->name('destroy');
 });

@@ -66,6 +66,10 @@
         </div>
     </form>
 
+    @if (! $isNewJob)
+        @include('nas-freights.freight-import-bookings._expense', ['freightBooking' => $freightBooking])
+    @endif
+
     @include('nas-freights.freight-import-bookings._quick-add')
 @endsection
 

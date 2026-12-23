@@ -584,7 +584,27 @@ class BillController extends Controller
             'job'    => ['id' => $job->id, 'job_no' => $job->job_no],
             'format' => ['code' => $format, 'name' => BillFormats::options()[$format]],
             'fields' => BillHeaderFields::check($job, $billOfJob, $customer),
+            'billed' => $this->billedTypes($job),
         ]);
+    }
+
+    /**
+     * The bill types the job already has, so the form can disable them. No link for a bill the active branch may not open.
+     *
+     * @return array<string, array{bill_no: string, url: ?string}>
+     */
+    private function billedTypes(ChevronJob $job): array
+    {
+        $branchId = (int) session('active_branch_id');
+
+        return ChevronBill::where('job_id', $job->id)
+            ->get(['id', 'branch_id', 'bill_type', 'bill_no'])
+            ->keyBy('bill_type')
+            ->map(fn (ChevronBill $bill) => [
+                'bill_no' => (string) $bill->bill_no,
+                'url'     => $bill->isOpenToBranch($branchId) ? route('chevron.cnf.bills.show', $bill->id) : null,
+            ])
+            ->all();
     }
 
     /**

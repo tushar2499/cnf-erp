@@ -4,11 +4,13 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
+use App\Enums\Activity\BookingExpenseActivityEnum;
 use App\Enums\Activity\RfqActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Enums\NasFreights\FreightJobSourceEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\HandlesShipmentForm;
+use App\Http\Controllers\NasFreights\Concerns\LogsImportExpense;
 use App\Http\Requests\NasFreights\FreightImportBooking\CreateFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\DestroyFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\EditFreightImportBookingRequest;
@@ -31,6 +33,7 @@ use Yajra\DataTables\Facades\DataTables;
 class FreightBookingController extends Controller
 {
     use HandlesShipmentForm;
+    use LogsImportExpense;
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
@@ -56,7 +59,11 @@ class FreightBookingController extends Controller
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
 
+            $user = $request->user();
+
             $query = NasFreightsFreightBooking::with(['customer', 'shippingCarrier'])
+                ->withSum('expenses as expense_total', 'total_expense_amount')
+                ->withExists('expenses')
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($request->status_filter, fn ($q, $s) => $q->where('status', $s))
                 ->when($fromDate, fn ($q) => $q->whereDate('booking_date', '>=', $fromDate))
@@ -74,6 +81,7 @@ class FreightBookingController extends Controller
                     : '<span class="badge bg-secondary">CFQ</span>')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
                 ->addColumn('carrier', fn ($r) => $r->shippingCarrier?->name ?? '—')
+                ->addColumn('expense_amount', fn ($r) => $r->expense_total > 0 ? number_format($r->expense_total, 2) : '—')
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Confirmed'   => '<span class="badge bg-success">Confirmed</span>',
                     'In-Transit'  => '<span class="badge bg-info text-dark">In-Transit</span>',
@@ -81,10 +89,13 @@ class FreightBookingController extends Controller
                     'Cancelled'   => '<span class="badge bg-danger">Cancelled</span>',
                     default       => '<span class="badge bg-secondary">Draft</span>',
                 })
-                ->addColumn('action', fn ($r) => '
+                ->addColumn('action', fn ($r) => ($user->hasPermission(NasFreightsFreightBooking::expensePermission((bool) $r->expenses_exists))
+                    ? '<a href="'.route('nas-freights.freight-import-bookings.expense.edit', $r->id).'" class="btn btn-sm btn-outline-success py-0 px-1" title="Expense" aria-label="Expense"><i class="fa fa-receipt"></i></a>'
+                    : '').'
                     <a href="'.route('nas-freights.freight-import-bookings.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View"><i class="fa fa-eye"></i></a>
                     <a href="'.route('nas-freights.freight-import-bookings.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a>
                     <button class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete"
+                        data-note="'.($r->expenses_exists ? 'Its expense is deleted too.' : '').'"
                         data-url="'.route('nas-freights.freight-import-bookings.destroy', $r->id).'"
                         data-name="'.e($r->freight_booking_no).'"><i class="fa fa-trash"></i></button>')
                 ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('customer', fn ($s) => $s->where('name', 'like', "%{$k}%")))
@@ -158,7 +169,7 @@ class FreightBookingController extends Controller
     {
         $this->ensureInActiveBranch($freightBooking);
 
-        $freightBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items', 'otherCosts']);
+        $freightBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items', 'otherCosts', 'expenses.items.expenseHead']);
 
         return view('nas-freights.freight-import-bookings.show', compact('freightBooking'));
     }
@@ -167,7 +178,7 @@ class FreightBookingController extends Controller
     {
         $this->ensureInActiveBranch($freightBooking);
 
-        $freightBooking->load(['items', 'otherCosts', 'rfq']);
+        $freightBooking->load(['items', 'otherCosts', 'rfq', 'expenses.items.expenseHead']);
 
         return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking, $freightBooking->job_source ?? FreightJobSourceEnum::CFQ->value, $freightBooking->rfq));
     }
@@ -201,6 +212,12 @@ class FreightBookingController extends Controller
 
         DB::transaction(function () use ($freightBooking) {
             $this->logActivity($freightBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightBooking)]);
+
+            // The expense is part of the job: no screen could reach it without the job.
+            foreach ($freightBooking->expenses as $expense) {
+                $this->logExpenseActivity($expense, BookingExpenseActivityEnum::DELETE, ['old' => $this->expenseSnapshot($expense)]);
+                $expense->delete();
+            }
 
             $freightBooking->delete();
         });

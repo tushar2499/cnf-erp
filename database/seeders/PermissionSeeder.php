@@ -304,11 +304,9 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Expense Heads', 'name' => 'freight.expense-head.delete', 'sorting_order' => 213],
 
             // Import Booking Expenses
-            ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.list', 'sorting_order' => 220],
             ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.view', 'sorting_order' => 221],
             ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.create', 'sorting_order' => 222],
             ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.edit', 'sorting_order' => 223],
-            ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.delete', 'sorting_order' => 224],
 
             // Export Booking Bills
             ['company_id' => 2, 'module' => 'Export Booking Bills', 'name' => 'freight.export-booking-bill.list', 'sorting_order' => 230],

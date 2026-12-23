@@ -274,7 +274,7 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame('JOB-1', $data['job']['job_no']);
         $this->assertSame(array_column(BillHeaderFields::fields(), 'key'), array_column($data['fields'], 'key'));
         $this->assertSame(['code' => 'general', 'name' => 'General'], $data['format']);
-        $this->assertSame(['job', 'format', 'fields'], array_keys($data), 'The route gives nothing the block does not show.');
+        $this->assertSame(['job', 'format', 'fields', 'billed'], array_keys($data), 'The route gives nothing the form does not show.');
         $this->assertSame(['id', 'job_no'], array_keys($data['job']));
         $this->assertSame('BE-1', collect($data['fields'])->firstWhere('key', 'be_no')['value']);
     }

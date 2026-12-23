@@ -3,10 +3,12 @@
 namespace Tests\Feature\NasFreights;
 
 use App\Models\NasFreights\NasFreightsFreightBooking;
+use App\Models\NasFreights\NasFreightsFreightBookingExpense;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -320,6 +322,50 @@ class FreightImportBookingTest extends TestCase
             $table->string('name');
             $table->string('code')->nullable();
             $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_freight_booking_expenses', function (Blueprint $table) {
+            $table->id();
+            $table->string('expense_no')->nullable();
+            $table->string('booking_type')->nullable();
+            $table->unsignedBigInteger('booking_id')->nullable();
+            $table->string('booking_no')->nullable();
+            $table->unsignedBigInteger('employee_id')->nullable();
+            $table->string('invoice_no')->nullable();
+            $table->decimal('invoice_value_usd', 14, 2)->nullable();
+            $table->string('bl_no')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->date('date')->nullable();
+            $table->decimal('total_expense_amount', 14, 2)->default(0);
+            $table->decimal('total_approved_amount', 14, 2)->default(0);
+            $table->text('remarks')->nullable();
+            $table->string('status')->nullable();
+            $table->unsignedBigInteger('entry_by')->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_freight_booking_expense_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('freight_booking_expense_id');
+            $table->unsignedBigInteger('expense_head_id')->nullable();
+            $table->string('receiptable')->nullable();
+            $table->decimal('expense_amount', 14, 2)->default(0);
+            $table->decimal('approved_amount', 14, 2)->default(0);
+            $table->date('expense_date')->nullable();
+            $table->string('note')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_expense_heads', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('type')->nullable();
+            $table->unsignedBigInteger('expense_category_id')->nullable();
+            $table->decimal('amount', 14, 2)->nullable();
+            $table->string('status')->default('Active');
             $table->timestamps();
         });
     }
@@ -1787,17 +1833,17 @@ class FreightImportBookingTest extends TestCase
         ]))->assertSessionHasErrors('other_costs.0.description');
     }
 
-    public function test_expense_booking_search_falls_back_to_the_mbl_no(): void
+    public function test_job_expense_bl_no_is_the_bl_no_or_else_the_mbl_no(): void
     {
         $this->withSession($this->sessionWithBranch());
+        $head = $this->createExpenseHead('Duty');
 
-        $this->createBooking(['mbl_mawb_no' => 'MBL-ONLY']);
-        $this->createBooking(['mbl_mawb_no' => 'MBL-2', 'bl_no' => 'BL-2']);
+        foreach (['MBL-ONLY' => ['mbl_mawb_no' => 'MBL-ONLY'], 'BL-2' => ['mbl_mawb_no' => 'MBL-2', 'bl_no' => 'BL-2']] as $expected => $attributes) {
+            $job = $this->createBooking($attributes);
+            $this->saveJobExpense($job, [['expense_head_id' => $head, 'expense_amount' => 1]])->assertOk();
 
-        $this->getJson(route('nas-freights.import-expenses.search-bookings'))
-            ->assertOk()
-            ->assertJsonPath('0.bl_no', 'MBL-ONLY')
-            ->assertJsonPath('1.bl_no', 'BL-2');
+            $this->assertSame($expected, $job->expenses()->sole()->bl_no);
+        }
     }
 
     /**
@@ -2497,5 +2543,205 @@ class FreightImportBookingTest extends TestCase
         $this->post(route('nas-freights.rfqs.booking-jobs.store', $rfq->id), $this->payload())->assertForbidden();
 
         $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    private function createExpenseHead(string $name): int
+    {
+        return DB::table('nas_freights_expense_heads')->insertGetId(['name' => $name, 'status' => 'Active']);
+    }
+
+    private function createExpense(NasFreightsFreightBooking $job, float $amount, string $type = 'import', ?int $headId = null): NasFreightsFreightBookingExpense
+    {
+        $expense = NasFreightsFreightBookingExpense::create([
+            'expense_no'           => NasFreightsFreightBookingExpense::generateExpenseNo(),
+            'booking_type'         => $type,
+            'booking_id'           => $job->id,
+            'booking_no'           => $job->freight_booking_no,
+            'branch_id'            => $job->branch_id,
+            'date'                 => '2026-12-01',
+            'total_expense_amount' => $amount,
+            'status'               => 'Draft',
+        ]);
+        $expense->items()->create([
+            'expense_head_id' => $headId ?? $this->createExpenseHead('Head '.$expense->id),
+            'receiptable'     => 'No',
+            'expense_amount'  => $amount,
+            'approved_amount' => 0,
+        ]);
+
+        return $expense;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function saveJobExpense(NasFreightsFreightBooking $job, array $rows): TestResponse
+    {
+        return $this->putJson(route('nas-freights.freight-import-bookings.expense.update', $job->id), [
+            'date' => '2026-12-23',
+            'rows' => $rows,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function listRow(): array
+    {
+        return $this->getJson(route('nas-freights.freight-import-bookings.index', ['draw' => 1, 'start' => 0, 'length' => 10]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json('data.0');
+    }
+
+    public function test_job_list_shows_expense_button_and_total_of_the_job_import_expense(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking();
+
+        $this->assertSame('—', $this->listRow()['expense_amount']);
+
+        $this->createExpense($job, 1000);
+        $this->createExpense($job, 500.5);
+        $this->createExpense($job, 999, 'export');
+
+        $row = $this->listRow();
+        $this->assertSame('1,500.50', $row['expense_amount']);
+        $this->assertStringContainsString(route('nas-freights.freight-import-bookings.expense.edit', $job->id), $row['action']);
+    }
+
+    public function test_job_has_one_expense_with_many_lines(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking(['mbl_mawb_no' => 'MBL-77', 'customer_invoice_no' => 'INV-9']);
+        $port = $this->createExpenseHead('Port Handling');
+        $duty = $this->createExpenseHead('Duty');
+
+        $this->get(route('nas-freights.freight-import-bookings.expense.edit', $job->id))
+            ->assertOk()
+            ->assertSee($job->freight_booking_no)
+            ->assertSee(route('nas-freights.freight-import-bookings.expense.update', $job->id), false);
+
+        $this->saveJobExpense($job, [
+            ['expense_head_id' => $port, 'expense_amount' => 1200, 'approved_amount' => 0],
+            ['expense_head_id' => $duty, 'expense_amount' => 300, 'approved_amount' => null, 'receiptable' => 'Yes'],
+        ])->assertOk()->assertJson(['redirect' => route('nas-freights.freight-import-bookings.show', $job)]);
+
+        $expense = $job->expenses()->sole();
+        $this->assertSame('import', $expense->booking_type);
+        $this->assertSame('MBL-77', $expense->bl_no);
+        $this->assertSame('INV-9', $expense->invoice_no);
+        $this->assertSame('1500.00', $expense->total_expense_amount);
+        $this->assertSame('Draft', $expense->status);
+        $this->assertSame(2, $expense->items()->count());
+
+        $this->saveJobExpense($job, [['expense_head_id' => $duty, 'expense_amount' => 400, 'approved_amount' => 350]])->assertOk();
+
+        $expense = $job->expenses()->sole();
+        $this->assertSame('400.00', $expense->total_expense_amount);
+        $this->assertSame('350.00', $expense->total_approved_amount);
+        $this->assertSame('Approved', $expense->status);
+        $this->assertSame(1, $expense->items()->count());
+    }
+
+    public function test_job_expense_rejects_no_lines_and_a_repeated_head(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking();
+        $head = $this->createExpenseHead('Port Handling');
+
+        $this->saveJobExpense($job, [])->assertJsonValidationErrors(['rows']);
+        $this->saveJobExpense($job, [
+            ['expense_head_id' => $head, 'expense_amount' => 1],
+            ['expense_head_id' => $head, 'expense_amount' => 2],
+        ])->assertJsonValidationErrors(['rows.0.expense_head_id']);
+
+        $this->assertSame(0, $job->expenses()->count());
+    }
+
+    public function test_job_expense_of_another_branch_is_not_found(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking(['branch_id' => 2]);
+
+        $this->get(route('nas-freights.freight-import-bookings.expense.edit', $job->id))->assertNotFound();
+        $this->saveJobExpense($job, [['expense_head_id' => $this->createExpenseHead('Duty'), 'expense_amount' => 1]])->assertNotFound();
+        $this->assertSame(0, $job->expenses()->count());
+    }
+
+    public function test_job_expense_needs_create_to_add_and_edit_to_change(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking();
+        $url = route('nas-freights.freight-import-bookings.expense.edit', $job->id);
+        $this->actingAsUserAllowedOnly(['freight.import-booking.list', 'freight.import-expense.create']);
+
+        $this->get($url)->assertOk();
+        $this->assertStringContainsString($url, $this->listRow()['action']);
+
+        $this->createExpense($job, 100);
+
+        $this->get($url)->assertForbidden();
+        $this->assertStringNotContainsString($url, $this->listRow()['action']);
+    }
+
+    public function test_job_view_and_edit_pages_show_every_expense_line(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking();
+        $first = $this->createExpense($job, 100, 'import', $this->createExpenseHead('Port Handling'));
+        $second = $this->createExpense($job, 250, 'import', $this->createExpenseHead('Truck Fare'));
+
+        foreach (['show', 'edit'] as $page) {
+            $this->get(route('nas-freights.freight-import-bookings.'.$page, $job->id))
+                ->assertOk()
+                ->assertSeeInOrder(['Expense Details', 'Port Handling', 'Truck Fare', '350.00']);
+        }
+
+        $url = route('nas-freights.freight-import-bookings.expense.edit', ['freightBooking' => $job->id, 'expense' => $second->id]);
+        $this->get(route('nas-freights.freight-import-bookings.expense.edit', $job->id))
+            ->assertOk()
+            ->assertSee($first->expense_no)
+            ->assertSee($url, false);
+        $this->get($url)->assertOk()->assertSee('Truck Fare');
+
+        // The older extra record is edited by itself; the first stays as it was.
+        $this->putJson(route('nas-freights.freight-import-bookings.expense.update', ['freightBooking' => $job->id, 'expense' => $second->id]), [
+            'date' => '2026-12-23',
+            'rows' => [['expense_head_id' => $second->items()->value('expense_head_id'), 'expense_amount' => 275]],
+        ])->assertOk();
+        $this->assertSame('275.00', $second->fresh()->total_expense_amount);
+        $this->assertSame('100.00', $first->fresh()->total_expense_amount);
+
+        $other = $this->createExpense($this->createBooking(), 1);
+        $this->get(route('nas-freights.freight-import-bookings.expense.edit', ['freightBooking' => $job->id, 'expense' => $other->id]))
+            ->assertNotFound();
+    }
+
+    public function test_import_expense_menu_is_gone(): void
+    {
+        $this->assertFalse(Route::has('nas-freights.import-expenses.index'));
+
+        $this->withSession($this->sessionWithBranch())
+            ->get(route('nas-freights.freight-import-bookings.index'))
+            ->assertOk()
+            ->assertDontSee('import-expenses', false)
+            ->assertDontSee('Import Expenses');
+    }
+
+    public function test_deleting_a_job_deletes_its_import_expense_only(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $job = $this->createBooking();
+        $expense = $this->createExpense($job, 100);
+        $export = $this->createExpense($job, 200, 'export');
+        $other = $this->createExpense($this->createBooking(), 300);
+
+        $this->assertStringContainsString('Its expense is deleted too.', $this->getJson(route('nas-freights.freight-import-bookings.index', ['draw' => 1, 'start' => 0, 'length' => 10]), ['X-Requested-With' => 'XMLHttpRequest'])->json('data.1.action'));
+
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $job->id))->assertOk();
+
+        $this->assertNull($expense->fresh());
+        $this->assertNotNull($export->fresh());
+        $this->assertNotNull($other->fresh());
     }
 }

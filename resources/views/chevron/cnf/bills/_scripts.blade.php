@@ -12,6 +12,8 @@
         var allCategories = @json($allExpenseCategoriesJson);
         var existingRows = @json($formRows);
         var billId = @json($bill?->id);
+        var savedJobId = @json($bill?->job_id);
+        var savedBillType = @json($bill?->bill_type);
         // Less E-Payment: for a customer of this bill format, Income Tax C&F goes into one row under Customs Duty
         var billFormat = @json($billFormat ?? null); // of the selected job's customer
         var ePaymentFormat = @json($lessEPaymentFormat);
@@ -185,7 +187,33 @@
             return 'Not on the job form.';
         }
 
+        // A bill type the job already has cannot be chosen (context/plans/063). No argument frees every type.
+        function applyBilledTypes(billed, jobId) {
+            var taken = $.extend({}, billed);
+            // The edited bill's own job and type stay allowed, as in the request rule
+            if (jobId && jobId === savedJobId) delete taken[savedBillType];
+            var $type = $('#billType');
+            var chosen = $type.val(); // read first: a disabled option has no value
+            var $note = $('#billTypeNote').empty();
+            var count = 0;
+
+            $type.find('option[value!=""]').each(function() {
+                var isTaken = Object.prototype.hasOwnProperty.call(taken, this.value);
+                $(this).prop('disabled', isTaken).text(this.value + (isTaken ? ' — already billed' : ''));
+            });
+
+            $.each(taken, function(type, bill) {
+                var $number = bill.url ? $('<a>', { href: bill.url, target: '_blank', rel: 'noopener' }) : $('<span>');
+                $note.append(document.createTextNode((count++ ? ', ' : 'Already billed: ') + type + ' ('), $number.text(bill.bill_no), document.createTextNode(')'));
+            });
+
+            if (chosen && Object.prototype.hasOwnProperty.call(taken, chosen)) {
+                $type.val('').trigger('change');
+            }
+        }
+
         function renderHeaderCheck(data) {
+            applyBilledTypes(data.billed, data.job.id);
             var format = data.format.code;
             var missing = 0;
             var $list = $('<dl class="hdr-list"></dl>');
@@ -233,6 +261,7 @@
         function loadHeaderCheck(jobId, forBillId, options) {
             var settings = options || {};
             var seq = ++headerSeq;
+            applyBilledTypes();
 
             if (!jobId) {
                 hideHeaderCheck();
@@ -1250,8 +1279,21 @@
                 } else if (!validateAdvance()) {
                     e.preventDefault();
                     $('#advanceAmount').trigger('focus');
+                } else {
+                    // One save only: a second click would be refused as "already billed" by the first one
+                    setSaving(true);
                 }
             });
+
+            // The browser's Back button can bring the page back with Save still disabled
+            $(window).on('pageshow', function(e) {
+                if (e.originalEvent.persisted) setSaving(false);
+            });
+
+            function setSaving(saving) {
+                var $save = $('#billForm button[type="submit"]').prop('disabled', saving).attr('aria-busy', saving);
+                $save.find('i').toggleClass('fa fa-save', !saving).toggleClass('spinner-border spinner-border-sm', saving);
+            }
 
             // Category filter heads
             $(document).on('change', '.cat-select', function() {

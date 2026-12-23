@@ -2593,6 +2593,22 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame(1, substr_count($response->getContent(), '.sub-table-wrap {'));
     }
 
+    public function test_expense_page_renders_the_shared_expense_form(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking();
+        $this->seedExpenseAndTransport($booking);
+
+        $this->get(route('nas-freights.freight-export-bookings.expense.edit', $booking->id))
+            ->assertOk()
+            ->assertSee('action="'.route('nas-freights.freight-export-bookings.expense.update', $booking->id).'"', false)
+            ->assertSee(route('nas-freights.freight-export-bookings.show', $booking->id), false)
+            ->assertSee('id="rowsTable"', false)
+            ->assertSee('var existingRows', false)
+            ->assertSee('Update Expense');
+    }
+
     public function test_show_page_renders_expense_and_transport_through_shared_partials(): void
     {
         $this->withSession($this->sessionWithBranch());

@@ -53,7 +53,8 @@
                         <div class="row g-2">
                             <div class="col-md-3">
                                 <label class="bill-form-label" for="billType">Bill Type <code>*</code> </label>
-                                <select name="bill_type" id="billType" class="form-select bill-input" required>
+                                <select name="bill_type" id="billType" class="form-select bill-input @error('bill_type') is-invalid @enderror" required
+                                    aria-describedby="billTypeNote" @error('bill_type') aria-invalid="true" aria-errormessage="billTypeError" autofocus @enderror>
                                     <option value="">-- Select --</option>
                                     @foreach ($billTypes as $t)
                                         <option value="{{ $t }}"
@@ -61,6 +62,11 @@
                                             {{ $t }}</option>
                                     @endforeach
                                 </select>
+                                @error('bill_type')
+                                    <div class="invalid-feedback" id="billTypeError">{{ $message }}</div>
+                                @enderror
+                                {{-- The bill types the selected job already has (the script fills it). --}}
+                                <div class="form-text" id="billTypeNote" aria-live="polite"></div>
                             </div>
                             <div class="col-md-3">
                                 <label class="bill-form-label" for="billDate">Bill Date <span

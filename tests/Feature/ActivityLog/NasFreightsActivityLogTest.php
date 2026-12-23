@@ -306,21 +306,24 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->assertLogged('nas_freights_export_booking_bill', 'DELETE', "Deleted bill: {$exportBill->bill_no}");
     }
 
-    public function test_import_booking_expense_create_update_and_delete(): void
+    public function test_import_booking_expense_create_update_and_delete_with_its_job(): void
     {
+        $job = NasFreightsFreightBooking::create(['freight_booking_no' => 'FIB-1', 'branch_id' => 7]);
         $head = DB::table('nas_freights_expense_heads')->insertGetId(['name' => 'Wharf']);
+        $url = route('nas-freights.freight-import-bookings.expense.update', $job);
         $payload = fn (int $amount) => ['date' => '2026-11-29', 'rows' => [['expense_head_id' => $head, 'expense_amount' => $amount, 'approved_amount' => $amount]]];
 
-        $this->post(route('nas-freights.import-expenses.store'), $payload(100))->assertSessionHasNoErrors();
+        $this->putJson($url, $payload(100))->assertOk();
         $expense = NasFreightsFreightBookingExpense::firstOrFail();
         $this->assertLogged('nas_freights_booking_expense', 'CREATE', "Created booking expense: {$expense->expense_no}");
 
-        $this->put(route('nas-freights.import-expenses.update', $expense), $payload(300))->assertSessionHasNoErrors();
+        $this->putJson($url, $payload(300))->assertOk();
         $activity = $this->assertLogged('nas_freights_booking_expense', 'UPDATE', "Updated booking expense: {$expense->expense_no}");
         $this->assertStringContainsString('expense 300', $activity->properties['attributes']['rows']);
 
-        $this->deleteJson(route('nas-freights.import-expenses.destroy', $expense))->assertOk();
-        $this->assertLogged('nas_freights_booking_expense', 'DELETE', "Deleted booking expense: {$expense->expense_no}");
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $job))->assertOk();
+        $this->assertSame(0, NasFreightsFreightBookingExpense::count());
+        $this->assertTrue(Activity::where('log_name', 'nas_freights_booking_expense')->where('event', 'DELETE')->exists());
     }
 
     public function test_customer_bill_and_its_money_receipt(): void

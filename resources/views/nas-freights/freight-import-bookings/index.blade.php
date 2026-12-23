@@ -139,6 +139,7 @@
                             <th>Service</th>
                             <th>POL → POD</th>
                             <th>Carrier</th>
+                            <th>Expense Amt</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -151,6 +152,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th></th>
                         </tr>
                     </thead>
@@ -232,6 +234,13 @@
                         data: 'carrier',
                         name: 'shippingCarrier.name',
                         defaultContent: '—'
+                    },
+                    {
+                        data: 'expense_amount',
+                        name: 'expense_amount',
+                        className: 'text-end',
+                        orderable: false,
+                        searchable: false
                     },
                     {
                         data: 'status_badge',
@@ -333,6 +342,7 @@
                     name = $(this).data('name');
                 Swal.fire({
                         title: 'Delete "' + name + '"?',
+                        text: $(this).data('note'),
                         icon: 'warning',
                         showCancelButton: true,
                         confirmButtonColor: '#dc3545',

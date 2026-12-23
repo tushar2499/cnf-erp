@@ -6,6 +6,7 @@ use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronExpenseHead;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\Validator;
 
 class StoreBillRequest extends FormRequest
@@ -23,7 +24,7 @@ class StoreBillRequest extends FormRequest
         $entry = ['nullable', 'string', 'max:255'];
 
         return [
-            'bill_type'                  => ['required'],
+            'bill_type'                  => ['bail', 'required', Rule::in(ChevronBill::billTypes()), ...$this->oneBillPerJobType()],
             'bill_date'                  => ['required', 'date'],
             'job_id'                     => ['required', Rule::exists('chevron_jobs', 'id')],
             'opc_iv_bc_ic'               => $entry,
@@ -45,6 +46,13 @@ class StoreBillRequest extends FormRequest
             // A minus amount is checked in after(): only the Less E-Payment row may have one.
             'rows.*.amount'              => ['nullable', 'numeric'],
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'bill_type.unique' => 'This job already has a :input bill. Choose another bill type or edit that bill.',
         ];
     }
 
@@ -139,6 +147,16 @@ class StoreBillRequest extends FormRequest
 
             },
         ];
+    }
+
+    /**
+     * A job has one bill of each bill type (context/plans/063).
+     *
+     * @return list<Unique>
+     */
+    protected function oneBillPerJobType(): array
+    {
+        return [Rule::unique(ChevronBill::class, 'bill_type')->where('job_id', (int) $this->input('job_id'))];
     }
 
     /**

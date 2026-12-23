@@ -101,8 +101,7 @@
             // Freight Import
             $canSeeRfq           = $user->hasPermission('freight.rfq.list');
             $canSeeImportBooking = $user->hasPermission('freight.import-booking.list');
-            $canSeeImportExpense = $user->hasPermission('freight.import-expense.list');
-            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking || $canSeeImportExpense;
+            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking;
 
             // Freight Export
             $canSeeExportBooking     = $user->hasPermission('freight.export-booking.list');
@@ -144,11 +143,11 @@
             $canSeeSettings          = $canSeeBranch || $canSeeContainerType || $canSeePackageType || $canSeeBillItemDescription
                 || $canSeeOverseasAgent || $canSeeShippingCarrier || $canSeeExpenseCategory || $canSeeExpenseHead || $canSeeBank;
 
-            // (import/export expense vars set above with freight import/export sections)
+            // (export expense var set above with the freight export section)
 
             // Active states
             $operationsActive    = request()->routeIs('nas-freights.bookings.*', 'nas-freights.customer-bills.*', 'nas-freights.supplier-bills.*');
-            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*', 'nas-freights.import-expenses.*');
+            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*');
             $freightExportActive = request()->routeIs('nas-freights.freight-export-bookings.*', 'nas-freights.freight-export-booking-bills.*');
             $dueListsActive      = request()->routeIs('nas-freights.due-lists.*');
             $collectionsActive   = request()->routeIs('nas-freights.money-receipts.*', 'nas-freights.supplier-payments.*');
@@ -219,12 +218,6 @@
                 <a href="{{ route('nas-freights.freight-import-bookings.index') }}"
                     class="nav-link ps-4 {{ request()->routeIs('nas-freights.freight-import-bookings.*') ? 'active' : '' }}">
                     <i class="fa fa-ship"></i> Booking/Jobs
-                </a>
-                @endif
-                @if($canSeeImportExpense)
-                <a href="{{ route('nas-freights.import-expenses.index') }}"
-                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.import-expenses.*') ? 'active' : '' }}">
-                    <i class="fa fa-money-bill-wave"></i> Expenses
                 </a>
                 @endif
             </div>
@@ -519,9 +512,6 @@
         @endif
         @if($canSeeShippingCarrier)
         { label: 'Shipping Carriers',   section: 'Settings',         url: '{{ route("nas-freights.settings.shipping-carriers.index") }}',       icon: 'fa-ship' },
-        @endif
-        @if($canSeeImportExpense)
-        { label: 'Import Expenses',     section: 'Freight Import',   url: '{{ route("nas-freights.import-expenses.index") }}',  icon: 'fa-money-bill-wave' },
         @endif
         @if($canSeeExportBooking)
         { label: 'Export Expenses',     section: 'Freight Export',   url: '{{ route("nas-freights.freight-export-bookings.index") }}',  icon: 'fa-money-bill-wave' },

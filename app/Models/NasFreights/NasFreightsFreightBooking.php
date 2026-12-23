@@ -85,6 +85,24 @@ class NasFreightsFreightBooking extends Model
         return $this->hasMany(NasFreightsFreightBookingItem::class, 'freight_booking_id');
     }
 
+    /**
+     * The job's expense. New entry keeps one per job; older entries may have more.
+     */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightBookingExpense::class, 'booking_id')
+            ->where('booking_type', 'import')
+            ->orderBy('id');
+    }
+
+    /**
+     * Adding the job's first expense and changing it are separate permissions.
+     */
+    public static function expensePermission(bool $hasExpense): string
+    {
+        return $hasExpense ? 'freight.import-expense.edit' : 'freight.import-expense.create';
+    }
+
     public function otherCosts(): HasMany
     {
         return $this->hasMany(NasFreightsFreightBookingOtherCost::class, 'freight_booking_id')->orderBy('id');
