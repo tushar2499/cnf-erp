@@ -139,6 +139,7 @@
                             <th>Service</th>
                             <th>POL → POD</th>
                             <th>Carrier</th>
+                            <th>Bill Amt (BDT)</th>
                             <th>Expense Amt</th>
                             <th>Status</th>
                         </tr>
@@ -152,6 +153,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th></th>
                             <th></th>
                         </tr>
@@ -234,6 +236,13 @@
                         data: 'carrier',
                         name: 'shippingCarrier.name',
                         defaultContent: '—'
+                    },
+                    {
+                        data: 'bill_amount',
+                        name: 'bill_amount',
+                        className: 'text-end',
+                        orderable: false,
+                        searchable: false
                     },
                     {
                         data: 'expense_amount',

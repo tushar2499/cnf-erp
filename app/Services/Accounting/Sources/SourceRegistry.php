@@ -22,6 +22,7 @@ class SourceRegistry
         NasFreights\SupplierPaymentSource::class,
         NasFreights\BookingExpenseSource::class,
         NasFreights\ExportBookingBillSource::class,
+        NasFreights\ImportBookingBillSource::class,
         NasTrading\CustomerBillSource::class,
         NasTrading\MoneyReceiptSource::class,
         NasTrading\LcExpenseSource::class,

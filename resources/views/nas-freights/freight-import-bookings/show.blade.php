@@ -312,6 +312,8 @@
 
 @include('nas-freights.freight-import-bookings._expense', ['freightBooking' => $freightBooking])
 
+@include('nas-freights.freight-import-bookings._bills', ['freightBooking' => $freightBooking])
+
 <div class="d-flex justify-content-end mt-1 mb-3">
     <div class="fin-summary-card">
         <div class="form-header py-1"><i class="fa fa-exchange-alt me-1"></i> Financial Summary</div>

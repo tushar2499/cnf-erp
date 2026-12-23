@@ -86,6 +86,14 @@ class NasFreightsFreightBooking extends Model
     }
 
     /**
+     * A job can have several bills; all but one of them carry a partial bill prefix.
+     */
+    public function bills(): HasMany
+    {
+        return $this->hasMany(NasFreightsFreightImportBookingBill::class, 'freight_booking_id')->orderBy('id');
+    }
+
+    /**
      * The job's expense. New entry keeps one per job; older entries may have more.
      */
     public function expenses(): HasMany

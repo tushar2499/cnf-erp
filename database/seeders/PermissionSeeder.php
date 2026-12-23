@@ -308,6 +308,14 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.create', 'sorting_order' => 222],
             ['company_id' => 2, 'module' => 'Import Expenses', 'name' => 'freight.import-expense.edit', 'sorting_order' => 223],
 
+            // Import Booking Bills
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.list', 'sorting_order' => 224],
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.view', 'sorting_order' => 225],
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.create', 'sorting_order' => 226],
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.edit', 'sorting_order' => 227],
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.delete', 'sorting_order' => 228],
+            ['company_id' => 2, 'module' => 'Import Booking Bills', 'name' => 'freight.import-booking-bill.print', 'sorting_order' => 229],
+
             // Export Booking Bills
             ['company_id' => 2, 'module' => 'Export Booking Bills', 'name' => 'freight.export-booking-bill.list', 'sorting_order' => 230],
             ['company_id' => 2, 'module' => 'Export Booking Bills', 'name' => 'freight.export-booking-bill.view', 'sorting_order' => 231],

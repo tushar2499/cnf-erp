@@ -18,6 +18,7 @@ use App\Http\Controllers\NasFreights\FreightExportBookingBillController;
 use App\Http\Controllers\NasFreights\FreightExportBookingController;
 use App\Http\Controllers\NasFreights\FreightExportBookingExpenseController;
 use App\Http\Controllers\NasFreights\FreightExportBookingTransportController;
+use App\Http\Controllers\NasFreights\FreightImportBookingBillController;
 use App\Http\Controllers\NasFreights\FreightImportBookingExpenseController;
 use App\Http\Controllers\NasFreights\ImportController;
 use App\Http\Controllers\NasFreights\MoneyReceiptController;
@@ -95,6 +96,19 @@ Route::prefix('freight-export-bookings')->name('freight-export-bookings.')->grou
     Route::put('/{exportBooking}/transport', [FreightExportBookingTransportController::class, 'update'])->name('transport.update');
     Route::get('/{exportBooking}/expense', [FreightExportBookingExpenseController::class, 'edit'])->name('expense.edit');
     Route::put('/{exportBooking}/expense', [FreightExportBookingExpenseController::class, 'update'])->name('expense.update');
+});
+
+// Freight Import Booking Bills
+Route::prefix('freight-import-booking-bills')->name('freight-import-booking-bills.')->group(function () {
+    Route::get('/search-bookings', [FreightImportBookingBillController::class, 'searchBookings'])->name('search-bookings');
+    Route::get('/', [FreightImportBookingBillController::class, 'index'])->name('index');
+    Route::get('/create', [FreightImportBookingBillController::class, 'create'])->name('create');
+    Route::post('/', [FreightImportBookingBillController::class, 'store'])->name('store');
+    Route::get('/{freightImportBookingBill}', [FreightImportBookingBillController::class, 'show'])->name('show');
+    Route::get('/{freightImportBookingBill}/edit', [FreightImportBookingBillController::class, 'edit'])->name('edit');
+    Route::get('/{freightImportBookingBill}/print', [FreightImportBookingBillController::class, 'printView'])->name('print');
+    Route::put('/{freightImportBookingBill}', [FreightImportBookingBillController::class, 'update'])->name('update');
+    Route::delete('/{freightImportBookingBill}', [FreightImportBookingBillController::class, 'destroy'])->name('destroy');
 });
 
 // Freight Export Booking Bills

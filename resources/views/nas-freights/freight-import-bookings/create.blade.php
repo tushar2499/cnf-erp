@@ -68,6 +68,7 @@
 
     @if (! $isNewJob)
         @include('nas-freights.freight-import-bookings._expense', ['freightBooking' => $freightBooking])
+        @include('nas-freights.freight-import-bookings._bills', ['freightBooking' => $freightBooking])
     @endif
 
     @include('nas-freights.freight-import-bookings._quick-add')

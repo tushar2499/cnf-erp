@@ -101,7 +101,8 @@
             // Freight Import
             $canSeeRfq           = $user->hasPermission('freight.rfq.list');
             $canSeeImportBooking = $user->hasPermission('freight.import-booking.list');
-            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking;
+            $canSeeImportBookingBill = $user->hasPermission('freight.import-booking-bill.list');
+            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking || $canSeeImportBookingBill;
 
             // Freight Export
             $canSeeExportBooking     = $user->hasPermission('freight.export-booking.list');
@@ -147,7 +148,7 @@
 
             // Active states
             $operationsActive    = request()->routeIs('nas-freights.bookings.*', 'nas-freights.customer-bills.*', 'nas-freights.supplier-bills.*');
-            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*');
+            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*', 'nas-freights.freight-import-booking-bills.*');
             $freightExportActive = request()->routeIs('nas-freights.freight-export-bookings.*', 'nas-freights.freight-export-booking-bills.*');
             $dueListsActive      = request()->routeIs('nas-freights.due-lists.*');
             $collectionsActive   = request()->routeIs('nas-freights.money-receipts.*', 'nas-freights.supplier-payments.*');
@@ -218,6 +219,12 @@
                 <a href="{{ route('nas-freights.freight-import-bookings.index') }}"
                     class="nav-link ps-4 {{ request()->routeIs('nas-freights.freight-import-bookings.*') ? 'active' : '' }}">
                     <i class="fa fa-ship"></i> Booking/Jobs
+                </a>
+                @endif
+                @if($canSeeImportBookingBill)
+                <a href="{{ route('nas-freights.freight-import-booking-bills.index') }}"
+                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.freight-import-booking-bills.*') ? 'active' : '' }}">
+                    <i class="fa fa-file-invoice-dollar"></i> Booking/Job Bills
                 </a>
                 @endif
             </div>
@@ -460,6 +467,9 @@
         @endif
         @if($canSeeImportBooking)
         { label: 'Freight Import Booking/Jobs', section: 'Freight Import', url: '{{ route("nas-freights.freight-import-bookings.index") }}',     icon: 'fa-ship' },
+        @endif
+        @if($canSeeImportBookingBill)
+        { label: 'Import Booking/Job Bills', section: 'Freight Import', url: '{{ route("nas-freights.freight-import-booking-bills.index") }}', icon: 'fa-file-invoice-dollar' },
         @endif
         @if($canSeeExportBooking)
         { label: 'Export Booking/Jobs', section: 'Freight Export', url: '{{ route("nas-freights.freight-export-bookings.index") }}',    icon: 'fa-ship' },

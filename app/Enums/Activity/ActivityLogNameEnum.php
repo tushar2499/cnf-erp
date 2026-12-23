@@ -57,6 +57,7 @@ enum ActivityLogNameEnum: string
     case NAS_FREIGHTS_EXPORT_BOOKING_EXPENSE = 'nas_freights_export_booking_expense';
     case NAS_FREIGHTS_EXPORT_BOOKING_TRANSPORT = 'nas_freights_export_booking_transport';
     case NAS_FREIGHTS_IMPORT_BOOKING = 'nas_freights_import_booking';
+    case NAS_FREIGHTS_IMPORT_BOOKING_BILL = 'nas_freights_import_booking_bill';
     case NAS_FREIGHTS_CARGO_SERVICE_TYPE = 'nas_freights_cargo_service_type';
     case NAS_FREIGHTS_MONEY_RECEIPT = 'nas_freights_money_receipt';
     case NAS_FREIGHTS_OVERSEAS_AGENT = 'nas_freights_overseas_agent';

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debit Note — {{ $bill->billRefNo() }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: Calibri, Carlito, Arial, sans-serif;
+            font-size: 13.5px;
+            line-height: 1.35;
+            font-variant-numeric: tabular-nums;
+            color: #000;
+            background: #fff;
+        }
+
+        .no-print { margin: 10px; display: flex; gap: 8px; }
+        .no-print button { padding: 6px 18px; font-size: 13px; cursor: pointer; border-radius: 4px; border: 1px solid #333; }
+        .btn-print { background: #1a6b60; color: #fff; }
+        .btn-close { background: #6c757d; color: #fff; }
+
+        .page { width: 210mm; margin: 0 auto; padding: 0 13mm; }
+        .upper { text-transform: uppercase; }
+
+        .title { text-align: center; font-size: 23px; text-decoration: underline; text-underline-offset: 3px; margin-bottom: 6mm; }
+        .meta { text-align: right; font-size: 14.5px; margin-bottom: 4mm; }
+
+        .receiver { display: flex; gap: 6px; margin-bottom: 3mm; }
+        .receiver-to { max-width: 110mm; }
+        /* Long addresses wrap at commas, not mid-word */
+        .addr-part { display: inline-block; max-width: 100%; }
+
+        .box { border: 1px solid #000; }
+
+        /* Shipment on the left, charge columns on the right. The last row takes the free height, so the column lines run to the totals. */
+        .note { display: grid; grid-template-columns: 43fr 21fr 11fr 10fr 15fr; min-height: 66mm; }
+        .note > div { padding: 2px 6px; min-width: 0; overflow-wrap: break-word; }
+        .note > .head { font-weight: 700; text-align: center; white-space: nowrap; padding: 2px; border-bottom: 1px solid #000; }
+        .line { border-right: 1px solid #000; }
+        .shipment { grid-column: 1; }
+        .money { padding-left: 12px !important; white-space: nowrap; }
+        .qty { text-align: center; }
+
+        .totals > div { border-top: 1px solid #000; padding: 2px 6px; text-align: right; }
+
+        .terms { margin: 1mm 0 0 16px; }
+
+        .closing { break-inside: avoid; page-break-inside: avoid; }
+        .bank { margin: 4mm 0 0 6px; }
+        .signature { margin: 20mm 0 0 6px; width: 46mm; padding-top: 2px; border-top: 1px solid #000; text-align: center; }
+
+        @media print {
+            .no-print { display: none !important; }
+
+            /* The company pad's printed header and footer */
+            @page {
+                size: A4 portrait;
+                margin: 51mm 0 28mm 0;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="no-print">
+        <button class="btn-print" onclick="window.print()">&#128424; Print</button>
+        <button class="btn-close" onclick="window.close()">Close</button>
+    </div>
+
+    @php
+        $booking = $bill->freightBooking;
+        $items = $bill->items;
+
+        /* At least 2 decimals, up to 4 when the value has them */
+        $decimals = fn (float $value): string => preg_replace('/(\.\d{2}\d*?)0+$/', '$1', number_format($value, 4, '.', ''));
+
+        /* One weight unit on every weighed row → total keeps that unit; mixed units → total converted to KGS */
+        $weight = function (string $column) use ($booking, $decimals): ?string {
+            $rows = $booking->items->filter(fn ($cargo) => (float) $cargo->{$column} > 0);
+
+            if ($rows->isEmpty()) {
+                return null;
+            }
+
+            $unitOf = fn ($cargo): string => strtoupper(trim((string) $cargo->weight_unit)) ?: 'KG';
+            $units = $rows->map($unitOf)->unique();
+            $mixed = $units->count() > 1;
+            $total = $rows->sum(fn ($cargo) => (float) $cargo->{$column} * ($mixed ? (['MT' => 1000, 'LB' => 0.45359237][$unitOf($cargo)] ?? 1) : 1));
+            $unit = $mixed ? 'KG' : $units->first();
+
+            return $decimals($total).' '.(['KG' => 'KGS', 'LB' => 'LBS'][$unit] ?? $unit).'.';
+        };
+
+        /* Packages (package_qty, else quantity) totalled per package type: "03 PALLETS" */
+        $packages = $booking->items
+            ->groupBy(fn ($cargo) => strtoupper(trim((string) $cargo->package_type)))
+            ->map(fn ($rows) => $rows->sum(fn ($cargo) => (int) ($cargo->package_qty ?: $cargo->quantity)))
+            ->filter()
+            ->map(function (int $count, string $type): string {
+                if ($count > 1 && $type !== '' && ! str_ends_with($type, 'S')) {
+                    $type = \Illuminate\Support\Str::plural($type);
+                }
+
+                return trim(str_pad((string) $count, 2, '0', STR_PAD_LEFT).' '.$type);
+            })
+            ->implode(', ');
+
+        $containers = $booking->items
+            ->filter(fn ($cargo) => $cargo->item_type === 'container' && filled($cargo->container_no))
+            ->map(fn ($cargo) => implode('/', array_filter([trim($cargo->container_no), trim((string) $cargo->container_size)])))
+            ->unique()
+            ->implode(', ');
+
+        $mode = in_array($booking->service_type, \App\Models\NasFreights\NasFreightsFreightBooking::shipmentModes(), true)
+            ? $booking->service_type.' Shipment'
+            : null;
+        $cbm = (float) $booking->items->sum('volume_cbm');
+
+        /* Only the rows the job has a value for */
+        $shipment = array_filter([
+            'Consignment Note No' => $booking->consignment_note_no,
+            'Consignment Note Date' => $booking->consignment_note_date?->format('d.m.Y'),
+            'MAWB / B/L No' => $booking->mbl_mawb_no ?: $booking->bl_no,
+            'MAWB / B/L Date' => $booking->mbl_mawb_date?->format('d.m.Y'),
+            'HAWB/HBL No' => $booking->hbl_hawb_no,
+            'HAWB/HBL Date' => $booking->hbl_hawb_date?->format('d.m.Y'),
+            'LC/TT/CAD No' => $booking->lc_tt_cad_no,
+            'Invoice No' => $booking->customer_invoice_no,
+            'Invoice Date' => $booking->customer_invoice_date?->format('d.m.Y'),
+            'No. of Packages' => $packages,
+            'Container' => $containers,
+            'Port of Loading' => $booking->pol,
+            'Port of Discharge' => $booking->pod,
+            'Terms' => implode(' / ', array_filter([$booking->incoterms, $mode])),
+            'Net Weight' => $weight('net_weight'),
+            'Gross Weight' => $weight('gross_weight'),
+            'Chargeable Weight' => $weight('chargeable_weight'),
+            'CBM' => $cbm > 0 ? \App\Helpers\NumberHelper::trimDecimals($cbm, 3, true) : null,
+            'Commodity' => $booking->commodity_description,
+        ], fn ($value) => filled($value));
+
+        $formatAddress = fn (?string $address): string => collect(preg_split('/\R/', (string) $address))
+            ->map(fn ($line) => collect(explode(',', $line))
+                ->map(fn ($part) => trim($part))
+                ->filter()
+                ->map(fn ($part) => '<span class="addr-part">'.e($part).'</span>')
+                ->implode(', '))
+            ->filter()
+            ->implode('<br>');
+
+        $isForeign = $bill->currency !== 'BDT';
+        $symbol = ['USD' => '$ ', 'EUR' => '€ ', 'GBP' => '£ '][$bill->currency] ?? ($isForeign ? $bill->currency.' ' : '');
+        $money = fn ($value): string => $symbol.number_format((float) $value, 2);
+        $hasVat = (float) $bill->vat_amount > 0;
+
+        /* The bill's own rate; a BDT bill shows the job's rate when the job is in another currency */
+        $rate = match (true) {
+            $isForeign => 'BDT '.$decimals((float) $bill->exchange_rate),
+            $booking->currency && $booking->currency !== 'BDT' && $booking->exchange_rate !== null
+                => '1 '.$booking->currency.' = BDT '.$decimals((float) $booking->exchange_rate),
+            default => null,
+        };
+
+        /* "BDT EIGHTY-FOUR THOUSAND ... TAKA FIFTY PAISA ONLY." */
+        $words = preg_replace(
+            ['/ TAKA AND /', '/\b(TWENTY|THIRTY|FORTY|FIFTY|SIXTY|SEVENTY|EIGHTY|NINETY) (?=(ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)\b)/'],
+            [' TAKA ', '$1-'],
+            \App\Helpers\NumberHelper::amountInWords($bill->totalWithVatBdt())
+        ).'.';
+
+        $bank = $bill->bank;
+        $bankBranch = trim((string) $bank?->bank_branch);
+        if ($bankBranch !== '' && ! str_contains(strtoupper($bankBranch), 'BRANCH')) {
+            $bankBranch .= ' Branch';
+        }
+    @endphp
+
+    <div class="page">
+
+        <h1 class="title">DEBIT NOTE</h1>
+
+        <div class="meta">
+            <div><strong>BILL NO: {{ $bill->billRefNo() }}</strong></div>
+            <div>Date: {{ $bill->bill_date?->format('d/m/Y') }}</div>
+            <div>SHIPMENT REF. NO: {{ $bill->jobRefNo() }}</div>
+        </div>
+
+        <div class="receiver upper">
+            <span>Invoice Receiver:</span>
+            <div class="receiver-to">
+                <strong>{{ $booking->customer?->name ?? '—' }}</strong>
+                @if(filled($booking->customer?->address))
+                    <div>{!! $formatAddress($booking->customer->address) !!}</div>
+                @endif
+                @if($bill->attention || $bill->designation)
+                    <div>ATTN: {{ implode(', ', array_filter([$bill->attention, $bill->designation])) }}</div>
+                @endif
+            </div>
+        </div>
+
+        <div class="box upper">
+            <div class="note" style="grid-template-rows: auto auto {{ str_repeat('auto ', $items->count()) }}1fr;">
+                <div class="head line shipment">Shipment Details</div>
+                <div class="head" style="grid-column: 2 / -1;">Charge Details</div>
+
+                <div class="line shipment" style="grid-row: 2 / span {{ $items->count() + 2 }};">
+                    @foreach($shipment as $label => $value)
+                        <div><strong>{{ $label }}:</strong> {{ $value }}</div>
+                    @endforeach
+                </div>
+
+                <div class="head line">Description</div>
+                <div class="head line">Rate</div>
+                <div class="head line">Qty/Unit</div>
+                <div class="head">Total Freight</div>
+
+                {{-- A bill line holds only its amount: the rate is that amount, the quantity one --}}
+                @foreach($items as $item)
+                    <div class="line">{{ $item->name }}@if($item->note) – {{ $item->note }}@endif</div>
+                    <div class="line money">{{ $money($item->amount) }}</div>
+                    <div class="line qty">01</div>
+                    <div class="money">{{ $money($item->amount) }}</div>
+                @endforeach
+
+                <div class="line"></div>
+                <div class="line"></div>
+                <div class="line"></div>
+                <div></div>
+            </div>
+
+            <div class="totals">
+                @if($hasVat)
+                    <div><strong>Sub Total in {{ $bill->currency }}:</strong> {{ $money($bill->total_amount) }}</div>
+                    <div><strong>{{ $bill->vat_title ?: 'VAT' }}:</strong> {{ $money($bill->vat_amount) }}</div>
+                @endif
+                @if($isForeign)
+                    <div><strong>Total Amount in {{ $bill->currency }}:</strong> {{ $money($bill->totalWithVat()) }}</div>
+                @endif
+                @if($rate)
+                    <div><strong>Rate of Exchange:</strong> {{ $rate }}</div>
+                @endif
+                <div><strong>Total Amount in BDT: {{ number_format($bill->totalWithVatBdt(), 2) }}</strong></div>
+                <div><strong>In Words:</strong> {{ $words }}</div>
+            </div>
+        </div>
+
+        <ol class="terms">
+            <li>Payment for this Invoice must be effected immediately upon receipt of the Invoice and payment is strictly by cash or pay order unless otherwise arranged.</li>
+            <li>All cheques and Pay Order must be payable in favor of NAS FREIGHTS AND LOGISTICS LTD (<strong>F/F LICENSE NO: 0683/2026</strong>).</li>
+            <li>All transactions are subject to NAS FREIGHTS AND LOGISTICS LTD. Standard terms and conditions, copies available upon request.</li>
+        </ol>
+
+        <div class="closing">
+            @if($bank)
+                <div class="bank">
+                    <div><strong>Bank Details:</strong></div>
+                    <div>ACCOUNT NAME: <strong class="upper">{{ $bank->account_name }}</strong></div>
+                    <div>NAME OF THE BANK: <strong class="upper">{{ $bank->bank_name }}{{ $bankBranch !== '' ? ' ('.$bankBranch.')' : '' }};</strong></div>
+                    <div>ACCOUNT NO: <strong>{{ $bank->account_number }}</strong>;@if($bank->routing_number) ROUTING: <strong>{{ $bank->routing_number }}</strong>;@endif</div>
+                </div>
+            @endif
+
+            <div class="signature">Authorized Signature</div>
+        </div>
+
+    </div>
+
+</body>
+
+</html>

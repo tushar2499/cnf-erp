@@ -325,6 +325,10 @@ class FreightImportBookingTest extends TestCase
             $table->timestamps();
         });
 
+        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table'] as $migration) {
+            (require database_path("migrations/{$migration}.php"))->up();
+        }
+
         Schema::create('nas_freights_freight_booking_expenses', function (Blueprint $table) {
             $table->id();
             $table->string('expense_no')->nullable();
