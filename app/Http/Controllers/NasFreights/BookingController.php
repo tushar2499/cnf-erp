@@ -24,6 +24,7 @@ use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsEmployee;
 use App\Models\NasFreights\NasFreightsSupplier;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
@@ -312,6 +313,10 @@ class BookingController extends Controller
 
     public function destroy(DestroyBookingRequest $request, NasFreightsBooking $booking)
     {
+        if (NasFreightsTransportMoneyReceiptAllocation::where('booking_id', $booking->id)->exists()) {
+            return response()->json(['message' => 'This booking has a money receipt advance, so it cannot be deleted.'], 422);
+        }
+
         DB::transaction(function () use ($booking) {
             $this->logActivity($booking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($booking)]);
 

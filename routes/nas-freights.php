@@ -23,7 +23,6 @@ use App\Http\Controllers\NasFreights\FreightImportBookingBillController;
 use App\Http\Controllers\NasFreights\FreightImportBookingExpenseController;
 use App\Http\Controllers\NasFreights\ImportController;
 use App\Http\Controllers\NasFreights\ImportMoneyReceiptController;
-use App\Http\Controllers\NasFreights\MoneyReceiptController;
 use App\Http\Controllers\NasFreights\OverseasAgentController;
 use App\Http\Controllers\NasFreights\PackageTypeController;
 use App\Http\Controllers\NasFreights\ReportController;
@@ -32,6 +31,7 @@ use App\Http\Controllers\NasFreights\ShippingCarrierController;
 use App\Http\Controllers\NasFreights\SupplierBillController;
 use App\Http\Controllers\NasFreights\SupplierController;
 use App\Http\Controllers\NasFreights\SupplierPaymentController;
+use App\Http\Controllers\NasFreights\TransportMoneyReceiptController;
 use App\Http\Controllers\NasFreights\VehicleController;
 use Illuminate\Support\Facades\Route;
 
@@ -191,11 +191,11 @@ Route::prefix('export-money-receipts')->name('export-money-receipts.')->group(fu
     Route::get('/create', [ExportMoneyReceiptController::class, 'create'])->name('create');
     Route::get('/', [ExportMoneyReceiptController::class, 'index'])->name('index');
     Route::post('/', [ExportMoneyReceiptController::class, 'store'])->name('store');
-    Route::get('/{freightReceipt}/edit', [ExportMoneyReceiptController::class, 'edit'])->name('edit');
-    Route::get('/{freightReceipt}/print', [ExportMoneyReceiptController::class, 'printView'])->name('print');
-    Route::get('/{freightReceipt}', [ExportMoneyReceiptController::class, 'show'])->name('show');
-    Route::put('/{freightReceipt}', [ExportMoneyReceiptController::class, 'update'])->name('update');
-    Route::delete('/{freightReceipt}', [ExportMoneyReceiptController::class, 'destroy'])->name('destroy');
+    Route::get('/{exportReceipt}/edit', [ExportMoneyReceiptController::class, 'edit'])->name('edit');
+    Route::get('/{exportReceipt}/print', [ExportMoneyReceiptController::class, 'printView'])->name('print');
+    Route::get('/{exportReceipt}', [ExportMoneyReceiptController::class, 'show'])->name('show');
+    Route::put('/{exportReceipt}', [ExportMoneyReceiptController::class, 'update'])->name('update');
+    Route::delete('/{exportReceipt}', [ExportMoneyReceiptController::class, 'destroy'])->name('destroy');
 });
 
 // Import Money Receipts
@@ -207,22 +207,27 @@ Route::prefix('import-money-receipts')->name('import-money-receipts.')->group(fu
     Route::get('/create', [ImportMoneyReceiptController::class, 'create'])->name('create');
     Route::get('/', [ImportMoneyReceiptController::class, 'index'])->name('index');
     Route::post('/', [ImportMoneyReceiptController::class, 'store'])->name('store');
-    Route::get('/{freightReceipt}/edit', [ImportMoneyReceiptController::class, 'edit'])->name('edit');
-    Route::get('/{freightReceipt}/print', [ImportMoneyReceiptController::class, 'printView'])->name('print');
-    Route::get('/{freightReceipt}', [ImportMoneyReceiptController::class, 'show'])->name('show');
-    Route::put('/{freightReceipt}', [ImportMoneyReceiptController::class, 'update'])->name('update');
-    Route::delete('/{freightReceipt}', [ImportMoneyReceiptController::class, 'destroy'])->name('destroy');
+    Route::get('/{importReceipt}/edit', [ImportMoneyReceiptController::class, 'edit'])->name('edit');
+    Route::get('/{importReceipt}/print', [ImportMoneyReceiptController::class, 'printView'])->name('print');
+    Route::get('/{importReceipt}', [ImportMoneyReceiptController::class, 'show'])->name('show');
+    Route::put('/{importReceipt}', [ImportMoneyReceiptController::class, 'update'])->name('update');
+    Route::delete('/{importReceipt}', [ImportMoneyReceiptController::class, 'destroy'])->name('destroy');
 });
 
-// Money Receipts (Customer Payments)
-Route::prefix('money-receipts')->name('money-receipts.')->group(function () {
-    Route::get('/search-customers', [MoneyReceiptController::class, 'searchCustomers'])->name('search-customers');
-    Route::get('/get-bills', [MoneyReceiptController::class, 'getBills'])->name('get-bills');
-    Route::get('/', [MoneyReceiptController::class, 'index'])->name('index');
-    Route::get('/create', [MoneyReceiptController::class, 'create'])->name('create');
-    Route::post('/', [MoneyReceiptController::class, 'store'])->name('store');
-    Route::get('/{moneyReceipt}', [MoneyReceiptController::class, 'show'])->name('show');
-    Route::get('/{moneyReceipt}/print', [MoneyReceiptController::class, 'printView'])->name('print');
+// Transport Money Receipts
+Route::prefix('transport-money-receipts')->name('transport-money-receipts.')->group(function () {
+    Route::get('/search-parties', [TransportMoneyReceiptController::class, 'searchParties'])->name('search-parties');
+    Route::get('/party-bills', [TransportMoneyReceiptController::class, 'partyBills'])->name('party-bills');
+    Route::get('/party-bookings', [TransportMoneyReceiptController::class, 'partyBookings'])->name('party-bookings');
+    Route::get('/party-advance', [TransportMoneyReceiptController::class, 'partyAdvance'])->name('party-advance');
+    Route::get('/create', [TransportMoneyReceiptController::class, 'create'])->name('create');
+    Route::get('/', [TransportMoneyReceiptController::class, 'index'])->name('index');
+    Route::post('/', [TransportMoneyReceiptController::class, 'store'])->name('store');
+    Route::get('/{transportReceipt}/edit', [TransportMoneyReceiptController::class, 'edit'])->name('edit');
+    Route::get('/{transportReceipt}/print', [TransportMoneyReceiptController::class, 'printView'])->name('print');
+    Route::get('/{transportReceipt}', [TransportMoneyReceiptController::class, 'show'])->name('show');
+    Route::put('/{transportReceipt}', [TransportMoneyReceiptController::class, 'update'])->name('update');
+    Route::delete('/{transportReceipt}', [TransportMoneyReceiptController::class, 'destroy'])->name('destroy');
 });
 
 // Supplier Payments

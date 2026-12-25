@@ -1,4 +1,4 @@
-{{-- ═══ JOB SOURCE: an RFQ job came from its RFQ, a CFQ job was typed by hand ═══ --}}
+{{-- ═══ JOB SOURCE: an RFQ job came from its RFQ, a CFR job was typed by hand ═══ --}}
 <div class="section-card booking-info" id="fbJobSourceCard">
     <div class="form-header"><i class="fa fa-link me-1" aria-hidden="true"></i> Job Source</div>
     <div class="section-body">

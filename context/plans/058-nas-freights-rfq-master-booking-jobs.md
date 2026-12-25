@@ -11,21 +11,21 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 1. The RFQ form gets every field the Freight Import Booking/Job form has. The RFQ becomes the master record.
 2. One RFQ can have many booking jobs. Today it has one (`converted_freight_booking_id`).
 3. LC No, TT No and CAD No become one input.
-4. A booking job is either an **RFQ booking job** or a **CFQ booking job** (see D1). The booking job form (Create) makes **CFQ jobs only**. An RFQ job is made only from its RFQ, with **Create Booking Job** on the RFQ page.
+4. A booking job is either an **RFQ booking job** or a **CFR booking job** (see D1). The booking job form (Create) makes **CFR jobs only**. An RFQ job is made only from its RFQ, with **Create Booking Job** on the RFQ page.
 5. Every amount in the Financial Summary accepts 3 decimals.
 
 ## 2. Decisions (defaults used; change before building if wrong)
 
 | # | Decision | Default |
 |---|---|---|
-| D1 | What "CFQ booking job" means | **Unconfirmed.** Treated as a job with no RFQ, typed by hand (today's behaviour). Label stays "CFQ Booking Job" until you confirm; only the label and enum value change |
+| D1 | What "CFR booking job" means | Confirmed 2026-12-24: a direct booking job (typed by hand, no RFQ) is **CFR**, not CFQ. Label "CFR Booking Job", stored `cfr` |
 | D2 | RFQ to job link | Copy on create. Fields are filled from the RFQ and stay editable, because each job has its own BL, vessel, containers and money. A later RFQ edit does not change jobs already made |
 | D3 | LC / TT / CAD | One text column `lc_tt_cad_no` on RFQ and job. Old `lc_no`, `tt_no`, `cad_no` stay, hold old data, are no longer shown or written |
 | D4 | RFQ type | Booking sections show on **Import** RFQs only. Export RFQ form does not change |
 | D5 | Which RFQ can start a job | Status **Win**, import, from the RFQ page only. No limit on jobs per RFQ. The customer of an RFQ job is the RFQ's |
 | D6 | Container No and Seal No | On the RFQ too, as cargo row columns, so nothing is lost when a job is made. Left blank when not known |
 | D7 | Decimals | Stored with 3 decimals. A 4th decimal is rounded. Columns become `decimal(16,3)` so the largest value stays 13 integer digits, as today |
-| D8 | Old data | Job with a linked RFQ becomes `job_source = rfq`; all others `cfq`. `rfq_id` is filled from `converted_freight_booking_id` where empty |
+| D8 | Old data | Job with a linked RFQ becomes `job_source = rfq`; all others `cfr`. `rfq_id` is filled from `converted_freight_booking_id` where empty |
 
 ## 3. Review of current code (caveman-review)
 
@@ -48,7 +48,7 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 - Amount inputs: `type="number"`, `step="0.001"`, `inputmode="decimal"`, right aligned, `min="0"`. Output cells use `<output>` and fixed 3 decimals so columns line up.
 - One form, sections as cards in the working order: RFQ Information, Parties, Route and Schedule, Shipment (Sea, Air, Road tabs), Cargo rows, Financial Summary, Status. Same order and look as the job form.
 - Progressive disclosure: booking sections open only for Import; the shipment tab shows its own fields only.
-- Job form (Create): CFQ job only, no source control. A saved job shows its source above the form.
+- Job form (Create): CFR job only, no source control. A saved job shows its source above the form.
 - Touch targets 44px high on mobile, no horizontal scroll at 375 px, visible focus ring, labels tied with `for`/`id`.
 - Fields are written out plainly, one partial per variant, no loop-built inputs. Existing classes and styles are reused; no new look.
 
@@ -60,11 +60,11 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 - [x] 1.2 Same migration: financial columns on `nas_freights_rfqs`: `exchange_rate` (15,6), `buy_amount`, `buy_bdt_amount`, `sell_amount`, `sell_bdt_amount`, `commission_amount`, `commission_bdt_amount`, `do_charge_bdt` (all 16,3), `commission_exchange_rate` (15,6)
 - [x] 1.3 Migration: add `net_weight`, `chargeable_weight`, `package_qty`, `vehicle_size` to `nas_freights_rfq_items`
 - [x] 1.4 Migration: create `nas_freights_rfq_other_costs` (`rfq_id`, `description`, `amount_bdt` (16,3), audit columns as the job table has)
-- [x] 1.5 Migration on `nas_freights_freight_bookings`: add `lc_tt_cad_no`, `job_source` (`rfq` / `cfq`); widen `buy_amount`, `buy_bdt_amount`, `sell_amount`, `sell_bdt_amount`, `commission_amount`, `commission_bdt_amount`, `do_charge_bdt` to (16,3), keeping nullable and position
+- [x] 1.5 Migration on `nas_freights_freight_bookings`: add `lc_tt_cad_no`, `job_source` (`rfq` / `cfr`); widen `buy_amount`, `buy_bdt_amount`, `sell_amount`, `sell_bdt_amount`, `commission_amount`, `commission_bdt_amount`, `do_charge_bdt` to (16,3), keeping nullable and position
 - [x] 1.6 Same migration: widen `nas_freights_freight_booking_other_costs.amount_bdt` to (16,3), keeping not null
 - [x] 1.7 Backfill (D3, D8): `lc_tt_cad_no` = non-empty of LC, TT, CAD joined with " / "; `rfq_id` from `converted_freight_booking_id`; `job_source`. Re-run safe. `down()` restores the old column types and drops what was added
 - [x] 1.8 Models: `fillable` and `casts` (`decimal:3`) on `NasFreightsRfq`, `NasFreightsRfqItem`, `NasFreightsFreightBooking`, `NasFreightsFreightBookingOtherCost`; new `NasFreightsRfqOtherCost`; `NasFreightsRfq::freightBookings()` hasMany on `rfq_id`
-- [x] 1.9 Enum `FreightJobSourceEnum` (`Rfq`, `Cfq`) with labels
+- [x] 1.9 Enum `FreightJobSourceEnum` (`RFQ`, `CFR`) with labels
 - [ ] 1.10 Ask the user, then run the migrations on the local database
 
 ### Phase 2. Shared form partials
@@ -89,10 +89,10 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 
 ### Phase 4. Booking job from an RFQ
 
-- [x] 4.1 The Create page of a booking job is the CFQ form only: no Job Source choice, no RFQ picker, no `?rfq_id=` prefill. `NasFreightsRfq::draftBookingJob()` (an unsaved job with rows and other costs) is used only by the RFQ page conversion
+- [x] 4.1 The Create page of a booking job is the CFR form only: no Job Source choice, no RFQ picker, no `?rfq_id=` prefill. `NasFreightsRfq::draftBookingJob()` (an unsaved job with rows and other costs) is used only by the RFQ page conversion
 - [x] 4.2 Removed: the Job Source choice, the Win RFQ picker, the `search-rfqs` route and its script
 - [x] 4.3 The edit page of an RFQ job shows its source and RFQ link, and the customer read only (the RFQ's)
-- [x] 4.4 `store` always saves `job_source = cfq`; a posted `job_source` or `rfq_id` is ignored
+- [x] 4.4 `store` always saves `job_source = cfr`; a posted `job_source` or `rfq_id` is ignored
 - [x] 4.5 `RfqController::convertToFreightBooking`: one-time guard and hand-built field list removed; it saves `draftBookingJob()`. Each click makes one more job
 - [x] 4.6 Job list shows the RFQ no under the job no; job show page shows Booking Job Type and the RFQ link
 - [x] 4.7 `converted_freight_booking_id` is no longer read or written; `rfq_id` only. The old column stays, stale
@@ -102,8 +102,8 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 - [x] 5.1 Migration test: backfill of `lc_tt_cad_no`, `rfq_id`, `job_source`; old amounts survive the widening
 - [x] 5.2 RFQ feature tests: create and update an import RFQ with every new field; export RFQ ignores them; one LC / TT / CAD input saves
 - [x] 5.3 Money tests: 3-decimal buy, sell, commission, D/O and other cost save exactly (for example `1000.125`); BDT value is rounded to 3; a value over the new limit is refused; same on RFQ and job
-- [x] 5.4 Job tests: two jobs from one Win RFQ; Create page offers CFQ only; a posted RFQ source is ignored; RFQ job edit page shows its source
-- [x] 5.5 Update `FreightImportBookingTest` and `NasFreightsActivityLogTest` for the shared fields and the new rounding. Tests of the job create page now open `?job_source=cfq`
+- [x] 5.4 Job tests: two jobs from one Win RFQ; Create page offers CFR only; a posted RFQ source is ignored; RFQ job edit page shows its source
+- [x] 5.5 Update `FreightImportBookingTest` and `NasFreightsActivityLogTest` for the shared fields and the new rounding. Tests of the job create page now open `?job_source=cfr`
 - [x] 5.6 Run only the touched tests, then `vendor/bin/pint --dirty --format agent`
 - [ ] 5.7 Look at the RFQ form, the job form and the RFQ show page at 375, 768 and 1280 px
 
@@ -114,7 +114,7 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 - [x] 6.1 Customer and Overseas Agent quick-add buttons and modals are always on the RFQ form and the booking job form (the carrier button still follows `freight.shipping-carrier.create`; the customer button is hidden only when an RFQ job has its RFQ's customer)
 - [x] 6.2 Whoever may open these forms (`freight.rfq.create/edit`, `freight.import-booking.create/edit`) may add a customer or an overseas agent: `StoreCustomerRequest` and `StoreOverseasAgentRequest` accept them through `ChecksQuickAddPermission`
 - [x] 6.3 RFQ edit page and view page show the Booking Jobs card (`rfqs/_booking-jobs`): every job of the RFQ, and **Create Booking Job** when the saved status is Win
-- [x] 6.4 Booking job list: the IGM No column is replaced by **RFQ / Job Type**: the RFQ number (link) for an RFQ job, `CFQ` for any other; column search finds both; the RFQ number under the job number is removed
+- [x] 6.4 Booking job list: the IGM No column is replaced by **RFQ / Job Type**: the RFQ number (link) for an RFQ job, `CFR` for any other; column search finds both; the RFQ number under the job number is removed
 - [x] 6.5 Tests: quick-add by form permission, carrier by its own permission, no quick add without a form permission, jobs on the RFQ pages, job list column and search
 
 ## 6. Out of scope
@@ -126,4 +126,4 @@ Related: [028](028-nas-freights-import-booking-requirements.md), [050](050-nas-f
 
 ## 7. Open question
 
-Only D1 needs your word: what does "CFQ booking job" mean? If it is a typing slip for RFQ, the choice becomes "RFQ booking job or booking job without RFQ", and only a label changes.
+D1 confirmed 2026-12-24: the direct job type is CFR.

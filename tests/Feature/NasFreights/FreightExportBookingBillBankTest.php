@@ -9,12 +9,12 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
-use Tests\CreatesFreightReceiptAllocations;
+use Tests\CreatesExportReceiptAllocations;
 use Tests\TestCase;
 
 class FreightExportBookingBillBankTest extends TestCase
 {
-    use CreatesFreightReceiptAllocations;
+    use CreatesExportReceiptAllocations;
 
     protected function setUp(): void
     {
@@ -23,7 +23,7 @@ class FreightExportBookingBillBankTest extends TestCase
         $this->createActivityLogTable();
 
         $this->createSchema();
-        $this->createFreightReceiptAllocationTable();
+        $this->createExportReceiptAllocationTable();
         $this->actingAsSuperUser();
         $this->withSession($this->sessionWithBranch());
     }

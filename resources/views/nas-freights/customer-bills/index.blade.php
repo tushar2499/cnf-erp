@@ -127,6 +127,8 @@
                             <th>Sub Total</th>
                             <th>TDS Amt</th>
                             <th>Total</th>
+                            <th>Received</th>
+                            <th>Balance</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -139,6 +141,8 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
+                            <th></th>
                             <th></th>
                             <th></th>
                             <th></th>
@@ -232,6 +236,8 @@
                         name: 'total_amount',
                         className: 'text-end fw-bold'
                     },
+                    { data: 'received_html', orderable: false, searchable: false, className: 'text-end' },
+                    { data: 'balance_html', orderable: false, searchable: false, className: 'text-end' },
                     {
                         data: 'status_badge',
                         name: 'status',
@@ -386,9 +392,9 @@
                                     });
                                     table.ajax.reload();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail((xhr) => Swal.fire({
                                     icon: 'error',
-                                    title: 'Delete failed.'
+                                    title: xhr.responseJSON?.message || 'Delete failed.'
                                 }));
                         }
                     });

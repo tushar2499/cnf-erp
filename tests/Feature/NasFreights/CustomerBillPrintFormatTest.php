@@ -8,10 +8,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use Tests\CreatesTransportReceiptAllocations;
 use Tests\TestCase;
 
 class CustomerBillPrintFormatTest extends TestCase
 {
+    use CreatesTransportReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -24,6 +27,8 @@ class CustomerBillPrintFormatTest extends TestCase
 
     private function createSchema(): void
     {
+        $this->createTransportReceiptAllocationTable();
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

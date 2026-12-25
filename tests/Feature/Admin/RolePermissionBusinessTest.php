@@ -119,7 +119,7 @@ class RolePermissionBusinessTest extends TestCase
         $this->assertSame(['transport' => 'Transport', 'import' => 'Import', 'export' => 'Export'], $freight['businesses']);
         $this->assertSame(
             [
-                'Transport'          => 38,
+                'Transport'          => 40,
                 'Import'             => 23,
                 'Export'             => 27,
                 'Import + Export'    => 24,

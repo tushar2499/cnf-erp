@@ -434,7 +434,7 @@ class CustomerBusinessTypeTest extends TestCase
         return [
             'transport booking' => ['nas-freights.bookings.search-customers', [], 'Haul Co'],
             'customer bill'     => ['nas-freights.customer-bills.search-customers', [], 'Haul Co'],
-            'money receipt'     => ['nas-freights.money-receipts.search-customers', [], 'Haul Co'],
+            'money receipt'     => ['nas-freights.transport-money-receipts.search-parties', [], 'Haul Co'],
             'customer due'      => ['nas-freights.due-lists.customer-search', [], 'Haul Co'],
             'import booking'    => ['nas-freights.freight-import-bookings.search-customers', [], 'Inbound Co'],
             'export booking'    => ['nas-freights.freight-export-bookings.search-customers', [], 'Outbound Co'],
@@ -447,10 +447,8 @@ class CustomerBusinessTypeTest extends TestCase
     public function test_a_picker_offers_its_own_customers_and_the_untyped_ones(string $route, array $query, string $own): void
     {
         $this->seedOneOfEach();
-        // The money receipt picker lists customers with an approved bill only.
-        NasFreightsCustomer::all()->each(fn ($c) => DB::table('nas_freights_customer_bills')->insert(['customer_id' => $c->id, 'status' => 'Approved']));
-
-        $names = fn (string $term) => collect($this->getJson(route($route, $query + ['q' => $term]))->assertOk()->json())
+        $rows = fn (array $json) => $json['results'] ?? $json;
+        $names = fn (string $term) => collect($rows($this->getJson(route($route, $query + ['q' => $term]))->assertOk()->json()))
             ->map(fn ($row) => preg_match('/(Haul|Inbound|Outbound|Legacy) Co/', $row['text'], $found) ? $found[0] : $row['text'])
             ->sort()->values()->all();
 

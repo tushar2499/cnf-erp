@@ -5,6 +5,7 @@ namespace App\Http\Controllers\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BillActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\CustomerBill\ConfirmCustomerBillRequest;
 use App\Http\Requests\NasFreights\CustomerBill\CreateCustomerBillRequest;
@@ -28,6 +29,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -59,6 +61,8 @@ class CustomerBillController extends Controller
                 ->editColumn('sub_total', fn ($r) => number_format($r->sub_total, 2))
                 ->editColumn('tds_amount', fn ($r) => number_format($r->tds_amount, 2))
                 ->editColumn('total_amount', fn ($r) => number_format($r->total_amount, 2))
+                ->addColumn('received_html', fn ($r) => CollectionCell::received($r))
+                ->addColumn('balance_html', fn ($r) => CollectionCell::balance($r))
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Approved'  => '<span class="badge bg-success">CONFIRMED</span>',
                     'Paid'      => '<span class="badge bg-primary">PAID</span>',
@@ -83,7 +87,7 @@ class CustomerBillController extends Controller
 
                     return $view.$confirm.$del;
                 })
-                ->rawColumns(['status_badge', 'action'])
+                ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
                 ->make(true);
         }
 
@@ -281,6 +285,17 @@ class CustomerBillController extends Controller
         );
 
         DB::transaction(function () use ($request, $customerBill, $calc) {
+            $locked = NasFreightsCustomerBill::lockForUpdate()->findOrFail($customerBill->id);
+            $receipted = $locked->allocations()->exists();
+
+            if ($problem = $locked->receiptedChangeProblem('BDT', $calc['total_amount'])) {
+                throw ValidationException::withMessages([$problem[0] => $problem[1]]);
+            }
+
+            if ($receipted && (int) $request->customer_id !== (int) $locked->customer_id) {
+                throw ValidationException::withMessages(['customer_id' => 'This bill has money receipts, so its customer cannot change.']);
+            }
+
             $before = $this->activitySnapshot($customerBill);
 
             $customerBill->update([
@@ -312,6 +327,11 @@ class CustomerBillController extends Controller
 
             $customerBill->items()->delete();
             $this->saveItems($customerBill, $calc['rows']);
+
+            // A new total can turn a paid bill back into a confirmed one.
+            if ($receipted) {
+                $customerBill->syncReceivedAmount();
+            }
 
             $this->logActivity($customerBill, BillActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($customerBill)));
         });
@@ -489,6 +509,10 @@ class CustomerBillController extends Controller
 
     public function confirm(ConfirmCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
+        if ($customerBill->status === 'Paid') {
+            return response()->json(['message' => 'This bill is paid, so it cannot be confirmed again.'], 422);
+        }
+
         $original = $customerBill->getRawOriginal();
 
         $customerBill->update(['status' => 'Approved', 'updated_by' => auth()->id()]);
@@ -500,6 +524,10 @@ class CustomerBillController extends Controller
 
     public function destroy(DestroyCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
+        if ($customerBill->allocations()->exists()) {
+            return response()->json(['message' => 'This bill has money receipts, so it cannot be deleted.'], 422);
+        }
+
         DB::transaction(function () use ($customerBill) {
             $this->logActivity($customerBill, BillActivityEnum::DELETE, ['old' => $this->activitySnapshot($customerBill)]);
 

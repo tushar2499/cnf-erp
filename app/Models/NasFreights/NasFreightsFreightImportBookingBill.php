@@ -46,7 +46,7 @@ class NasFreightsFreightImportBookingBill extends Model
     /** Money receipt rows collected against this bill (context/plans/068). */
     public function allocations(): HasMany
     {
-        return $this->hasMany(NasFreightsFreightReceiptAllocation::class, 'import_bill_id');
+        return $this->hasMany(NasFreightsImportMoneyReceiptAllocation::class, 'bill_id');
     }
 
     public function collectableAmount(): float

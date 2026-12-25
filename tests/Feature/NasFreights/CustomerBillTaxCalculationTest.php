@@ -6,10 +6,13 @@ use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesTransportReceiptAllocations;
 use Tests\TestCase;
 
 class CustomerBillTaxCalculationTest extends TestCase
 {
+    use CreatesTransportReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -22,6 +25,8 @@ class CustomerBillTaxCalculationTest extends TestCase
 
     private function createSchema(): void
     {
+        $this->createTransportReceiptAllocationTable();
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

@@ -116,5 +116,8 @@ class RfqBookingInformationMigrationTest extends TestCase
 
         DB::table('nas_freights_freight_bookings')->where('id', 2)->update(['buy_amount' => 1000.125]);
         $this->assertEquals(1000.125, $job(2)->buy_amount);
+
+        $this->migration('2026_12_24_000004_rename_cfq_job_source_to_cfr.php')->up();
+        $this->assertSame(['rfq', 'cfr'], [$job(1)->job_source, $job(2)->job_source]);
     }
 }

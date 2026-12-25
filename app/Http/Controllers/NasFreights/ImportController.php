@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -231,8 +232,17 @@ class ImportController extends Controller
         $path = $this->storedImportPath($request);
         $rows = $this->parseCustomerBillRows($this->loadRows($path));
         $count = 0;
-        DB::transaction(function () use ($rows, &$count) {
+        $skipped = 0;
+        DB::transaction(function () use ($rows, &$count, &$skipped) {
+            $receipted = $this->receiptedBillNos();
+
             foreach ($rows as $row) {
+                if ($receipted->has($row['bill_no'])) {
+                    $skipped++;
+
+                    continue;
+                }
+
                 NasFreightsCustomerBill::updateOrCreateWithAudit(['bill_no' => $row['bill_no']], $row);
                 $count++;
             }
@@ -242,7 +252,7 @@ class ImportController extends Controller
         $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL, 'customer bills', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.customer-bills')
-            ->with('success', "Imported {$count} customer bill(s) successfully.");
+            ->with('success', "Imported {$count} customer bill(s) successfully.".$this->skippedNote($skipped));
     }
 
     private function parseCustomerBillRows(array $rawRows): array
@@ -397,9 +407,18 @@ class ImportController extends Controller
         $parsed = $this->parseCustomerBillSummaryFile($this->loadRows($path));
         $rows = $parsed['rows'];
         $count = 0;
+        $skipped = 0;
 
-        DB::transaction(function () use ($rows, &$count) {
+        DB::transaction(function () use ($rows, &$count, &$skipped) {
+            $receipted = $this->receiptedBillNos();
+
             foreach ($rows as $row) {
+                if ($receipted->has($row['bill_no'])) {
+                    $skipped++;
+
+                    continue;
+                }
+
                 $bill = NasFreightsCustomerBill::updateOrCreateWithAudit(
                     ['bill_no' => $row['bill_no']],
                     [
@@ -469,7 +488,18 @@ class ImportController extends Controller
         $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL, 'customer bill summary', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.customer-bill-summary')
-            ->with('success', "Imported {$count} customer bill(s) successfully.");
+            ->with('success', "Imported {$count} customer bill(s) successfully.".$this->skippedNote($skipped));
+    }
+
+    /** Bill numbers with money receipts, as keys: an import must not change their money or status. */
+    private function receiptedBillNos(): Collection
+    {
+        return NasFreightsCustomerBill::whereHas('allocations')->pluck('bill_no')->flip();
+    }
+
+    private function skippedNote(int $skipped): string
+    {
+        return $skipped > 0 ? " Skipped {$skipped} bill(s) with money receipts." : '';
     }
 
     private function parseCustomerBillSummaryFile(array $rawRows): array

@@ -23,7 +23,7 @@ use App\Http\Requests\NasFreights\FreightImportBooking\UpdateFreightImportBookin
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
-use App\Models\NasFreights\NasFreightsFreightReceiptAllocation;
+use App\Models\NasFreights\NasFreightsImportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -79,10 +79,10 @@ class FreightBookingController extends Controller
                 ->editColumn('booking_date', fn ($r) => $r->booking_date?->format('d M Y') ?? '—')
                 ->editColumn('service_type', fn ($r) => implode(' · ', array_filter([$r->service_type, $r->cargo_service_type])))
                 ->addColumn('customer_name', fn ($r) => $r->customer?->name ?? '—')
-                // An RFQ job shows the number of its RFQ; every other job is a CFQ job.
+                // An RFQ job shows the number of its RFQ; every other job is a CFR job.
                 ->addColumn('source', fn ($r) => $r->rfq_id && $r->rfq_no
                     ? '<a href="'.route('nas-freights.rfqs.show', $r->rfq_id).'">'.e($r->rfq_no).'</a>'
-                    : '<span class="badge bg-secondary">CFQ</span>')
+                    : '<span class="badge bg-secondary">CFR</span>')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
                 ->addColumn('carrier', fn ($r) => $r->shippingCarrier?->name ?? '—')
                 ->addColumn('bill_amount', function ($r) {
@@ -110,7 +110,7 @@ class FreightBookingController extends Controller
                 ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('customer', fn ($s) => $s->where('name', 'like', "%{$k}%")))
                 ->filterColumn('service_type', fn ($q, $k) => $q->where(fn ($s) => $s->where('service_type', 'like', "%{$k}%")->orWhere('cargo_service_type', 'like', "%{$k}%")))
                 ->filterColumn('source', fn ($q, $k) => $q->where(fn ($s) => $s->where('rfq_no', 'like', "%{$k}%")
-                    ->when(str_contains('cfq', strtolower(trim($k))), fn ($cfq) => $cfq->orWhereNull('rfq_id'))))
+                    ->when(str_contains('cfr', strtolower(trim($k))), fn ($cfr) => $cfr->orWhereNull('rfq_id'))))
                 ->rawColumns(['source', 'status_badge', 'action'])
                 ->make(true);
         }
@@ -119,12 +119,12 @@ class FreightBookingController extends Controller
     }
 
     /**
-     * A CFQ job starts blank. An RFQ job starts filled from its RFQ and is not saved here.
+     * A CFR job starts blank. An RFQ job starts filled from its RFQ and is not saved here.
      */
     public function create(CreateFreightImportBookingRequest $request, ?NasFreightsRfq $rfq = null)
     {
         if (! $rfq) {
-            return view('nas-freights.freight-import-bookings.create', $this->formData(null, FreightJobSourceEnum::CFQ->value, null));
+            return view('nas-freights.freight-import-bookings.create', $this->formData(null, FreightJobSourceEnum::CFR->value, null));
         }
 
         return $this->refuseRfq($rfq)
@@ -146,7 +146,7 @@ class FreightBookingController extends Controller
             $freightBooking->fill(array_merge($this->prepareData($input, $draft), [
                 'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
                 'branch_id'          => session('nas_freights_branch_id'),
-                'job_source'         => ($rfq ? FreightJobSourceEnum::RFQ : FreightJobSourceEnum::CFQ)->value,
+                'job_source'         => ($rfq ? FreightJobSourceEnum::RFQ : FreightJobSourceEnum::CFR)->value,
                 'created_by'         => auth()->id(),
                 'updated_by'         => auth()->id(),
             ]));
@@ -189,7 +189,7 @@ class FreightBookingController extends Controller
 
         $freightBooking->load(['items', 'otherCosts', 'rfq', 'bills', 'expenses.items.expenseHead']);
 
-        return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking, $freightBooking->job_source ?? FreightJobSourceEnum::CFQ->value, $freightBooking->rfq));
+        return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking, $freightBooking->job_source ?? FreightJobSourceEnum::CFR->value, $freightBooking->rfq));
     }
 
     public function update(UpdateFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
@@ -217,7 +217,7 @@ class FreightBookingController extends Controller
 
     public function destroy(DestroyFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
-        if (NasFreightsFreightReceiptAllocation::where('import_booking_id', $freightBooking->id)->exists()) {
+        if (NasFreightsImportMoneyReceiptAllocation::where('booking_id', $freightBooking->id)->exists()) {
             return response()->json(['message' => 'This booking/job has money receipts, so it cannot be deleted.'], 422);
         }
 

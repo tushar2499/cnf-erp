@@ -77,16 +77,28 @@ abstract class AccountingTestCase extends TestCase
             $table->timestamps();
         });
 
-        Schema::create('nas_freights_money_receipts', function (Blueprint $table) {
+        Schema::create('nas_freights_transport_money_receipts', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('receipt_no');
             $table->date('receipt_date');
             $table->unsignedBigInteger('customer_id')->nullable();
-            $table->string('customer_name')->nullable();
-            $table->string('bill_no')->nullable();
-            $table->decimal('amount_received', 15, 2)->default(0);
-            $table->string('payment_mode')->nullable();
+            $table->string('party_name')->nullable();
+            $table->decimal('total_amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+        Schema::create('nas_freights_transport_money_receipt_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('receipt_id');
+            $table->string('payment_type');
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+        Schema::create('nas_freights_transport_money_receipt_allocations', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('receipt_id');
+            $table->unsignedBigInteger('bill_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
             $table->timestamps();
         });
 
@@ -197,11 +209,18 @@ abstract class AccountingTestCase extends TestCase
 
     protected function moneyReceipt(array $overrides = []): int
     {
-        return DB::table('nas_freights_money_receipts')->insertGetId($overrides + [
-            'branch_id'     => 1, 'receipt_no' => 'MR-0001', 'receipt_date' => '2026-10-09', 'customer_id' => 7,
-            'customer_name' => 'ABC Garments', 'bill_no' => 'CB-0001', 'amount_received' => 52500, 'payment_mode' => 'Bank Transfer',
-            'created_at'    => '2026-10-09 10:00:00', 'updated_at' => '2026-10-09 10:00:00',
+        $overrides += ['amount_received' => 52500, 'payment_mode' => 'Bank Transfer'];
+        $payment = ['payment_type' => $overrides['payment_mode'], 'amount' => $overrides['amount_received']];
+        unset($overrides['payment_mode'], $overrides['amount_received']);
+
+        $id = DB::table('nas_freights_transport_money_receipts')->insertGetId($overrides + [
+            'branch_id'  => 1, 'receipt_no' => 'MR-0001', 'receipt_date' => '2026-10-09', 'customer_id' => 7,
+            'party_name' => 'ABC Garments', 'total_amount' => $payment['amount'],
+            'created_at' => '2026-10-09 10:00:00', 'updated_at' => '2026-10-09 10:00:00',
         ]);
+        DB::table('nas_freights_transport_money_receipt_items')->insert(['receipt_id' => $id] + $payment);
+
+        return $id;
     }
 
     protected function chevron(): Company

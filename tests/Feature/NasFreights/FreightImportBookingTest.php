@@ -12,12 +12,12 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\CreatesFreightReceiptAllocations;
+use Tests\CreatesImportReceiptAllocations;
 use Tests\TestCase;
 
 class FreightImportBookingTest extends TestCase
 {
-    use CreatesFreightReceiptAllocations;
+    use CreatesImportReceiptAllocations;
 
     protected function setUp(): void
     {
@@ -32,7 +32,7 @@ class FreightImportBookingTest extends TestCase
         );
 
         $this->createSchema();
-        $this->createFreightReceiptAllocationTable();
+        $this->createImportReceiptAllocationTable();
         $this->seedUserAndCompany();
     }
 
@@ -234,7 +234,7 @@ class FreightImportBookingTest extends TestCase
             $table->unsignedBigInteger('branch_id');
             $table->unsignedBigInteger('rfq_id')->nullable();
             $table->string('rfq_no')->nullable();
-            $table->string('job_source', 10)->default('cfq');
+            $table->string('job_source', 10)->default('cfr');
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->string('customer_invoice_no')->nullable();
             $table->date('customer_invoice_date')->nullable();
@@ -2359,7 +2359,7 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('id="fbDoCharge" name="do_charge_bdt" class="form-control text-end" step="0.001"', false);
     }
 
-    public function test_the_create_page_offers_only_a_cfq_booking_job(): void
+    public function test_the_create_page_offers_only_a_cfr_booking_job(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -2377,7 +2377,7 @@ class FreightImportBookingTest extends TestCase
             ->assertDontSee('RFQ Booking Job');
     }
 
-    public function test_a_job_saved_from_the_form_is_always_a_cfq_job(): void
+    public function test_a_job_saved_from_the_form_is_always_a_cfr_job(): void
     {
         $this->withSession($this->sessionWithBranch());
         $rfq = $this->savedWinRfq();
@@ -2386,7 +2386,7 @@ class FreightImportBookingTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $job = NasFreightsFreightBooking::firstOrFail();
-        $this->assertSame('cfq', $job->job_source);
+        $this->assertSame('cfr', $job->job_source);
         $this->assertNull($job->rfq_id);
         $this->assertNull($job->rfq_no);
     }
@@ -2406,7 +2406,7 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('type="hidden" name="customer_id"', false);
     }
 
-    public function test_the_job_list_shows_the_rfq_number_or_cfq_and_no_igm(): void
+    public function test_the_job_list_shows_the_rfq_number_or_cfr_and_no_igm(): void
     {
         $this->withSession($this->sessionWithBranch());
         $rfq = $this->savedWinRfq();
@@ -2422,9 +2422,9 @@ class FreightImportBookingTest extends TestCase
             ->assertOk()->json('data'));
         $this->assertSame(2, $rows->count());
         $this->assertStringContainsString($rfq->rfq_no, $rows->firstWhere('freight_booking_no', 'FIB-0001')['source']);
-        $this->assertStringContainsString('CFQ', $rows->firstWhere('freight_booking_no', 'FIB-0002')['source']);
+        $this->assertStringContainsString('CFR', $rows->firstWhere('freight_booking_no', 'FIB-0002')['source']);
 
-        foreach (['cfq' => 'FIB-0002', 'RFQ0' => 'FIB-0001'] as $search => $number) {
+        foreach (['cfr' => 'FIB-0002', 'RFQ0' => 'FIB-0001'] as $search => $number) {
             $found = $this->get(route('nas-freights.freight-import-bookings.index', ['draw' => 1, 'columns' => [[
                 'data' => 'source', 'name' => 'source', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => $search, 'regex' => 'false'],
             ]]]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->json('data');

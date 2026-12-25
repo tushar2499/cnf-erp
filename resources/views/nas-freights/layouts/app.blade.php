@@ -102,22 +102,22 @@
             $canSeeRfq           = $user->hasPermission('freight.rfq.list');
             $canSeeImportBooking = $user->hasPermission('freight.import-booking.list');
             $canSeeImportBookingBill = $user->hasPermission('freight.import-booking-bill.list');
-            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking || $canSeeImportBookingBill;
+            $canSeeImportMoneyReceipt = $user->hasPermission('freight.import-money-receipt.list');
+            $canSeeFreightImport = $canSeeRfq || $canSeeImportBooking || $canSeeImportBookingBill || $canSeeImportMoneyReceipt;
 
             // Freight Export
             $canSeeExportBooking     = $user->hasPermission('freight.export-booking.list');
             $canSeeExportBookingBill = $user->hasPermission('freight.export-booking-bill.list');
             $canSeeExportExpense     = $user->hasPermission('freight.export-booking.expense-manage');
+            $canSeeExportMoneyReceipt = $user->hasPermission('freight.export-money-receipt.list');
 
             // Due Lists
             $canSeeDueList = $user->hasPermission('freight.due-list.view');
 
             // Collections
             $canSeeMoneyReceipt    = $user->hasPermission('freight.money-receipt.list');
-            $canSeeExportMoneyReceipt = $user->hasPermission('freight.export-money-receipt.list');
-            $canSeeImportMoneyReceipt = $user->hasPermission('freight.import-money-receipt.list');
             $canSeeSupplierPayment = $user->hasPermission('freight.supplier-payment.list');
-            $canSeeCollections     = $canSeeMoneyReceipt || $canSeeExportMoneyReceipt || $canSeeImportMoneyReceipt || $canSeeSupplierPayment;
+            $canSeeCollections     = $canSeeMoneyReceipt || $canSeeSupplierPayment;
 
             // Reports
             $canSeeBookingReport     = $user->hasPermission('freight.report.booking');
@@ -150,10 +150,10 @@
 
             // Active states
             $operationsActive    = request()->routeIs('nas-freights.bookings.*', 'nas-freights.customer-bills.*', 'nas-freights.supplier-bills.*');
-            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*', 'nas-freights.freight-import-booking-bills.*');
-            $freightExportActive = request()->routeIs('nas-freights.freight-export-bookings.*', 'nas-freights.freight-export-booking-bills.*');
+            $freightImportActive = request()->routeIs('nas-freights.rfqs.*', 'nas-freights.freight-import-bookings.*', 'nas-freights.freight-import-booking-bills.*', 'nas-freights.import-money-receipts.*');
+            $freightExportActive = request()->routeIs('nas-freights.freight-export-bookings.*', 'nas-freights.freight-export-booking-bills.*', 'nas-freights.export-money-receipts.*');
             $dueListsActive      = request()->routeIs('nas-freights.due-lists.*');
-            $collectionsActive   = request()->routeIs('nas-freights.money-receipts.*', 'nas-freights.export-money-receipts.*', 'nas-freights.import-money-receipts.*', 'nas-freights.supplier-payments.*');
+            $collectionsActive   = request()->routeIs('nas-freights.transport-money-receipts.*', 'nas-freights.supplier-payments.*');
             $reportsActive       = request()->routeIs('nas-freights.reports.*');
             $stakeholdersActive  = request()->routeIs('nas-freights.stakeholders.*');
             $settingsActive      = request()->routeIs('nas-freights.settings.*');
@@ -229,12 +229,18 @@
                     <i class="fa fa-file-invoice-dollar"></i> Booking/Job Bills
                 </a>
                 @endif
+                @if($canSeeImportMoneyReceipt)
+                <a href="{{ route('nas-freights.import-money-receipts.index') }}"
+                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.import-money-receipts.*') ? 'active' : '' }}">
+                    <i class="fa fa-money-bill-wave"></i> Money Receipts
+                </a>
+                @endif
             </div>
         </div>
         @endif
 
         {{-- Freight Export --}}
-        @if($canSeeExportBooking || $canSeeExportExpense || $canSeeExportBookingBill)
+        @if($canSeeExportBooking || $canSeeExportExpense || $canSeeExportBookingBill || $canSeeExportMoneyReceipt)
         <div class="nav-item-group">
             <div class="nav-section">Freight Export</div>
             <a href="#freightFreightExportMenu" class="nav-link {{ $freightExportActive ? 'active' : '' }}"
@@ -254,6 +260,12 @@
                 <a href="{{ route('nas-freights.freight-export-booking-bills.index') }}"
                     class="nav-link ps-4 {{ request()->routeIs('nas-freights.freight-export-booking-bills.*') ? 'active' : '' }}">
                     <i class="fa fa-file-invoice-dollar"></i> Booking/Job Bills
+                </a>
+                @endif
+                @if($canSeeExportMoneyReceipt)
+                <a href="{{ route('nas-freights.export-money-receipts.index') }}"
+                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.export-money-receipts.*') ? 'active' : '' }}">
+                    <i class="fa fa-money-bill-wave"></i> Money Receipts
                 </a>
                 @endif
             </div>
@@ -294,21 +306,9 @@
             </a>
             <div class="collapse {{ $collectionsActive ? 'show' : '' }}" id="freightCollectionsMenu">
                 @if($canSeeMoneyReceipt)
-                <a href="{{ route('nas-freights.money-receipts.index') }}"
-                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.money-receipts.*') ? 'active' : '' }}">
-                    <i class="fa fa-money-bill-wave"></i> Money Receipts
-                </a>
-                @endif
-                @if($canSeeExportMoneyReceipt)
-                <a href="{{ route('nas-freights.export-money-receipts.index') }}"
-                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.export-money-receipts.*') ? 'active' : '' }}">
-                    <i class="fa fa-money-bill-wave"></i> Export Money Receipts
-                </a>
-                @endif
-                @if($canSeeImportMoneyReceipt)
-                <a href="{{ route('nas-freights.import-money-receipts.index') }}"
-                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.import-money-receipts.*') ? 'active' : '' }}">
-                    <i class="fa fa-money-bill-wave"></i> Import Money Receipts
+                <a href="{{ route('nas-freights.transport-money-receipts.index') }}"
+                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.transport-money-receipts.*') ? 'active' : '' }}">
+                    <i class="fa fa-money-bill-wave"></i> Transport Money Receipts
                 </a>
                 @endif
                 @if($canSeeSupplierPayment)
@@ -485,24 +485,24 @@
         @if($canSeeImportBookingBill)
         { label: 'Import Booking/Job Bills', section: 'Freight Import', url: '{{ route("nas-freights.freight-import-booking-bills.index") }}', icon: 'fa-file-invoice-dollar' },
         @endif
+        @if($canSeeImportMoneyReceipt)
+        { label: 'Import Money Receipts', section: 'Freight Import', url: '{{ route("nas-freights.import-money-receipts.index") }}', icon: 'fa-money-bill-wave' },
+        @endif
         @if($canSeeExportBooking)
         { label: 'Export Booking/Jobs', section: 'Freight Export', url: '{{ route("nas-freights.freight-export-bookings.index") }}',    icon: 'fa-ship' },
         @endif
         @if($canSeeExportBookingBill)
         { label: 'Export Booking/Job Bills', section: 'Freight Export', url: '{{ route("nas-freights.freight-export-booking-bills.index") }}', icon: 'fa-file-invoice-dollar' },
         @endif
+        @if($canSeeExportMoneyReceipt)
+        { label: 'Export Money Receipts', section: 'Freight Export', url: '{{ route("nas-freights.export-money-receipts.index") }}', icon: 'fa-money-bill-wave' },
+        @endif
         @if($canSeeDueList)
         { label: 'Customer Due',        section: 'Due Lists',        url: '{{ route("nas-freights.due-lists.customer") }}',                  icon: 'fa-user-clock' },
         { label: 'Supplier Due',        section: 'Due Lists',        url: '{{ route("nas-freights.due-lists.supplier") }}',                  icon: 'fa-truck-loading' },
         @endif
         @if($canSeeMoneyReceipt)
-        { label: 'Money Receipts',      section: 'Collections',      url: '{{ route("nas-freights.money-receipts.index") }}',                icon: 'fa-money-bill-wave' },
-        @endif
-        @if($canSeeExportMoneyReceipt)
-        { label: 'Export Money Receipts', section: 'Collections', url: '{{ route("nas-freights.export-money-receipts.index") }}', icon: 'fa-money-bill-wave' },
-        @endif
-        @if($canSeeImportMoneyReceipt)
-        { label: 'Import Money Receipts', section: 'Collections', url: '{{ route("nas-freights.import-money-receipts.index") }}', icon: 'fa-money-bill-wave' },
+        { label: 'Transport Money Receipts', section: 'Collections',      url: '{{ route("nas-freights.transport-money-receipts.index") }}',                icon: 'fa-money-bill-wave' },
         @endif
         @if($canSeeSupplierPayment)
         { label: 'Supplier Payments',   section: 'Collections',      url: '{{ route("nas-freights.supplier-payments.index") }}',             icon: 'fa-hand-holding-usd' },

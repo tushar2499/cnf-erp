@@ -310,7 +310,7 @@
                             <td class="fw-bold">{{ $bill->bill_no }}</td>
                             <td>{{ $bill->bill_date?->format('d-M-Y') }}</td>
                             <td>{{ $bill->customer_name }}</td>
-                            <td class="text-end fw-bold">৳{{ number_format($bill->total_amount, 2) }}</td>
+                            <td class="text-end fw-bold">৳{{ number_format($bill->balance, 2) }}</td>
                             <td class="text-center">
                                 @php $days = now()->startOfDay()->diffInDays($bill->bill_date->copy()->startOfDay()); @endphp
                                 @if($days > 0) <span class="badge bg-danger" style="font-size:.62rem">{{ $days }}d</span>
@@ -319,7 +319,7 @@
                             </td>
                             <td class="text-center">
                                 @if($canSeeMoneyReceipt)
-                                <a href="{{ route('nas-freights.money-receipts.create') }}?bill_id={{ $bill->id }}" class="btn btn-sm btn-outline-success" style="padding:1px 5px;font-size:.65rem" title="Receive"><i class="fa fa-money-bill-wave"></i></a>
+                                <a href="{{ route('nas-freights.transport-money-receipts.create') }}?bill_id={{ $bill->id }}" class="btn btn-sm btn-outline-success" style="padding:1px 5px;font-size:.65rem" title="Receive"><i class="fa fa-money-bill-wave"></i></a>
                                 @endif
                             </td>
                         </tr>
@@ -331,7 +331,7 @@
                     <tfoot>
                         <tr style="background:#fef2f2;font-weight:700;font-size:.75rem">
                             <td colspan="4" class="text-end">Total:</td>
-                            <td class="text-end text-danger">৳{{ number_format($customerDueBills->sum('total_amount'), 2) }}</td>
+                            <td class="text-end text-danger">৳{{ number_format($customerDueBills->sum('balance'), 2) }}</td>
                             <td colspan="2"></td>
                         </tr>
                     </tfoot>

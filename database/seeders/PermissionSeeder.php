@@ -230,6 +230,8 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Money Receipts', 'name' => 'freight.money-receipt.view', 'sorting_order' => 81],
             ['company_id' => 2, 'module' => 'Money Receipts', 'name' => 'freight.money-receipt.create', 'sorting_order' => 82],
             ['company_id' => 2, 'module' => 'Money Receipts', 'name' => 'freight.money-receipt.print', 'sorting_order' => 83],
+            ['company_id' => 2, 'module' => 'Money Receipts', 'name' => 'freight.money-receipt.edit', 'sorting_order' => 84],
+            ['company_id' => 2, 'module' => 'Money Receipts', 'name' => 'freight.money-receipt.delete', 'sorting_order' => 85],
 
             // Supplier Payments
             ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.list', 'sorting_order' => 90],

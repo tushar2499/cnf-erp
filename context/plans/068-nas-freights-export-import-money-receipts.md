@@ -3,7 +3,7 @@
 Status: Built and tested 2026-12-24. Browser check open; migrations not run on the local database
 Date: 2026-12-23
 Module: NAS Freights
-Related: `067-chevron-money-receipt-partial-collection.md`, `061-nas-freights-export-booking-list-bill-amount.md`, `065-nas-freights-import-job-bills.md`
+Related: `067-chevron-money-receipt-partial-collection.md`, `061-nas-freights-export-booking-list-bill-amount.md`, `065-nas-freights-import-job-bills.md`, `069-nas-freights-transport-money-receipts.md` (planned: replaces the shared controller, tables and views below with separate ones)
 
 ## Goal
 

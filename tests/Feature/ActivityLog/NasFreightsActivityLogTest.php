@@ -11,6 +11,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsSupplierBill;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceipt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Arr;
@@ -61,6 +62,18 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
                 $table->timestamps();
             });
         }
+
+        // Written by money receipts and the voucher check, so no model lists them as fillable.
+        Schema::table('nas_freights_customer_bills', function (Blueprint $table) {
+            foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {
+                $table->decimal($column, 15, 2)->default(0);
+            }
+        });
+        Schema::create('acc_vouchers', function (Blueprint $table) {
+            $table->id();
+            $table->string('source_ref')->nullable();
+            $table->string('status')->nullable();
+        });
     }
 
     private function assertLogged(string $module, string $event, string $description): Activity
@@ -328,12 +341,14 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
 
     public function test_customer_bill_and_its_money_receipt(): void
     {
+        $customer = NasFreightsCustomer::create(['name' => 'Acme Traders', 'branch_id' => 7]);
         $payload = fn (string $note) => [
-            'from_date' => '2026-11-01', 'to_date' => '2026-11-29', 'bill_date' => '2026-11-29', 'delivery_type' => 'Local', 'bill_type' => 'Regular',
-            'note'      => $note,
-            'items'     => json_encode([['booking_id' => null, 'booking_item_id' => null, 'booking_date' => null, 'delivery_date' => null,
-                'item_code'                           => 'I1', 'item_name' => 'Haulage', 'location' => 'Dhaka', 'b_qty' => 1, 'd_qty' => 1, 'due_qty' => 0, 'price' => 100,
-                'disc_percent'                        => 0, 'discount' => 0, 'demurrage_day' => 0, 'demurrage_amount' => 0, 'line_amount' => 100]]),
+            'from_date'   => '2026-11-01', 'to_date' => '2026-11-29', 'bill_date' => '2026-11-29', 'delivery_type' => 'Local', 'bill_type' => 'Regular',
+            'customer_id' => $customer->id, 'customer_name' => $customer->name,
+            'note'        => $note,
+            'items'       => json_encode([['booking_id' => null, 'booking_item_id' => null, 'booking_date' => null, 'delivery_date' => null,
+                'item_code'                             => 'I1', 'item_name' => 'Haulage', 'location' => 'Dhaka', 'b_qty' => 1, 'd_qty' => 1, 'due_qty' => 0, 'price' => 100,
+                'disc_percent'                          => 0, 'discount' => 0, 'demurrage_day' => 0, 'demurrage_amount' => 0, 'line_amount' => 100]]),
         ];
 
         $this->postJson(route('nas-freights.customer-bills.store'), $payload('one'))->assertOk();
@@ -347,12 +362,19 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->patchJson(route('nas-freights.customer-bills.confirm', $bill))->assertOk();
         $this->assertLogged('nas_freights_customer_bill', 'CONFIRM', "Confirmed bill: {$bill->bill_no}");
 
-        $this->postJson(route('nas-freights.money-receipts.store'), [
-            'receipt_date' => '2026-11-29', 'bill_id' => $bill->id, 'amount_received' => 100, 'payment_mode' => 'Cash',
-        ])->assertOk();
+        $this->postJson(route('nas-freights.transport-money-receipts.store'), [
+            'receipt_date' => '2026-11-29', 'receipt_type' => 'Bill', 'party_id' => $customer->id,
+            'allocations'  => [['bill_id' => $bill->id, 'amount' => 100]],
+            'items'        => [['payment_type' => 'Cash', 'amount' => 100]],
+        ])->assertRedirect(route('nas-freights.transport-money-receipts.index'));
         $this->assertSame('nas_freights_money_receipt', $this->lastActivity()->log_name);
         $this->assertStringStartsWith('Created money receipt: ', $this->lastActivity()->description);
-        $this->assertSame('Paid', $this->lastActivity()->properties['attributes']['bill_status']);
+        $this->assertStringContainsString('100.00', $this->lastActivity()->properties['attributes']['allocations']);
+        $this->assertSame('Paid', $bill->fresh()->status);
+
+        $receipt = NasFreightsTransportMoneyReceipt::firstOrFail();
+        $this->deleteJson(route('nas-freights.transport-money-receipts.destroy', $receipt))->assertOk();
+        $this->assertStringStartsWith('Deleted money receipt: ', $this->lastActivity()->description);
 
         $this->deleteJson(route('nas-freights.customer-bills.destroy', $bill))->assertOk();
         $this->assertLogged('nas_freights_customer_bill', 'DELETE', "Deleted bill: {$bill->bill_no}");

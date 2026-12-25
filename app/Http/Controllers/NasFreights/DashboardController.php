@@ -10,10 +10,11 @@ use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
-use App\Models\NasFreights\NasFreightsMoneyReceipt;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceipt;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceiptItem;
 use App\Models\User;
 
 class DashboardController extends Controller
@@ -46,7 +47,9 @@ class DashboardController extends Controller
             $stats['cust_bills_draft'] = NasFreightsCustomerBill::where('status', 'Draft')->count();
             $stats['cust_bills_confirmed'] = NasFreightsCustomerBill::where('status', 'Approved')->count();
             $stats['cust_bills_paid'] = NasFreightsCustomerBill::where('status', 'Paid')->count();
-            $stats['cust_due_amount'] = NasFreightsCustomerBill::where('status', 'Approved')->sum('total_amount');
+            $stats['cust_due_amount'] = (float) NasFreightsCustomerBill::where('status', 'Approved')
+                ->selectRaw('COALESCE(SUM(total_amount - ('.NasFreightsCustomerBill::COVERED_SQL.')), 0) as due')
+                ->value('due');
         }
 
         if ($canSeeSupplierBill || $canSeeDueList) {
@@ -57,8 +60,10 @@ class DashboardController extends Controller
         }
 
         if ($canSeeMoneyReceipt) {
-            $stats['receipts_month'] = NasFreightsMoneyReceipt::whereDate('receipt_date', '>=', $monthStart)->sum('amount_received');
-            $stats['receipts_total'] = NasFreightsMoneyReceipt::sum('amount_received');
+            // Money received only: an advance adjustment uses money that was already counted.
+            $money = NasFreightsTransportMoneyReceiptItem::where('payment_type', '!=', NasFreightsTransportMoneyReceipt::ADVANCE_ADJUSTMENT);
+            $stats['receipts_month'] = (clone $money)->whereHas('receipt', fn ($receipt) => $receipt->whereDate('receipt_date', '>=', $monthStart))->sum('amount');
+            $stats['receipts_total'] = $money->sum('amount');
         }
 
         if ($canSeeSupplierPayment) {

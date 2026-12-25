@@ -151,6 +151,8 @@
                             <th>Sub Total</th>
                             <th>TDS Amt</th>
                             <th>Total</th>
+                            <th>Received</th>
+                            <th>Balance</th>
                             <th>Overdue Days</th>
                         </tr>
                         <tr>
@@ -167,13 +169,16 @@
                             <th></th>
                             <th></th>
                             <th></th>
+                            <th></th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody></tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="12" class="text-end">Total Due Amount:</td>
+                            <td colspan="13" class="text-end">Total Due Amount:</td>
                             <td class="text-end text-success" id="totalAmt">—</td>
+                            <td></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -284,6 +289,18 @@
                     className: 'text-end fw-bold'
                 },
                 {
+                    data: 'received_html',
+                    orderable: false,
+                    searchable: false,
+                    className: 'text-end'
+                },
+                {
+                    data: 'balance_html',
+                    orderable: false,
+                    searchable: false,
+                    className: 'text-end fw-bold'
+                },
+                {
                     data: 'overdue_days',
                     name: 'overdue_days',
                     orderable: false,
@@ -336,7 +353,7 @@
                 this.api().rows({
                     search: 'applied'
                 }).data().each(function(r) {
-                    total += parseFloat((r.total_amount + '').replace(/,/g, '')) || 0;
+                    total += parseFloat(r.balance_amount) || 0;
                 });
                 var fmt = total.toLocaleString('en-BD', {
                     minimumFractionDigits: 2

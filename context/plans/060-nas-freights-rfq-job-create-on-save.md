@@ -50,7 +50,7 @@ Server rules, on both create and store:
 - `job_source`, `rfq_id`, `rfq_no` come from the RFQ in the address, never from the form.
 - The RFQ customer, when there is one, wins over the submitted customer.
 - A successful save logs the booking `CREATE` and the RFQ `CONVERT`, as today.
-- A CFQ job (typed by hand) is created as today.
+- A CFR job (typed by hand) is created as today.
 
 ## Screen
 

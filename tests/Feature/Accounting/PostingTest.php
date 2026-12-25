@@ -90,7 +90,8 @@ class PostingTest extends AccountingTestCase
         [$from, $to] = [Carbon::parse('2026-10-01'), Carbon::parse('2026-10-31')];
         $old = $service->post($this->freights, $from, $to, 'freights.money_receipt', 'freights.money_receipt:1', null, null, null);
 
-        DB::table('nas_freights_money_receipts')->where('id', $id)->update(['amount_received' => 50000, 'updated_at' => '2026-10-12 09:00:00']);
+        DB::table('nas_freights_transport_money_receipts')->where('id', $id)->update(['total_amount' => 50000, 'updated_at' => '2026-10-12 09:00:00']);
+        DB::table('nas_freights_transport_money_receipt_items')->where('receipt_id', $id)->update(['amount' => 50000]);
         $this->assertSame('changed', $this->entries()['freights.money_receipt:1']['status']);
 
         $new = $service->post($this->freights, $from, $to, 'freights.money_receipt', 'freights.money_receipt:1', null, null, null);

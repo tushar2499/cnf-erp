@@ -11,10 +11,13 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use Tests\CreatesTransportReceiptAllocations;
 use Tests\TestCase;
 
 class CustomerBillReportAmountTest extends TestCase
 {
+    use CreatesTransportReceiptAllocations;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -28,6 +31,8 @@ class CustomerBillReportAmountTest extends TestCase
 
     private function createSchema(): void
     {
+        $this->createTransportReceiptAllocationTable();
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

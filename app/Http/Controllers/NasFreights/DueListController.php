@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasFreights\DueList\ViewDueListRequest;
 use App\Models\NasFreights\NasFreightsCustomer;
@@ -33,11 +34,14 @@ class DueListController extends Controller
                 ->editColumn('sub_total', fn ($r) => number_format($r->sub_total, 2))
                 ->editColumn('tds_amount', fn ($r) => number_format($r->tds_amount, 2))
                 ->editColumn('total_amount', fn ($r) => number_format($r->total_amount, 2))
+                ->addColumn('received_html', fn ($r) => CollectionCell::received($r))
+                ->addColumn('balance_html', fn ($r) => CollectionCell::balance($r))
+                ->addColumn('balance_amount', fn ($r) => $r->balance)
                 ->addColumn('overdue_days', fn ($r) => (int) now()->startOfDay()->diffInDays($r->bill_date->startOfDay(), false) * -1)
                 ->addColumn('action', fn ($r) => '<a href="'.route('nas-freights.customer-bills.show', $r->id).'" class="btn btn-sm btn-outline-info" style="padding:2px 6px;font-size:.7rem" title="View"><i class="fa fa-eye"></i></a> '.
-                    '<a href="'.route('nas-freights.money-receipts.create').'?bill_id='.$r->id.'" class="btn btn-sm btn-outline-success" style="padding:2px 6px;font-size:.7rem" title="Receive Payment"><i class="fa fa-money-bill-wave"></i></a>'
+                    '<a href="'.route('nas-freights.transport-money-receipts.create').'?bill_id='.$r->id.'" class="btn btn-sm btn-outline-success" style="padding:2px 6px;font-size:.7rem" title="Receive Payment"><i class="fa fa-money-bill-wave"></i></a>'
                 )
-                ->rawColumns(['action'])
+                ->rawColumns(['received_html', 'balance_html', 'action'])
                 ->make(true);
         }
 

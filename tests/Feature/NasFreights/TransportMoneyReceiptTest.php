@@ -1,0 +1,456 @@
+<?php
+
+namespace Tests\Feature\NasFreights;
+
+use App\Http\Middleware\EnsureBranchSelected;
+use App\Http\Middleware\EnsureCompanyAccess;
+use App\Models\NasFreights\NasFreightsBank;
+use App\Models\NasFreights\NasFreightsBooking;
+use App\Models\NasFreights\NasFreightsCustomer;
+use App\Models\NasFreights\NasFreightsCustomerBill;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceipt as Receipt;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
+use App\Models\NasFreights\NasFreightsTransportMoneyReceiptItem;
+use App\Models\User;
+use App\Services\Accounting\Sources\NasFreights\MoneyReceiptSource;
+use Carbon\Carbon;
+use DOMDocument;
+use DOMXPath;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Tests\TestCase;
+
+class TransportMoneyReceiptTest extends TestCase
+{
+    private const BRANCH = 1;
+
+    private const ROUTE = 'nas-freights.transport-money-receipts.';
+
+    private NasFreightsCustomer $customer;
+
+    private int $sequence = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->createActivityLogTable();
+        $this->createSchema();
+
+        $this->actingAs($this->makeUser('boss', true))->withSession([
+            'active_company_id'        => 2,
+            'active_company_slug'      => 'nas-freights',
+            'active_company_name'      => 'NAS Freights',
+            'active_company_type'      => 'freight',
+            'nas_freights_branch_id'   => self::BRANCH,
+            'nas_freights_branch_name' => 'Corporate',
+            'nas_freights_branch_code' => 'COR',
+        ]);
+
+        $this->customer = NasFreightsCustomer::create(['name' => 'Acme Traders', 'branch_id' => self::BRANCH]);
+    }
+
+    /**
+     * Receipt tables and the bill's collection columns come from their migration; every other NAS Freights
+     * table gets the columns its model may fill (the full migration chain is MySQL-only).
+     */
+    private function createSchema(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('username')->nullable()->unique();
+            $table->string('email')->nullable()->unique();
+            $table->string('password');
+            $table->boolean('is_active')->default(true);
+            $table->boolean('is_super')->default(false);
+            $table->unsignedBigInteger('employee_id')->nullable();
+            $table->unsignedBigInteger('role_id')->nullable();
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        $fromMigrations = array_map(fn (string $class) => (new $class)->getTable(), [
+            NasFreightsBank::class, Receipt::class, NasFreightsTransportMoneyReceiptItem::class, NasFreightsTransportMoneyReceiptAllocation::class,
+        ]);
+        $columns = [
+            'employees'    => ['name'],
+            'companies'    => ['name', 'slug', 'address', 'phone'],
+            'acc_vouchers' => ['source_ref', 'status', 'voucher_no'],
+        ];
+
+        foreach (glob(app_path('Models/NasFreights/*.php')) as $file) {
+            $class = 'App\\Models\\NasFreights\\'.basename($file, '.php');
+            /** @var Model $model */
+            $model = new $class;
+
+            if (! in_array($model->getTable(), $fromMigrations, true)) {
+                $columns[$model->getTable()] = array_unique([...($columns[$model->getTable()] ?? []), ...$model->getFillable()]);
+            }
+        }
+
+        foreach ($columns as $name => $fillable) {
+            Schema::create($name, function (Blueprint $table) use ($fillable) {
+                $table->id();
+                foreach (array_diff($fillable, ['id', 'created_at', 'updated_at']) as $column) {
+                    str_ends_with($column, '_id') ? $table->unsignedBigInteger($column)->nullable() : $table->string($column)->nullable();
+                }
+                $table->timestamps();
+            });
+        }
+
+        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_24_100006_create_nas_freights_transport_money_receipt_tables'] as $migration) {
+            (require database_path("migrations/{$migration}.php"))->up();
+        }
+    }
+
+    private function makeUser(string $username, bool $isSuper): User
+    {
+        $user = User::create(['name' => $username, 'username' => $username, 'email' => "{$username}@example.com", 'password' => 'secret']);
+        $user->forceFill(['is_super' => $isSuper])->save();
+
+        return $user;
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function booking(array $attributes = []): NasFreightsBooking
+    {
+        return NasFreightsBooking::create($attributes + [
+            'job_no'      => sprintf('JOB-%04d', ++$this->sequence), 'branch_id' => self::BRANCH,
+            'customer_id' => $this->customer->id, 'job_date' => '2026-12-01', 'status' => 'Approved',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @param  list<NasFreightsBooking>  $bookings
+     */
+    private function bill(float $total, array $attributes = [], array $bookings = []): NasFreightsCustomerBill
+    {
+        $bill = NasFreightsCustomerBill::create($attributes + [
+            'bill_no'       => sprintf('NAS-L-%04d', ++$this->sequence), 'branch_id' => self::BRANCH,
+            'customer_id'   => $this->customer->id, 'customer_name' => $this->customer->name,
+            'bill_date'     => '2026-12-05', 'from_date' => '2026-12-01', 'to_date' => '2026-12-05',
+            'delivery_type' => 'LOCAL', 'sub_total' => $total, 'total_amount' => $total, 'status' => 'Approved',
+        ]);
+
+        foreach ($bookings as $booking) {
+            $bill->items()->create(['booking_id' => $booking->id, 'delivery_date' => '2026-12-02']);
+        }
+
+        return $bill->fresh();
+    }
+
+    /**
+     * A Bill receipt form: each row is [bill, amount, extra inputs]. Money rows default to one Cash row.
+     *
+     * @param  list<array{0: NasFreightsCustomerBill, 1: float, 2?: array<string, mixed>}>  $rows
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function form(array $rows, array $overrides = []): array
+    {
+        $money = array_sum(array_column($rows, 1));
+
+        return $overrides + [
+            'receipt_date' => '2026-12-10',
+            'receipt_type' => 'Bill',
+            'party_id'     => $this->customer->id,
+            'allocations'  => array_map(fn (array $row) => ($row[2] ?? []) + ['bill_id' => $row[0]->id, 'amount' => $row[1]], $rows),
+            'items'        => $money > 0 ? [['payment_type' => 'Cash', 'amount' => $money]] : [],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function advanceForm(float $amount, array $overrides = []): array
+    {
+        return $overrides + [
+            'receipt_date' => '2026-12-09',
+            'receipt_type' => 'Advance',
+            'party_id'     => $this->customer->id,
+            'items'        => [['payment_type' => 'Cash', 'amount' => $amount]],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function save(array $data): Receipt
+    {
+        $this->post(route(self::ROUTE.'store'), $data)->assertSessionHasNoErrors();
+
+        return Receipt::latest('id')->firstOrFail();
+    }
+
+    private function refused(array $data, string $error): TestResponse
+    {
+        $count = Receipt::count();
+        $response = $this->post(route(self::ROUTE.'store'), $data)->assertSessionHasErrors($error);
+        $this->assertSame($count, Receipt::count(), 'A refused receipt must not be saved.');
+
+        return $response;
+    }
+
+    private function advanceBalance(): float
+    {
+        return (float) $this->getJson(route(self::ROUTE.'party-advance', ['party_id' => $this->customer->id]))->assertOk()->json('balance');
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function partyBillIds(array $extra = []): array
+    {
+        return array_column($this->getJson(route(self::ROUTE.'party-bills', $extra + ['party_id' => $this->customer->id]))->assertOk()->json('bills'), 'id');
+    }
+
+    public function test_a_partial_collection_keeps_the_bill_confirmed_until_it_is_paid(): void
+    {
+        $bill = $this->bill(1000);
+
+        $receipt = $this->save($this->form([[$bill, 400]], ['hard_copy_no' => 'HC-7']));
+
+        $this->assertSame(['FTMR-000001', '400.00', 'HC-7'], [$receipt->receipt_no, $receipt->total_amount, $receipt->hard_copy_no]);
+        $bill->refresh();
+        $this->assertSame([400.0, 600.0, 'Partial', 'Approved'], [$bill->coveredAmount(), $bill->balance, $bill->collectionState(), $bill->status]);
+        $this->assertSame('nas_freights_money_receipt', DB::table('activity_log')->latest('id')->value('log_name'));
+
+        $this->assertSame('FTMR-000002', $this->save($this->form([[$bill, 600]]))->receipt_no);
+        $this->assertSame([0.0, 'Paid'], [$bill->fresh()->balance, $bill->fresh()->status]);
+    }
+
+    public function test_ait_vat_and_settle_close_a_bill_without_counting_as_money(): void
+    {
+        $bill = $this->bill(1000);
+
+        $receipt = $this->save($this->form([[$bill, 800, ['ait' => 50, 'vat' => 100, 'settle' => 1]]]));
+
+        $bill->refresh();
+        $this->assertSame([0.0, 'Settled', 'Paid', '800.00'], [$bill->balance, $bill->collectionState(), $bill->status, $receipt->total_amount]);
+    }
+
+    public function test_only_confirmed_bills_of_the_branch_and_customer_are_collected(): void
+    {
+        $other = NasFreightsCustomer::create(['name' => 'Other Co', 'branch_id' => self::BRANCH]);
+        $confirmed = $this->bill(100);
+
+        foreach ([['status' => 'Draft'], ['status' => 'Submitted'], ['status' => 'Paid'], ['branch_id' => 2], ['customer_id' => $other->id]] as $attributes) {
+            $this->refused($this->form([[$this->bill(100, $attributes), 50]]), 'allocations.0.bill_id');
+        }
+
+        $this->assertSame([$confirmed->id], $this->partyBillIds());
+        $this->refused($this->form([[$confirmed, 0]]), 'allocations.0.amount');
+        $this->refused($this->form([[$confirmed, 50]], ['items' => [['payment_type' => 'Cheque', 'amount' => 50]]]), 'items.0.bank_id');
+        $this->refused($this->form([[$confirmed, 50]], ['items' => [['payment_type' => 'Online', 'amount' => 50]]]), 'items.0.payment_type');
+    }
+
+    public function test_money_above_the_bill_becomes_an_advance_that_can_be_adjusted(): void
+    {
+        $first = $this->bill(1000);
+        $second = $this->bill(500);
+        $excessReceipt = $this->save($this->form([[$first, 1300]]));
+        $adjustment = fn (float $amount) => ['items' => [['payment_type' => Receipt::ADVANCE_ADJUSTMENT, 'amount' => $amount]]];
+
+        $this->assertSame(300.0, $this->advanceBalance());
+        $this->refused($this->form([[$second, 400]], $adjustment(400)), 'items');
+        $this->save($this->form([[$second, 300]], $adjustment(300)));
+
+        $this->assertSame([200.0, 0.0], [$second->fresh()->balance, $this->advanceBalance()]);
+        $this->deleteJson(route(self::ROUTE.'destroy', $excessReceipt))->assertStatus(422);
+        $this->assertModelExists($excessReceipt);
+    }
+
+    public function test_an_advance_can_be_split_by_job_and_protects_the_booking(): void
+    {
+        $job = $this->booking();
+        $foreign = $this->booking(['customer_id' => NasFreightsCustomer::create(['name' => 'Other Co', 'branch_id' => self::BRANCH])->id]);
+        $row = fn (NasFreightsBooking $booking) => ['advance_mode' => 'job', 'booking_allocations' => [['booking_id' => $booking->id, 'amount' => 60]]];
+
+        $this->refused($this->advanceForm(100, $row($foreign)), 'booking_allocations.0.booking_id');
+        $receipt = $this->save($this->advanceForm(100, $row($job)));
+
+        $this->assertSame(['60.00', '40.00'], $receipt->allocations()->orderBy('id')->pluck('amount')->all());
+        $this->getJson(route(self::ROUTE.'party-bookings', ['party_id' => $this->customer->id]))->assertOk()->assertJsonPath('results.0.text', $job->job_no);
+        $this->deleteJson(route('nas-freights.bookings.destroy', $job))->assertStatus(422);
+        $this->assertModelExists($job);
+    }
+
+    public function test_edit_and_delete_recalculate_the_bill_and_its_status(): void
+    {
+        $bill = $this->bill(1000);
+        $receipt = $this->save($this->form([[$bill, 1000]]));
+
+        // The paid bill is offered again to its own receipt only.
+        $this->assertSame([], $this->partyBillIds());
+        $this->assertSame([$bill->id], $this->partyBillIds(['receipt_id' => $receipt->id]));
+
+        $this->put(route(self::ROUTE.'update', $receipt), $this->form([[$bill, 250]]))->assertSessionHasNoErrors();
+        $this->assertSame([750.0, 'Approved'], [$bill->fresh()->balance, $bill->fresh()->status]);
+
+        $this->deleteJson(route(self::ROUTE.'destroy', $receipt))->assertOk();
+        $this->assertModelMissing($receipt);
+        $this->assertSame([1000.0, 'Approved'], [$bill->fresh()->balance, $bill->fresh()->status]);
+    }
+
+    public function test_a_collected_bill_cannot_be_deleted_reconfirmed_or_lowered(): void
+    {
+        $bill = $this->bill(1000);
+        $this->save($this->form([[$bill, 1000]]));
+        $update = fn (float $price, ?int $customerId = null) => $this->putJson(route('nas-freights.customer-bills.update', $bill), [
+            'from_date'     => '2026-12-01', 'to_date' => '2026-12-05', 'bill_date' => '2026-12-05',
+            'delivery_type' => 'LOCAL', 'bill_type' => 'TRUCK', 'customer_id' => $customerId ?? $this->customer->id,
+            'items'         => json_encode([['booking_id' => null, 'booking_item_id' => null, 'booking_date' => null, 'delivery_date' => null, 'd_qty' => 1, 'price' => $price]]),
+        ]);
+
+        $update(500)->assertStatus(422)->assertJsonValidationErrors('items');
+        $update(1000, NasFreightsCustomer::create(['name' => 'Other Co', 'branch_id' => self::BRANCH])->id)->assertJsonValidationErrors('customer_id');
+        $this->patchJson(route('nas-freights.customer-bills.confirm', $bill))->assertStatus(422);
+        $this->deleteJson(route('nas-freights.customer-bills.destroy', $bill))->assertStatus(422);
+        $this->assertModelExists($bill);
+
+        $update(1500)->assertOk();
+        $this->assertSame([500.0, 'Approved'], [$bill->fresh()->balance, $bill->fresh()->status]);
+    }
+
+    public function test_the_bill_list_due_list_and_dashboard_show_the_balance(): void
+    {
+        $bill = $this->bill(1000);
+        $this->save($this->form([[$bill, 250, ['ait' => 20]]]));
+        $ajax = ['X-Requested-With' => 'XMLHttpRequest'];
+
+        foreach (['nas-freights.customer-bills.index', 'nas-freights.due-lists.customer'] as $list) {
+            $row = $this->getJson(route($list), $ajax)->assertOk()->json('data.0');
+            $this->assertStringContainsString('250.00', $row['received_html']);
+            $this->assertStringContainsString('730.00', $row['balance_html']);
+            $this->assertStringContainsString('Partial', $row['balance_html']);
+        }
+
+        $this->get(route('nas-freights.customer-bills.index'))->assertOk()->assertSee('Balance');
+        $this->get(route('nas-freights.due-lists.customer'))->assertOk()->assertSee('Balance');
+        $this->get(route('nas-freights.dashboard'))->assertOk()
+            ->assertViewHas('stats', fn (array $stats) => $stats['cust_due_amount'] === 730.0 && (float) $stats['receipts_total'] === 250.0);
+    }
+
+    public function test_the_due_list_link_opens_the_form_with_the_bill_picked(): void
+    {
+        $bill = $this->bill(1000);
+
+        $this->get(route(self::ROUTE.'create', ['bill_id' => $bill->id]))->assertOk()
+            ->assertViewHas('partyId', $this->customer->id)
+            ->assertViewHas('existingBillRows', fn (array $rows) => $rows[0]['bill_id'] === $bill->id && $rows[0]['amount'] === 1000.0);
+
+        $this->get(route(self::ROUTE.'create', ['bill_id' => $this->bill(10, ['status' => 'Draft'])->id]))->assertOk()->assertViewHas('partyId', null);
+    }
+
+    public function test_every_screen_opens_with_its_data(): void
+    {
+        $bank = NasFreightsBank::create(['account_name' => 'NAS Current', 'account_number' => '001', 'account_type' => 'Current', 'bank_name' => 'City Bank']);
+        $bill = $this->bill(1000, [], [$this->booking(), $this->booking()]);
+        $receipt = $this->save($this->form([[$bill, 900]], [
+            'hard_copy_no' => 'HC-9', 'items' => [['payment_type' => 'Cheque', 'bank_id' => $bank->id, 'cheque_card_no' => 'CHQ-77', 'amount' => 900]],
+        ]));
+        $advance = $this->save($this->advanceForm(50));
+
+        $this->get(route(self::ROUTE.'index'))->assertOk()->assertSee('Transport Money Receipt')->assertDontSee('<th>Currency</th>', false);
+        $this->get(route(self::ROUTE.'create'))->assertOk()->assertSee('City Bank')->assertSee('hard_copy_no')->assertDontSee('name="currency"', false);
+        $this->get(route(self::ROUTE.'edit', $receipt))->assertOk()->assertSee('CHQ-77')->assertSee('HC-9');
+        $this->get(route(self::ROUTE.'show', $receipt))->assertOk()->assertSee($bill->bill_no)->assertSee('HC-9');
+        $this->get(route(self::ROUTE.'print', $receipt))->assertOk()->assertSee($receipt->receipt_no)->assertSee('HC-9')->assertSee('CHQ-77');
+        $this->get(route(self::ROUTE.'show', $advance))->assertOk()->assertSee('General advance (no job)');
+        $this->get(route(self::ROUTE.'print', $advance))->assertOk();
+
+        $rows = $this->getJson(route(self::ROUTE.'index'), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->json('data');
+        $this->assertSame(['General advance', $bill->bill_no.' (JOB-0001 +1)'], array_column($rows, 'reference'));
+        $this->getJson(route(self::ROUTE.'search-parties', ['q' => 'Acme']))->assertOk()->assertJsonPath('results.0.text', 'Acme Traders');
+
+        $receipt->forceFill(['branch_id' => 2])->save();
+        $this->get(route(self::ROUTE.'show', $receipt))->assertNotFound();
+    }
+
+    public function test_the_menu_links_to_the_transport_receipts_under_collections(): void
+    {
+        $page = new DOMDocument;
+        @$page->loadHTML($this->get(route(self::ROUTE.'index'))->assertOk()->getContent());
+        $links = (new DOMXPath($page))->query('//a[@href="'.route(self::ROUTE.'index').'" and contains(@class, "nav-link")]');
+
+        $this->assertSame(1, $links->length);
+        $this->assertStringContainsString('active', $links->item(0)->getAttribute('class'));
+        $this->assertSame('freightCollectionsMenu', $links->item(0)->parentNode->getAttribute('id'));
+    }
+
+    public function test_a_user_without_the_permission_is_refused(): void
+    {
+        $receipt = $this->save($this->advanceForm(10));
+        $this->withoutMiddleware([EnsureCompanyAccess::class, EnsureBranchSelected::class])->actingAs($this->makeUser('clerk', false));
+
+        foreach (['index', 'create', 'search-parties', 'party-bills', 'party-bookings', 'party-advance'] as $page) {
+            $this->get(route(self::ROUTE.$page))->assertForbidden();
+        }
+
+        foreach (['show', 'print', 'edit'] as $page) {
+            $this->get(route(self::ROUTE.$page, $receipt))->assertForbidden();
+        }
+
+        $this->post(route(self::ROUTE.'store'), $this->advanceForm(10))->assertForbidden();
+        $this->put(route(self::ROUTE.'update', $receipt), $this->advanceForm(20))->assertForbidden();
+        $this->delete(route(self::ROUTE.'destroy', $receipt))->assertForbidden();
+        $this->assertSame(1, Receipt::count());
+    }
+
+    public function test_a_receipt_posted_to_accounting_is_locked(): void
+    {
+        $receipt = $this->save($this->advanceForm(100));
+        DB::table('acc_vouchers')->insert(['source_ref' => 'freights.money_receipt:'.$receipt->id, 'status' => 'posted', 'voucher_no' => 'RV-1']);
+
+        $this->put(route(self::ROUTE.'update', $receipt), $this->advanceForm(200))->assertSessionHasErrors('items');
+        $this->deleteJson(route(self::ROUTE.'destroy', $receipt))->assertStatus(422)->assertJsonPath('message', 'Voucher RV-1 is posted. Cancel it in Accounting to change this receipt.');
+        $this->assertSame('100.00', $receipt->fresh()->total_amount);
+    }
+
+    public function test_accounting_reads_the_money_rows_of_the_new_tables(): void
+    {
+        $bill = $this->bill(1000);
+        $this->save($this->advanceForm(300));
+        $this->save($this->form([[$bill, 500]], ['items' => [
+            ['payment_type' => Receipt::ADVANCE_ADJUSTMENT, 'amount' => 300],
+            ['payment_type' => 'Cash', 'amount' => 200],
+        ]]));
+
+        $entries = app(MoneyReceiptSource::class)->entries(Carbon::parse('2026-12-01'), Carbon::parse('2026-12-31'));
+
+        $this->assertSame([[300.0], [200.0]], $entries->map(fn ($entry) => array_column($entry->parts, 'amount'))->values()->all());
+        $this->assertStringContainsString("against bill {$bill->bill_no} (Cash)", $entries->last()->narration);
+    }
+
+    public function test_an_import_leaves_a_bill_with_receipts_alone(): void
+    {
+        Storage::fake('local');
+        $bill = $this->bill(1000);
+        $this->save($this->form([[$bill, 400]]));
+
+        $sheet = new Spreadsheet;
+        $sheet->getActiveSheet()->fromArray([
+            ['SL', 'x', 'Date', 'Bill No', 'Customer', 'F', 'G', 'H', 'Amount', 'J', 'Status'],
+            [1, '', '2026-12-05', $bill->bill_no, 'Acme Traders', '', '', '', 9999, '', 'SUBMITTED'],
+            [2, '', '2026-12-05', 'NEW-1', 'Acme Traders', '', '', '', 50, '', 'SUBMITTED'],
+        ]);
+        Storage::makeDirectory('imports');
+        (new Xlsx($sheet))->save(Storage::path('imports/bills.xlsx'));
+
+        $this->post(route('nas-freights.import.customer-bills.import'), ['file_path' => 'imports/bills.xlsx'])
+            ->assertSessionHas('success', 'Imported 1 customer bill(s) successfully. Skipped 1 bill(s) with money receipts.');
+
+        $this->assertSame([1000.0, 'Approved'], [(float) $bill->fresh()->total_amount, $bill->fresh()->status]);
+    }
+}
