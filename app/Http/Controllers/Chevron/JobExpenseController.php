@@ -13,6 +13,7 @@ use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\PreviewJobExpenseApprovalRequest;
 use App\Http\Requests\Chevron\JobExpense\ShowJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\StoreJobExpenseRequest;
+use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseNumberRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseRequest;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronExpenseHead;
@@ -22,6 +23,7 @@ use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -343,6 +345,15 @@ class JobExpenseController extends Controller
         });
 
         return response()->json(['message' => $jobExpense->expense_no.' approved.']);
+    }
+
+    public function updateNumber(UpdateJobExpenseNumberRequest $request, ChevronJobExpense $jobExpense, RecordNumberChange $change): JsonResponse
+    {
+        $this->guardBranch($jobExpense);
+
+        $number = $change->expense($jobExpense, $request->validated('number'));
+
+        return response()->json(['number' => $number, 'message' => 'Expense No changed to '.$number.'.']);
     }
 
     public function destroy(DestroyJobExpenseRequest $request, ChevronJobExpense $jobExpense)

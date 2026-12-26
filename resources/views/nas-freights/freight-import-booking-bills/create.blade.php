@@ -296,10 +296,10 @@
                     </div>
 
                     {{-- Bank (optional; printed on the bill as the payment account) --}}
-                    @php $selectedBankId = (string) old('bank_id', $bill->bank_id ?? ''); @endphp
+                    @php $selectedBankId = (string) old('fund_id', $bill->fund_id ?? ''); @endphp
                     <div class="mb-3">
                         <label class="form-label" for="bankSelect"><i class="fa fa-university me-1"></i> Bank <span class="text-muted fw-normal">(optional)</span></label>
-                        <select id="bankSelect" name="bank_id" class="form-select form-select-sm w-100 @error('bank_id') is-invalid @enderror" @error('bank_id') aria-invalid="true" aria-describedby="bank_id-error" @enderror>
+                        <select id="bankSelect" name="fund_id" class="form-select form-select-sm w-100 @error('fund_id') is-invalid @enderror" @error('fund_id') aria-invalid="true" aria-describedby="fund_id-error" @enderror>
                             <option value="">No bank</option>
                             @foreach($banks as $bank)
                                 <option value="{{ $bank->id }}" @selected($selectedBankId === (string) $bank->id)>
@@ -307,7 +307,7 @@
                                 </option>
                             @endforeach
                         </select>
-                        @error('bank_id')<div id="bank_id-error" role="alert" class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                        @error('fund_id')<div id="fund_id-error" role="alert" class="invalid-feedback d-block">{{ $message }}</div>@enderror
                         @if($banks->isEmpty())
                             <div class="form-text">
                                 No banks yet.

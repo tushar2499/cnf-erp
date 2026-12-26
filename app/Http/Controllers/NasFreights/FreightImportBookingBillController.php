@@ -15,7 +15,7 @@ use App\Http\Requests\NasFreights\FreightImportBookingBill\PrintFreightImportBoo
 use App\Http\Requests\NasFreights\FreightImportBookingBill\ShowFreightImportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightImportBookingBill\StoreFreightImportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightImportBookingBill\UpdateFreightImportBookingBillRequest;
-use App\Models\NasFreights\NasFreightsBank;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBillItemDescription;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill;
@@ -146,7 +146,7 @@ class FreightImportBookingBillController extends Controller
         $bill = $freightImportBookingBill->load('items');
         $booking = $this->branchBooking((int) $bill->freight_booking_id);
 
-        return view('nas-freights.freight-import-booking-bills.create', $this->formData($request, $booking, $bill->bank_id) + compact('bill'));
+        return view('nas-freights.freight-import-booking-bills.create', $this->formData($request, $booking, $bill->fund_id) + compact('bill'));
     }
 
     public function update(UpdateFreightImportBookingBillRequest $request, NasFreightsFreightImportBookingBill $freightImportBookingBill)
@@ -268,11 +268,11 @@ class FreightImportBookingBillController extends Controller
      * Banks offered in the bill form: active ones, plus the bank already saved on the bill (even if it was
      * deactivated later) so editing never silently drops it.
      *
-     * @return Collection<int, NasFreightsBank>
+     * @return Collection<int, AccFund>
      */
     private function bankOptions(?int $selectedBankId): Collection
     {
-        return NasFreightsBank::query()
+        return AccFund::forSlug('nas-freights')
             ->where(fn ($query) => $query
                 ->where('is_active', true)
                 ->when($selectedBankId, fn ($q) => $q->orWhere('id', $selectedBankId))
@@ -328,7 +328,7 @@ class FreightImportBookingBillController extends Controller
             'bill_date'          => $input['bill_date'],
             'attention'          => $input['attention'] ?? null,
             'designation'        => $input['designation'] ?? null,
-            'bank_id'            => $input['bank_id'] ?? null,
+            'fund_id'            => $input['fund_id'] ?? null,
             'currency'           => $input['currency'],
             'exchange_rate'      => $rate,
             'remarks'            => $input['remarks'] ?? null,

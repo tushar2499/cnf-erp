@@ -14,6 +14,7 @@ use App\Http\Requests\Chevron\Bill\IndexBillRequest;
 use App\Http\Requests\Chevron\Bill\PrintBillRequest;
 use App\Http\Requests\Chevron\Bill\ShowBillRequest;
 use App\Http\Requests\Chevron\Bill\StoreBillRequest;
+use App\Http\Requests\Chevron\Bill\UpdateBillNumberRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
@@ -23,6 +24,7 @@ use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobExpenseItem;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\User;
 use App\Services\ActivityLogService;
@@ -31,6 +33,7 @@ use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use App\Services\Chevron\LessEPayment;
+use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -174,7 +177,7 @@ class BillController extends Controller
 
             $bill = ChevronBill::create(array_merge(
                 $data,
-                ChevronBill::numberInSeries($this->jobBranchId($data), now()->year, $this->billPrefix($data)),
+                ChevronBill::numberInSeries($this->jobBranchId($data), now()->year, $this->billPrefix($data), $this->jobSeriesPrefix($data['job_id'])),
                 ['created_by' => auth()->id(), 'updated_by' => auth()->id()],
             ));
             $this->saveItems($bill, $entry['rows']);
@@ -239,14 +242,18 @@ class BillController extends Controller
 
             $before = $this->activitySnapshot($bill);
 
-            // A job of another branch takes a new serial, in the year the bill already has. Else the number
-            // only follows a new customer, or without one the party of a new job (context/plans/048).
+            // A job of another branch or with another serial prefix takes a new serial, in the year the bill already
+            // has. Else the number only follows a new customer, or without one the party of a new job
+            // (context/plans/048 and 070).
             $jobChanged = (int) $bill->job_id !== (int) $data['job_id'];
             $customerChanged = (int) $bill->customer_id !== (int) $data['customer_id'];
             $seriesBranchId = $jobChanged ? $this->jobBranchId($data) : (int) $bill->serial_branch_id;
 
-            if ($bill->serial_branch_id && $seriesBranchId !== (int) $bill->serial_branch_id) {
-                $data = array_merge($data, ChevronBill::numberInSeries($seriesBranchId, (int) $bill->bill_year, $this->billPrefix($data)));
+            $newSeries = $bill->serial_branch_id && $jobChanged
+                && ($seriesBranchId !== (int) $bill->serial_branch_id || $this->jobSeriesPrefix($bill->job_id) !== $this->jobSeriesPrefix($data['job_id']));
+
+            if ($newSeries) {
+                $data = array_merge($data, ChevronBill::numberInSeries($seriesBranchId, (int) $bill->bill_year, $this->billPrefix($data), $this->jobSeriesPrefix($data['job_id'])));
             } elseif ($customerChanged || (! $data['customer_id'] && $jobChanged)) {
                 $data['bill_no'] = $bill->billNoWithPrefix($this->billPrefix($data));
             }
@@ -270,6 +277,15 @@ class BillController extends Controller
 
         return redirect()->route('chevron.cnf.bills.index')
             ->with('success', 'Bill '.$bill->refresh()->bill_no.' updated successfully.');
+    }
+
+    public function updateNumber(UpdateBillNumberRequest $request, ChevronBill $bill, RecordNumberChange $change): JsonResponse
+    {
+        $this->guardBranch($bill);
+
+        $number = $change->bill($bill, $request->validated('number'));
+
+        return response()->json(['number' => $number, 'message' => 'Bill No changed to '.$number.'.']);
     }
 
     public function destroy(DestroyBillRequest $request, ChevronBill $bill)
@@ -729,6 +745,11 @@ class BillController extends Controller
         $prefix = $data['customer_id'] ? ChevronCustomer::whereKey($data['customer_id'])->value('prefix') : null;
 
         return $prefix ?: CustomerCode::initials((string) ChevronJob::find($data['job_id'])?->party_name);
+    }
+
+    private function jobSeriesPrefix(mixed $jobId): string
+    {
+        return ChevronJob::find($jobId)?->billSeriesPrefix() ?? ChevronJobTypeSeries::DEFAULT_PREFIX;
     }
 
     /**

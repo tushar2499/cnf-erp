@@ -323,6 +323,17 @@ class BillStatementImportTest extends TestCase
         DB::table('acc_party_ledgers')->insert(['company_id' => 1, 'party_type' => 'customer', 'party_id' => $id, 'role' => 'receivable', 'account_id' => $id]);
     }
 
+    public function test_a_statement_row_reaches_a_job_whose_number_was_changed(): void
+    {
+        DB::table('chevron_jobs')->where('id', 10)->update(['job_no' => 'CF_IMCTG-2025-000009']);
+        DB::table('chevron_job_number_changes')->insert(['job_id' => 10, 'old_job_no' => 'CF_IMCTG-2025-000001']);
+        $file = $this->workbook(ctg: [$this->row('2025/0001', 'IMPORT', '2026/001447', 100)]);
+
+        $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk()->assertJsonPath('inserted_bills', 1);
+
+        $this->assertSame(10, (int) ChevronBill::sole()->job_id);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */

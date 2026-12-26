@@ -24,7 +24,7 @@ class BranchParkingLedgerTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         Schema::create('chevron_expense_heads', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -185,7 +185,7 @@ class BranchParkingLedgerTest extends AccountingTestCase
             ])
             ->assertOk();
 
-        $this->assertSame(2, AccPartyControlHead::where('group_account_id', $this->group())->count());
+        $this->assertSame(3, AccPartyControlHead::where('group_account_id', $this->group())->count(), 'The branch head and one contra head per company.');
     }
 
     public function test_a_contra_head_on_the_same_group_does_not_hide_the_branch_head(): void

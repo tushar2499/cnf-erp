@@ -55,12 +55,12 @@ class ChevronSourcesPostingTest extends AccountingTestCase
             $table->string('receipt_type', 10)->nullable();
             $table->timestamps();
         });
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         Schema::create('chevron_money_receipt_items', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('receipt_id');
             $table->string('payment_type', 50);
-            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('fund_id')->nullable();
             $table->decimal('amount', 15, 2)->default(0);
         });
 
@@ -102,7 +102,7 @@ class ChevronSourcesPostingTest extends AccountingTestCase
             'receipt_type' => $type, 'created_at' => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
         ]);
         foreach ($items as [$paymentType, $accountId, $amount]) {
-            DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => $paymentType, 'account_id' => $accountId, 'amount' => $amount]);
+            DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => $paymentType, 'fund_id' => $accountId, 'amount' => $amount]);
         }
 
         return $id;

@@ -19,9 +19,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 
 class NasFreightsActivityLogTest extends ActivityLogTestCase
 {
+    use CreatesFundsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -74,6 +77,8 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
             $table->string('source_ref')->nullable();
             $table->string('status')->nullable();
         });
+
+        $this->createFundsTable();
     }
 
     private function assertLogged(string $module, string $event, string $description): Activity
@@ -91,7 +96,7 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
      */
     public static function masters(): array
     {
-        $bank = ['account_name' => 'Main', 'account_number' => '100', 'account_type' => 'Current', 'bank_name' => 'DBBL'];
+        $bank = ['account_name' => 'Main', 'account_no' => '100', 'account_category' => 'Current', 'bank_name' => 'DBBL'];
         $vehicle = ['vehicle_number' => 'DHK-11', 'vehicle_class' => 'A', 'vehicle_type' => 'Truck', 'vehicle_name' => 'Old'];
 
         return [

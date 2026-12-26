@@ -3,10 +3,10 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Services\Accounting\PartyLedgerService;
@@ -32,15 +32,15 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
 
     private ChevronCustomer $customer;
 
-    private ChevronAccount $bank;
+    private AccFund $bank;
 
-    private ChevronAccount $cash;
+    private AccFund $cash;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->receiptTables();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
 
@@ -243,6 +243,27 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
         $this->assertSame(0, AccVoucher::count());
     }
 
+    public function test_an_opening_advance_is_posted_once_it_is_held_against_the_cash_account_of_its_branch(): void
+    {
+        DB::table('chevron_branches')->updateOrInsert(['id' => self::BRANCH], ['name' => 'Head Office', 'code' => 'DHK']);
+        $cash = $this->chevronFund('Cash', 'Cash In Hand', ['account_no' => 'CASH-DHK']);
+        $opening = $this->receipt([['Opening Advance', null, 500]], ['pay_type' => 'Opening Advance']);
+        $received = $this->receipt([['Cash', $this->cash->id, 100]], ['receipt_no' => 'MR000002']);
+        $this->postVoucher($opening)->assertUnprocessable();
+
+        $migration = require database_path('migrations/2026_12_26_131030_set_cash_fund_on_chevron_opening_advances.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame($cash->id, (int) $opening->items()->value('fund_id'));
+        $this->assertSame($this->cash->id, (int) $received->items()->value('fund_id'), 'A saved account is not changed.');
+        $this->assertSame($cash->id, ChevronMoneyReceipt::openingAdvanceFundId(self::BRANCH), 'A new upload uses the same account.');
+        $this->postVoucher($opening->fresh())->assertOk();
+        $this->assertDatabaseHas('acc_voucher_lines', [
+            'account_id' => AccPartyLedger::where('party_type', 'fund')->where('party_id', $cash->id)->value('account_id'), 'debit' => 500,
+        ]);
+    }
+
     public function test_the_receipt_migration_turns_cash_saved_against_a_bank_account_into_a_bank_transfer(): void
     {
         $inBank = $this->receipt([['Cash', $this->bank->id, 500]]);
@@ -256,6 +277,14 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
             'created_at'   => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
         ]);
         $this->postVoucher($inBank)->assertUnprocessable();
+
+        // The migration reads the columns of its time: the old accounts table and account_id.
+        Schema::table('chevron_accounts', fn (Blueprint $table) => $table->string('account_type')->nullable());
+        Schema::table('chevron_money_receipt_items', fn (Blueprint $table) => $table->unsignedBigInteger('account_id')->nullable());
+        DB::table('chevron_accounts')->insert([
+            ['id' => $this->bank->id, 'account_type' => 'Bank'], ['id' => $this->cash->id, 'account_type' => 'Cash'],
+        ]);
+        DB::table('chevron_money_receipt_items')->update(['account_id' => DB::raw('fund_id')]);
 
         $migration = require database_path('migrations/2026_12_02_120428_fix_cash_receipts_saved_against_bank_accounts.php');
         $migration->up();
@@ -404,9 +433,9 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
         $store = fn (array $payload) => $this->asChevron()->post(route('chevron.cnf.money-receipts.store'), $payload);
 
         $store(['party_id' => null] + $this->advancePayload($this->cash->id))->assertSessionHasErrors('party_name');
-        $store($this->advancePayload(null))->assertSessionHasErrors('items.0.account_id');
-        $store($this->advancePayload($this->bank->id))->assertSessionHasErrors('items.0.account_id');
-        $store($this->advancePayload($inactive->id))->assertSessionHasErrors('items.0.account_id');
+        $store($this->advancePayload(null))->assertSessionHasErrors('items.0.fund_id');
+        $store($this->advancePayload($this->bank->id))->assertSessionHasErrors('items.0.fund_id');
+        $store($this->advancePayload($inactive->id))->assertSessionHasErrors('items.0.fund_id');
         $this->assertSame(0, ChevronMoneyReceipt::count());
 
         $store($this->advancePayload($this->cash->id))->assertSessionHasNoErrors();
@@ -417,7 +446,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
     {
         $this->asChevron()
             ->post(route('chevron.cnf.money-receipts.store'), ['receipt_type' => 'Bill', 'party_id' => null] + $this->advancePayload(null))
-            ->assertSessionDoesntHaveErrors(['party_name', 'items.0.account_id']);
+            ->assertSessionDoesntHaveErrors(['party_name', 'items.0.fund_id']);
     }
 
     /** A posting rule, used only by the Posting screen. */
@@ -447,7 +476,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
 
         foreach ($items as $item) {
             DB::table('chevron_money_receipt_items')->insert([
-                'receipt_id'  => $id, 'payment_type' => $item[0], 'account_id' => $item[1], 'amount' => $item[2],
+                'receipt_id'  => $id, 'payment_type' => $item[0], 'fund_id' => $item[1], 'amount' => $item[2],
                 'cheque_date' => $item[3] ?? null,
             ]);
         }
@@ -463,7 +492,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
         return [
             'receipt_date' => '2026-11-19', 'receipt_type' => 'Advance', 'party_id' => $this->customer->id,
             'party_name'   => 'ABC Traders', 'pay_type' => 'Cash',
-            'items'        => [['payment_type' => 'Cash', 'account_id' => $accountId, 'amount' => $amount]],
+            'items'        => [['payment_type' => 'Cash', 'fund_id' => $accountId, 'amount' => $amount]],
         ];
     }
 
@@ -519,7 +548,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
             ->all();
     }
 
-    private function fundLedgerCode(ChevronAccount $fund): string
+    private function fundLedgerCode(AccFund $fund): string
     {
         return AccPartyLedger::with('account')->where('party_type', 'fund')->where('party_id', $fund->id)->firstOrFail()->account->code;
     }
@@ -551,7 +580,7 @@ class MoneyReceiptVoucherTest extends AccountingTestCase
             $table->id();
             $table->unsignedBigInteger('receipt_id');
             $table->string('payment_type', 50);
-            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('fund_id')->nullable();
             $table->string('account_no', 100)->nullable();
             $table->string('cheque_card_holder')->nullable();
             $table->string('cheque_card_no', 100)->nullable();

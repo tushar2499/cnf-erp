@@ -299,6 +299,11 @@
             </h6>
             @if ($job)
                 <span class="badge bg-primary ms-1">{{ $job->job_no }}</span>
+                @unless ($job->followsParentNumber())
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-bs-toggle="modal" data-bs-target="#changeNumberModal">
+                        <i class="fa fa-pencil-alt me-1" aria-hidden="true"></i>Change No
+                    </button>
+                @endunless
                 @if ($job->isPartial())
                     <span class="badge bg-warning text-dark text-nowrap">PJ</span>
                     <a href="{{ route('chevron.cnf.jobs.show', $job->parent_job_id) }}" class="small text-nowrap">
@@ -1098,6 +1103,9 @@
             </div>
         </div>
     </div>
+    @if ($job && ! $job->followsParentNumber())
+        @include('chevron.cnf.jobs._change-number')
+    @endif
 @endsection
 
 @push('scripts')
@@ -1489,7 +1497,7 @@
             $('#jobCategorySelect').on('change', applyJobCategory);
             applyJobCategory();
 
-            $('form').on('submit', function(e) {
+            $('form').not('#changeNumberForm').on('submit', function(e) {
                 var valid = true;
 
                 if (!$('select[name="job_type_id"]').val()) {

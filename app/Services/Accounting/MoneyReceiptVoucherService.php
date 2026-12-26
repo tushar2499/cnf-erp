@@ -3,9 +3,9 @@
 namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Chevron\ChevronMoneyReceiptItem;
@@ -117,11 +117,11 @@ class MoneyReceiptVoucherService extends LedgerHeadVoucherService
     private function fundDebits(Company $company, ChevronMoneyReceipt $receipt, array &$problems): array
     {
         $items = $receipt->items()->orderBy('id')->get()->values();
-        $accounts = ChevronAccount::whereIn('id', $items->pluck('account_id')->filter())->get()->keyBy('id');
+        $accounts = AccFund::forCompany($company->id)->whereIn('id', $items->pluck('fund_id')->filter())->get()->keyBy('id');
         $debits = [];
 
         foreach ($items as $index => $item) {
-            $ledger = $this->fundLedger($company, $item, $accounts->get($item->account_id), 'Payment row '.($index + 1), $problems);
+            $ledger = $this->fundLedger($company, $item, $accounts->get($item->fund_id), 'Payment row '.($index + 1), $problems);
             if (! $ledger) {
                 continue;
             }
@@ -138,7 +138,7 @@ class MoneyReceiptVoucherService extends LedgerHeadVoucherService
      *
      * @param  list<string>  $problems
      */
-    private function fundLedger(Company $company, ChevronMoneyReceiptItem $item, ?ChevronAccount $account, string $row, array &$problems): ?AccAccount
+    private function fundLedger(Company $company, ChevronMoneyReceiptItem $item, ?AccFund $account, string $row, array &$problems): ?AccAccount
     {
         $accountProblem = ChevronMoneyReceipt::accountProblem($item->payment_type, $account);
         if ($accountProblem !== null) {
@@ -153,9 +153,9 @@ class MoneyReceiptVoucherService extends LedgerHeadVoucherService
             return null;
         }
 
-        $role = AccPartyControlHead::fundRoleFor($account->account_type);
+        $role = AccPartyControlHead::fundRoleFor($account->fund_type);
         if (! $role) {
-            $problems[] = "{$row}: {$account->account_type} account {$account->account_no} has no ledger. Only Cash and Bank accounts can be posted.";
+            $problems[] = "{$row}: {$account->fund_type} account {$account->account_no} has no ledger. Only Cash and Bank accounts can be posted.";
 
             return null;
         }

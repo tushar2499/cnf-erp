@@ -2,7 +2,6 @@
 
 namespace App\Models\Accounting;
 
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use App\Models\Concerns\HasAuditUsers;
 use Database\Factories\Accounting\AccStatementFactory;
@@ -41,7 +40,7 @@ class AccStatement extends Model
     ];
 
     protected $fillable = [
-        'company_id', 'chevron_account_id', 'account_id', 'contra_account_id', 'file_name', 'file_hash', 'from_date', 'to_date',
+        'company_id', 'fund_id', 'account_id', 'contra_account_id', 'file_name', 'file_hash', 'from_date', 'to_date',
         'opening_balance', 'closing_balance', 'lines_total', 'lines_skipped', 'lines_settled', 'status', 'state', 'settled_at', 'discard_reason',
     ];
 
@@ -77,7 +76,7 @@ class AccStatement extends Model
 
     public function fund(): BelongsTo
     {
-        return $this->belongsTo(ChevronAccount::class, 'chevron_account_id');
+        return $this->belongsTo(AccFund::class, 'fund_id');
     }
 
     /** The fund's bank or cash ledger at park time. */

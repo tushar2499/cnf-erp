@@ -9,6 +9,7 @@ use App\Models\Chevron\ChevronEmployee;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Services\ActivityLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -182,7 +183,7 @@ class JobExpenseImportController extends Controller
                 continue;
             }
 
-            $jobNo = trim($row[1] ?? '');
+            $jobNo = ChevronJobNumberChange::current(trim($row[1] ?? ''));
             if ($jobNo === '') {
                 continue;
             }

@@ -199,7 +199,7 @@ class StatementLedgerMatcher
     {
         $owner = $owners[$ledgerId] ?? null;
 
-        return $owner !== null && $owner['type'] === AccPartyControlHead::TYPE_FUND && $owner['fund_id'] !== $statement->chevron_account_id;
+        return $owner !== null && $owner['type'] === AccPartyControlHead::TYPE_FUND && $owner['fund_id'] !== $statement->fund_id;
     }
 
     private function refuse(string $field, string $message): never

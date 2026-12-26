@@ -36,7 +36,10 @@ class SavePartyHeadsRequest extends FormRequest
     {
         $rules = [
             'party_type' => ['nullable', 'string', Rule::in([AccPartyControlHead::TYPE_CUSTOMER, AccPartyControlHead::TYPE_FUND, AccPartyControlHead::TYPE_FUND_CONTRA, AccPartyControlHead::TYPE_BRANCH, AccPartyControlHead::TYPE_JOB_COST])],
-            'company'    => ['required', 'string', Rule::in(array_keys(PartyLedgerService::ENABLED))],
+            // Fund heads are saved for all companies at once, so they name none.
+            'company' => AccPartyControlHead::isFundType($this->partyType())
+                ? ['nullable', 'string']
+                : ['required', 'string', Rule::in(PartyLedgerService::companySlugs($this->partyType()))],
             'heads'      => ['required', 'array'],
         ];
 

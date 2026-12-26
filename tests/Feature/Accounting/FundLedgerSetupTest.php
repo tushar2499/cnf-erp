@@ -15,7 +15,7 @@ class FundLedgerSetupTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
     }
 
@@ -60,8 +60,12 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertJsonPath('message', 'Fund ledger heads saved.');
 
         $heads = AccPartyControlHead::where('party_type', 'fund')->orderBy('id')->get();
-        $this->assertSame(['cash', 'bank'], $heads->pluck('role')->all());
-        $this->assertSame([1, 1], $heads->pluck('next_serial')->all());
+        foreach ([$this->chevron(), $this->freights] as $company) {
+            $own = $heads->where('company_id', $company->id)->values();
+            $this->assertSame(['cash', 'bank'], $own->pluck('role')->all());
+            $this->assertSame([$this->groupId('010201'), $this->groupId('010202')], $own->pluck('group_account_id')->all());
+            $this->assertSame([1, 1], $own->pluck('next_serial')->all());
+        }
 
         $this->chevronFund('Cash', 'Petty Cash');
         $this->chevronFund('Bank', 'Main');
@@ -107,7 +111,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertOk();
 
         $this->assertSame(2, AccPartyControlHead::where('party_type', 'customer')->count());
-        $this->assertSame(2, AccPartyControlHead::where('party_type', 'fund')->count());
+        $this->assertSame(4, AccPartyControlHead::where('party_type', 'fund')->count(), 'Cash and Bank, for both companies.');
     }
 
     public function test_fund_groups_of_the_wrong_type_or_level_are_rejected(): void
@@ -142,7 +146,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ]))
             ->assertOk();
 
-        $this->assertSame(2, AccPartyControlHead::where('group_account_id', $this->groupId('010204'))->count());
+        $this->assertSame(3, AccPartyControlHead::where('group_account_id', $this->groupId('010204'))->count(), 'The customer head and one Cash head per company.');
     }
 
     public function test_the_serial_cannot_be_set_from_the_request(): void
@@ -153,7 +157,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ]))
             ->assertOk();
 
-        $this->assertSame([1, 1], AccPartyControlHead::orderBy('id')->pluck('next_serial')->all());
+        $this->assertSame([1, 1, 1, 1], AccPartyControlHead::orderBy('id')->pluck('next_serial')->all());
     }
 
     public function test_a_group_is_locked_once_a_fund_ledger_has_entries(): void
@@ -204,8 +208,8 @@ class FundLedgerSetupTest extends AccountingTestCase
 
         $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/<select id="party-group-fund-chevron-lines-cash"[^>]*\sdisabled/', $html);
-        $this->assertMatchesRegularExpression('/<select id="party-group-fund-chevron-lines-bank"[^>]*\sdisabled/', $html);
+        $this->assertMatchesRegularExpression('/<select id="party-group-fund-common-cash"[^>]*\sdisabled/', $html);
+        $this->assertMatchesRegularExpression('/<select id="party-group-fund-common-bank"[^>]*\sdisabled/', $html);
         $this->assertSame(2, substr_count($html, 'data-party-lock'));
         $this->assertSame(4, substr_count($html, 'Save heads'), 'the customer card (locks once ledgers exist), the unsaved contra and branch cards and the job cost card keep their button');
     }
@@ -219,8 +223,8 @@ class FundLedgerSetupTest extends AccountingTestCase
 
         $html = $this->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/<select id="party-group-fund-chevron-lines-cash"[^>]*\sdisabled/', $html);
-        $this->assertDoesNotMatchRegularExpression('/<select id="party-group-fund-chevron-lines-bank"[^>]*\sdisabled/', $html);
+        $this->assertMatchesRegularExpression('/<select id="party-group-fund-common-cash"[^>]*\sdisabled/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<select id="party-group-fund-common-bank"[^>]*\sdisabled/', $html);
         $this->assertSame(1, substr_count($html, 'data-party-lock'));
         $this->assertStringContainsString('Suggested, not saved yet', $html);
     }
@@ -241,7 +245,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertJsonValidationErrors(['party_type']);
 
         $this->actingAs($this->superUser())
-            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-freights']))
+            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-freights', 'party_type' => 'customer']))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['company']);
 

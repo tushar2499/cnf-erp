@@ -5,19 +5,30 @@
 @section('content')
     @include('chevron.cnf.bills._styles')
 
-    {{-- Page Header --}}
-    <div class="d-flex align-items-center justify-content-between mb-2 page-header-top">
-        <div class="d-flex align-items-center gap-2">
-            <a href="{{ route('chevron.cnf.bills.index') }}" class="btn btn-sm btn-outline-secondary">
-                <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back To List
-            </a>
-        </div>
-        <div class="fw-bold page-title" style="font-size:.9rem; color:#0a4f3c;">
-            Bill Entry @if ($bill)
-                <span class="ms-2 badge bg-light text-dark border">{{ $bill->bill_no }}</span>
+    @include('chevron.cnf._page-hdr-styles')
+
+    <div class="page-hdr">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <i class="fa fa-file-alt text-primary" aria-hidden="true"></i>
+            <h6 class="mb-0 fw-bold">
+                @if ($bill)
+                    Edit Bill &mdash; <span class="text-primary">{{ $bill->bill_no }}</span>
+                @else
+                    Bill Entry
+                @endif
+            </h6>
+            @if ($bill)
+                <span class="badge bg-primary ms-1">{{ $bill->bill_no }}</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-bs-toggle="modal" data-bs-target="#changeNumberModal">
+                    <i class="fa fa-pencil-alt me-1" aria-hidden="true"></i>Change No
+                </button>
             @endif
         </div>
-        <div></div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{{ route('chevron.cnf.bills.index') }}" class="btn btn-sm btn-outline-secondary">
+                <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back to List
+            </a>
+        </div>
     </div>
 
     @if ($errors->any())
@@ -146,4 +157,7 @@
     </form>
 
     @include('chevron.cnf.bills._scripts')
+    @if ($bill)
+        @include('chevron.cnf.bills._change-number')
+    @endif
 @endsection

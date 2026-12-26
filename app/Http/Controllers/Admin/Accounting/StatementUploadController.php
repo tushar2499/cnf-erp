@@ -412,7 +412,7 @@ class StatementUploadController extends Controller
             ->selectRaw('(select count(*) from acc_statement_lines as c where c.statement_id = acc_statements.id and c.status = ?) as lines_checked', [AccStatementLine::STATUS_CHECKED])
             ->selectRaw('(select count(*) from acc_statement_uploads as u where u.statement_id = acc_statements.id and u.status = ?) as settlements_posted', [AccStatementUpload::STATUS_POSTED])
             ->when(! $request->boolean('show_discarded'), fn ($q) => $q->where('acc_statements.status', '!=', AccStatement::STATUS_DISCARDED))
-            ->when($request->query('chevron_account_id'), fn ($q, $id) => $q->where('acc_statements.chevron_account_id', $id))
+            ->when($request->query('fund_id'), fn ($q, $id) => $q->where('acc_statements.fund_id', $id))
             ->when($request->query('from'), fn ($q, $date) => $q->where('acc_statements.to_date', '>=', $date))
             ->when($request->query('to'), fn ($q, $date) => $q->where('acc_statements.from_date', '<=', $date))
             ->when($request->query('stage'), fn ($q, $stage) => $this->whereStage($q, $stage))

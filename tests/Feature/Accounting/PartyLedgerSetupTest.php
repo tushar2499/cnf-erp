@@ -205,7 +205,7 @@ class PartyLedgerSetupTest extends AccountingTestCase
 
     public function test_mapping_page_shows_the_card_with_status(): void
     {
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
         $this->chevronCustomerWithoutLedger('One');
         $this->chevronCustomerWithoutLedger('Two');
@@ -230,7 +230,7 @@ class PartyLedgerSetupTest extends AccountingTestCase
 
     public function test_apply_button_is_hidden_when_no_customer_ledger_is_missing(): void
     {
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
         $this->partyHeads();
         $this->chevronCustomer('One');

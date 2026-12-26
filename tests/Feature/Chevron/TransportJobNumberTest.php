@@ -3,6 +3,7 @@
 namespace Tests\Feature\Chevron;
 
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,11 @@ class TransportJobNumberTest extends TestCase
         Carbon::setTestNow();
 
         parent::tearDown();
+    }
+
+    private function rule(int $jobTypeId, int $branchId, string $jobPrefix): void
+    {
+        ChevronJobTypeSeries::create(['job_type_id' => $jobTypeId, 'branch_id' => $branchId, 'job_prefix' => $jobPrefix, 'bill_prefix' => '00']);
     }
 
     private function transportNo(int $jobTypeId = self::IMPORT_TYPE, int $branchId = 6): string
@@ -74,6 +80,7 @@ class TransportJobNumberTest extends TestCase
         $year = now()->year;
         $this->makeChevronJob("CF_IMCTG-{$year}-002633");
         $this->makeChevronJob("CF_EXCTG-{$year}-800213");
+        $this->rule(self::EXPORT_TYPE, 6, '80');
 
         $this->assertSame("TR_IMCTG-{$year}-200001", $this->transportNo());
 
@@ -90,10 +97,11 @@ class TransportJobNumberTest extends TestCase
         $this->assertSame("CF_IMCTG-{$year}-000001", ChevronJob::generateJobNo(self::IMPORT_TYPE, 6));
     }
 
-    public function test_regular_series_keeps_its_own_start_and_gets_no_floor(): void
+    public function test_regular_series_takes_the_start_of_its_rule_and_gets_no_floor(): void
     {
         $year = now()->year;
         $this->makeChevronJob("CF_IMDK-{$year}-100250");
+        $this->rule(self::IMPORT_TYPE, 5, '10');
 
         $this->assertSame("CF_IMDK-{$year}-100251", ChevronJob::generateJobNo(self::IMPORT_TYPE, 5));
         $this->assertSame("CF_EXDK-{$year}-000001", ChevronJob::generateJobNo(self::EXPORT_TYPE, 5));

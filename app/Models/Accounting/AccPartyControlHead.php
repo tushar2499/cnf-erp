@@ -49,7 +49,7 @@ class AccPartyControlHead extends Model
     ];
 
     /**
-     * Fund ledger roles. A fund (a Chevron account of type Cash or Bank) has exactly one ledger,
+     * Fund ledger roles. A fund (an acc_funds account of type Cash or Bank) has exactly one ledger,
      * under the group of its type. "suggested_code" is only the group the setup card preselects.
      *
      * @var array<string, array{label: string, for: string, side: string, type: string, fund_type: string, suggested_code: string}>
@@ -138,7 +138,7 @@ class AccPartyControlHead extends Model
     }
 
     /**
-     * Party types whose "parties" are the Chevron fund accounts.
+     * Party types whose "parties" are the fund accounts.
      */
     public static function isFundType(string $partyType): bool
     {
@@ -146,7 +146,7 @@ class AccPartyControlHead extends Model
     }
 
     /**
-     * The fund role a Chevron account type posts to, or null for types without a ledger (Mobile Banking, Others).
+     * The fund role a fund type posts to, or null for types without a ledger (Mobile Banking, Others).
      */
     public static function fundRoleFor(?string $accountType): ?string
     {

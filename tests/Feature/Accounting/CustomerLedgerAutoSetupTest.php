@@ -135,7 +135,7 @@ class CustomerLedgerAutoSetupTest extends AccountingTestCase
 
     public function test_the_card_preselects_the_suggested_groups_until_they_are_saved(): void
     {
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
 
         $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
@@ -148,7 +148,7 @@ class CustomerLedgerAutoSetupTest extends AccountingTestCase
 
     public function test_the_card_shows_no_suggestion_badge_once_the_groups_are_saved(): void
     {
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
         $this->partyHeads();
         $this->fundHeads();

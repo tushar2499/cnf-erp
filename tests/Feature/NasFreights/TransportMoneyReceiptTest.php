@@ -4,6 +4,7 @@ namespace Tests\Feature\NasFreights;
 
 use App\Http\Middleware\EnsureBranchSelected;
 use App\Http\Middleware\EnsureCompanyAccess;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBank;
 use App\Models\NasFreights\NasFreightsBooking;
 use App\Models\NasFreights\NasFreightsCustomer;
@@ -24,10 +25,15 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PHPUnit\Framework\Attributes\TestWith;
+use ReflectionProperty;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class TransportMoneyReceiptTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 1;
 
     private const ROUTE = 'nas-freights.transport-money-receipts.';
@@ -108,6 +114,8 @@ class TransportMoneyReceiptTest extends TestCase
         foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_24_100006_create_nas_freights_transport_money_receipt_tables'] as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
+
+        $this->createFundsTable();
     }
 
     private function makeUser(string $username, bool $isSuper): User
@@ -251,7 +259,7 @@ class TransportMoneyReceiptTest extends TestCase
 
         $this->assertSame([$confirmed->id], $this->partyBillIds());
         $this->refused($this->form([[$confirmed, 0]]), 'allocations.0.amount');
-        $this->refused($this->form([[$confirmed, 50]], ['items' => [['payment_type' => 'Cheque', 'amount' => 50]]]), 'items.0.bank_id');
+        $this->refused($this->form([[$confirmed, 50]], ['items' => [['payment_type' => 'Cheque', 'amount' => 50]]]), 'items.0.fund_id');
         $this->refused($this->form([[$confirmed, 50]], ['items' => [['payment_type' => 'Online', 'amount' => 50]]]), 'items.0.payment_type');
     }
 
@@ -355,10 +363,10 @@ class TransportMoneyReceiptTest extends TestCase
 
     public function test_every_screen_opens_with_its_data(): void
     {
-        $bank = NasFreightsBank::create(['account_name' => 'NAS Current', 'account_number' => '001', 'account_type' => 'Current', 'bank_name' => 'City Bank']);
+        $bank = AccFund::factory()->create(['account_name' => 'NAS Current', 'account_no' => '001', 'account_category' => 'Current', 'bank_name' => 'City Bank']);
         $bill = $this->bill(1000, [], [$this->booking(), $this->booking()]);
         $receipt = $this->save($this->form([[$bill, 900]], [
-            'hard_copy_no' => 'HC-9', 'items' => [['payment_type' => 'Cheque', 'bank_id' => $bank->id, 'cheque_card_no' => 'CHQ-77', 'amount' => 900]],
+            'hard_copy_no' => 'HC-9', 'items' => [['payment_type' => 'Cheque', 'fund_id' => $bank->id, 'cheque_card_no' => 'CHQ-77', 'amount' => 900]],
         ]));
         $advance = $this->save($this->advanceForm(50));
 
@@ -378,15 +386,37 @@ class TransportMoneyReceiptTest extends TestCase
         $this->get(route(self::ROUTE.'show', $receipt))->assertNotFound();
     }
 
-    public function test_the_menu_links_to_the_transport_receipts_under_collections(): void
+    public function test_the_menu_links_to_the_transport_receipts_under_local_logistics(): void
+    {
+        $this->assertLinkInLocalLogistics(self::ROUTE.'index');
+    }
+
+    public function test_the_menu_links_to_the_supplier_payments_under_local_logistics(): void
+    {
+        $this->assertLinkInLocalLogistics('nas-freights.supplier-payments.index');
+    }
+
+    #[TestWith(['freight.money-receipt.list', 'nas-freights.transport-money-receipts.index'])]
+    #[TestWith(['freight.supplier-payment.list', 'nas-freights.supplier-payments.index'])]
+    public function test_one_permission_alone_shows_the_local_logistics_menu(string $permission, string $route): void
+    {
+        $clerk = $this->makeUser('clerk', false);
+        (new ReflectionProperty(User::class, 'resolvedPermissionsCache'))->setValue($clerk, [$permission]);
+        $this->withoutMiddleware([EnsureCompanyAccess::class, EnsureBranchSelected::class])->actingAs($clerk);
+
+        $this->assertLinkInLocalLogistics($route);
+    }
+
+    private function assertLinkInLocalLogistics(string $route): void
     {
         $page = new DOMDocument;
-        @$page->loadHTML($this->get(route(self::ROUTE.'index'))->assertOk()->getContent());
-        $links = (new DOMXPath($page))->query('//a[@href="'.route(self::ROUTE.'index').'" and contains(@class, "nav-link")]');
+        @$page->loadHTML($this->get(route($route))->assertOk()->getContent());
+        $links = (new DOMXPath($page))->query('//a[@href="'.route($route).'" and contains(@class, "nav-link")]');
 
         $this->assertSame(1, $links->length);
         $this->assertStringContainsString('active', $links->item(0)->getAttribute('class'));
-        $this->assertSame('freightCollectionsMenu', $links->item(0)->parentNode->getAttribute('id'));
+        $this->assertSame('freightOperationsMenu', $links->item(0)->parentNode->getAttribute('id'));
+        $this->assertSame('collapse show', $links->item(0)->parentNode->getAttribute('class'));
     }
 
     public function test_a_user_without_the_permission_is_refused(): void

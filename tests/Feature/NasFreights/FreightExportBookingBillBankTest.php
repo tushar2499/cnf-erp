@@ -2,7 +2,8 @@
 
 namespace Tests\Feature\NasFreights;
 
-use App\Models\NasFreights\NasFreightsBank;
+use App\Models\Accounting\AccFund;
+use App\Models\Company;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\User;
@@ -10,11 +11,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Tests\CreatesExportReceiptAllocations;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class FreightExportBookingBillBankTest extends TestCase
 {
     use CreatesExportReceiptAllocations;
+    use CreatesFundsTable;
 
     protected function setUp(): void
     {
@@ -219,6 +222,8 @@ class FreightExportBookingBillBankTest extends TestCase
             $table->string('name');
             $table->timestamps();
         });
+
+        $this->createFundsTable();
     }
 
     private function actingAsSuperUser(): void
@@ -295,7 +300,7 @@ class FreightExportBookingBillBankTest extends TestCase
             'branch_id'         => 1,
             'bill_type'         => 'Customer',
             'bill_date'         => '2026-11-12',
-            'bank_id'           => $bankId,
+            'fund_id'           => $bankId,
             'currency'          => 'BDT',
             'exchange_rate'     => 1,
         ]);
@@ -305,17 +310,19 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_create_page_offers_an_optional_bank_field_with_active_banks_only(): void
     {
-        NasFreightsBank::factory()->create(['bank_name' => 'Zeta Bank', 'account_number' => '1']);
-        NasFreightsBank::factory()->create(['bank_name' => 'Alpha Bank', 'account_number' => '2']);
-        NasFreightsBank::factory()->inactive()->create(['bank_name' => 'Hidden Bank', 'account_number' => '3']);
+        AccFund::factory()->create(['bank_name' => 'Zeta Bank', 'account_no' => '1']);
+        AccFund::factory()->create(['bank_name' => 'Alpha Bank', 'account_no' => '2']);
+        AccFund::factory()->inactive()->create(['bank_name' => 'Hidden Bank', 'account_no' => '3']);
+        $this->otherCompanyFund('Chevron Bank');
 
         $this->get(route('nas-freights.freight-export-booking-bills.create'))
             ->assertOk()
             ->assertViewHas('banks', fn ($banks) => $banks->pluck('bank_name')->all() === ['Alpha Bank', 'Zeta Bank'])
-            ->assertSee('name="bank_id"', false)
+            ->assertSee('name="fund_id"', false)
             ->assertSee('<option value="">No bank</option>', false)
             ->assertSee('Alpha Bank')
-            ->assertDontSee('Hidden Bank');
+            ->assertDontSee('Hidden Bank')
+            ->assertDontSee('Chevron Bank');
     }
 
     public function test_create_page_works_with_no_banks_and_points_to_settings(): void
@@ -331,12 +338,12 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_store_saves_the_chosen_bank(): void
     {
-        $bank = NasFreightsBank::factory()->create();
+        $bank = AccFund::factory()->create();
         $booking = $this->createBooking();
 
-        $this->storeBill($booking->id, ['bank_id' => $bank->id])->assertSessionHasNoErrors();
+        $this->storeBill($booking->id, ['fund_id' => $bank->id])->assertSessionHasNoErrors();
 
-        $this->assertSame($bank->id, NasFreightsFreightExportBookingBill::firstOrFail()->bank_id);
+        $this->assertSame($bank->id, NasFreightsFreightExportBookingBill::firstOrFail()->fund_id);
     }
 
     public function test_store_without_a_bank_saves_null(): void
@@ -345,63 +352,71 @@ class FreightExportBookingBillBankTest extends TestCase
 
         $this->storeBill($booking->id)->assertSessionHasNoErrors();
 
-        $this->assertNull(NasFreightsFreightExportBookingBill::firstOrFail()->bank_id);
+        $this->assertNull(NasFreightsFreightExportBookingBill::firstOrFail()->fund_id);
     }
 
     public function test_store_treats_a_blank_bank_as_no_bank(): void
     {
         $booking = $this->createBooking();
 
-        $this->storeBill($booking->id, ['bank_id' => ''])->assertSessionHasNoErrors();
+        $this->storeBill($booking->id, ['fund_id' => ''])->assertSessionHasNoErrors();
 
-        $this->assertNull(NasFreightsFreightExportBookingBill::firstOrFail()->bank_id);
+        $this->assertNull(NasFreightsFreightExportBookingBill::firstOrFail()->fund_id);
     }
 
     public function test_store_rejects_unknown_and_inactive_banks(): void
     {
-        $inactive = NasFreightsBank::factory()->inactive()->create();
+        $inactive = AccFund::factory()->inactive()->create();
         $booking = $this->createBooking();
 
-        $this->storeBill($booking->id, ['bank_id' => 9999])->assertSessionHasErrors('bank_id');
-        $this->storeBill($booking->id, ['bank_id' => $inactive->id])->assertSessionHasErrors('bank_id');
-        $this->storeBill($booking->id, ['bank_id' => 'abc'])->assertSessionHasErrors('bank_id');
+        $this->storeBill($booking->id, ['fund_id' => 9999])->assertSessionHasErrors('fund_id');
+        $this->storeBill($booking->id, ['fund_id' => $inactive->id])->assertSessionHasErrors('fund_id');
+        $this->storeBill($booking->id, ['fund_id' => 'abc'])->assertSessionHasErrors('fund_id');
+        $this->storeBill($booking->id, ['fund_id' => $this->otherCompanyFund('Chevron Bank')->id])->assertSessionHasErrors('fund_id');
 
         $this->assertSame(0, NasFreightsFreightExportBookingBill::count());
+    }
+
+    private function otherCompanyFund(string $bankName): AccFund
+    {
+        $company = Company::firstOrCreate(['slug' => 'chevron-lines'], ['name' => 'Chevron Lines']);
+
+        return AccFund::factory()->create(['company_id' => $company->id, 'bank_name' => $bankName]);
     }
 
     // ── Update / edit ──────────────────────────────────────────────
 
     public function test_update_sets_changes_and_clears_the_bank(): void
     {
-        $first = NasFreightsBank::factory()->create();
-        $second = NasFreightsBank::factory()->create();
+        $first = AccFund::factory()->create();
+        $second = AccFund::factory()->create();
         $bill = $this->createBill();
         $url = route('nas-freights.freight-export-booking-bills.update', $bill->id);
 
-        $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => $first->id]))->assertSessionHasNoErrors();
-        $this->assertSame($first->id, $bill->fresh()->bank_id);
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['fund_id' => $first->id]))->assertSessionHasNoErrors();
+        $this->assertSame($first->id, $bill->fresh()->fund_id);
 
-        $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => $second->id]))->assertSessionHasNoErrors();
-        $this->assertSame($second->id, $bill->fresh()->bank_id);
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['fund_id' => $second->id]))->assertSessionHasNoErrors();
+        $this->assertSame($second->id, $bill->fresh()->fund_id);
 
-        $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => '']))->assertSessionHasNoErrors();
-        $this->assertNull($bill->fresh()->bank_id);
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['fund_id' => '']))->assertSessionHasNoErrors();
+        $this->assertNull($bill->fresh()->fund_id);
     }
 
     public function test_update_keeps_an_inactive_bank_already_on_the_bill_but_rejects_other_inactive_banks(): void
     {
-        $saved = NasFreightsBank::factory()->create();
+        $saved = AccFund::factory()->create();
         $bill = $this->createBill($saved->id);
         $saved->update(['is_active' => false]);
-        $otherInactive = NasFreightsBank::factory()->inactive()->create();
+        $otherInactive = AccFund::factory()->inactive()->create();
         $url = route('nas-freights.freight-export-booking-bills.update', $bill->id);
 
-        $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => $saved->id]))->assertSessionHasNoErrors();
-        $this->assertSame($saved->id, $bill->fresh()->bank_id);
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['fund_id' => $saved->id]))->assertSessionHasNoErrors();
+        $this->assertSame($saved->id, $bill->fresh()->fund_id);
 
-        $this->put($url, $this->billPayload($bill->export_booking_id, ['bank_id' => $otherInactive->id]))
-            ->assertSessionHasErrors('bank_id');
-        $this->assertSame($saved->id, $bill->fresh()->bank_id);
+        $this->put($url, $this->billPayload($bill->export_booking_id, ['fund_id' => $otherInactive->id]))
+            ->assertSessionHasErrors('fund_id');
+        $this->assertSame($saved->id, $bill->fresh()->fund_id);
     }
 
     // ── Update: where the user lands (Save stays, Update Bill goes to the list) ──
@@ -505,7 +520,7 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_edit_page_preselects_the_saved_bank_even_when_it_is_inactive(): void
     {
-        $bank = NasFreightsBank::factory()->create(['bank_name' => 'Sonali Bank']);
+        $bank = AccFund::factory()->create(['bank_name' => 'Sonali Bank']);
         $bill = $this->createBill($bank->id);
         $bank->update(['is_active' => false]);
 
@@ -516,25 +531,25 @@ class FreightExportBookingBillBankTest extends TestCase
             ->assertSee('[Inactive]');
     }
 
-    public function test_deleting_a_bank_leaves_the_bill_without_a_bank(): void
+    public function test_a_bank_saved_on_a_bill_cannot_be_deleted(): void
     {
-        $bank = NasFreightsBank::factory()->create();
+        $bank = AccFund::factory()->create();
         $bill = $this->createBill($bank->id);
 
-        $bank->delete();
+        $this->deleteJson(route('nas-freights.settings.banks.destroy', $bank->id))->assertStatus(422);
 
-        $this->assertNull($bill->fresh()->bank_id);
-        $this->assertDatabaseHas('nas_freights_freight_export_booking_bills', ['id' => $bill->id]);
+        $this->assertNotNull($bank->fresh());
+        $this->assertSame($bank->id, $bill->fresh()->fund_id);
     }
 
     // ── Show / print ───────────────────────────────────────────────
 
     public function test_show_page_displays_the_bank(): void
     {
-        $bank = NasFreightsBank::factory()->create([
+        $bank = AccFund::factory()->create([
             'bank_name'      => 'Islami Bank Bangladesh Ltd.',
-            'bank_branch'    => 'Motijheel',
-            'account_number' => '1234567890123',
+            'branch_name'    => 'Motijheel',
+            'account_no'     => '1234567890123',
             'routing_number' => '125261234',
         ]);
         $bill = $this->createBill($bank->id);
@@ -558,13 +573,13 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_print_shows_the_bank_details_block(): void
     {
-        $bank = NasFreightsBank::factory()->create([
-            'account_name'   => 'NAS Freights Ltd.',
-            'account_number' => '1234567890123',
-            'account_type'   => 'Current',
-            'bank_name'      => 'Islami Bank Bangladesh Ltd.',
-            'bank_branch'    => 'Motijheel',
-            'routing_number' => '125261234',
+        $bank = AccFund::factory()->create([
+            'account_name'       => 'NAS Freights Ltd.',
+            'account_no'         => '1234567890123',
+            'account_category'   => 'Current',
+            'bank_name'          => 'Islami Bank Bangladesh Ltd.',
+            'branch_name'        => 'Motijheel',
+            'routing_number'     => '125261234',
         ]);
         $bill = $this->createBill($bank->id);
 
@@ -581,7 +596,7 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_print_places_the_bank_details_after_the_authorized_signature_with_a_gap(): void
     {
-        $bill = $this->createBill(NasFreightsBank::factory()->create()->id);
+        $bill = $this->createBill(AccFund::factory()->create()->id);
 
         $response = $this->get(route('nas-freights.freight-export-booking-bills.print', $bill->id))->assertOk();
         $html = $response->getContent();
@@ -593,7 +608,7 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_print_omits_empty_optional_bank_lines(): void
     {
-        $bank = NasFreightsBank::factory()->create(['bank_branch' => null, 'routing_number' => null]);
+        $bank = AccFund::factory()->create(['branch_name' => null, 'routing_number' => null]);
         $bill = $this->createBill($bank->id);
 
         $this->get(route('nas-freights.freight-export-booking-bills.print', $bill->id))
@@ -614,7 +629,7 @@ class FreightExportBookingBillBankTest extends TestCase
 
     public function test_print_escapes_html_in_bank_values(): void
     {
-        $bank = NasFreightsBank::factory()->create(['bank_name' => '<script>alert(1)</script>']);
+        $bank = AccFund::factory()->create(['bank_name' => '<script>alert(1)</script>']);
         $bill = $this->createBill($bank->id);
 
         $this->get(route('nas-freights.freight-export-booking-bills.print', $bill->id))

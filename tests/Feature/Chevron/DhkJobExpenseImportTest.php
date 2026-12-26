@@ -10,6 +10,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Once;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
@@ -268,6 +269,28 @@ class DhkJobExpenseImportTest extends TestCase
             ->assertJsonPath('inserted_expenses', 0)
             ->assertJsonPath('skipped', 1);
 
+        $this->assertSame(1, DB::table('chevron_job_expenses')->count());
+    }
+
+    public function test_an_old_file_makes_no_second_job_after_a_job_number_change(): void
+    {
+        $this->seedEmployee('CLCNFDK04', 'Mr. Md. Abdul Halim');
+
+        $file = $this->makeXlsx([
+            ['1', 'CF_IMDK-2026-000001', 'RENATA PLC.', '1/4/2026', 'CLCNFDK04_Mr. Md. Abdul Halim_Assistant Manager_C&F (Marketing)', 'MISC EXP', 'NO', 5000, null, null, null],
+        ]);
+        $this->postJson('/api/chevron/job-expenses/dhk/import', ['file' => $file])->assertOk();
+
+        $jobId = DB::table('chevron_jobs')->value('id');
+        DB::table('chevron_jobs')->where('id', $jobId)->update(['job_no' => 'CF_IMDK-2026-000009']);
+        DB::table('chevron_job_number_changes')->insert(['job_id' => $jobId, 'old_job_no' => 'CF_IMDK-2026-000001']);
+        Once::flush(); // each upload is its own request
+
+        $this->postJson('/api/chevron/job-expenses/dhk/import', ['file' => $file])
+            ->assertOk()
+            ->assertJsonPath('inserted_expenses', 0);
+
+        $this->assertSame(1, DB::table('chevron_jobs')->count());
         $this->assertSame(1, DB::table('chevron_job_expenses')->count());
     }
 

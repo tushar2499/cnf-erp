@@ -139,7 +139,7 @@
 </div>
 
 @php
-    $bank       = $banks->firstWhere('id', $lc->opening_bank_id);
+    $bank       = $banks->firstWhere('id', $lc->opening_fund_id);
     $port       = $ports->firstWhere('id', $lc->port_of_dest_id);
     $importer   = $importers->firstWhere('id', $lc->importer_id);
     $psiCompany = $psiCompanies->firstWhere('id', $lc->psi_company_id);
@@ -298,7 +298,7 @@
                     <div class="row g-2">
                         <div class="col-md-4">
                             <div class="info-label">Opening Bank</div>
-                            <div class="info-value">{{ $bank ? $bank->name . ($bank->branch ? ' — ' . $bank->branch : '') : $dash }}</div>
+                            <div class="info-value">{{ $bank ? $bank->bank_name . ($bank->branch_name ? ' — ' . $bank->branch_name : '') : $dash }}</div>
                         </div>
                         <div class="col-md-4">
                             <div class="info-label">Port of Destination</div>

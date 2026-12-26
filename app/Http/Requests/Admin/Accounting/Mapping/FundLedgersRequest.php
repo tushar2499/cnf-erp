@@ -18,34 +18,29 @@ class FundLedgersRequest extends FormRequest
     }
 
     /**
-     * Both values are optional: the page falls back to the first company with fund ledgers and the cash role.
+     * Both values are optional: the page falls back to all companies and the cash role.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'company' => ['nullable', 'string', Rule::in($this->fundCompanies())],
+            'company' => ['nullable', 'string', Rule::in(PartyLedgerService::companySlugs(AccPartyControlHead::TYPE_FUND))],
             'role'    => ['nullable', 'string', Rule::in(array_keys(AccPartyControlHead::FUND_ROLES + AccPartyControlHead::CONTRA_ROLES))],
         ];
     }
 
-    public function companySlug(): string
+    /**
+     * Null means all companies.
+     */
+    public function companySlug(): ?string
     {
-        return (string) ($this->validated('company') ?? $this->fundCompanies()[0]);
+        return $this->validated('company') ?: null;
     }
 
     public function roleKey(): string
     {
         return (string) ($this->validated('role') ?? AccPartyControlHead::ROLE_CASH);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function fundCompanies(): array
-    {
-        return array_keys(array_filter(PartyLedgerService::ENABLED, fn (array $types) => in_array(AccPartyControlHead::TYPE_FUND, $types, true)));
     }
 
     protected function failedAuthorization(): void

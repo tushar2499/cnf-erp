@@ -2,13 +2,14 @@
 
 namespace Tests\Feature\Accounting;
 
-use App\Http\Requests\Chevron\Account\UpdateAccountRequest;
+use App\Http\Controllers\Chevron\AccountController;
+use App\Http\Requests\Shared\Fund\SaveFundRequest;
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Services\Accounting\PartyLedgerService;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Schema;
@@ -20,7 +21,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
     }
 
     private function groupId(string $code): int
@@ -28,7 +29,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
         return AccAccount::where('code', $code)->firstOrFail()->id;
     }
 
-    private function ledgerOf(ChevronAccount $fund): ?AccAccount
+    private function ledgerOf(AccFund $fund): ?AccAccount
     {
         return AccPartyLedger::with('account')->where(['party_type' => 'fund', 'party_id' => $fund->id])->first()?->account;
     }
@@ -45,13 +46,13 @@ class ChevronAccountObserverTest extends AccountingTestCase
      *
      * @param  array<string, mixed>  $data
      */
-    private function validateUpdate(ChevronAccount $fund, array $data): void
+    private function validateUpdate(AccFund $fund, array $data): void
     {
-        $data += ['account_no' => $fund->account_no, 'account_name' => $fund->account_name, 'account_type' => $fund->account_type];
+        $data += ['account_no' => $fund->account_no, 'account_name' => $fund->account_name, 'account_type' => $fund->fund_type];
 
-        $request = UpdateAccountRequest::create('/chevron/settings/accounts/'.$fund->id, 'PUT', $data);
-        $route = (new Route('PUT', '/chevron/settings/accounts/{account}', []))->bind($request);
-        $route->setParameter('account', $fund);
+        $request = SaveFundRequest::create('/chevron/settings/accounts/'.$fund->id, 'PUT', $data);
+        $route = (new Route('PUT', '/chevron/settings/accounts/{fund}', ['uses' => AccountController::class.'@update']))->bind($request);
+        $route->setParameter('fund', $fund);
         $request->setRouteResolver(fn () => $route);
         $request->setUserResolver(fn () => $this->userWith(['cnf.account.edit']));
         $request->setContainer(app())->setRedirector(app('redirect'));
@@ -175,7 +176,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
 
         $fund = $this->chevronFund('Bank', 'Main');
 
-        $this->assertNotNull(ChevronAccount::find($fund->id));
+        $this->assertNotNull(AccFund::find($fund->id));
     }
 
     public function test_renaming_the_account_renames_the_ledger(): void
@@ -204,7 +205,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
         $this->fundHeads();
         $fund = $this->chevronFund('Bank', 'Main');
 
-        $fund->update(['account_type' => 'Cash']);
+        $fund->update(['fund_type' => 'Cash']);
 
         $this->assertSame('0102010002', $this->ledgerOf($fund)->code);
         $this->assertSame(1, AccPartyLedger::where('party_type', 'fund')->count());
@@ -242,7 +243,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
         $fund = $this->chevronFund('Bank', 'Main');
         $fund->update(['account_name' => 'Renamed']);
 
-        $this->assertSame('Renamed', ChevronAccount::findOrFail($fund->id)->account_name);
+        $this->assertSame('Renamed', AccFund::findOrFail($fund->id)->account_name);
     }
 
     public function test_the_type_cannot_change_once_the_ledger_has_entries(): void
@@ -252,10 +253,10 @@ class ChevronAccountObserverTest extends AccountingTestCase
         $this->postTo($this->ledgerOf($fund));
 
         try {
-            $this->validateUpdate($fund, ['account_type' => 'Cash']);
+            $this->validateUpdate($fund, ['fund_type' => 'Cash']);
             $this->fail('The type change must be refused.');
         } catch (ValidationException $e) {
-            $this->assertArrayHasKey('account_type', $e->errors());
+            $this->assertArrayHasKey('fund_type', $e->errors());
         }
     }
 
@@ -264,7 +265,7 @@ class ChevronAccountObserverTest extends AccountingTestCase
         $this->fundHeads();
         $fund = $this->chevronFund('Bank', 'Main');
 
-        $this->validateUpdate($fund, ['account_type' => 'Cash']);
+        $this->validateUpdate($fund, ['fund_type' => 'Cash']);
         $this->validateUpdate($fund, ['account_name' => 'Renamed']);
 
         $this->postTo($this->ledgerOf($fund));

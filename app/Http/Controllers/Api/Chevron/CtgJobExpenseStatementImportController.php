@@ -8,6 +8,7 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Employee;
 use App\Services\ActivityLogService;
 use Carbon\Carbon;
@@ -306,7 +307,7 @@ class CtgJobExpenseStatementImportController extends Controller
             }
 
             $sheetRow = $index + 1;
-            $jobNo = $this->cellText($row, $columns['job_no']);
+            $jobNo = ChevronJobNumberChange::current($this->cellText($row, $columns['job_no']));
             $head = $this->cellText($row, $columns['head']);
             $rawAmount = $this->cellText($row, $columns['amount']);
 

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ChevronJob extends Model
 {
@@ -22,12 +22,6 @@ class ChevronJob extends Model
     private const SERIES = [
         self::CATEGORY_REGULAR   => 'CF',
         self::CATEGORY_TRANSPORT => 'TR',
-    ];
-
-    /** A serial is the highest one used with the same prefix plus one, and never below this number plus one: a transport job starts at 200001. */
-    private const SERIAL_FLOOR = [
-        self::CATEGORY_REGULAR   => 0,
-        self::CATEGORY_TRANSPORT => 200000,
     ];
 
     /** Remark of a job registered from an old bill file (context/plans/046). The job import fills such a job in. */
@@ -269,6 +263,15 @@ class ChevronJob extends Model
     }
 
     /**
+     * A partial job, linked to its parent or numbered "_PJ" like the imported ones without that link. Its number
+     * cannot be changed by itself: it follows the parent's (context/plans/072).
+     */
+    public function followsParentNumber(): bool
+    {
+        return $this->isPartial() || preg_match('/_PJ\d*$/i', (string) $this->job_no) === 1;
+    }
+
+    /**
      * First partial is "{job_no}_PJ", the next ones are "{job_no}_PJ1", "{job_no}_PJ2", ...
      */
     public function partialJobNo(int $seq): string
@@ -295,8 +298,9 @@ class ChevronJob extends Model
         }
 
         $seq = $highest + 1;
+        $old = ChevronJobNumberChange::reserved($this->job_no.'_PJ');
 
-        while (static::where('job_no', $this->partialJobNo($seq))->exists()) {
+        while (isset($old[ChevronJobNumberChange::key($this->partialJobNo($seq))]) || static::where('job_no', $this->partialJobNo($seq))->exists()) {
             $seq++;
         }
 
@@ -366,9 +370,37 @@ class ChevronJob extends Model
     }
 
     /**
+     * The job type whose prefix rule the job follows: its own, else the one of the IM or EX part of its number.
+     */
+    public function seriesJobTypeId(): ?int
+    {
+        if ($this->job_type_id) {
+            return (int) $this->job_type_id;
+        }
+
+        if (preg_match('/^(?:CF|TR)_(IM|EX)/i', trim((string) $this->job_no), $part) !== 1) {
+            return null;
+        }
+
+        $id = ChevronJobType::where('code', strtoupper($part[1]))->value('id');
+
+        return $id ? (int) $id : null;
+    }
+
+    /**
+     * The prefix of the bill serial of this job: 20 for a transport job, else the rule of its job type and branch.
+     */
+    public function billSeriesPrefix(): string
+    {
+        return $this->isTransport()
+            ? ChevronJobTypeSeries::TRANSPORT_PREFIX
+            : ChevronJobTypeSeries::prefixFor($this->seriesJobTypeId(), (int) $this->branch_id, 'bill_prefix');
+    }
+
+    /**
      * "CF_{IM|EX}{branch}-{year}-{serial}" for a regular job, "TR_{IM|EX}{branch}-{year}-{serial}" for a transport job.
-     * The IM or EX part is the Job Type. The serial is the highest one used with the same prefix plus one,
-     * and a transport serial starts at 200001. Call inside a DB transaction.
+     * The IM or EX part is the Job Type. The serial is a 2-digit prefix and a running number (context/plans/070): the
+     * prefix of the job type and branch, and always 20 for a transport job. Call inside a DB transaction.
      */
     public static function generateJobNo(int $jobTypeId, int $branchId, string $category = self::CATEGORY_REGULAR): string
     {
@@ -376,20 +408,31 @@ class ChevronJob extends Model
         $branch = ChevronBranch::find($branchId);
 
         $series = self::SERIES[$category] ?? self::SERIES[self::CATEGORY_REGULAR];
-        $floor = self::SERIAL_FLOOR[$category] ?? 0;
         $typeCode = $jobType?->code ?? 'XX';
         $branchCode = $branch?->code ?? 'XX';
         $year = now()->year;
-        $prefix = "{$series}_{$typeCode}{$branchCode}-{$year}-";
+        $stem = "{$series}_{$typeCode}{$branchCode}-{$year}-";
+        $prefix = $category === self::CATEGORY_TRANSPORT
+            ? ChevronJobTypeSeries::TRANSPORT_PREFIX
+            : ChevronJobTypeSeries::prefixFor($jobTypeId, $branchId, 'job_prefix');
+        $number = fn (int $running): string => $stem.ChevronJobTypeSeries::serial($prefix, $running);
 
-        $last = static::lockForUpdate()
+        // A partial number such as 100170_PJ counts as its parent's 100170.
+        $running = 1 + (int) static::lockForUpdate()
             ->whereNull('parent_job_id')
-            ->where('job_no', 'like', $series.'\\_'.$typeCode.$branchCode.'-'.$year.'-%')
-            ->max(DB::raw('CAST(SUBSTRING_INDEX(job_no, \'-\', -1) AS UNSIGNED)'));
+            ->where('job_no', 'like', $series.'\\_'.$typeCode.$branchCode.'-'.$year.'-'.$prefix.'%')
+            ->pluck('job_no')
+            ->map(fn (string $jobNo): int => ChevronJobTypeSeries::running(Str::before(substr($jobNo, strlen($stem)), '_'), $prefix) ?? 0)
+            ->max();
 
-        $serial = str_pad((string) (max((int) $last, $floor) + 1), 6, '0', STR_PAD_LEFT);
+        // A replaced number is not given out again by itself (context/plans/072).
+        $old = ChevronJobNumberChange::reserved($stem);
 
-        return "{$prefix}{$serial}";
+        while (isset($old[ChevronJobNumberChange::key($number($running))])) {
+            $running++;
+        }
+
+        return $number($running);
     }
 
     public static function currencies(): array

@@ -271,7 +271,7 @@ function currentAdvanceMode() {
 // An advance is posted to the ledger of its account, so only accounts that fit the payment type are offered.
 function accountFits(account, paymentType) {
     var allowed = accountTypesByPayment[paymentType];
-    return currentType() !== 'Advance' || !allowed || allowed.indexOf(account.account_type) !== -1;
+    return currentType() !== 'Advance' || !allowed || allowed.indexOf(account.fund_type) !== -1;
 }
 
 function accountOptions(selected, paymentType) {
@@ -387,7 +387,7 @@ function addRow(data) {
     var row = '<tr>' +
         '<td><select name="items[' + idx + '][payment_type]" class="form-select form-select-sm row-type" aria-label="Payment type" required>' + typeOptions(data.payment_type) + '</select></td>' +
         '<td>' +
-            '<select name="items[' + idx + '][account_id]" class="form-select form-select-sm row-account" aria-label="Account number">' + accountOptions(data.account_id, data.payment_type) + '</select>' +
+            '<select name="items[' + idx + '][fund_id]" class="form-select form-select-sm row-account" aria-label="Account number">' + accountOptions(data.fund_id, data.payment_type) + '</select>' +
             '<input type="hidden" name="items[' + idx + '][account_no]" class="row-account-no" value="' + esc(data.account_no) + '">' +
         '</td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_holder]" class="form-control form-control-sm row-holder" aria-label="Cheque or card holder" value="' + esc(data.cheque_card_holder) + '" placeholder="Holder name..."></td>' +

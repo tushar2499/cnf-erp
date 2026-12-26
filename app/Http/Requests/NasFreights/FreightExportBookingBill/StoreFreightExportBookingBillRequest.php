@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests\NasFreights\FreightExportBookingBill;
 
+use App\Models\Accounting\AccFund;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreFreightExportBookingBillRequest extends FormRequest
 {
@@ -24,7 +24,7 @@ class StoreFreightExportBookingBillRequest extends FormRequest
             'bill_date'         => ['required', 'date'],
             'attention'         => ['nullable', 'string', 'max:150'],
             'designation'       => ['nullable', 'string', 'max:150'],
-            'bank_id'           => ['nullable', 'integer', Rule::exists('nas_freights_banks', 'id')->where('is_active', true)],
+            'fund_id'           => ['nullable', 'integer', AccFund::existsRule('nas-freights')->where('is_active', true)],
             'currency'          => ['required', 'string', 'max:10'],
             'exchange_rate'     => ['required', 'numeric', 'min:0.0001'],
             'items'             => ['required', 'array', 'min:1'],
@@ -41,7 +41,7 @@ class StoreFreightExportBookingBillRequest extends FormRequest
         return [
             'bill_prefix_ref.max'   => 'The Bill Ref may not be longer than :max characters.',
             'bill_prefix_job.max'   => 'The Job No may not be longer than :max characters.',
-            'bank_id.exists'        => 'The selected bank is not available. Choose an active bank or leave it blank.',
+            'fund_id.exists'        => 'The selected bank is not available. Choose an active bank or leave it blank.',
             'items.*.name.distinct' => 'The bill item description ":input" is used more than once. Each description can be used only once in a bill.',
         ];
     }

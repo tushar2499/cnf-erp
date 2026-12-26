@@ -12,9 +12,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 
 class ChevronMasterActivityLogTest extends ActivityLogTestCase
 {
+    use CreatesFundsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -43,9 +46,9 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
 
         // Empty on purpose: the ledger observers find no company and do nothing.
         $table('companies', ['name', 'slug']);
-        $table('chevron_accounts', ['account_no', 'account_name', 'bank_name', 'branch_name', 'account_type', 'is_active']);
         $table('chevron_branches', ['name', 'code', 'address', 'phone', 'is_active', 'is_main']);
         $table('chevron_job_types', ['name', 'code', 'is_active']);
+        $table('chevron_job_type_series', ['job_type_id', 'branch_id', 'job_prefix', 'bill_prefix', 'created_by', 'updated_by']);
         $table('chevron_ports', ['branch_id', 'name', 'code', 'prefix', 'is_active']);
         $table('chevron_services', ['name', 'is_active']);
         $table('chevron_expense_categories', ['name', 'is_bill', 'is_job', 'description', 'is_active']);
@@ -62,6 +65,8 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
             $table->unsignedBigInteger('expense_head_id');
             $table->unsignedBigInteger('employee_id');
         });
+
+        $this->createFundsTable('chevron-lines');
     }
 
     private function assertLogged(string $module, string $event, string $description): Activity
@@ -81,8 +86,8 @@ class ChevronMasterActivityLogTest extends ActivityLogTestCase
     {
         return [
             'fund account' => ['chevron.settings.accounts', 'chevron_account', 'account',
-                ['account_no' => '100', 'account_name' => 'Main', 'account_type' => 'Bank'],
-                ['account_no' => '100', 'account_name' => 'Second', 'account_type' => 'Bank'], 'account_name'],
+                ['account_no' => '100', 'account_name' => 'Main', 'fund_type' => 'Bank'],
+                ['account_no' => '100', 'account_name' => 'Second', 'fund_type' => 'Bank'], 'account_name'],
             'branch' => ['chevron.settings.branches', 'chevron_branch', 'branch',
                 ['name' => 'Dhaka', 'code' => 'DHK'], ['name' => 'Dhaka HQ', 'code' => 'DHK'], 'name'],
             'job type' => ['chevron.settings.job-types', 'chevron_job_type', 'job type',

@@ -16,7 +16,7 @@ class FundLedgerListTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
     }
 
@@ -130,7 +130,7 @@ class FundLedgerListTest extends AccountingTestCase
     {
         $this->fundHeads();
 
-        $this->ledgerList(['company' => 'nas-freights'])->assertStatus(422)->assertJsonValidationErrors(['company']);
+        $this->ledgerList(['company' => 'nas-nothing'])->assertStatus(422)->assertJsonValidationErrors(['company']);
         $this->ledgerList(['role' => 'receivable'])->assertStatus(422)->assertJsonValidationErrors(['role']);
 
         $this->actingAs($this->noPermissionUser())
@@ -207,8 +207,8 @@ class FundLedgerListTest extends AccountingTestCase
         $this->actingAs($this->superUser())
             ->get(route('admin.accounting.mappings.index'))
             ->assertOk()
-            ->assertSee('/admin/accounting/fund-ledgers?company=chevron-lines&amp;role=bank', false)
-            ->assertDontSee('/admin/accounting/fund-ledgers?company=chevron-lines&amp;role=cash', false)
+            ->assertSee('/admin/accounting/fund-ledgers?role=bank', false)
+            ->assertDontSee('/admin/accounting/fund-ledgers?role=cash', false)
             ->assertSee('View ledgers');
     }
 }

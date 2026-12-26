@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\NasFreights\ExportMoneyReceipt;
 
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsExportMoneyReceipt;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use Closure;
@@ -42,7 +43,7 @@ class StoreExportMoneyReceiptRequest extends FormRequest
             // A bill receipt that only records AIT, VAT or a settlement moves no money, so it has no payment row.
             'items'                            => ['required_if:receipt_type,'.NasFreightsExportMoneyReceipt::TYPE_ADVANCE, 'nullable', 'array'],
             'items.*.payment_type'             => ['required', Rule::in([...NasFreightsExportMoneyReceipt::rowPayTypes(), NasFreightsExportMoneyReceipt::ADVANCE_ADJUSTMENT])],
-            'items.*.bank_id'                  => ['nullable', 'integer', 'exists:nas_freights_banks,id'],
+            'items.*.fund_id'                  => ['nullable', 'integer', AccFund::existsRule('nas-freights')],
             'items.*.cheque_card_holder'       => ['nullable', 'string', 'max:255'],
             'items.*.cheque_card_no'           => ['nullable', 'string', 'max:100'],
             'items.*.amount'                   => ['required', 'numeric', 'min:0.01'],
@@ -73,8 +74,8 @@ class StoreExportMoneyReceiptRequest extends FormRequest
             foreach ((array) $this->input('items', []) as $key => $item) {
                 $row++;
 
-                if (in_array($item['payment_type'] ?? '', NasFreightsExportMoneyReceipt::BANK_PAY_TYPES, true) && blank($item['bank_id'] ?? null)) {
-                    $validator->errors()->add("items.{$key}.bank_id", "Payment row {$row}: select the bank.");
+                if (in_array($item['payment_type'] ?? '', NasFreightsExportMoneyReceipt::BANK_PAY_TYPES, true) && blank($item['fund_id'] ?? null)) {
+                    $validator->errors()->add("items.{$key}.fund_id", "Payment row {$row}: select the bank.");
                 }
             }
         }];

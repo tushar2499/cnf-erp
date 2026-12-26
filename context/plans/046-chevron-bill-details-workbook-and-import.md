@@ -198,7 +198,7 @@ Multipart field `file`. Preview writes nothing.
 
 The bill form adds a bill up as `total_payable = sub_total + commission_amount` and `net_payable = total_payable - less_customs_duty_tax - income_tax_cnf_com`. The importer saves the values so that this sum less `advance_amount` gives the statement amount, and checks it before saving. If it does not, nothing is written for that bill.
 
-The Advance receipt (`BillDetailAdvanceReceipts`) is saved in the same transaction, before the bill: branch, customer and job of the bill, dated the bill date, pay type `Opening Advance`, description `Advance from old bill file, bill <number>`. Its payment row has no fund account, because the files do not say where the money was received. Customers are locked before bills, in the order the forms use, and their stored advance balance is worked out again at the end of the chunk.
+The Advance receipt (`BillDetailAdvanceReceipts`) is saved in the same transaction, before the bill: branch, customer and job of the bill, dated the bill date, pay type `Opening Advance`, description `Advance from old bill file, bill <number>`. The files do not say where the money was received, so its payment row is held against the branch's "Cash In Hand" account (`CASH-<branch code>`) until it is reconciled (changed 2026-12-26; before that the row had no account and the receipt could not be posted). Customers are locked before bills, in the order the forms use, and their stored advance balance is worked out again at the end of the chunk.
 
 A bill is filled only when all of these hold, checked in the preview and again inside the transaction under a lock:
 

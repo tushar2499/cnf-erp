@@ -3,12 +3,12 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
@@ -40,13 +40,13 @@ class BillVoucherTest extends AccountingTestCase
 
     private ChevronCustomer $customer;
 
-    private ChevronAccount $cash;
+    private AccFund $cash;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->billTables();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\BillSource::class]));
 
@@ -1092,7 +1092,7 @@ class BillVoucherTest extends AccountingTestCase
             DB::table('chevron_money_receipt_items')->insert([
                 'receipt_id'   => $id,
                 'payment_type' => $item[0],
-                'account_id'   => $item[1],
+                'fund_id'      => $item[1],
                 'amount'       => $item[2],
                 'cheque_date'  => $item[3] ?? null,
                 'created_at'   => '2026-11-19 10:00:00',
@@ -1163,6 +1163,16 @@ class BillVoucherTest extends AccountingTestCase
     private function cossNonCode(): string
     {
         return $this->ledgerCode('job_cost', 'coss_non_receiptable');
+    }
+
+    public function test_the_view_and_edit_pages_have_the_header_bar_of_the_job_pages(): void
+    {
+        $bill = $this->bill([100]);
+
+        $this->asChevron()->get(route('chevron.cnf.bills.show', $bill->id))->assertOk()
+            ->assertSeeInOrder(['class="page-hdr"', 'Bill &mdash;', $bill->bill_no, 'Back'], false);
+        $this->asChevron()->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()
+            ->assertSeeInOrder(['class="page-hdr"', 'Edit Bill &mdash;', $bill->bill_no, 'Change No', 'Back to List'], false);
     }
 
     /**
@@ -1423,7 +1433,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->id();
             $table->unsignedBigInteger('receipt_id');
             $table->string('payment_type', 50);
-            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('fund_id')->nullable();
             $table->decimal('amount', 15, 2)->default(0);
             $table->date('cheque_date')->nullable();
             $table->timestamps();

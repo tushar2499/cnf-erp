@@ -25,15 +25,15 @@
     $lockReason = $expense->lockReason();
 @endphp
 
-<div class="page-header">
-    <h4>
-        <i class="fa fa-money-check-alt me-2 text-warning" aria-hidden="true"></i> Job Expense
-        <small class="text-muted ms-1">{{ $expense->expense_no }}</small>
-    </h4>
+@include('chevron.cnf._page-hdr-styles')
+
+<div class="page-hdr">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <i class="fa fa-file-alt text-primary" aria-hidden="true"></i>
+        <h6 class="mb-0 fw-bold">Job Expense &mdash; <span class="text-primary">{{ $expense->expense_no }}</span></h6>
+        <span class="badge {{ $statusMeta[1] }} ms-1">{{ $statusMeta[0] }}</span>
+    </div>
     <div class="d-flex gap-2 flex-wrap">
-        <a href="{{ route('chevron.cnf.job-expenses.index') }}" class="btn btn-sm btn-outline-secondary">
-            <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back
-        </a>
         @if ($canEdit)
             <a href="{{ route('chevron.cnf.job-expenses.edit', $expense->id) }}" class="btn btn-sm btn-primary">
                 <i class="fa fa-edit me-1" aria-hidden="true"></i> Edit
@@ -49,6 +49,9 @@
                 <i class="fa fa-book me-1" aria-hidden="true"></i> Post voucher
             </button>
         @endif
+        <a href="{{ route('chevron.cnf.job-expenses.index') }}" class="btn btn-sm btn-outline-secondary">
+            <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back
+        </a>
     </div>
 </div>
 

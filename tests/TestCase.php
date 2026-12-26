@@ -13,6 +13,25 @@ abstract class TestCase extends BaseTestCase
     use ChecksAuditStamps;
 
     /**
+     * Chevron tests build their own tables. Job numbering and the job imports all read this one (context/plans/072).
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (! Schema::hasTable('chevron_job_number_changes')) {
+            Schema::create('chevron_job_number_changes', function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('job_id');
+                $table->string('old_job_no')->unique();
+                $table->unsignedBigInteger('created_by')->nullable();
+                $table->unsignedBigInteger('updated_by')->nullable();
+                $table->timestamps();
+            });
+        }
+    }
+
+    /**
      * The /api import routes need a super user. This one is not saved, so no users table is needed.
      */
     protected function actingAsImportUser(): static

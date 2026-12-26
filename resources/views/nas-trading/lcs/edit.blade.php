@@ -263,12 +263,12 @@
                     <div class="row g-2 mt-1">
                         <div class="col-md-3">
                             <label class="form-label">Opening Bank</label>
-                            <select name="opening_bank_id" class="form-select form-select-sm">
+                            <select name="opening_fund_id" class="form-select form-select-sm">
                                 <option value="">Select Bank...</option>
                                 @foreach ($banks as $bank)
                                     <option value="{{ $bank->id }}"
-                                        {{ $lc->opening_bank_id == $bank->id ? 'selected' : '' }}>
-                                        {{ $bank->name }}{{ $bank->branch ? ' - ' . $bank->branch : '' }}</option>
+                                        {{ $lc->opening_fund_id == $bank->id ? 'selected' : '' }}>
+                                        {{ $bank->bank_name }}{{ $bank->branch_name ? ' - ' . $bank->branch_name : '' }}</option>
                                 @endforeach
                             </select>
                         </div>

@@ -66,7 +66,7 @@ class MoneyReceiptSource extends AccountingSource
                     return 'advance_adjust|';
                 }
 
-                return ($isAdvanceReceipt ? 'received_advance' : 'received_bill').'|'.$item->account_id;
+                return ($isAdvanceReceipt ? 'received_advance' : 'received_bill').'|'.$item->fund_id;
             });
 
             foreach ($groups as $key => $rows) {

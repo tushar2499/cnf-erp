@@ -2,10 +2,7 @@
 
 namespace Tests\Feature\Chevron;
 
-use App\Http\Requests\Chevron\Account\DestroyAccountRequest;
-use App\Http\Requests\Chevron\Account\IndexAccountRequest;
-use App\Http\Requests\Chevron\Account\StoreAccountRequest;
-use App\Http\Requests\Chevron\Account\UpdateAccountRequest;
+use App\Http\Controllers\Chevron\AccountController;
 use App\Http\Requests\Chevron\Branch\DestroyBranchRequest;
 use App\Http\Requests\Chevron\Branch\IndexBranchRequest;
 use App\Http\Requests\Chevron\Branch\StoreBranchRequest;
@@ -42,11 +39,17 @@ use App\Http\Requests\Chevron\Service\DestroyServiceRequest;
 use App\Http\Requests\Chevron\Service\IndexServiceRequest;
 use App\Http\Requests\Chevron\Service\StoreServiceRequest;
 use App\Http\Requests\Chevron\Service\UpdateServiceRequest;
+use App\Http\Requests\Shared\Fund\DestroyFundRequest;
+use App\Http\Requests\Shared\Fund\FundRequest;
+use App\Http\Requests\Shared\Fund\IndexFundRequest;
+use App\Http\Requests\Shared\Fund\SaveFundRequest;
+use App\Models\Accounting\AccFund;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -130,10 +133,10 @@ class SettingsRolePermissionTest extends TestCase
             [UpdateBranchRequest::class, 'cnf.branch.edit'],
             [DestroyBranchRequest::class, 'cnf.branch.delete'],
             // Accounts
-            [IndexAccountRequest::class, 'cnf.account.list'],
-            [StoreAccountRequest::class, 'cnf.account.create'],
-            [UpdateAccountRequest::class, 'cnf.account.edit'],
-            [DestroyAccountRequest::class, 'cnf.account.delete'],
+            [IndexFundRequest::class, 'cnf.account.list'],
+            [SaveFundRequest::class, 'cnf.account.create'],
+            [SaveFundRequest::class, 'cnf.account.edit'],
+            [DestroyFundRequest::class, 'cnf.account.delete'],
             // Items
             [IndexItemRequest::class, 'cnf.item.list'],
             [StoreItemRequest::class, 'cnf.item.create'],
@@ -185,9 +188,20 @@ class SettingsRolePermissionTest extends TestCase
         return $user;
     }
 
-    private function bind(FormRequest $request, User $user): FormRequest
+    private function bind(FormRequest $request, User $user, string $permission): FormRequest
     {
         $request->setUserResolver(fn () => $user);
+
+        // The shared fund requests read the company from the panel's controller, and editing from the fund in the route.
+        if ($request instanceof FundRequest) {
+            $route = (new Route('PUT', 'chevron/settings/accounts/{fund}', ['uses' => AccountController::class.'@update']))->bind($request);
+            if (str_ends_with($permission, '.edit')) {
+                $route->setParameter('fund', new AccFund);
+            } else {
+                $route->forgetParameter('fund');
+            }
+            $request->setRouteResolver(fn () => $route);
+        }
 
         return $request;
     }
@@ -195,10 +209,10 @@ class SettingsRolePermissionTest extends TestCase
     #[DataProvider('requestProvider')]
     public function test_request_enforces_permission(string $class, string $permission): void
     {
-        $authorized = $this->bind(new $class, $this->makeUser(true, $permission));
+        $authorized = $this->bind(new $class, $this->makeUser(true, $permission), $permission);
         $this->assertTrue($authorized->authorize());
 
-        $unauthorized = $this->bind(new $class, $this->makeUser(false, $permission));
+        $unauthorized = $this->bind(new $class, $this->makeUser(false, $permission), $permission);
         $this->assertFalse($unauthorized->authorize());
     }
 }

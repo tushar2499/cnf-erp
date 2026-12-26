@@ -42,6 +42,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/{job}/expense-summary', [CnfJobController::class, 'expenseSummary'])->name('expense-summary');
         Route::get('/{job}', [CnfJobController::class, 'show'])->name('show');
         Route::put('/{job}', [CnfJobController::class, 'update'])->name('update');
+        Route::patch('/{job}/number', [CnfJobController::class, 'updateNumber'])->name('number.update');
         Route::delete('/{job}', [CnfJobController::class, 'destroy'])->name('destroy');
     });
 
@@ -59,6 +60,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/{jobExpense}/voucher', [JobExpenseVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{jobExpense}', [JobExpenseController::class, 'show'])->name('show');
         Route::put('/{jobExpense}', [JobExpenseController::class, 'update'])->name('update');
+        Route::patch('/{jobExpense}/number', [JobExpenseController::class, 'updateNumber'])->name('number.update');
         Route::delete('/{jobExpense}', [JobExpenseController::class, 'destroy'])->name('destroy');
     });
 
@@ -102,6 +104,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::post('/{bill}/voucher', [BillVoucherController::class, 'store'])->name('voucher.store');
         Route::get('/{bill}', [BillController::class, 'show'])->name('show');
         Route::put('/{bill}', [BillController::class, 'update'])->name('update');
+        Route::patch('/{bill}/number', [BillController::class, 'updateNumber'])->name('number.update');
         Route::delete('/{bill}', [BillController::class, 'destroy'])->name('destroy');
     });
 });
@@ -178,8 +181,8 @@ Route::prefix('settings')->name('settings.')->group(function () {
     Route::prefix('accounts')->name('accounts.')->group(function () {
         Route::get('/', [AccountController::class, 'index'])->name('index');
         Route::post('/', [AccountController::class, 'store'])->name('store');
-        Route::put('/{account}', [AccountController::class, 'update'])->name('update');
-        Route::delete('/{account}', [AccountController::class, 'destroy'])->name('destroy');
+        Route::put('/{fund}', [AccountController::class, 'update'])->name('update');
+        Route::delete('/{fund}', [AccountController::class, 'destroy'])->name('destroy');
     });
 
     Route::prefix('expense-categories')->name('expense-categories.')->group(function () {

@@ -4,6 +4,7 @@ namespace Tests\Feature\NasFreights;
 
 use App\Http\Middleware\EnsureBranchSelected;
 use App\Http\Middleware\EnsureCompanyAccess;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBank;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
@@ -17,10 +18,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class FreightImportBookingBillTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 1;
 
     private const MIGRATIONS = [
@@ -95,6 +99,8 @@ class FreightImportBookingBillTest extends TestCase
         foreach (self::MIGRATIONS as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
+
+        $this->createFundsTable();
     }
 
     private function makeUser(string $username, bool $isSuper): User
@@ -271,11 +277,11 @@ class FreightImportBookingBillTest extends TestCase
             'mbl_mawb_no'         => 'MBL-77', 'hbl_hawb_no' => 'HBL-88', 'lc_tt_cad_no' => 'LC-99',
             'customer_invoice_no' => 'INV-5', 'customer_invoice_date' => '2026-11-30', 'pol' => 'Shanghai',
         ]);
-        $bank = NasFreightsBank::factory()->create(['account_number' => '555000111']);
+        $bank = AccFund::factory()->create(['account_no' => '555000111']);
         $this->makeBill($job);
         $partial = $this->makeBill($job, [
             'bill_prefix_ref' => '_PB', 'bill_prefix_job' => '_PJ', 'currency' => 'USD', 'exchange_rate' => 100,
-            'vat_amount'      => 5, 'bank_id' => $bank->id,
+            'vat_amount'      => 5, 'fund_id' => $bank->id,
         ]);
 
         $this->get(route('nas-freights.freight-import-booking-bills.print', $partial))

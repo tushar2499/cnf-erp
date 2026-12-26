@@ -3,12 +3,12 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Services\Accounting\MappingResolver;
 use App\Services\Accounting\PartyLedgerService;
 use App\Services\Accounting\Sources\Chevron;
@@ -27,7 +27,7 @@ class FundContraLedgerTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->contraMigration()->up();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
     }
@@ -42,7 +42,7 @@ class FundContraLedgerTest extends AccountingTestCase
         return AccAccount::where('code', $code)->firstOrFail()->id;
     }
 
-    private function ledgerOf(ChevronAccount $fund, string $partyType = 'fund_contra'): ?AccAccount
+    private function ledgerOf(AccFund $fund, string $partyType = 'fund_contra'): ?AccAccount
     {
         return AccPartyLedger::with('account')->where(['party_type' => $partyType, 'party_id' => $fund->id])->first()?->account;
     }
@@ -198,7 +198,7 @@ class FundContraLedgerTest extends AccountingTestCase
         $fund = $this->chevronFund('Bank', 'Main');
         $contraId = $this->ledgerOf($fund)->id;
 
-        $fund->update(['account_type' => 'Cash']);
+        $fund->update(['fund_type' => 'Cash']);
 
         $this->assertSame('0102010002', $this->ledgerOf($fund, 'fund')->code);
         $this->assertSame($contraId, $this->ledgerOf($fund)->id);
@@ -208,7 +208,7 @@ class FundContraLedgerTest extends AccountingTestCase
     {
         $fund = $this->chevronFund('Bank', 'Main');
 
-        $fund->update(['account_type' => 'Mobile Banking']);
+        $fund->update(['fund_type' => 'Mobile Banking']);
 
         $this->assertSame(0, AccPartyLedger::count());
         $this->assertNull(AccAccount::where('code', '0601010001')->first());
@@ -298,7 +298,7 @@ class FundContraLedgerTest extends AccountingTestCase
 
         $this->postJson(route('admin.accounting.mappings.party-heads.save'), $this->contraHeadPayload('010202'))->assertOk();
 
-        $this->assertSame(1, AccPartyControlHead::where('party_type', 'fund_contra')->count());
+        $this->assertSame(2, AccPartyControlHead::where('party_type', 'fund_contra')->count(), 'One contra head per company.');
     }
 
     public function test_the_sync_command_creates_contra_ledgers_for_cash_and_bank_only(): void
@@ -330,8 +330,8 @@ class FundContraLedgerTest extends AccountingTestCase
 
         $html = $this->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/<select id="party-group-fund_contra-chevron-lines-contra"[^>]*\sdisabled/', $html);
-        $this->assertStringContainsString('/admin/accounting/fund-ledgers?company=chevron-lines&amp;role=contra', $html);
+        $this->assertMatchesRegularExpression('/<select id="party-group-fund_contra-common-contra"[^>]*\sdisabled/', $html);
+        $this->assertStringContainsString('/admin/accounting/fund-ledgers?role=contra', $html);
         $this->assertStringContainsString('2 cash and bank accounts', $html);
     }
 

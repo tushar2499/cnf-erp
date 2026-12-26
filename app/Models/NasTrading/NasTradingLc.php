@@ -2,6 +2,7 @@
 
 namespace App\Models\NasTrading;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,7 @@ class NasTradingLc extends Model
         'vat_return', 'vat_return_date', 'vat_return_posting', 'income_tax',
         'bank_statement_amt', 'bank_lc_diff', 'lc_commission', 'lc_commission_date',
         'sales_amount', 'sales_posting', 'coss_amount', 'coss_posting',
-        'opening_bank_id', 'port_of_dest_id', 'country_of_origin', 'payment_mode',
+        'opening_fund_id', 'port_of_dest_id', 'country_of_origin', 'payment_mode',
         'insurance_amt', 'cover_note', 'insurance_validity', 'psi_no', 'psi_company_id',
         'comm_currency', 'comm_amount', 'bank_charge', 'lc_amendment_charge', 'credit_report_charge', 'other_charges',
         'invoice_value',
@@ -101,7 +102,7 @@ class NasTradingLc extends Model
 
     public function openingBank()
     {
-        return $this->belongsTo(NasTradingBank::class, 'opening_bank_id');
+        return $this->belongsTo(AccFund::class, 'opening_fund_id');
     }
 
     public static function generateLcNo(): string

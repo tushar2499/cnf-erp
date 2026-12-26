@@ -15,7 +15,7 @@ use App\Http\Requests\NasFreights\FreightExportBookingBill\PrintFreightExportBoo
 use App\Http\Requests\NasFreights\FreightExportBookingBill\ShowFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\StoreFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\UpdateFreightExportBookingBillRequest;
-use App\Models\NasFreights\NasFreightsBank;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBillItemDescription;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
@@ -152,7 +152,7 @@ class FreightExportBookingBillController extends Controller
                 'bill_date'         => $request->bill_date,
                 'attention'         => $this->nullIfBlank($request->attention),
                 'designation'       => $this->nullIfBlank($request->designation),
-                'bank_id'           => $request->filled('bank_id') ? (int) $request->bank_id : null,
+                'fund_id'           => $request->filled('fund_id') ? (int) $request->fund_id : null,
                 'currency'          => $request->currency,
                 'exchange_rate'     => $exchangeRate,
                 'remarks'           => $request->remarks,
@@ -217,7 +217,7 @@ class FreightExportBookingBillController extends Controller
 
         $descriptions = NasFreightsBillItemDescription::active()->pluck('name');
         $canAddDescription = $request->user()->hasPermission('freight.bill-item-description.create');
-        $banks = $this->bankOptions($bill->bank_id);
+        $banks = $this->bankOptions($bill->fund_id);
 
         return view('nas-freights.freight-export-booking-bills.create', compact('bill', 'booking', 'existingBillTypes', 'descriptions', 'canAddDescription', 'banks'));
     }
@@ -293,7 +293,7 @@ class FreightExportBookingBillController extends Controller
                 'bill_date'         => $request->bill_date,
                 'attention'         => $this->nullIfBlank($request->attention),
                 'designation'       => $this->nullIfBlank($request->designation),
-                'bank_id'           => $request->filled('bank_id') ? (int) $request->bank_id : null,
+                'fund_id'           => $request->filled('fund_id') ? (int) $request->fund_id : null,
                 'currency'          => $request->currency,
                 'exchange_rate'     => $exchangeRate,
                 'remarks'           => $request->remarks,
@@ -402,11 +402,11 @@ class FreightExportBookingBillController extends Controller
      * Banks offered in the bill form: active ones, plus the bank already saved on the bill (even if it was
      * deactivated later) so editing never silently drops it.
      *
-     * @return Collection<int, NasFreightsBank>
+     * @return Collection<int, AccFund>
      */
     private function bankOptions(?int $selectedBankId = null): Collection
     {
-        return NasFreightsBank::query()
+        return AccFund::forSlug('nas-freights')
             ->where(fn ($query) => $query
                 ->where('is_active', true)
                 ->when($selectedBankId, fn ($q) => $q->orWhere('id', $selectedBankId))

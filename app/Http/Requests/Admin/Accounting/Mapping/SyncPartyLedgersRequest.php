@@ -24,7 +24,7 @@ class SyncPartyLedgersRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'company'  => ['required', 'string', Rule::in(array_keys(PartyLedgerService::ENABLED))],
+            'company'  => ['required', 'string', Rule::in(PartyLedgerService::companySlugs('customer'))],
             'after_id' => ['nullable', 'integer', 'min:0'],
         ];
     }

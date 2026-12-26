@@ -3,9 +3,9 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccTransactionMapping;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Company;
 use App\Models\User;
@@ -143,6 +143,9 @@ abstract class AccountingTestCase extends TestCase
             NasFreights\MoneyReceiptSource::class,
         ]));
 
+        // The mapping screens read the shared fund table, with or without funds on it.
+        $this->fundsTable();
+
         // The services write while setting a test up, so the columns are needed before then.
         $this->addAuditColumns();
 
@@ -263,20 +266,22 @@ abstract class AccountingTestCase extends TestCase
     }
 
     /**
-     * The Chevron fund accounts table (Chevron → Settings → Accounts), with the columns the app reads.
+     * The shared fund table of all companies, plus the fund_id column on the document tables that exist by now.
      */
-    protected function chevronAccountsTable(): void
+    protected function fundsTable(): void
     {
-        Schema::create('chevron_accounts', function (Blueprint $table) {
-            $table->id();
-            $table->string('account_no')->unique();
-            $table->string('account_name');
-            $table->string('bank_name')->nullable();
-            $table->string('branch_name')->nullable();
-            $table->string('account_type')->default('Bank');
-            $table->boolean('is_active')->default(true);
-            $table->timestamps();
-        });
+        // The old table stays until plan 071 phase 7, and older migrations still point their foreign keys at it.
+        if (! Schema::hasTable('chevron_accounts')) {
+            Schema::create('chevron_accounts', fn (Blueprint $table) => $table->id());
+        }
+
+        (require database_path('migrations/2026_12_26_131020_create_acc_funds_table.php'))->up();
+        $this->addFundColumns();
+    }
+
+    protected function addFundColumns(): void
+    {
+        (require database_path('migrations/2026_12_26_131024_add_fund_id_to_fund_documents.php'))->up();
     }
 
     /**
@@ -305,22 +310,23 @@ abstract class AccountingTestCase extends TestCase
      *
      * @param  array<string, mixed>  $overrides
      */
-    protected function chevronFundWithoutLedger(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): ChevronAccount
+    protected function chevronFundWithoutLedger(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): AccFund
     {
-        return ChevronAccount::withoutEvents(fn () => $this->chevronFund($type, $name, $overrides));
+        return AccFund::withoutEvents(fn () => $this->chevronFund($type, $name, $overrides));
     }
 
     /**
      * @param  array<string, mixed>  $overrides
      */
-    protected function chevronFund(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): ChevronAccount
+    protected function chevronFund(string $type = 'Bank', string $name = 'Main Account', array $overrides = []): AccFund
     {
         static $number = 1000;
         $number++;
 
-        return ChevronAccount::create($overrides + [
+        return AccFund::create($overrides + [
+            'company_id'   => $this->chevron()->id,
             'account_no'   => (string) $number, 'account_name' => $name, 'bank_name' => $type === 'Bank' ? 'Dutch Bangla Bank' : null,
-            'account_type' => $type,
+            'fund_type'    => $type,
         ]);
     }
 

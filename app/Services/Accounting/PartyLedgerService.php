@@ -3,11 +3,11 @@
 namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -31,11 +31,8 @@ class PartyLedgerService
     /** Companies whose parties get their own ledgers: company slug => party types. */
     public const ENABLED = [
         'chevron-lines' => ['customer', 'fund', 'fund_contra', 'branch', 'job_cost'],
-    ];
-
-    /** Funds are not parties, so they are read here and not from PartyDirectory (its list feeds the voucher party picker). */
-    private const FUND_SOURCES = [
-        'chevron-lines' => ['chevron_accounts', 'account_name'],
+        'nas-freights'  => ['fund', 'fund_contra'],
+        'nas-trading'   => ['fund', 'fund_contra'],
     ];
 
     /** Branches are not parties either, for the same reason. */
@@ -48,6 +45,85 @@ class PartyLedgerService
     public static function isEnabled(string $companySlug, string $partyType = 'customer'): bool
     {
         return in_array($partyType, self::ENABLED[$companySlug] ?? [], true);
+    }
+
+    /**
+     * Slugs of the companies that keep this kind of ledger; Chevron is first.
+     *
+     * @return list<string>
+     */
+    public static function companySlugs(string $partyType): array
+    {
+        return array_keys(array_filter(self::ENABLED, fn (array $types) => in_array($partyType, $types, true)));
+    }
+
+    /**
+     * Companies that keep fund ledgers, Chevron first.
+     *
+     * @return Collection<int, Company>
+     */
+    public function fundCompanies(): Collection
+    {
+        $order = array_flip(self::companySlugs(AccPartyControlHead::TYPE_FUND));
+
+        return Company::whereIn('slug', array_keys($order))->get()->sortBy(fn (Company $company) => $order[$company->slug])->values();
+    }
+
+    /**
+     * The fund ledger heads are one setup for all companies: the same groups are saved for each, in one
+     * transaction, and every fund gets its missing ledger.
+     *
+     * @param  array<string, array{group_account_id?: int|string|null}>  $input  keyed by role
+     * @return array{moved: int, created: int}
+     *
+     * @throws ValidationException
+     */
+    public function saveCommonFundHeads(string $partyType, array $input, ?int $userId): array
+    {
+        return DB::transaction(function () use ($partyType, $input, $userId) {
+            $companies = $this->fundCompanies();
+            $moved = 0;
+            $created = 0;
+
+            foreach ($companies as $company) {
+                $count = 0;
+                $this->saveHeads($company, $partyType, $input, $userId, $count);
+                $moved += $count;
+            }
+            foreach ($companies as $company) {
+                $created += $this->createMissingFundLedgers($company, $partyType);
+            }
+
+            return ['moved' => $moved, 'created' => $created];
+        });
+    }
+
+    /**
+     * overview() for the Common Setup card: counts are totals of all companies, and the group is the one of the
+     * first company with a saved head.
+     *
+     * @return array{total: int, roles: array<string, array{head: ?AccPartyControlHead, linked: int, missing: int, locked: bool, next_code: ?string, ledger_group: ?AccAccount}>}
+     */
+    public function commonFundOverview(string $partyType): array
+    {
+        $overviews = $this->fundCompanies()->map(fn (Company $company) => $this->overview($company, $partyType));
+
+        $roles = [];
+        foreach (array_keys(AccPartyControlHead::rolesFor($partyType)) as $role) {
+            $rows = $overviews->map(fn (array $overview) => $overview['roles'][$role]);
+            $saved = $rows->first(fn (array $row) => $row['head'] !== null);
+
+            $roles[$role] = [
+                'head'         => $saved['head'] ?? null,
+                'linked'       => $rows->sum('linked'),
+                'missing'      => $rows->sum('missing'),
+                'locked'       => $rows->contains('locked', true),
+                'ledger_group' => $rows->pluck('ledger_group')->filter()->first(),
+                'next_code'    => $saved['next_code'] ?? null,
+            ];
+        }
+
+        return ['total' => $overviews->sum('total'), 'roles' => $roles];
     }
 
     /**
@@ -289,9 +365,9 @@ class PartyLedgerService
      * without a role (Mobile Banking, Others) or when the group of that role is not set. With $setUpHead a missing
      * group is first set to the suggested one (Cash at Office, Cash At Bank), so a new account always gets its ledger.
      */
-    public function ensureFund(Company $company, ChevronAccount $fund, bool $setUpHead = false): ?AccAccount
+    public function ensureFund(Company $company, AccFund $fund, bool $setUpHead = false): ?AccAccount
     {
-        $role = AccPartyControlHead::fundRoleFor($fund->account_type);
+        $role = $fund->company_id === $company->id ? AccPartyControlHead::fundRoleFor($fund->fund_type) : null;
         if (! $role) {
             return null;
         }
@@ -306,9 +382,9 @@ class PartyLedgerService
      * The fund's second ledger, under Contra Assets; created when missing. Only Cash and Bank accounts have one.
      * With $setUpHead a missing group is first set to the suggested one.
      */
-    public function ensureContra(Company $company, ChevronAccount $fund, bool $setUpHead = false): ?AccAccount
+    public function ensureContra(Company $company, AccFund $fund, bool $setUpHead = false): ?AccAccount
     {
-        if (! AccPartyControlHead::fundRoleFor($fund->account_type)) {
+        if ($fund->company_id !== $company->id || ! AccPartyControlHead::fundRoleFor($fund->fund_type)) {
             return null;
         }
 
@@ -328,7 +404,7 @@ class PartyLedgerService
     {
         $before = $this->linkCount($company, $partyType);
 
-        foreach (ChevronAccount::orderBy('id')->get() as $fund) {
+        foreach (AccFund::forCompany($company->id)->orderBy('id')->get() as $fund) {
             try {
                 $this->ensureFundLedger($company, $partyType, $fund);
             } catch (Throwable $e) {
@@ -339,7 +415,7 @@ class PartyLedgerService
         return $this->linkCount($company, $partyType) - $before;
     }
 
-    private function ensureFundLedger(Company $company, string $partyType, ChevronAccount $fund): ?AccAccount
+    private function ensureFundLedger(Company $company, string $partyType, AccFund $fund): ?AccAccount
     {
         return $partyType === AccPartyControlHead::TYPE_FUND_CONTRA ? $this->ensureContra($company, $fund) : $this->ensureFund($company, $fund);
     }
@@ -467,7 +543,9 @@ class PartyLedgerService
 
         foreach ($heads as $role => $head) {
             $groupId = (int) $head->group_account_id;
-            $moving = $this->ledgersUsed($company, $partyType, $role)
+            // Saving the same fund groups again must not move or renumber any ledger.
+            $unchanged = AccPartyControlHead::isFundType($partyType) && (int) $before->get($role)?->group_account_id === $groupId;
+            $moving = $unchanged || $this->ledgersUsed($company, $partyType, $role)
                 ? collect()
                 : AccAccount::whereIn('id', $this->roleLinks($company, $partyType, $role)->select('account_id'))
                     ->where('parent_id', '!=', $groupId)
@@ -522,11 +600,16 @@ class PartyLedgerService
     }
 
     /**
-     * Voucher entries on any ledger of a role keep its group where it is.
+     * Voucher entries on any ledger of a role keep its group where it is. The fund groups are one setup for all
+     * companies, so an entry in any company keeps them.
      */
     private function ledgersUsed(Company $company, string $partyType, string $role): bool
     {
-        return AccVoucherLine::whereIn('account_id', $this->roleLinks($company, $partyType, $role)->select('account_id'))->exists();
+        $links = AccPartyControlHead::isFundType($partyType)
+            ? AccPartyLedger::where('party_type', $partyType)->where('role', $role)
+            : $this->roleLinks($company, $partyType, $role);
+
+        return AccVoucherLine::whereIn('account_id', $links->select('account_id'))->exists();
     }
 
     private function groupBlocker(Company $company, string $partyType, string $role, AccAccount $group, ?AccPartyControlHead $existing): ?string
@@ -607,7 +690,11 @@ class PartyLedgerService
         }
 
         $meta = AccPartyControlHead::rolesFor($partyType)[$role];
-        $group = AccAccount::where('code', $meta['suggested_code'])->where('is_group', true)->first();
+        // The fund groups are one setup for all companies, so a company without one takes another company's.
+        $shared = AccPartyControlHead::isFundType($partyType)
+            ? AccPartyControlHead::with('group')->where(['party_type' => $partyType, 'role' => $role, 'is_active' => true])->orderBy('company_id')->first()?->group
+            : null;
+        $group = $shared ?? AccAccount::where('code', $meta['suggested_code'])->where('is_group', true)->first();
         if (! $group || $group->level !== AccAccount::LEVEL_LEDGER - 1 || $group->type !== $meta['type']) {
             return null;
         }
@@ -622,9 +709,9 @@ class PartyLedgerService
      * Bring a fund's ledger in step after the fund was saved: drop a ledger of the old type, follow a rename,
      * and create the ledger when it is missing. With $setUpHead (the type changed) a missing group is set up first.
      */
-    public function refreshFund(Company $company, ChevronAccount $fund, bool $rename = true, bool $setUpHead = false): void
+    public function refreshFund(Company $company, AccFund $fund, bool $rename = true, bool $setUpHead = false): void
     {
-        $role = AccPartyControlHead::fundRoleFor($fund->account_type);
+        $role = AccPartyControlHead::fundRoleFor($fund->fund_type);
 
         foreach ($this->links($company, AccPartyControlHead::TYPE_FUND, $fund->id) as $link) {
             if ($link->role !== $role) {
@@ -650,10 +737,10 @@ class PartyLedgerService
     /**
      * A Bank ledger is named like the chart's bank ledgers (number_name_bank_branch); a Cash ledger by its name.
      */
-    public function fundLedgerName(ChevronAccount $fund): string
+    public function fundLedgerName(AccFund $fund): string
     {
         $bankType = AccPartyControlHead::FUND_ROLES[AccPartyControlHead::ROLE_BANK]['fund_type'];
-        $parts = $fund->account_type === $bankType
+        $parts = $fund->fund_type === $bankType
             ? [$fund->account_no, $fund->account_name, $fund->bank_name, $fund->branch_name]
             : [$fund->account_name];
 
@@ -663,7 +750,7 @@ class PartyLedgerService
     /**
      * Why the fund's type cannot change to $newType: its ledger already has entries, and a ledger cannot move to another group.
      */
-    public function fundTypeChangeBlocker(Company $company, ChevronAccount $fund, ?string $newType): ?string
+    public function fundTypeChangeBlocker(Company $company, AccFund $fund, ?string $newType): ?string
     {
         $newRole = AccPartyControlHead::fundRoleFor($newType);
 
@@ -684,7 +771,7 @@ class PartyLedgerService
     /**
      * Every fund with its ledger (if it has one), for the setup card.
      *
-     * @return Collection<int, array{fund: ChevronAccount, role: ?string, ledger: ?AccAccount}>
+     * @return Collection<int, array{fund: AccFund, role: ?string, ledger: ?AccAccount}>
      */
     public function fundRows(Company $company): Collection
     {
@@ -693,10 +780,10 @@ class PartyLedgerService
             ->get()
             ->keyBy('party_id');
 
-        return ChevronAccount::orderBy('account_type')->orderBy('account_no')->get()
-            ->map(fn (ChevronAccount $fund) => [
+        return AccFund::forCompany($company->id)->orderBy('fund_type')->orderBy('account_no')->get()
+            ->map(fn (AccFund $fund) => [
                 'fund'   => $fund,
-                'role'   => AccPartyControlHead::fundRoleFor($fund->account_type),
+                'role'   => AccPartyControlHead::fundRoleFor($fund->fund_type),
                 'ledger' => $links->get($fund->id)?->account,
             ]);
     }
@@ -706,11 +793,11 @@ class PartyLedgerService
      *
      * @throws ValidationException when the type has no ledger or the group is not set
      */
-    public function headForFund(Company $company, ChevronAccount $fund): AccPartyControlHead
+    public function headForFund(Company $company, AccFund $fund): AccPartyControlHead
     {
-        $role = AccPartyControlHead::fundRoleFor($fund->account_type);
+        $role = AccPartyControlHead::fundRoleFor($fund->fund_type);
         if (! $role) {
-            throw ValidationException::withMessages(['account_id' => "A {$fund->account_type} account has no ledger. Only Cash and Bank accounts do."]);
+            throw ValidationException::withMessages(['account_id' => "A {$fund->fund_type} account has no ledger. Only Cash and Bank accounts do."]);
         }
 
         return $this->heads($company, AccPartyControlHead::TYPE_FUND)->get($role)
@@ -722,7 +809,7 @@ class PartyLedgerService
      *
      * @return Collection<int, AccAccount>
      */
-    public function unlinkedLedgers(Company $company, ChevronAccount $fund, string $term = ''): Collection
+    public function unlinkedLedgers(Company $company, AccFund $fund, string $term = ''): Collection
     {
         $head = $this->headForFund($company, $fund);
 
@@ -742,7 +829,7 @@ class PartyLedgerService
      *
      * @throws ValidationException
      */
-    public function linkExisting(Company $company, ChevronAccount $fund, AccAccount $ledger): AccAccount
+    public function linkExisting(Company $company, AccFund $fund, AccAccount $ledger): AccAccount
     {
         $head = $this->headForFund($company, $fund);
 
@@ -814,7 +901,7 @@ class PartyLedgerService
      */
     private function syncFunds(Company $company, string $partyType, int $afterId, int $limit): array
     {
-        $funds = ChevronAccount::where('id', '>', $afterId)->orderBy('id')->limit($limit)->get();
+        $funds = AccFund::forCompany($company->id)->where('id', '>', $afterId)->orderBy('id')->limit($limit)->get();
         $before = $this->linkCount($company, $partyType);
         $errors = [];
 
@@ -1032,13 +1119,16 @@ class PartyLedgerService
     {
         [$table] = $this->source($company, $partyType);
         $query = DB::table("{$table} as p");
+        if (AccPartyControlHead::isFundType($partyType)) {
+            $query->where('p.company_id', $company->id);
+        }
         if ($partyType === AccPartyControlHead::TYPE_FUND_CONTRA) {
-            return $query->whereIn('p.account_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
+            return $query->whereIn('p.fund_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
         }
 
         $fundType = AccPartyControlHead::rolesFor($partyType)[$role]['fund_type'] ?? null;
 
-        return $fundType ? $query->where('p.account_type', $fundType) : $query;
+        return $fundType ? $query->where('p.fund_type', $fundType) : $query;
     }
 
     /**
@@ -1050,7 +1140,7 @@ class PartyLedgerService
         $query = DB::table($table);
 
         if (AccPartyControlHead::isFundType($partyType)) {
-            $query->whereIn('account_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
+            $query->where('company_id', $company->id)->whereIn('fund_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
         }
 
         return $query->count();
@@ -1077,7 +1167,7 @@ class PartyLedgerService
     private function source(Company $company, string $partyType): array
     {
         $source = match (true) {
-            AccPartyControlHead::isFundType($partyType)     => self::FUND_SOURCES[$company->slug] ?? null,
+            AccPartyControlHead::isFundType($partyType)     => self::isEnabled($company->slug, $partyType) ? ['acc_funds', 'account_name'] : null,
             $partyType === AccPartyControlHead::TYPE_BRANCH => self::BRANCH_SOURCES[$company->slug] ?? null,
             default                                         => $this->parties->source($company->slug, $partyType),
         };

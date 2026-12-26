@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting\Sources;
 
+use App\Models\Accounting\AccFund;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,7 +32,7 @@ class MatchOptions
             'trading_expense_head'  => self::pluck('nas_trading_expense_heads', 'name'),
             'freights_payment_mode' => self::same(['Cash', 'Cheque', 'Bank Transfer', 'Online', 'Mobile Banking', 'Card']),
             'trading_payment_mode'  => self::same(['Cash', 'Bank Transfer', 'Cheque', 'Mobile Banking']),
-            'chevron_account'       => DB::table('chevron_accounts')->orderBy('account_name')->get(['id', 'account_name', 'account_no'])
+            'chevron_account'       => AccFund::forSlug('chevron-lines')->orderBy('account_name')->get(['id', 'account_name', 'account_no'])
                 ->mapWithKeys(fn ($a) => [(string) $a->id => trim($a->account_name.' ('.$a->account_no.')')])->all(),
             'export_bill_type'      => self::same(['Customer', 'Overseas Agent']),
             'lc_payment_type'       => ['advance' => 'Advance', 'regular' => 'Regular'],

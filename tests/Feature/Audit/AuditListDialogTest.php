@@ -7,6 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\CreatesFundsTable;
 
 /**
  * Every list with an edit dialog sends the names with its rows, and its edit button is one the
@@ -14,6 +15,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class AuditListDialogTest extends AuditTestCase
 {
+    use CreatesFundsTable;
+
     private User $user;
 
     protected function setUp(): void
@@ -22,6 +25,9 @@ class AuditListDialogTest extends AuditTestCase
 
         $this->createModelTables('', 'Accounting', 'Chevron', 'NasFreights', 'NasTrading');
         $this->addAuditColumns();
+        // acc_funds has audit columns of its own, so it comes from its migration and not from the model.
+        Schema::drop('acc_funds');
+        $this->createFundsTable(null);
 
         foreach (['role_has_permissions'     => ['role_id', 'permission_id'], 'role_company' => ['role_id', 'company_id'],
             'chevron_expense_head_employees' => ['expense_head_id', 'employee_id'],
@@ -51,7 +57,7 @@ class AuditListDialogTest extends AuditTestCase
             'admin.employees'                              => 'employees',
             'admin.employees.nas-freights'                 => 'nas_freights_employees',
             'admin.employees.nas-trading'                  => 'nas_trading_employees',
-            'chevron.settings.accounts'                    => 'chevron_accounts',
+            'chevron.settings.accounts'                    => 'acc_funds',
             'chevron.settings.branches'                    => 'chevron_branches',
             'chevron.settings.expense-categories'          => 'chevron_expense_categories',
             'chevron.settings.expense-heads'               => 'chevron_expense_heads',
@@ -60,7 +66,7 @@ class AuditListDialogTest extends AuditTestCase
             'chevron.settings.ports'                       => 'chevron_ports',
             'chevron.settings.services'                    => 'chevron_services',
             'chevron.stakeholders.customers'               => 'chevron_customers',
-            'nas-freights.settings.banks'                  => 'nas_freights_banks',
+            'nas-freights.settings.banks'                  => 'acc_funds',
             'nas-freights.settings.bill-item-descriptions' => 'nas_freights_bill_item_descriptions',
             'nas-freights.settings.branches'               => 'nas_freights_branches',
             'nas-freights.settings.container-types'        => 'nas_freights_container_types',
@@ -72,7 +78,7 @@ class AuditListDialogTest extends AuditTestCase
             'nas-freights.stakeholders.customers'          => 'nas_freights_customers',
             'nas-freights.stakeholders.suppliers'          => 'nas_freights_suppliers',
             'nas-freights.vehicles'                        => 'nas_freights_vehicles',
-            'nas-trading.banks'                            => 'nas_trading_banks',
+            'nas-trading.banks'                            => 'acc_funds',
             'nas-trading.cnf-agents'                       => 'nas_trading_cnf_agents',
             'nas-trading.customers'                        => 'nas_trading_customers',
             'nas-trading.expense-heads'                    => 'nas_trading_expense_heads',
@@ -91,7 +97,7 @@ class AuditListDialogTest extends AuditTestCase
     /**
      * One row filled for whatever the list filters or joins on.
      */
-    private function row(string $table): void
+    private function row(string $table, int $companyId): void
     {
         $row = ['created_by' => $this->user->id, 'updated_by' => $this->user->id, 'created_at' => now(), 'updated_at' => now()];
         $values = [
@@ -99,13 +105,18 @@ class AuditListDialogTest extends AuditTestCase
             'company_name' => 'Sample', 'level' => 4, 'is_group' => 0, 'code' => '0101010001', 'type' => 'asset', 'nature' => 'dr',
         ];
 
+        // Funds of all companies share one table, so the row says whose it is.
+        if ($table === 'acc_funds') {
+            $values += ['company_id' => $companyId, 'fund_type' => 'Bank', 'account_name' => 'Sample'];
+        }
+
         DB::table($table)->insert($row + array_intersect_key($values, array_flip(Schema::getColumnListing($table))));
     }
 
     #[DataProvider('lists')]
     public function test_list_rows_carry_the_names_and_a_known_edit_button(string $route, string $table): void
     {
-        $this->row($table);
+        $this->row($table, str_starts_with($route, 'nas-freights') ? 2 : (str_starts_with($route, 'nas-trading') ? 3 : 1));
 
         $this->actingAs($this->user)->withSession([
             'active_company_id'       => str_starts_with($route, 'nas-freights') ? 2 : (str_starts_with($route, 'nas-trading') ? 3 : 1),

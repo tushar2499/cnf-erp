@@ -31,12 +31,12 @@
             @csrf
             <div class="row g-3">
                 <div class="col-lg-6">
-                    <label class="form-label" for="chevron_account_id">Chevron fund <span class="text-danger">*</span></label>
-                    <select name="chevron_account_id" id="chevron_account_id" class="form-select" style="width:100%" required aria-describedby="fundError fundFacts">
+                    <label class="form-label" for="fund_id">Chevron fund <span class="text-danger">*</span></label>
+                    <select name="fund_id" id="fund_id" class="form-select" style="width:100%" required aria-describedby="fundError fundFacts">
                         <option value=""></option>
                         @foreach($funds as $row)
                             <option value="{{ $row['fund']->id }}"
-                                data-type="{{ strtolower($row['fund']->account_type) }}"
+                                data-type="{{ strtolower($row['fund']->fund_type) }}"
                                 data-ledger="{{ $row['ledger']?->code }}"
                                 data-contra="{{ $row['contra']?->code }}"
                                 data-balance="{{ number_format($row['balance'], 2) }}">{{ \App\Services\Accounting\BankStatementImporter::fundLabel($row['fund']) }}</option>
@@ -66,20 +66,20 @@
 @push('scripts')
 <script>
 $(function () {
-    $('#chevron_account_id').select2({ theme: 'bootstrap-5', placeholder: 'Select cash or bank fund', allowClear: true });
+    $('#fund_id').select2({ theme: 'bootstrap-5', placeholder: 'Select cash or bank fund', allowClear: true });
 
     function fundOption() {
-        return $('#chevron_account_id option:selected');
+        return $('#fund_id option:selected');
     }
 
     function refreshForm() {
         const option = fundOption();
-        const hasFund = !!$('#chevron_account_id').val();
+        const hasFund = !!$('#fund_id').val();
         const hasLedger = hasFund && !!option.data('ledger');
         const hasFile = !!$('#file')[0].files.length;
 
         $('#fundError').text(hasFund && !hasLedger ? 'This fund has no ' + option.data('type') + ' ledger. Set it first.' : '');
-        $('#chevron_account_id').toggleClass('is-invalid', hasFund && !hasLedger);
+        $('#fund_id').toggleClass('is-invalid', hasFund && !hasLedger);
         $('#fundFacts').text(hasLedger
             ? 'Ledger ' + option.data('ledger') + ' · Contra ' + (option.data('contra') || 'not set') + ' · ERP balance ' + option.data('balance')
             : '');
@@ -87,7 +87,7 @@ $(function () {
         $('#parkReason').text(hasLedger && hasFile ? '' : 'Select a fund and a file.');
     }
 
-    $('#chevron_account_id').on('change', refreshForm);
+    $('#fund_id').on('change', refreshForm);
     $('#file').on('change', function () {
         $('#fileError').empty();
         $(this).removeClass('is-invalid');
@@ -96,8 +96,8 @@ $(function () {
 
     function showErrors(xhr) {
         const errors = xhr.responseJSON?.errors || {};
-        $('#fundError').text(errors.chevron_account_id?.[0] || '');
-        $('#chevron_account_id').toggleClass('is-invalid', !!errors.chevron_account_id);
+        $('#fundError').text(errors.fund_id?.[0] || '');
+        $('#fund_id').toggleClass('is-invalid', !!errors.fund_id);
         $('#file').toggleClass('is-invalid', !!errors.file);
 
         const message = errors.file?.[0] || '';
@@ -106,7 +106,7 @@ $(function () {
         if (link) {
             $('#fileError').append(' ').append($('<a>').attr('href', link).text('Open that statement'));
         }
-        if (!errors.chevron_account_id && !errors.file) {
+        if (!errors.fund_id && !errors.file) {
             Swal.fire({ icon: 'error', title: 'The file could not be parked', text: xhr.responseJSON?.message || 'Try again.' });
         }
     }

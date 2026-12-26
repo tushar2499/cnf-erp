@@ -25,14 +25,14 @@ class PartyLedgersRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'company' => ['nullable', 'string', Rule::in(array_keys(PartyLedgerService::ENABLED))],
+            'company' => ['nullable', 'string', Rule::in(PartyLedgerService::companySlugs('customer'))],
             'role'    => ['nullable', 'string', Rule::in(array_keys(AccPartyControlHead::ROLES))],
         ];
     }
 
     public function companySlug(): string
     {
-        return (string) ($this->validated('company') ?? array_key_first(PartyLedgerService::ENABLED));
+        return (string) ($this->validated('company') ?? PartyLedgerService::companySlugs('customer')[0]);
     }
 
     public function roleKey(): string

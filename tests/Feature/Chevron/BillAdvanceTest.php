@@ -25,10 +25,13 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class BillAdvanceTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 5;
 
     private const TABLES = [
@@ -373,8 +376,8 @@ class BillAdvanceTest extends TestCase
     {
         $job = $this->makeJobFor(null, 'Unknown Party');
         $bill = ChevronBill::create([
-            'bill_no'     => 'BIL000100', 'branch_id' => self::BRANCH, 'job_id' => $job->id,
-            'net_payable' => 1200, 'advance_amount' => 0, 'due_amount' => 1200,
+            'bill_no'         => 'BIL000100', 'branch_id' => self::BRANCH, 'job_id' => $job->id,
+            'net_payable'     => 1200, 'advance_amount' => 0, 'due_amount' => 1200,
             'received_amount' => 300, 'received_ait' => 60, 'received_vat' => 40,
         ]);
 
@@ -403,7 +406,7 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(400, $view->getData()['balance']);
         $this->assertSame([1000.0, 400.0], $view->getData()['entries']->pluck('balance')->all());
         $billNo = (string) ChevronBill::value('bill_no');
-        $this->assertStringStartsWith('0001/', $billNo);
+        $this->assertStringStartsWith('000001/', $billNo);
         $this->assertStringContainsString($billNo, $html);
         $this->assertStringContainsString('JOB-001', $html);
         $this->assertStringContainsString('Adjusted to bill', $html);
@@ -955,5 +958,7 @@ class BillAdvanceTest extends TestCase
         });
 
         (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
+
+        $this->createFundsTable(null);
     }
 }

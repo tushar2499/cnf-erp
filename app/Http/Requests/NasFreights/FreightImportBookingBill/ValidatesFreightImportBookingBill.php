@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\NasFreights\FreightImportBookingBill;
 
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -14,7 +15,7 @@ trait ValidatesFreightImportBookingBill
     public function rules(): array
     {
         // An inactive bank already saved on this bill stays selectable; any other bank must be active.
-        $currentBankId = $this->currentBill()?->bank_id;
+        $currentBankId = $this->currentBill()?->fund_id;
 
         return [
             'freight_booking_id' => ['required', 'integer', Rule::exists('nas_freights_freight_bookings', 'id')->where('branch_id', session('nas_freights_branch_id'))],
@@ -24,7 +25,7 @@ trait ValidatesFreightImportBookingBill
             'remarks'            => ['nullable', 'string'],
             'attention'          => ['nullable', 'string', 'max:150'],
             'designation'        => ['nullable', 'string', 'max:150'],
-            'bank_id'            => ['nullable', 'integer', Rule::exists('nas_freights_banks', 'id')->where(
+            'fund_id'            => ['nullable', 'integer', AccFund::existsRule('nas-freights')->where(
                 fn ($query) => $query->where('is_active', true)->when($currentBankId, fn ($q) => $q->orWhere('id', $currentBankId))
             )],
             'currency'       => ['required', 'string', 'max:10'],
@@ -71,7 +72,7 @@ trait ValidatesFreightImportBookingBill
             'freight_booking_id.exists'   => 'The selected booking/job is not in this branch.',
             'bill_prefix_ref.max'         => 'The Bill Ref may not be longer than :max characters.',
             'bill_prefix_job.max'         => 'The Job No may not be longer than :max characters.',
-            'bank_id.exists'              => 'The selected bank is not available. Choose an active bank or leave it blank.',
+            'fund_id.exists'              => 'The selected bank is not available. Choose an active bank or leave it blank.',
             'items.*.name.distinct'       => 'The bill item description ":input" is used more than once. Each description can be used only once in a bill.',
         ];
     }

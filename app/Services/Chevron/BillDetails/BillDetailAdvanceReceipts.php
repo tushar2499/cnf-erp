@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\DB;
  * bill, so the receipt is saved first, on the date of the bill, and the bill then uses it. The customer's balance is
  * the same at the end of that day.
  *
- * The files do not say where the money was received, so the payment row has no fund account and the receipt cannot be
- * posted to a bank or cash ledger by accident.
+ * The files do not say where the money was received, so the payment row is held against the branch's "Cash In Hand"
+ * account until it is reconciled.
  */
 final class BillDetailAdvanceReceipts
 {
@@ -77,7 +77,11 @@ final class BillDetailAdvanceReceipts
             'status'         => 'Active',
         ]);
 
-        $receipt->items()->create(['payment_type' => ChevronMoneyReceipt::OPENING_ADVANCE, 'amount' => $amount]);
+        $receipt->items()->create([
+            'payment_type' => ChevronMoneyReceipt::OPENING_ADVANCE,
+            'fund_id'      => ChevronMoneyReceipt::openingAdvanceFundId($branchId),
+            'amount'       => $amount,
+        ]);
         $receipt->allocations()->create(['bill_id' => null, 'job_id' => $jobId, 'amount' => $amount]);
 
         return $receipt;

@@ -40,6 +40,18 @@ trait CreatesChevronTransportSchema
             });
         }
 
+        Schema::create('chevron_job_type_series', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_type_id');
+            $table->unsignedBigInteger('branch_id');
+            $table->string('job_prefix', 2)->default('00');
+            $table->string('bill_prefix', 2)->default('00');
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+            $table->unique(['job_type_id', 'branch_id']);
+        });
+
         Schema::create('chevron_ports', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();

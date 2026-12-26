@@ -14,7 +14,7 @@ use App\Http\Requests\Chevron\MoneyReceipt\PrintMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\ShowMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\StoreMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\UpdateMoneyReceiptRequest;
-use App\Models\Chevron\ChevronAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
@@ -147,7 +147,7 @@ class MoneyReceiptController extends Controller
 
         $existingItems = $moneyReceipt->items->map(fn ($i) => [
             'payment_type'       => $i->payment_type,
-            'account_id'         => $i->account_id,
+            'fund_id'            => $i->fund_id,
             'account_no'         => $i->account_no,
             'cheque_card_holder' => $i->cheque_card_holder,
             'cheque_card_no'     => $i->cheque_card_no,
@@ -554,7 +554,7 @@ class MoneyReceiptController extends Controller
 
                 $receipt->items()->create([
                     'payment_type'       => $item['payment_type'],
-                    'account_id'         => $isAdjustment ? null : ($item['account_id'] ?? null),
+                    'fund_id'            => $isAdjustment ? null : ($item['fund_id'] ?? null),
                     'account_no'         => $isAdjustment ? null : ($item['account_no'] ?? null),
                     'cheque_card_holder' => $isAdjustment ? null : ($item['cheque_card_holder'] ?? null),
                     'cheque_card_no'     => $isAdjustment ? null : ($item['cheque_card_no'] ?? null),
@@ -755,9 +755,9 @@ class MoneyReceiptController extends Controller
      */
     private function formData(): array
     {
-        $accounts = ChevronAccount::where('is_active', true)
+        $accounts = AccFund::forSlug('chevron-lines')->where('is_active', true)
             ->orderBy('account_no')
-            ->get(['id', 'account_no', 'account_name', 'account_type'])
+            ->get(['id', 'account_no', 'account_name', 'fund_type'])
             ->toArray();
 
         return [

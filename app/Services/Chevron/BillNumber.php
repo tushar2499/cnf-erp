@@ -15,11 +15,11 @@ class BillNumber
     /** 2026/000501_PB */
     private const STATEMENT = '#^(\d{4})/(\d+)([^/]*)$#';
 
-    public static function format(int $serial, string $prefix, string $branchCode, int $year, string $suffix = ''): string
+    public static function format(int $serial, string $prefix, string $branchCode, int $year, string $suffix = '', int $width = 4): string
     {
         return sprintf(
-            '%04d%s/%s/%s/%d',
-            $serial,
+            '%s%s/%s/%s/%d',
+            str_pad((string) $serial, $width, '0', STR_PAD_LEFT),
             $suffix === '' ? '' : '_'.$suffix,
             $prefix,
             str_replace('/', '', trim($branchCode)) ?: 'XX',
@@ -34,6 +34,23 @@ class BillNumber
     public static function seriesKey(int $branchId, int $year, int $serial, string $suffix): string
     {
         return $branchId.'|'.min($year, ChevronBill::SERIAL_CONTINUES_FROM).'|'.$serial.'|'.strtoupper($suffix);
+    }
+
+    /**
+     * The number written on the paper bill, with the Dhaka or transport start: 100235 of 2026/100235. 0 when it is not
+     * a statement number.
+     */
+    public static function paperSerial(?string $number): int
+    {
+        return (int) self::paperDigits($number);
+    }
+
+    /**
+     * The same as it is written, with its leading zeros: 002405. Empty when it is not a statement number.
+     */
+    public static function paperDigits(?string $number): string
+    {
+        return preg_match(self::STATEMENT, trim((string) $number), $parts) === 1 ? $parts[2] : '';
     }
 
     /**

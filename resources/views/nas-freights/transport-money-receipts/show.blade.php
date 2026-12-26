@@ -99,7 +99,7 @@
                     @forelse($receipt->items as $item)
                         <tr>
                             <td>{{ $item->payment_type }}</td>
-                            <td>{{ $item->bank ? $item->bank->account_name.' — '.$item->bank->account_number : '—' }}</td>
+                            <td>{{ $item->bank ? $item->bank->account_name.' — '.$item->bank->account_no : '—' }}</td>
                             <td>{{ $item->cheque_card_holder ?: '—' }}</td>
                             <td>{{ $item->cheque_card_no ?: '—' }}</td>
                             <td>{{ $item->cheque_date?->format('d M Y') ?? '—' }}</td>

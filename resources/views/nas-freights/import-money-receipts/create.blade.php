@@ -279,7 +279,7 @@ function bankOptions(selected) {
     var html = '<option value="">--Select Bank--</option>';
     banks.forEach(function (b) {
         var sel = (selected && selected == b.id) ? 'selected' : '';
-        html += '<option value="' + b.id + '" ' + sel + '>' + esc([b.account_name, b.account_number, b.bank_name].filter(Boolean).join(' — ')) + '</option>';
+        html += '<option value="' + b.id + '" ' + sel + '>' + esc([b.account_name, b.account_no, b.bank_name].filter(Boolean).join(' — ')) + '</option>';
     });
     return html;
 }
@@ -360,7 +360,7 @@ function addRow(data) {
     var idx = $('#itemsBody tr').length;
     var row = '<tr>' +
         '<td><select name="items[' + idx + '][payment_type]" class="form-select form-select-sm row-type" aria-label="Payment type" required>' + typeOptions(data.payment_type) + '</select></td>' +
-        '<td><select name="items[' + idx + '][bank_id]" class="form-select form-select-sm row-bank" aria-label="Bank">' + bankOptions(data.bank_id) + '</select></td>' +
+        '<td><select name="items[' + idx + '][fund_id]" class="form-select form-select-sm row-bank" aria-label="Bank">' + bankOptions(data.fund_id) + '</select></td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_holder]" class="form-control form-control-sm row-holder" aria-label="Cheque or card holder" value="' + esc(data.cheque_card_holder) + '" placeholder="e.g. Acme Ltd"></td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_no]" class="form-control form-control-sm row-cardno" aria-label="Cheque or card number" value="' + esc(data.cheque_card_no) + '" placeholder="e.g. 004512"></td>' +
         '<td><input type="number" name="items[' + idx + '][amount]" class="form-control form-control-sm text-end row-amount" aria-label="Amount" value="' + esc(data.amount) + '" min="0" step="0.01" required placeholder="e.g. 25000.00"></td>' +

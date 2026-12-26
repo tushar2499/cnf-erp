@@ -2,14 +2,17 @@
 
 namespace Tests\Feature\NasFreights;
 
-use App\Models\NasFreights\NasFreightsBank;
+use App\Models\Accounting\AccFund;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class BankTest extends TestCase
 {
+    use CreatesFundsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -57,17 +60,7 @@ class BankTest extends TestCase
             $table->timestamps();
         });
 
-        Schema::create('nas_freights_banks', function (Blueprint $table) {
-            $table->id();
-            $table->string('account_name');
-            $table->string('account_number')->unique();
-            $table->string('account_type', 50);
-            $table->string('bank_name');
-            $table->string('bank_branch')->nullable();
-            $table->string('routing_number', 50)->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->timestamps();
-        });
+        $this->createFundsTable();
     }
 
     private function actingAsSuperUser(): void
@@ -106,12 +99,12 @@ class BankTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
-            'account_name'   => 'NAS Freights Ltd.',
-            'account_number' => '1234567890123',
-            'account_type'   => 'Current',
-            'bank_name'      => 'Islami Bank Bangladesh Ltd.',
-            'bank_branch'    => 'Motijheel',
-            'routing_number' => '125261234',
+            'account_name'       => 'NAS Freights Ltd.',
+            'account_no'         => '1234567890123',
+            'account_category'   => 'Current',
+            'bank_name'          => 'Islami Bank Bangladesh Ltd.',
+            'branch_name'        => 'Motijheel',
+            'routing_number'     => '125261234',
         ], $overrides);
     }
 
@@ -120,18 +113,18 @@ class BankTest extends TestCase
         $this->get(route('nas-freights.settings.banks.index'))
             ->assertOk()
             ->assertSee('Account Name')
-            ->assertSee('Account Number')
-            ->assertSee('Account Type')
+            ->assertSee('Account No')
+            ->assertSee('Account Category')
             ->assertSee('Bank Name')
-            ->assertSee('Bank Branch')
-            ->assertSee('Routing Number')
+            ->assertSee('Branch Name')
+            ->assertSee('Routing No')
             ->assertSee(route('nas-freights.settings.banks.store'), false);
     }
 
     public function test_index_lists_banks_for_datatable_without_branch_scoping(): void
     {
-        NasFreightsBank::factory()->create(['bank_name' => 'Alpha Bank', 'account_number' => '111']);
-        NasFreightsBank::factory()->create(['bank_name' => 'Beta Bank', 'account_number' => '222']);
+        AccFund::factory()->create(['bank_name' => 'Alpha Bank', 'account_no' => '111']);
+        AccFund::factory()->create(['bank_name' => 'Beta Bank', 'account_no' => '222']);
 
         $this->get(route('nas-freights.settings.banks.index'), ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()
@@ -144,30 +137,30 @@ class BankTest extends TestCase
     {
         $this->postJson(route('nas-freights.settings.banks.store'), $this->payload([
             'account_name'   => '  NAS Freights Ltd.  ',
-            'account_number' => ' 1234567890123 ',
+            'account_no'     => ' 1234567890123 ',
         ]))->assertOk()->assertJsonPath('message', 'Bank created.');
 
-        $this->assertDatabaseHas('nas_freights_banks', [
-            'account_name'   => 'NAS Freights Ltd.',
-            'account_number' => '1234567890123',
-            'account_type'   => 'Current',
-            'bank_name'      => 'Islami Bank Bangladesh Ltd.',
-            'bank_branch'    => 'Motijheel',
-            'routing_number' => '125261234',
-            'is_active'      => 1,
+        $this->assertDatabaseHas('acc_funds', [
+            'account_name'       => 'NAS Freights Ltd.',
+            'account_no'         => '1234567890123',
+            'account_category'   => 'Current',
+            'bank_name'          => 'Islami Bank Bangladesh Ltd.',
+            'branch_name'        => 'Motijheel',
+            'routing_number'     => '125261234',
+            'is_active'          => 1,
         ]);
     }
 
     public function test_store_allows_blank_branch_and_routing_number(): void
     {
         $this->postJson(route('nas-freights.settings.banks.store'), $this->payload([
-            'bank_branch'    => '',
+            'branch_name'    => '',
             'routing_number' => '',
         ]))->assertOk();
 
-        $this->assertDatabaseHas('nas_freights_banks', [
-            'account_number' => '1234567890123',
-            'bank_branch'    => null,
+        $this->assertDatabaseHas('acc_funds', [
+            'account_no'     => '1234567890123',
+            'branch_name'    => null,
             'routing_number' => null,
         ]);
     }
@@ -176,58 +169,58 @@ class BankTest extends TestCase
     {
         $this->postJson(route('nas-freights.settings.banks.store'), [])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['account_name', 'account_number', 'account_type', 'bank_name']);
+            ->assertJsonValidationErrors(['account_name', 'account_no', 'account_category', 'bank_name']);
 
-        $this->assertSame(0, NasFreightsBank::count());
+        $this->assertSame(0, AccFund::count());
     }
 
     public function test_store_rejects_duplicate_account_number(): void
     {
-        NasFreightsBank::factory()->create(['account_number' => '1234567890123']);
+        AccFund::factory()->create(['account_no' => '1234567890123']);
 
         $this->postJson(route('nas-freights.settings.banks.store'), $this->payload())
             ->assertStatus(422)
-            ->assertJsonPath('errors.account_number.0', 'This account number already exists.');
+            ->assertJsonPath('errors.account_no.0', 'This account number already exists.');
     }
 
     public function test_account_type_is_free_text_and_rejects_overlong_value(): void
     {
-        $this->postJson(route('nas-freights.settings.banks.store'), $this->payload(['account_type' => '  Student Savings  ']))
+        $this->postJson(route('nas-freights.settings.banks.store'), $this->payload(['account_category' => '  Student Savings  ']))
             ->assertOk();
 
-        $this->assertDatabaseHas('nas_freights_banks', ['account_type' => 'Student Savings']);
+        $this->assertDatabaseHas('acc_funds', ['account_category' => 'Student Savings']);
 
         $this->postJson(route('nas-freights.settings.banks.store'), $this->payload([
-            'account_number' => '999',
-            'account_type'   => str_repeat('A', 51),
-        ]))->assertStatus(422)->assertJsonValidationErrors('account_type');
+            'account_no'         => '999',
+            'account_category'   => str_repeat('A', 51),
+        ]))->assertStatus(422)->assertJsonValidationErrors('account_category');
     }
 
     public function test_index_page_renders_account_type_as_text_input_not_dropdown(): void
     {
         $this->get(route('nas-freights.settings.banks.index'))
             ->assertOk()
-            ->assertSee('<input type="text" id="fieldAccountType"', false)
-            ->assertDontSee('<select id="fieldAccountType"', false);
+            ->assertSee('<input type="text" id="account_category"', false)
+            ->assertDontSee('<select id="account_category"', false);
     }
 
     public function test_store_can_create_inactive_bank(): void
     {
         $this->postJson(route('nas-freights.settings.banks.store'), $this->payload(['is_active' => 0]))->assertOk();
 
-        $this->assertDatabaseHas('nas_freights_banks', ['account_number' => '1234567890123', 'is_active' => 0]);
+        $this->assertDatabaseHas('acc_funds', ['account_no' => '1234567890123', 'is_active' => 0]);
     }
 
     public function test_update_changes_bank_and_allows_keeping_own_account_number(): void
     {
-        $bank = NasFreightsBank::factory()->create(['account_number' => '1234567890123']);
+        $bank = AccFund::factory()->create(['account_no' => '1234567890123']);
 
         $this->putJson(route('nas-freights.settings.banks.update', $bank->id), $this->payload([
             'bank_name' => 'Sonali Bank',
             'is_active' => 0,
         ]))->assertOk()->assertJsonPath('message', 'Bank updated.');
 
-        $this->assertDatabaseHas('nas_freights_banks', [
+        $this->assertDatabaseHas('acc_funds', [
             'id'        => $bank->id,
             'bank_name' => 'Sonali Bank',
             'is_active' => 0,
@@ -236,28 +229,28 @@ class BankTest extends TestCase
 
     public function test_update_rejects_account_number_used_by_another_bank(): void
     {
-        NasFreightsBank::factory()->create(['account_number' => '1234567890123']);
-        $other = NasFreightsBank::factory()->create(['account_number' => '555']);
+        AccFund::factory()->create(['account_no' => '1234567890123']);
+        $other = AccFund::factory()->create(['account_no' => '555']);
 
         $this->putJson(route('nas-freights.settings.banks.update', $other->id), $this->payload())
             ->assertStatus(422)
-            ->assertJsonValidationErrors('account_number');
+            ->assertJsonValidationErrors('account_no');
     }
 
     public function test_destroy_deletes_bank(): void
     {
-        $bank = NasFreightsBank::factory()->create();
+        $bank = AccFund::factory()->create();
 
         $this->deleteJson(route('nas-freights.settings.banks.destroy', $bank->id))
             ->assertOk()
             ->assertJsonPath('message', 'Bank deleted.');
 
-        $this->assertDatabaseMissing('nas_freights_banks', ['id' => $bank->id]);
+        $this->assertDatabaseMissing('acc_funds', ['id' => $bank->id]);
     }
 
     public function test_banks_require_permission(): void
     {
-        $bank = NasFreightsBank::factory()->create();
+        $bank = AccFund::factory()->create();
         $this->actingAs(User::create([
             'name'      => 'No Perms',
             'username'  => 'noperms',
@@ -271,15 +264,15 @@ class BankTest extends TestCase
         $this->put(route('nas-freights.settings.banks.update', $bank->id), $this->payload())->assertForbidden();
         $this->delete(route('nas-freights.settings.banks.destroy', $bank->id))->assertForbidden();
 
-        $this->assertDatabaseHas('nas_freights_banks', ['id' => $bank->id]);
+        $this->assertDatabaseHas('acc_funds', ['id' => $bank->id]);
     }
 
     public function test_active_scope_returns_only_active_banks_ordered_by_bank_name(): void
     {
-        NasFreightsBank::factory()->create(['bank_name' => 'Zeta Bank', 'account_number' => '1']);
-        NasFreightsBank::factory()->create(['bank_name' => 'Alpha Bank', 'account_number' => '2']);
-        NasFreightsBank::factory()->inactive()->create(['bank_name' => 'Hidden Bank', 'account_number' => '3']);
+        AccFund::factory()->create(['bank_name' => 'Zeta Bank', 'account_no' => '1']);
+        AccFund::factory()->create(['bank_name' => 'Alpha Bank', 'account_no' => '2']);
+        AccFund::factory()->inactive()->create(['bank_name' => 'Hidden Bank', 'account_no' => '3']);
 
-        $this->assertSame(['Alpha Bank', 'Zeta Bank'], NasFreightsBank::active()->pluck('bank_name')->all());
+        $this->assertSame(['Alpha Bank', 'Zeta Bank'], AccFund::active()->pluck('bank_name')->all());
     }
 }

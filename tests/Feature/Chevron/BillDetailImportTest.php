@@ -12,10 +12,13 @@ use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class BillDetailImportTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const IMPORT_URL = '/api/chevron/bill-details/import';
 
     private const PREVIEW_URL = '/api/chevron/bill-details/import/preview';
@@ -651,7 +654,7 @@ class BillDetailImportTest extends TestCase
         $this->assertEquals(300, $receipt->total_amount);
 
         $item = DB::table('chevron_money_receipt_items')->sole();
-        $this->assertEquals([$receipt->id, 'Opening Advance', null, 300], [$item->receipt_id, $item->payment_type, $item->account_id, $item->amount]);
+        $this->assertEquals([$receipt->id, 'Opening Advance', null, 300], [$item->receipt_id, $item->payment_type, $item->fund_id, $item->amount]);
         $allocation = DB::table('chevron_money_receipt_allocations')->sole();
         $this->assertEquals([$receipt->id, null, 5, 300], [$allocation->receipt_id, $allocation->bill_id, $allocation->job_id, $allocation->amount]);
 
@@ -1163,5 +1166,7 @@ class BillDetailImportTest extends TestCase
             $table->unsignedBigInteger('source_id')->nullable();
             $table->string('status')->default('posted');
         });
+
+        $this->createFundsTable(null);
     }
 }

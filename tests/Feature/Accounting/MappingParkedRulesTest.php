@@ -26,7 +26,7 @@ class MappingParkedRulesTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         Schema::create('chevron_expense_heads', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -53,7 +53,7 @@ class MappingParkedRulesTest extends AccountingTestCase
     {
         $tab = $this->tab('chevron-lines');
 
-        foreach (['Ledger heads', 'Customer ledger heads', 'Fund ledger heads', 'Branch parking ledger head', 'Company ledger heads'] as $card) {
+        foreach (['Ledger heads', 'Customer ledger heads', 'Branch parking ledger head', 'Company ledger heads'] as $card) {
             $this->assertStringContainsString($card, $tab);
         }
         foreach (self::PARKED as $source) {
@@ -79,7 +79,7 @@ class MappingParkedRulesTest extends AccountingTestCase
         foreach (['chevron.bill', 'chevron.job_expense', 'chevron.job_cost_transfer'] as $source) {
             $this->assertStringNotContainsString('data-source="'.$source.'"', $tab);
         }
-        foreach (['Step 1: Ledger heads', 'Step 2: Posting rules', 'In a rule, use <b>Per fund (auto)</b>', 'Set the <b>Debit</b> and <b>Credit</b> head'] as $wording) {
+        foreach (['Step 1: Ledger heads', 'Step 2: Posting rules', 'Set the <b>Debit</b> and <b>Credit</b> head'] as $wording) {
             $this->assertStringContainsString($wording, $tab);
         }
     }

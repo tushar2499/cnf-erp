@@ -106,6 +106,7 @@
                             <th>Action</th>
                             <th>Job Type Name</th>
                             <th>Code</th>
+                            <th>Prefix (job / bill)</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -113,6 +114,7 @@
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                            <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         </tr>
                     </thead>
@@ -144,6 +146,36 @@
                                 <input type="text" id="jtCode" class="form-control" placeholder="e.g. SI"
                                     maxlength="20" style="text-transform:uppercase">
                             </div>
+                        </div>
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Branch</th>
+                                        <th>Job prefix</th>
+                                        <th>Bill prefix</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($branches as $branch)
+                                        <tr>
+                                            <td>{{ $branch->name }}</td>
+                                            <td>
+                                                <input type="text" class="form-control form-control-sm js-prefix"
+                                                    id="jtJobPrefix{{ $branch->id }}" data-branch="{{ $branch->id }}"
+                                                    data-field="job_prefix" inputmode="numeric" maxlength="2"
+                                                    placeholder="e.g. 11" aria-label="Job prefix for {{ $branch->name }}">
+                                            </td>
+                                            <td>
+                                                <input type="text" class="form-control form-control-sm js-prefix"
+                                                    id="jtBillPrefix{{ $branch->id }}" data-branch="{{ $branch->id }}"
+                                                    data-field="bill_prefix" inputmode="numeric" maxlength="2"
+                                                    placeholder="e.g. 11" aria-label="Bill prefix for {{ $branch->name }}">
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
                         </div>
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" id="jtActive" checked>
@@ -205,6 +237,12 @@
                         name: 'code'
                     },
                     {
+                        data: 'prefixes',
+                        name: 'prefixes',
+                        orderable: false,
+                        searchable: false
+                    },
+                    {
                         data: 'status_badge',
                         name: 'is_active',
                         searchable: false
@@ -256,6 +294,7 @@
                 $('#jtName').val('').removeClass('is-invalid');
                 $('#jtCode').val('').removeClass('is-invalid');
                 $('#jtActive').prop('checked', true);
+                $('.js-prefix').val('').removeClass('is-invalid');
                 $('.invalid-feedback').remove();
             });
 
@@ -267,6 +306,10 @@
                 $('#jtCode').val(d.code).removeClass('is-invalid');
                 $('#jtActive').prop('checked', d.is_active == 1);
                 $('.invalid-feedback').remove();
+                $('.js-prefix').removeClass('is-invalid').val(function() {
+                    const rule = (d.series || {})[$(this).data('branch')];
+                    return rule ? rule[$(this).data('field')] : '';
+                });
                 $('#jobTypeModal').modal('show');
             });
 
@@ -307,6 +350,32 @@
                 });
             });
 
+            function prefixError($input, message) {
+                const id = $input.attr('id') + 'Error';
+                $('#' + id).remove();
+                $input.toggleClass('is-invalid', !!message).removeAttr('aria-describedby');
+
+                if (message) {
+                    $input.attr('aria-describedby', id)
+                        .after($('<div class="invalid-feedback"></div>').attr('id', id).text(message));
+                }
+            }
+
+            // Blank, or exactly 2 digits.
+            function checkPrefix($input) {
+                const valid = /^(\d{2})?$/.test($input.val());
+                prefixError($input, valid ? '' : 'Enter 2 digits, or leave blank.');
+                return valid;
+            }
+
+            $('.js-prefix')
+                .on('input', function() {
+                    this.value = this.value.replace(/\D/g, '');
+                })
+                .on('blur', function() {
+                    checkPrefix($(this));
+                });
+
             $('#jobTypeForm').on('submit', function(e) {
                 e.preventDefault();
                 const id = $('#jobTypeId').val();
@@ -328,18 +397,31 @@
                     return;
                 }
 
+                const $wrong = $('.js-prefix').filter(function() {
+                    return !checkPrefix($(this));
+                });
+                if ($wrong.length) {
+                    $wrong.first().trigger('focus');
+                    return;
+                }
+
+                const data = {
+                    _token: $('meta[name="csrf-token"]').attr('content'),
+                    name: $('#jtName').val(),
+                    code: $('#jtCode').val(),
+                    is_active: $('#jtActive').is(':checked') ? 1 : 0,
+                };
+                $('.js-prefix').each(function() {
+                    data['series[' + $(this).data('branch') + '][' + $(this).data('field') + ']'] = this.value;
+                });
+
                 $('#btnSave').prop('disabled', true).html(
                     '<span class="spinner-border spinner-border-sm me-1"></span>Saving...');
 
                 $.ajax({
                         url: url,
                         method: id ? 'PUT' : 'POST',
-                        data: {
-                            _token: $('meta[name="csrf-token"]').attr('content'),
-                            name: $('#jtName').val(),
-                            code: $('#jtCode').val(),
-                            is_active: $('#jtActive').is(':checked') ? 1 : 0,
-                        },
+                        data: data,
                     })
                     .done(function(r) {
                         $('#jobTypeModal').modal('hide');
@@ -362,6 +444,13 @@
                                 $('#jtCode').addClass('is-invalid').after(
                                     '<div class="invalid-feedback">' + errors.code[0] + '</div>');
                             }
+                            $('.js-prefix').each(function() {
+                                const key = 'series.' + $(this).data('branch') + '.' + $(this).data('field');
+                                if (errors[key]) {
+                                    prefixError($(this), errors[key][0]);
+                                }
+                            });
+                            $('#jobTypeForm .is-invalid').first().trigger('focus');
                         } else {
                             Swal.fire({
                                 icon: 'error',

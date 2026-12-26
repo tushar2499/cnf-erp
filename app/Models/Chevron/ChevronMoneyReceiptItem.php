@@ -2,12 +2,13 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccFund;
 use Illuminate\Database\Eloquent\Model;
 
 class ChevronMoneyReceiptItem extends Model
 {
     protected $fillable = [
-        'receipt_id', 'payment_type', 'account_id', 'account_no',
+        'receipt_id', 'payment_type', 'fund_id', 'account_no',
         'cheque_card_holder', 'cheque_card_no', 'amount', 'cheque_date',
     ];
 
@@ -18,7 +19,7 @@ class ChevronMoneyReceiptItem extends Model
 
     public function account()
     {
-        return $this->belongsTo(ChevronAccount::class, 'account_id');
+        return $this->belongsTo(AccFund::class, 'fund_id');
     }
 
     public function receipt()

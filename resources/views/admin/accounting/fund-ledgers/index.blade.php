@@ -25,11 +25,22 @@
 <div class="page-header">
     <h4>
         <i class="fa fa-building-columns me-2 text-success" aria-hidden="true"></i> Fund ledgers
-        <small class="text-muted fs-6 ms-1">{{ $company->name }}</small>
+        <small class="text-muted fs-6 ms-1">{{ $company?->name ?? 'All Companies' }}</small>
     </h4>
     <a href="{{ route('admin.accounting.mappings.index') }}" class="btn btn-sm btn-outline-secondary">
         <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back to Transaction Mapping
     </a>
+</div>
+
+<div class="d-flex align-items-center gap-2 mb-2">
+    <label for="companyFilter" class="small text-muted mb-0">Company</label>
+    <select id="companyFilter" class="form-select form-select-sm w-auto"
+        onchange="window.location = this.value">
+        <option value="{{ route('admin.accounting.fund-ledgers.index', ['role' => $role]) }}" @selected(! $company)>All Companies</option>
+        @foreach($companies as $option)
+            <option value="{{ route('admin.accounting.fund-ledgers.index', ['company' => $option->slug, 'role' => $role]) }}" @selected($company?->id === $option->id)>{{ $option->name }}</option>
+        @endforeach
+    </select>
 </div>
 
 <nav aria-label="Ledger group">
@@ -37,7 +48,7 @@
         @foreach($roles as $key => $roleMeta)
             <li class="nav-item">
                 <a class="nav-link {{ $key === $role ? 'active' : '' }}" @if($key === $role) aria-current="page" @endif
-                    href="{{ route('admin.accounting.fund-ledgers.index', ['company' => $company->slug, 'role' => $key]) }}">
+                    href="{{ route('admin.accounting.fund-ledgers.index', ['company' => $company?->slug, 'role' => $key]) }}">
                     {{ $roleMeta['label'] }}
                     <span class="badge text-bg-light border ms-1">{{ number_format($overview['roles'][$key]['linked']) }}</span>
                 </a>
@@ -84,10 +95,11 @@
         <div class="card-body p-2 p-md-3">
             <div class="table-responsive">
                 <table id="fundLedgerTable" class="table table-sm table-bordered table-hover mb-0 w-100">
-                    <caption class="visually-hidden">{{ $meta['label'] }} ledgers of the accounts of {{ $company->name }}</caption>
+                    <caption class="visually-hidden">{{ $meta['label'] }} ledgers of the accounts of {{ $company?->name ?? 'all companies' }}</caption>
                     <thead>
                         <tr>
                             <th scope="col" style="width:4rem">#</th>
+                            <th scope="col">Company</th>
                             <th scope="col">Code</th>
                             <th scope="col">Ledger name</th>
                             <th scope="col">Account</th>
@@ -113,13 +125,14 @@ $(function () {
         autoWidth: false,
         pageLength: 25,
         lengthMenu: [[25, 50, 100], [25, 50, 100]],
-        order: [[1, 'asc']],
+        order: [[2, 'asc']],
         ajax: {
             url: '{{ route('admin.accounting.fund-ledgers.index') }}',
-            data: function (d) { d.company = '{{ $company->slug }}'; d.role = '{{ $role }}'; },
+            data: function (d) { d.company = '{{ $company?->slug }}'; d.role = '{{ $role }}'; },
         },
         columns: [
             { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false },
+            { data: 'company', name: 'company' },
             { data: 'code', name: 'code', render: function (value, type) { return type === 'display' ? '<span class="font-monospace">' + esc(value) + '</span>' : value; } },
             { data: 'name', name: 'name' },
             { data: 'account', name: 'account' },

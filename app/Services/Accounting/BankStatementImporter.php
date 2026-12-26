@@ -3,10 +3,10 @@
 namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use Closure;
 use Illuminate\Support\Collection;
@@ -37,24 +37,24 @@ class BankStatementImporter
         return Company::where('slug', self::COMPANY_SLUG)->firstOrFail();
     }
 
-    public static function fundLabel(ChevronAccount $fund): string
+    public static function fundLabel(AccFund $fund): string
     {
-        return implode(' · ', array_filter([$fund->account_no, $fund->account_name, $fund->bank_name]))." ({$fund->account_type})";
+        return implode(' · ', array_filter([$fund->account_no, $fund->account_name, $fund->bank_name]))." ({$fund->fund_type})";
     }
 
     /**
      * The active Cash and Bank accounts with their ledgers and their balance in the books.
      *
-     * @return Collection<int, array{fund: ChevronAccount, ledger: ?AccAccount, contra: ?AccAccount, balance: float}>
+     * @return Collection<int, array{fund: AccFund, ledger: ?AccAccount, contra: ?AccAccount, balance: float}>
      */
     public function funds(): Collection
     {
         $company = $this->company();
-        $funds = ChevronAccount::where('is_active', true)->whereIn('account_type', self::FUND_TYPES)->orderBy('account_no')->get();
+        $funds = AccFund::forSlug(self::COMPANY_SLUG)->where('is_active', true)->whereIn('fund_type', self::FUND_TYPES)->orderBy('account_no')->get();
         $accounts = $this->fundAccounts($company, $funds);
         $balances = $this->balances($company, collect($accounts)->pluck('ledger.id')->filter()->values()->all());
 
-        return $funds->map(fn (ChevronAccount $fund) => [
+        return $funds->map(fn (AccFund $fund) => [
             'fund'    => $fund,
             'ledger'  => $accounts[$fund->id]['ledger'],
             'contra'  => $accounts[$fund->id]['contra'],
@@ -69,7 +69,7 @@ class BankStatementImporter
      * @param  list<array<string, mixed>>  $lines  as the reader returns them
      * @return list<array<string, mixed>>
      */
-    public function identify(ChevronAccount $fund, array $lines): array
+    public function identify(AccFund $fund, array $lines): array
     {
         $seen = [];
 
@@ -161,7 +161,7 @@ class BankStatementImporter
     /**
      * The fund's bank or cash ledger and contra ledger, from its ledger links.
      *
-     * @param  iterable<ChevronAccount>  $funds
+     * @param  iterable<AccFund>  $funds
      * @return array<int, array{ledger: ?AccAccount, contra: ?AccAccount}> keyed by fund id
      */
     public function fundAccounts(Company $company, iterable $funds): array
@@ -174,7 +174,7 @@ class BankStatementImporter
 
         $result = [];
         foreach ($funds as $fund) {
-            $role = AccPartyControlHead::fundRoleFor($fund->account_type);
+            $role = AccPartyControlHead::fundRoleFor($fund->fund_type);
             $result[$fund->id] = [
                 'ledger' => $links->first(fn (AccPartyLedger $link) => (int) $link->party_id === $fund->id
                     && $link->party_type === AccPartyControlHead::TYPE_FUND && $link->role === $role)?->account,
@@ -200,12 +200,12 @@ class BankStatementImporter
             ->all();
     }
 
-    public function fundLedgerOrFail(Company $company, ChevronAccount $fund): AccAccount
+    public function fundLedgerOrFail(Company $company, AccFund $fund): AccAccount
     {
         $ledger = $this->fundAccounts($company, [$fund])[$fund->id]['ledger'];
 
         if (! $ledger || $ledger->is_group || ! $ledger->is_active) {
-            $this->refuse('chevron_account_id', 'This fund has no '.strtolower($fund->account_type).' ledger. Set it first.');
+            $this->refuse('fund_id', 'This fund has no '.strtolower($fund->fund_type).' ledger. Set it first.');
         }
 
         return $ledger;

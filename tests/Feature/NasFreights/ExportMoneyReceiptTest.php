@@ -5,6 +5,7 @@ namespace Tests\Feature\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Middleware\EnsureBranchSelected;
 use App\Http\Middleware\EnsureCompanyAccess;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBank;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsExportMoneyReceipt as Receipt;
@@ -27,10 +28,13 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use ReflectionProperty;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class ExportMoneyReceiptTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 1;
 
     private const MIGRATIONS = [
@@ -126,6 +130,8 @@ class ExportMoneyReceiptTest extends TestCase
         foreach (self::MIGRATIONS as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
+
+        $this->createFundsTable();
     }
 
     public function test_the_receipt_link_sits_in_its_own_freight_menu(): void
@@ -145,7 +151,7 @@ class ExportMoneyReceiptTest extends TestCase
         $html = $this->get(route(self::ROUTE.'index'))->assertOk()->getContent();
 
         $this->assertLinkOnlyInMenu($html);
-        $this->assertStringNotContainsString('id="freightCollectionsMenu"', $html);
+        $this->assertStringNotContainsString('id="freightOperationsMenu"', $html);
     }
 
     private function assertLinkOnlyInMenu(string $html): void
@@ -327,7 +333,7 @@ class ExportMoneyReceiptTest extends TestCase
         $this->refused($this->form([[$this->bill(100, [], $this->booking(['customer_id' => $other->id])), 50]]), 'allocations.0.bill_id');
         $this->refused($this->form([[$this->bill(100, ['branch_id' => 2]), 50]]), 'allocations.0.bill_id');
         $this->refused($this->form([[$bill, 50]], ['allocations' => []]), 'allocations');
-        $this->refused($this->form([[$bill, 50]], ['items' => [['payment_type' => 'Cheque', 'amount' => 50]]]), 'items.0.bank_id');
+        $this->refused($this->form([[$bill, 50]], ['items' => [['payment_type' => 'Cheque', 'amount' => 50]]]), 'items.0.fund_id');
 
         $this->save($this->form([[$bill, 100]]));
         $this->refused($this->form([[$bill, 1]]), 'allocations.0.amount');
@@ -453,11 +459,11 @@ class ExportMoneyReceiptTest extends TestCase
 
     public function test_every_screen_opens_with_its_data(): void
     {
-        $bank = NasFreightsBank::create(['account_name' => 'NAS Current', 'account_number' => '001', 'account_type' => 'Current', 'bank_name' => 'City Bank']);
+        $bank = AccFund::factory()->create(['account_name' => 'NAS Current', 'account_no' => '001', 'account_category' => 'Current', 'bank_name' => 'City Bank']);
         $paid = $this->bill(1000);
         $open = $this->bill(500, ['bill_prefix_ref' => '_PB']);
         $receipt = $this->save($this->form([[$paid, 900, ['ait' => 100]]], [
-            'currency' => 'BDT', 'items' => [['payment_type' => 'Cheque', 'bank_id' => $bank->id, 'cheque_card_no' => 'CHQ-77', 'amount' => 900]],
+            'currency' => 'BDT', 'items' => [['payment_type' => 'Cheque', 'fund_id' => $bank->id, 'cheque_card_no' => 'CHQ-77', 'amount' => 900]],
         ]));
         $advance = $this->save($this->advanceForm(50));
 

@@ -2,6 +2,7 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
 use Illuminate\Database\Eloquent\Builder;
@@ -118,9 +119,22 @@ class ChevronMoneyReceipt extends Model
     }
 
     /**
+     * The account an opening advance is held against until it is reconciled: "Cash In Hand" of the receipt's branch
+     * (account CASH-<branch code>). Null when the branch has no such active Cash account.
+     */
+    public static function openingAdvanceFundId(int $branchId): ?int
+    {
+        $code = ChevronBranch::whereKey($branchId)->value('code');
+
+        return $code
+            ? AccFund::forSlug('chevron-lines')->where('fund_type', AccFund::TYPE_CASH)->where('account_no', 'CASH-'.$code)->where('is_active', true)->value('id')
+            : null;
+    }
+
+    /**
      * Why money of this payment type cannot be received in the account, or null when it can.
      */
-    public static function accountProblem(string $paymentType, ?ChevronAccount $account): ?string
+    public static function accountProblem(string $paymentType, ?AccFund $account): ?string
     {
         if (! $account) {
             return 'select the account the money was received in.';
@@ -128,9 +142,9 @@ class ChevronMoneyReceipt extends Model
 
         $allowed = self::PAYMENT_ACCOUNT_TYPES[$paymentType] ?? null;
 
-        return $allowed === null || in_array($account->account_type, $allowed, true)
+        return $allowed === null || in_array($account->fund_type, $allowed, true)
             ? null
-            : "a {$paymentType} payment cannot be received in {$account->account_type} account {$account->account_no}.";
+            : "a {$paymentType} payment cannot be received in {$account->fund_type} account {$account->account_no}.";
     }
 
     public static function generateReceiptNo(): string

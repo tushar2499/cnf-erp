@@ -14,12 +14,11 @@ use App\Http\Requests\Admin\Accounting\Mapping\StoreMappingRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\SyncPartyLedgersRequest;
 use App\Http\Requests\Admin\Accounting\Mapping\UpdateMappingRequest;
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
-use App\Observers\ChevronCustomerObserver;
 use App\Services\Accounting\JobCostLedgerService;
 use App\Services\Accounting\MappingPageData;
 use App\Services\Accounting\PartyHeadSaver;
@@ -42,23 +41,27 @@ class MappingController extends Controller
         return view('admin.accounting.mappings.index', $pageData->toArray());
     }
 
-    public function savePartyHeads(SavePartyHeadsRequest $request, PartyHeadSaver $saver, JobCostLedgerService $jobCostLedgers): JsonResponse
+    public function savePartyHeads(SavePartyHeadsRequest $request, PartyHeadSaver $saver, JobCostLedgerService $jobCostLedgers, PartyLedgerService $partyLedgers): JsonResponse
     {
         $partyType = $request->partyType();
-        $company = $this->partyCompany((string) $request->validated('company'), $partyType);
+        // Fund heads are one setup for all companies; every other card belongs to one company.
+        $isCommon = AccPartyControlHead::isFundType($partyType);
+        $company = $isCommon ? $partyLedgers->fundCompanies()->firstOrFail() : $this->partyCompany((string) $request->validated('company'), $partyType);
         $before = $this->headSnapshot($company, $partyType, $jobCostLedgers);
 
-        $message = $saver->save($company, $partyType, $request->validated('heads'), $request->user()->id);
+        $message = $isCommon
+            ? $saver->saveCommonFunds($partyType, $request->validated('heads'), $request->user()->id)
+            : $saver->save($company, $partyType, $request->validated('heads'), $request->user()->id);
 
         $properties = $this->activityLogService->difference($before, $this->headSnapshot($company, $partyType, $jobCostLedgers));
         $properties['attributes']['result'] = $message;
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
-            description: AccountMappingActivityEnum::LEDGER_HEADS->value.': '.$company->name.' ('.$partyType.')',
+            description: AccountMappingActivityEnum::LEDGER_HEADS->value.': '.($isCommon ? 'Common Setup' : $company->name).' ('.$partyType.')',
             additionalProperties: $properties,
             event: AccountMappingActivityEnum::LEDGER_HEADS->name,
-            companyId: $company->id,
+            companyId: $isCommon ? null : $company->id,
         );
 
         return response()->json(['message' => $message]);
@@ -92,8 +95,8 @@ class MappingController extends Controller
      */
     public function fundLedgerOptions(FundLedgerOptionsRequest $request, PartyLedgerService $partyLedgers): JsonResponse
     {
-        $fund = ChevronAccount::findOrFail($request->integer('fund_id'));
-        $company = $this->partyCompany(ChevronCustomerObserver::COMPANY_SLUG, AccPartyControlHead::TYPE_FUND);
+        $fund = AccFund::findOrFail($request->integer('fund_id'));
+        $company = $this->partyCompany((string) $fund->company?->slug, AccPartyControlHead::TYPE_FUND);
 
         $results = $partyLedgers->unlinkedLedgers($company, $fund, trim((string) $request->input('q')))
             ->map(fn (AccAccount $ledger) => ['id' => $ledger->id, 'text' => $ledger->code.' – '.$ledger->name]);
@@ -104,9 +107,9 @@ class MappingController extends Controller
     /**
      * Give a fund account its ledger: use the chosen existing ledger, or create a new one when none is chosen.
      */
-    public function saveFundLedger(LinkFundLedgerRequest $request, ChevronAccount $fund, PartyLedgerService $partyLedgers): JsonResponse
+    public function saveFundLedger(LinkFundLedgerRequest $request, AccFund $fund, PartyLedgerService $partyLedgers): JsonResponse
     {
-        $company = $this->partyCompany(ChevronCustomerObserver::COMPANY_SLUG, AccPartyControlHead::TYPE_FUND);
+        $company = $this->partyCompany((string) $fund->company?->slug, AccPartyControlHead::TYPE_FUND);
         $accountId = $request->validated('account_id');
         $before = $this->fundLedgerLabel($company, $fund);
 
@@ -247,7 +250,7 @@ class MappingController extends Controller
             ->all();
     }
 
-    private function fundLedgerLabel(Company $company, ChevronAccount $fund): ?string
+    private function fundLedgerLabel(Company $company, AccFund $fund): ?string
     {
         $account = AccPartyLedger::with('account')
             ->where(['company_id' => $company->id, 'party_type' => AccPartyControlHead::TYPE_FUND, 'party_id' => $fund->id])

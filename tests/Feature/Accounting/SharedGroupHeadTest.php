@@ -24,7 +24,7 @@ class SharedGroupHeadTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         Schema::create('chevron_money_receipts', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
@@ -39,7 +39,7 @@ class SharedGroupHeadTest extends AccountingTestCase
             $table->id();
             $table->unsignedBigInteger('receipt_id');
             $table->string('payment_type', 50);
-            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('fund_id')->nullable();
             $table->decimal('amount', 15, 2)->default(0);
         });
 
@@ -95,7 +95,7 @@ class SharedGroupHeadTest extends AccountingTestCase
             'branch_id'    => 1, 'receipt_no' => 'MR000001', 'receipt_date' => '2026-11-19', 'party_id' => $customerId, 'party_name' => 'ABC Traders',
             'receipt_type' => 'Bill', 'created_at' => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
         ]);
-        DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => 'Bank Transfer', 'account_id' => $fundId, 'amount' => 6000]);
+        DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => 'Bank Transfer', 'fund_id' => $fundId, 'amount' => 6000]);
 
         return $id;
     }

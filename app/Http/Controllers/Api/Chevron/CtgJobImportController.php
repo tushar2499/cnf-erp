@@ -6,6 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Services\ActivityLogService;
@@ -287,7 +288,7 @@ class CtgJobImportController extends Controller
             }
 
             $sheetRow = $index + 1;
-            $jobNo = $this->cellText($row, $columns['job_no']);
+            $jobNo = ChevronJobNumberChange::current($this->cellText($row, $columns['job_no']));
 
             if ($jobNo === '') {
                 if ($this->hasData($row, $columns)) {

@@ -102,7 +102,7 @@ $(function () {
         ajax: {
             url: '{{ route('admin.accounting.statement-uploads.index') }}',
             data: function (data) {
-                data.chevron_account_id = $('#fFund').val();
+                data.fund_id = $('#fFund').val();
                 data.stage = $('#fStage').val();
                 data.from = $('#fFrom').val();
                 data.to = $('#fTo').val();

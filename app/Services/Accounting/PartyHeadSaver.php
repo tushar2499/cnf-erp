@@ -23,10 +23,8 @@ class PartyHeadSaver
     public function save(Company $company, string $partyType, array $heads, int $userId): string
     {
         return match ($partyType) {
-            AccPartyControlHead::TYPE_JOB_COST => $this->saveJobCost($company, $heads, $userId),
-            AccPartyControlHead::TYPE_BRANCH   => $this->saveBranch($company, $heads, $userId),
-            AccPartyControlHead::TYPE_FUND,
-            AccPartyControlHead::TYPE_FUND_CONTRA => $this->saveFund($company, $partyType, $heads, $userId),
+            AccPartyControlHead::TYPE_JOB_COST    => $this->saveJobCost($company, $heads, $userId),
+            AccPartyControlHead::TYPE_BRANCH      => $this->saveBranch($company, $heads, $userId),
             default                               => $this->saveCustomer($company, $heads, $userId),
         };
     }
@@ -48,12 +46,15 @@ class PartyHeadSaver
         return 'Branch parking ledger head saved.'.$this->movedNote($moved).$this->createdNote($created, 'branches');
     }
 
-    /** Own and contra fund heads: save the groups, then give every fund account its missing ledger. */
-    private function saveFund(Company $company, string $partyType, array $heads, int $userId): string
+    /**
+     * Own and contra fund heads are one setup for all companies: save the groups, then give every fund account
+     * its missing ledger.
+     *
+     * @param  array<string, array<string, mixed>>  $heads  Validated input, keyed by role.
+     */
+    public function saveCommonFunds(string $partyType, array $heads, int $userId): string
     {
-        $moved = 0;
-        $this->partyLedgers->saveHeads($company, $partyType, $heads, $userId, $moved);
-        $created = $this->partyLedgers->createMissingFundLedgers($company, $partyType);
+        ['moved' => $moved, 'created' => $created] = $this->partyLedgers->saveCommonFundHeads($partyType, $heads, $userId);
 
         $saved = $partyType === AccPartyControlHead::TYPE_FUND_CONTRA ? 'Contra Assets ledger head saved.' : 'Fund ledger heads saved.';
 

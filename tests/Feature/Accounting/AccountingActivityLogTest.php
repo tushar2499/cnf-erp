@@ -146,7 +146,7 @@ class AccountingActivityLogTest extends AccountingTestCase
 
     public function test_setting_a_fund_ledger_shows_the_old_and_new_ledger(): void
     {
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $fund = $this->chevronFundWithoutLedger('Bank', 'Main');
         $this->fundHeads();
         $this->actingAs($this->superUser());

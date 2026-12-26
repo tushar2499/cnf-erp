@@ -21,7 +21,7 @@ class FundLedgerOptionsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'fund_id' => ['required', 'integer', Rule::exists('chevron_accounts', 'id')],
+            'fund_id' => ['required', 'integer', Rule::exists('acc_funds', 'id')],
             'q'       => ['nullable', 'string', 'max:100'],
         ];
     }

@@ -6,6 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Services\ActivityLogService;
@@ -63,7 +64,7 @@ class DhkJobImportController extends Controller
 
         $preview = [];
         foreach ($rows as $row) {
-            $jobNo = trim($row[2] ?? '');
+            $jobNo = ChevronJobNumberChange::current(trim($row[2] ?? ''));
             if ($jobNo === '' || $this->isUnusedJobNo($row)) {
                 continue;
             }
@@ -98,7 +99,7 @@ class DhkJobImportController extends Controller
 
         $parsed = [];
         foreach ($rows as $row) {
-            $jobNo = trim($row[2] ?? '');
+            $jobNo = ChevronJobNumberChange::current(trim($row[2] ?? ''));
             if ($jobNo === '' || $this->isUnusedJobNo($row) || isset($existingJobNos[strtolower($jobNo)])) {
                 continue;
             }
@@ -196,7 +197,7 @@ class DhkJobImportController extends Controller
      */
     private function mapRow(array $row, array $lookups): array
     {
-        $jobNo = trim($row[2] ?? '');
+        $jobNo = ChevronJobNumberChange::current(trim($row[2] ?? ''));
         $jobTypeName = trim($row[5] ?? '');
         $portName = trim($row[6] ?? '');
         $customerName = trim($row[7] ?? '');
@@ -276,7 +277,7 @@ class DhkJobImportController extends Controller
 
         DB::transaction(function () use ($rows, &$inserted) {
             foreach ($rows as $row) {
-                $jobNo = trim($row['job_no'] ?? '');
+                $jobNo = ChevronJobNumberChange::current(trim($row['job_no'] ?? ''));
                 if ($jobNo === '') {
                     continue;
                 }

@@ -2,6 +2,7 @@
 
 namespace App\Services\Chevron\BillDetails;
 
+use App\Models\Chevron\ChevronJobNumberChange;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -276,6 +277,14 @@ final class BillDetailJobFinder
                     $this->dhakaDirections[self::normal((string) ($row->customer ?? $row->party_name))][strtoupper($part[2])] = true;
                 }
                 $this->byKey[strtoupper(implode('|', [$part[1], $part[2], $part[3], $part[4], (int) $part[5]]))][] = count($this->jobs) - 1;
+            }
+        }
+
+        // A workbook may still name a number that was replaced (context/plans/072).
+        $positions = array_flip(array_column($this->jobs, 'id'));
+        foreach (ChevronJobNumberChange::oldNumbers() as $change) {
+            if (preg_match('/^(CF|TR)_(IM|EX)(CTG|DHK)-(\d{4})-0*(\d+)(_PJ\d*)?$/i', trim($change->old_job_no), $part) === 1) {
+                $this->byKey[strtoupper(implode('|', [$part[1], $part[2], $part[3], $part[4], (int) $part[5]]))][] = $positions[$change->job_id];
             }
         }
     }

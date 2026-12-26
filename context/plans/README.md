@@ -85,3 +85,8 @@ Design and implementation plans for the ERP, kept in git next to the code.
 | 067 | [Money receipt: partial collection, AIT, VAT, settle, over-collection](067-chevron-money-receipt-partial-collection.md) | Chevron | Built and tested 2026-12-24, browser check open |
 | 068 | [Export and import money receipts](068-nas-freights-export-import-money-receipts.md) | NAS Freights | Built and tested 2026-12-24, browser check open |
 | 069 | [Separate money receipts for export, import and transport](069-nas-freights-transport-money-receipts.md) | NAS Freights | Built 2026-12-24; local migration and browser check open. Replaces the shared design of 068 |
+| 070 | [2-digit job and bill prefix per job type and branch](070-chevron-job-type-number-prefixes.md) | Chevron | In progress. Code and tests done 2026-12-26, migrations run locally; transport jobs and bills always start with 20; a series grows past 9999 (`109999`, then `1010000`). Open: browser check |
+| 071 | [One central fund account table](071-accounting-central-fund-table.md) | Accounting | Built; local migration and browser check open |
+| 072 | [Change a wrong job, expense or bill number on the edit page](072-chevron-change-job-expense-bill-number.md) | Chevron | In progress. Code and tests done 2026-12-26; browser check open |
+| 073 | [Job page header on the job expense and bill pages](073-chevron-job-expense-bill-page-header.md) | Chevron | Built and tested 2026-12-26; browser check open |
+| 074 | [Expense line date starts from the job expense date](074-chevron-job-expense-item-date-from-main-date.md) | Chevron | In progress. Code and tests done 2026-12-26; save and reopen check open |

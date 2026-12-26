@@ -636,13 +636,13 @@
         <table class="ship bank-block">
             <tr><td colspan="3" class="bank-title">BANK DETAILS</td></tr>
             <tr><td class="k">ACCOUNT NAME</td><td class="sep">:</td><td>{{ $bill->bank->account_name }}</td></tr>
-            <tr><td class="k">ACCOUNT NO</td><td class="sep">:</td><td>{{ $bill->bank->account_number }}</td></tr>
-            @if($bill->bank->account_type)
-            <tr><td class="k">ACCOUNT TYPE</td><td class="sep">:</td><td>{{ $bill->bank->account_type }}</td></tr>
+            <tr><td class="k">ACCOUNT NO</td><td class="sep">:</td><td>{{ $bill->bank->account_no }}</td></tr>
+            @if($bill->bank->account_category)
+            <tr><td class="k">ACCOUNT TYPE</td><td class="sep">:</td><td>{{ $bill->bank->account_category }}</td></tr>
             @endif
             <tr><td class="k">BANK</td><td class="sep">:</td><td>{{ $bill->bank->bank_name }}</td></tr>
-            @if($bill->bank->bank_branch)
-            <tr><td class="k">BRANCH</td><td class="sep">:</td><td>{{ $bill->bank->bank_branch }}</td></tr>
+            @if($bill->bank->branch_name)
+            <tr><td class="k">BRANCH</td><td class="sep">:</td><td>{{ $bill->bank->branch_name }}</td></tr>
             @endif
             @if($bill->bank->routing_number)
             <tr><td class="k">ROUTING NO</td><td class="sep">:</td><td>{{ $bill->bank->routing_number }}</td></tr>

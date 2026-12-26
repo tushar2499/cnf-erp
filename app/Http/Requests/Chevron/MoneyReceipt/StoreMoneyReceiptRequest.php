@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Chevron\MoneyReceipt;
 
-use App\Models\Chevron\ChevronAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use Closure;
@@ -44,7 +44,7 @@ class StoreMoneyReceiptRequest extends FormRequest
             // A bill receipt that only records AIT, VAT or a settlement moves no money, so it has no payment row.
             'items'                        => ['required_if:receipt_type,'.ChevronMoneyReceipt::TYPE_ADVANCE, 'nullable', 'array'],
             'items.*.payment_type'         => ['required', 'string'],
-            'items.*.account_id'           => ['nullable', 'integer'],
+            'items.*.fund_id'              => ['nullable', 'integer', AccFund::existsRule('chevron-lines')],
             'items.*.account_no'           => ['nullable', 'string', 'max:100'],
             'items.*.cheque_card_holder'   => ['nullable', 'string', 'max:255'],
             'items.*.cheque_card_no'       => ['nullable', 'string', 'max:100'],
@@ -61,6 +61,7 @@ class StoreMoneyReceiptRequest extends FormRequest
         return [
             'allocations.required_if' => 'Select at least one bill to collect against.',
             'items.required_if'       => 'Add at least one payment row.',
+            'items.*.fund_id.exists'  => 'The selected account is not available.',
         ];
     }
 
@@ -87,8 +88,8 @@ class StoreMoneyReceiptRequest extends FormRequest
         }
 
         $items = collect(is_array($this->input('items')) ? $this->input('items') : [])->filter(fn ($item) => is_array($item));
-        $accounts = ChevronAccount::where('is_active', true)
-            ->whereIn('id', $items->pluck('account_id')->filter())
+        $accounts = AccFund::forSlug('chevron-lines')->where('is_active', true)
+            ->whereIn('id', $items->pluck('fund_id')->filter())
             ->get()
             ->keyBy('id');
 
@@ -102,9 +103,9 @@ class StoreMoneyReceiptRequest extends FormRequest
                 continue;
             }
 
-            $problem = ChevronMoneyReceipt::accountProblem($paymentType, $accounts->get((int) ($item['account_id'] ?? 0)));
+            $problem = ChevronMoneyReceipt::accountProblem($paymentType, $accounts->get((int) ($item['fund_id'] ?? 0)));
             if ($problem !== null) {
-                $validator->errors()->add("items.{$key}.account_id", "Payment row {$row}: {$problem}");
+                $validator->errors()->add("items.{$key}.fund_id", "Payment row {$row}: {$problem}");
             }
         }
     }

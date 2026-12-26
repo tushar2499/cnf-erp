@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateJobTypeRequest extends FormRequest
 {
+    use ValidatesSeries;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -19,7 +21,7 @@ class UpdateJobTypeRequest extends FormRequest
             'name'      => ['required', 'string', 'max:255'],
             'code'      => ['required', 'string', 'max:5'],
             'is_active' => ['sometimes', 'boolean'],
-        ];
+        ] + $this->seriesRules();
     }
 
     protected function failedAuthorization(): void

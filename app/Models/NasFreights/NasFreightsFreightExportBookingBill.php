@@ -2,6 +2,7 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Concerns\HasBillCollections;
 use Illuminate\Database\Eloquent\Model;
@@ -19,7 +20,7 @@ class NasFreightsFreightExportBookingBill extends Model
     protected $fillable = [
         'bill_no', 'export_booking_id', 'branch_id', 'bill_type',
         'bill_prefix_ref', 'bill_prefix_job',
-        'bill_date', 'attention', 'designation', 'bank_id', 'currency', 'exchange_rate',
+        'bill_date', 'attention', 'designation', 'fund_id', 'currency', 'exchange_rate',
         'total_amount', 'total_bdt_amount', 'status', 'remarks',
         'vat_title', 'vat_amount', 'vat_amount_bdt',
     ];
@@ -69,7 +70,7 @@ class NasFreightsFreightExportBookingBill extends Model
      */
     public function bank(): BelongsTo
     {
-        return $this->belongsTo(NasFreightsBank::class, 'bank_id');
+        return $this->belongsTo(AccFund::class, 'fund_id');
     }
 
     public function items(): HasMany

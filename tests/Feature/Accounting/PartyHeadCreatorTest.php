@@ -16,7 +16,7 @@ class PartyHeadCreatorTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
     }
 
     private function groupId(string $code): int

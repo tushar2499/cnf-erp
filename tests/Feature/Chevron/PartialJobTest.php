@@ -86,6 +86,14 @@ class PartialJobTest extends TestCase
             });
         }
 
+        Schema::create('chevron_job_type_series', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_type_id');
+            $table->unsignedBigInteger('branch_id');
+            $table->string('job_prefix', 2);
+            $table->string('bill_prefix', 2);
+        });
+
         Schema::create('chevron_ports', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
@@ -102,6 +110,7 @@ class PartialJobTest extends TestCase
         Schema::disableForeignKeyConstraints();
         Schema::dropIfExists('chevron_ports');
         Schema::dropIfExists('chevron_job_types');
+        Schema::dropIfExists('chevron_job_type_series');
         Schema::dropIfExists('chevron_services');
         Schema::dropIfExists('chevron_job_expenses');
         Schema::dropIfExists('chevron_bills');
@@ -552,6 +561,7 @@ class PartialJobTest extends TestCase
 
         $parentEdit = $controller->edit(EditJobRequest::create('/', 'GET'), $parent)->render();
         $this->assertStringContainsString('Create Partial Job', $parentEdit);
+        $this->assertStringContainsString('Change No', $parentEdit);
         $this->assertStringContainsString('JOB-A_PJ', $parentEdit);
 
         $partialShow = $controller->show(ShowJobRequest::create('/', 'GET'), $partial->fresh())->render();
@@ -561,6 +571,11 @@ class PartialJobTest extends TestCase
         $partialEdit = $controller->edit(EditJobRequest::create('/', 'GET'), $partial->fresh())->render();
         $this->assertStringNotContainsString('Create Partial Job', $partialEdit);
         $this->assertStringContainsString('Parent JOB-A', $partialEdit);
+        $this->assertStringNotContainsString('Change No', $partialEdit);
+
+        // An imported partial without a parent link is a partial too (context/plans/072).
+        $unlinkedEdit = $controller->edit(EditJobRequest::create('/', 'GET'), $this->createJob('JOB-B_PJ'))->render();
+        $this->assertStringNotContainsString('Change No', $unlinkedEdit);
     }
 
     #[Test]

@@ -3,12 +3,12 @@
 namespace App\Services\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccStatement;
 use App\Models\Accounting\AccStatementEvent;
 use App\Models\Accounting\AccStatementLine;
 use App\Models\Accounting\AccStatementUpload;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -45,7 +45,7 @@ class StatementService
      *
      * @throws StatementFileException when the file cannot be parked.
      */
-    public function park(ChevronAccount $fund, string $path, string $fileName, int $userId): array
+    public function park(AccFund $fund, string $path, string $fileName, int $userId): array
     {
         $company = $this->books->company();
         $ledger = $this->books->fundLedgerOrFail($company, $fund);
@@ -53,7 +53,7 @@ class StatementService
         $hash = hash_file('sha256', $path);
 
         return $this->books->locked($ledger->id, function () use ($company, $fund, $ledger, $contra, $hash, $path, $fileName, $userId) {
-            $open = AccStatement::where('chevron_account_id', $fund->id)->where('status', AccStatement::STATUS_OPEN)->first();
+            $open = AccStatement::where('fund_id', $fund->id)->where('status', AccStatement::STATUS_OPEN)->first();
 
             if ($open && $open->file_hash === $hash) {
                 $this->events->record($open, AccStatementEvent::FILE_REOPENED, "The file {$fileName} was uploaded again. This statement was opened.", $userId);
@@ -86,7 +86,7 @@ class StatementService
             $statement = DB::transaction(function () use ($company, $fund, $ledger, $contra, $hash, $fileName, $userId, $file, $lines, $known, $matches, $dates) {
                 $statement = AccStatement::create([
                     'company_id'         => $company->id,
-                    'chevron_account_id' => $fund->id,
+                    'fund_id'            => $fund->id,
                     'account_id'         => $ledger->id,
                     'contra_account_id'  => $contra?->id,
                     'file_name'          => Str::limit($fileName, 250, ''),
@@ -710,7 +710,7 @@ class StatementService
             'company_id'         => $statement->company_id,
             'statement_id'       => $statement->id,
             'settlement_no'      => ((int) $statement->settlements()->max('settlement_no')) + 1,
-            'chevron_account_id' => $statement->chevron_account_id,
+            'fund_id'            => $statement->fund_id,
             'account_id'         => $statement->account_id,
             'file_name'          => $statement->file_name,
             'file_hash'          => $statement->file_hash,

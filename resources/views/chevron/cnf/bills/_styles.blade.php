@@ -1113,17 +1113,6 @@
                 font-size: .75rem;
             }
 
-            .page-header-top {
-                flex-wrap: wrap;
-                gap: .4rem;
-            }
-
-            .page-header-top .page-title {
-                order: -1;
-                width: 100%;
-                text-align: center;
-            }
-
             .bill-bar-actions {
                 width: 100%;
             }

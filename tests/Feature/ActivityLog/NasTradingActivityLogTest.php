@@ -14,9 +14,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesFundsTable;
 
 class NasTradingActivityLogTest extends ActivityLogTestCase
 {
+    use CreatesFundsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -57,6 +60,8 @@ class NasTradingActivityLogTest extends ActivityLogTestCase
                 $table->timestamps();
             });
         }
+
+        $this->createFundsTable('nas-trading');
     }
 
     private function assertLogged(string $module, string $event, string $description): Activity
@@ -75,7 +80,7 @@ class NasTradingActivityLogTest extends ActivityLogTestCase
     public static function masters(): array
     {
         return [
-            'bank'              => ['banks', 'bank', 'bank', 'name', []],
+            'bank'              => ['banks', 'bank', 'bank', 'bank_name', []],
             'branch'            => ['settings.branches', 'branch', 'branch', 'name', []],
             'cnf agent'         => ['cnf-agents', 'cnf_agent', 'CNF agent', 'name', []],
             'customer'          => ['customers', 'customer', 'customer', 'company_name', []],

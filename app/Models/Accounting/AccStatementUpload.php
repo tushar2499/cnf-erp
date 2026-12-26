@@ -2,7 +2,6 @@
 
 namespace App\Models\Accounting;
 
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use App\Models\Concerns\HasAuditUsers;
 use Database\Factories\Accounting\AccStatementUploadFactory;
@@ -29,7 +28,7 @@ class AccStatementUpload extends Model
     public const STATUS_UNDONE = 'undone';
 
     protected $fillable = [
-        'company_id', 'statement_id', 'settlement_no', 'chevron_account_id', 'account_id', 'file_name', 'file_hash', 'from_date', 'to_date',
+        'company_id', 'statement_id', 'settlement_no', 'fund_id', 'account_id', 'file_name', 'file_hash', 'from_date', 'to_date',
         'opening_balance', 'closing_balance', 'money_in', 'money_out', 'lines_posted', 'lines_skipped', 'status',
     ];
 
@@ -75,7 +74,7 @@ class AccStatementUpload extends Model
 
     public function fund(): BelongsTo
     {
-        return $this->belongsTo(ChevronAccount::class, 'chevron_account_id');
+        return $this->belongsTo(AccFund::class, 'fund_id');
     }
 
     /** The fund's bank or cash ledger at the time of the upload. */

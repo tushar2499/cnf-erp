@@ -68,11 +68,11 @@ class MappingPageData
             'mappings'     => $mappings,
             'matchOptions' => $this->matchOptions($sources),
 
-            // Ledger head cards, each keyed by company slug.
+            // Ledger head cards, keyed by company slug except the fund cards.
             'partyOverview' => $this->overviews($companies, AccPartyControlHead::TYPE_CUSTOMER),
-            'fundOverview'  => $this->overviews($companies, AccPartyControlHead::TYPE_FUND),
-            // Contra ledgers belong to the fund accounts, so they show wherever funds do.
-            'contraOverview' => $this->overviews($companies, AccPartyControlHead::TYPE_FUND_CONTRA, AccPartyControlHead::TYPE_FUND),
+            // The Common Setup tab: fund heads are one setup for all companies.
+            'fundOverview'   => $this->partyLedgers->commonFundOverview(AccPartyControlHead::TYPE_FUND),
+            'contraOverview' => $this->partyLedgers->commonFundOverview(AccPartyControlHead::TYPE_FUND_CONTRA),
             'branchOverview' => $this->overviews($companies, AccPartyControlHead::TYPE_BRANCH),
             'branchRows'     => $this->perCompany($companies, AccPartyControlHead::TYPE_BRANCH, fn (Company $company) => $this->partyLedgers->branchRows($company)),
             'jobCostRows'    => $this->perCompany($companies, AccPartyControlHead::TYPE_JOB_COST, fn (Company $company) => $this->jobCostLedgers->rows($company)),
@@ -143,9 +143,9 @@ class MappingPageData
             ->mapWithKeys(fn (Company $company) => [$company->slug => $callback($company)]);
     }
 
-    private function overviews(Collection $companies, string $partyType, ?string $enabledBy = null): Collection
+    private function overviews(Collection $companies, string $partyType): Collection
     {
-        return $this->perCompany($companies, $enabledBy ?? $partyType, fn (Company $company) => $this->partyLedgers->overview($company, $partyType));
+        return $this->perCompany($companies, $partyType, fn (Company $company) => $this->partyLedgers->overview($company, $partyType));
     }
 
     /**

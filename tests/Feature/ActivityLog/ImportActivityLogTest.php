@@ -54,7 +54,8 @@ class ImportActivityLogTest extends ActivityLogTestCase
 
         $columns['chevron_expense_head_employees'] = ['expense_head_id', 'employee_id'];
 
-        foreach (array_diff_key($columns, ['users' => 1]) as $name => $fillable) {
+        // The base TestCase builds chevron_job_number_changes already.
+        foreach (array_diff_key($columns, ['users' => 1, 'chevron_job_number_changes' => 1]) as $name => $fillable) {
             Schema::create($name, function (Blueprint $table) use ($name, $fillable) {
                 $table->id();
                 foreach (array_diff($fillable, ['id', 'created_at', 'updated_at']) as $column) {

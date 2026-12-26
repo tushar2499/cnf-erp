@@ -10,6 +10,7 @@ use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Company;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillHeaderFields;
@@ -424,10 +425,17 @@ class BillStatementImportController extends Controller
     {
         $jobs = [];
 
-        foreach (ChevronJob::query()->select('id', 'job_no', 'branch_id')->orderBy('id')->toBase()->cursor() as $job) {
+        $live = ChevronJob::query()->select('id', 'job_no', 'branch_id')->orderBy('id')->toBase()->get();
+        $branchIds = $live->pluck('branch_id', 'id');
+        // The statement may still name a number that was replaced. A live number wins (context/plans/072).
+        $old = ChevronJobNumberChange::oldNumbers()->map(fn (ChevronJobNumberChange $change) => (object) [
+            'id' => $change->job_id, 'job_no' => $change->old_job_no, 'now' => $change->job_no, 'branch_id' => $branchIds[$change->job_id],
+        ]);
+
+        foreach ($live->concat($old) as $job) {
             if (preg_match('/^(CF|TR)_(IM|EX)(CTG|DHK)-(\d{4})-0*(\d+)(?:_(PJ\d*))?$/i', trim((string) $job->job_no), $part)) {
                 $key = strtoupper(implode('|', [$part[1], $part[2], $part[3], $part[4], (int) $part[5], $part[6] ?? '']));
-                $jobs[$key] ??= ['id' => (int) $job->id, 'job_no' => $job->job_no, 'branch_id' => (int) $job->branch_id];
+                $jobs[$key] ??= ['id' => (int) $job->id, 'job_no' => $job->now ?? $job->job_no, 'branch_id' => (int) $job->branch_id];
             }
         }
 

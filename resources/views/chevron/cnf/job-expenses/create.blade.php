@@ -4,9 +4,6 @@
 
 @push('styles')
 <style>
-.exp-topbar { background: linear-gradient(135deg, #0d2626 0%, #0d6e6e 60%, #14b8a6 100%); color: #fff; padding: .55rem 1rem; display: flex; align-items: center; justify-content: space-between; margin: -1.5rem -1.5rem 1.25rem; }
-.exp-topbar .title { font-size: 1rem; font-weight: 700; letter-spacing: .02em; }
-.exp-topbar .btn { font-size: .8rem; }
 .form-label { font-size: .78rem; font-weight: 600; color: #374151; margin-bottom: .18rem; }
 .req { color: #dc2626; }
 .ro-field { background: #f1f5f9 !important; color: #6b7280; }
@@ -45,17 +42,35 @@
     }
 
     $totalAmount = $rows->sum(fn ($row) => (float) ($row['expense_amount'] ?? 0));
+
+    // A line without its own date starts from the header Date.
+    $headerDate = old('date', $expense?->date?->format('Y-m-d') ?? $today);
 @endphp
 
-{{-- Top bar --}}
-<div class="exp-topbar">
-    <div class="d-flex gap-2">
-        <a href="{{ route('chevron.cnf.job-expenses.index') }}" class="btn btn-sm btn-light text-dark">
-            <i class="fa fa-arrow-left me-1"></i> Back To List
+@include('chevron.cnf._page-hdr-styles')
+
+<div class="page-hdr">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <i class="fa fa-file-alt text-primary" aria-hidden="true"></i>
+        <h6 class="mb-0 fw-bold">
+            @if ($expense)
+                Edit Job Expense &mdash; <span class="text-primary">{{ $expense->expense_no }}</span>
+            @else
+                Job Expense Entry
+            @endif
+        </h6>
+        @if ($expense)
+            <span class="badge bg-primary ms-1">{{ $expense->expense_no }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-bs-toggle="modal" data-bs-target="#changeNumberModal">
+                <i class="fa fa-pencil-alt me-1" aria-hidden="true"></i>Change No
+            </button>
+        @endif
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{{ route('chevron.cnf.job-expenses.index') }}" class="btn btn-sm btn-outline-secondary">
+            <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back to List
         </a>
     </div>
-    <div class="title">Job Expense Entry @if($expense)<span class="ms-2 badge bg-light text-dark">{{ $expense->expense_no }}</span>@endif</div>
-    <div></div>
 </div>
 
 @if($errors->any())
@@ -123,8 +138,8 @@
                             </select>
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Date <span class="req">*</span></label>
-                            <input type="date" name="date" class="form-control form-control-sm" value="{{ old('date', $expense?->date?->format('Y-m-d') ?? $today) }}">
+                            <label class="form-label" for="expenseDate">Date <span class="req">*</span></label>
+                            <input type="date" name="date" id="expenseDate" class="form-control form-control-sm" value="{{ $headerDate }}">
                         </div>
                         <div class="col-12">
                             <label class="form-label">Invoice Value (USD)</label>
@@ -189,7 +204,8 @@
                                     <div class="small text-warning-emphasis mt-1">{{ $row['hint'] }}</div>
                                 @endif
                             </td>
-                            <td><input type="date" name="rows[{{ $i }}][expense_date]" class="form-control form-control-sm" value="{{ $row['expense_date'] ?? $today }}"></td>
+                            @php $lineDate = $row['expense_date'] ?? $headerDate; @endphp
+                            <td><input type="date" name="rows[{{ $i }}][expense_date]" class="form-control form-control-sm item-date" value="{{ $lineDate }}" aria-label="Expense date" {{ ! $expense && $lineDate === $headerDate ? 'data-auto' : '' }}></td>
                             <td><input type="text" name="rows[{{ $i }}][note]" class="form-control form-control-sm" value="{{ $row['note'] ?? '' }}" maxlength="255" placeholder="Note"></td>
                         </tr>
                         @endforeach
@@ -232,10 +248,13 @@
             </select>
         </td>
         <td><input type="number" name="" class="form-control form-control-sm expense-amt text-end" step="0.01" min="0" value="0" aria-label="Amount"></td>
-        <td><input type="date" name="" class="form-control form-control-sm" value="{{ $today }}"></td>
+        <td><input type="date" name="" class="form-control form-control-sm item-date" aria-label="Expense date" data-auto></td>
         <td><input type="text" name="" class="form-control form-control-sm" maxlength="255" placeholder="Note"></td>
     </tr>
 </template>
+    @if ($expense)
+        @include('chevron.cnf.job-expenses._change-number')
+    @endif
 @endsection
 
 @push('scripts')
@@ -312,10 +331,24 @@ $(function () {
         $tr.find('input').eq(0).attr('name', 'rows[' + idx + '][expense_amount]');
         $tr.find('input').eq(1).attr('name', 'rows[' + idx + '][expense_date]');
         $tr.find('input').eq(2).attr('name', 'rows[' + idx + '][note]');
+        $tr.find('.item-date').val($('#expenseDate').val());
 
         $('#rowsBody').append($tr);
         reindex();
         initExpenseHeadSelect($tr.find('.expense-head-select'));
+    });
+
+    // ── Line dates ──
+    // Lines still on the default follow the header Date.
+    $('#expenseDate').on('change', function () {
+        if (this.value) {
+            $('#rowsBody .item-date[data-auto]').val(this.value);
+        }
+    });
+
+    // A date set by hand stays.
+    $(document).on('input change', '#rowsBody .item-date', function () {
+        $(this).removeAttr('data-auto');
     });
 
     // ── Remove Row ──

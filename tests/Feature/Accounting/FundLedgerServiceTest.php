@@ -3,12 +3,12 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Services\Accounting\PartyLedgerService;
 use Illuminate\Validation\ValidationException;
 
@@ -20,7 +20,7 @@ class FundLedgerServiceTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->ledgers = app(PartyLedgerService::class);
     }
 
@@ -29,7 +29,7 @@ class FundLedgerServiceTest extends AccountingTestCase
         return AccAccount::where('code', $code)->firstOrFail()->id;
     }
 
-    private function ledgerOf(ChevronAccount $fund): ?AccAccount
+    private function ledgerOf(AccFund $fund): ?AccAccount
     {
         return AccPartyLedger::with('account')->where(['party_type' => 'fund', 'party_id' => $fund->id])->first()?->account;
     }
@@ -302,7 +302,7 @@ class FundLedgerServiceTest extends AccountingTestCase
         $fund = $this->chevronFund('Bank', 'Main');
         $old = $this->ledgers->ensureFund($this->chevron(), $fund);
 
-        $fund->account_type = 'Cash';
+        $fund->fund_type = 'Cash';
         $this->assertNull($this->ledgers->fundTypeChangeBlocker($this->chevron(), $fund, 'Cash'));
         $this->ledgers->refreshFund($this->chevron(), $fund);
 
@@ -330,7 +330,7 @@ class FundLedgerServiceTest extends AccountingTestCase
         $fund = $this->chevronFund('Bank', 'Main');
         $ledger = $this->ledgers->ensureFund($this->chevron(), $fund);
 
-        $fund->account_type = 'Mobile Banking';
+        $fund->fund_type = 'Mobile Banking';
         $this->ledgers->refreshFund($this->chevron(), $fund);
 
         $this->assertNull($this->ledgerOf($fund));

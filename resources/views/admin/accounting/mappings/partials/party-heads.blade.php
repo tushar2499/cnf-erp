@@ -13,7 +13,7 @@
         $isBranch = $sectionType === AccPartyControlHead::TYPE_BRANCH;
         $noun = $isFundSection ? 'cash and bank accounts' : ($isBranch ? 'branches' : 'customers');
         [$icon, $title, $subtitle] = match ($sectionType) {
-            AccPartyControlHead::TYPE_FUND => ['fa-building-columns', 'Fund ledger heads', 'For Cash and Bank accounts: their own ledger and contra ledger'],
+            AccPartyControlHead::TYPE_FUND => ['fa-building-columns', 'Fund ledger heads', 'Used by all companies'],
             AccPartyControlHead::TYPE_BRANCH => ['fa-code-branch', 'Branch parking ledger head', 'For branches: job expense parked per branch'],
             default => ['fa-users', 'Customer ledger heads', 'For customers: amounts receivable and advances'],
         };
@@ -35,12 +35,9 @@
         <div class="card-body">
             <p class="small text-muted mb-3">
                 @if($isFundSection)
-                    Each Cash and Bank account gets its own ledger under the Cash or Bank group, and a second one under the contra group.
-                    Mobile Banking and Others are not posted. An Advance money receipt posted from the receipt list debits the account's
-                    ledger directly{{ $hasRules ? ' and needs no posting rule' : '' }}.
-                    @if($hasRules)
-                        In a rule, use <b>Per fund (auto)</b> as the Debit head.
-                    @endif
+                    Each Cash and Bank account of every company gets its own ledger under the Cash or Bank group, and a second one under
+                    the contra group. Mobile Banking and Others are not posted. An Advance money receipt posted from the receipt list
+                    debits the account's ledger directly. In a posting rule, use <b>Per fund (auto)</b> as the Debit head.
                 @elseif($isBranch)
                     Each branch gets its own parking ledger under this group. A job expense posted from the expense list credits
                     the ledger of its branch{{ $hasRules ? ' and needs no posting rule' : '' }}.
@@ -139,7 +136,7 @@
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
                                 <span class="small party-preview" aria-live="polite"></span>
                                 @if($info['linked'] > 0 && ! $isBranch)
-                                    <a class="btn btn-sm btn-outline-secondary" href="{{ route($isFundLedger ? 'admin.accounting.fund-ledgers.index' : 'admin.accounting.party-ledgers.index', ['company' => $company->slug, 'role' => $role]) }}"
+                                    <a class="btn btn-sm btn-outline-secondary" href="{{ route($isFundLedger ? 'admin.accounting.fund-ledgers.index' : 'admin.accounting.party-ledgers.index', ($isFundLedger ? [] : ['company' => $company->slug]) + ['role' => $role]) }}"
                                         aria-label="View {{ number_format($info['linked']) }} {{ $meta['label'] }} ledgers">
                                         <i class="fa fa-list me-1" aria-hidden="true"></i> View ledgers
                                         <span class="badge text-bg-light border ms-1">{{ number_format($info['linked']) }}</span>
@@ -182,14 +179,14 @@
 
             {{-- A saved branch group can lack a ledger, even when locked; saving again creates it. --}}
             @php
-                $canSave = $canEdit && (! $allLocked || ($isBranch && $missingTotal > 0));
+                $canSave = $canEdit && (! $allLocked || (($isBranch || $isFundSection) && $missingTotal > 0));
                 // Funds and branches get their ledgers on save; existing customers get theirs from this button.
                 $canApply = $canEdit && $sectionType === AccPartyControlHead::TYPE_CUSTOMER && $mainHeadsSet && $missingTotal > 0;
             @endphp
             @if($canSave || $canApply)
                 <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
                     @if($canSave)
-                        <button type="button" class="btn btn-sm btn-success btn-party-save"><i class="fa fa-save me-1" aria-hidden="true"></i> {{ $isBranch && $mainHeadsSet && $missingTotal > 0 ? 'Create missing ledgers' : 'Save heads' }}</button>
+                        <button type="button" class="btn btn-sm btn-success btn-party-save"><i class="fa fa-save me-1" aria-hidden="true"></i> {{ ($isBranch || ($isFundSection && $allLocked)) && $mainHeadsSet && $missingTotal > 0 ? 'Create missing ledgers' : 'Save heads' }}</button>
                     @endif
                     @if($canApply)
                         <button type="button" class="btn btn-sm btn-primary btn-party-apply" data-missing="{{ $missingTotal }}">

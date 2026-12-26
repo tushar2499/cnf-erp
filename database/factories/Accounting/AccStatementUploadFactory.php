@@ -6,7 +6,7 @@ use App\Models\Accounting\AccStatementUpload;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * company_id, chevron_account_id and account_id have no factories in this project; pass them in.
+ * company_id, fund_id and account_id have no factories in this project; pass them in.
  *
  * @extends Factory<AccStatementUpload>
  */

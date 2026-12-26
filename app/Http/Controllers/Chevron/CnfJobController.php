@@ -14,6 +14,7 @@ use App\Http\Requests\Chevron\Job\PrintJobRequest;
 use App\Http\Requests\Chevron\Job\ShowJobRequest;
 use App\Http\Requests\Chevron\Job\StoreJobRequest;
 use App\Http\Requests\Chevron\Job\StorePartialJobRequest;
+use App\Http\Requests\Chevron\Job\UpdateJobNumberRequest;
 use App\Http\Requests\Chevron\Job\UpdateJobRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
@@ -25,7 +26,9 @@ use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Models\Chevron\ChevronService;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -314,6 +317,15 @@ class CnfJobController extends Controller
 
         return redirect()->route('chevron.cnf.jobs.index')
             ->with('success', 'Job '.$job->job_no.' updated successfully.');
+    }
+
+    public function updateNumber(UpdateJobNumberRequest $request, ChevronJob $job, RecordNumberChange $change): JsonResponse
+    {
+        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+
+        $number = $change->job($job, $request->validated('number'));
+
+        return response()->json(['number' => $number, 'message' => 'Job No changed to '.$number.'.']);
     }
 
     public function destroy(DestroyJobRequest $request, ChevronJob $job)

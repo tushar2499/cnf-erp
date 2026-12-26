@@ -8,6 +8,7 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Employee;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\DhkWorkbookReader;
@@ -181,7 +182,7 @@ class DhkJobExpenseImportController extends Controller
         $groups = [];
 
         foreach ($rows as $row) {
-            $jobNo = trim($row[2] ?? '');  // C = Job NO
+            $jobNo = ChevronJobNumberChange::current(trim($row[2] ?? ''));  // C = Job NO
             if ($jobNo === '') {
                 continue;
             }

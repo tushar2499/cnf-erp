@@ -53,15 +53,15 @@
     $hasAdvanceInfo = $advance > 0 || $advanceCollections->isNotEmpty();
 @endphp
 
-<div class="page-header">
-    <h4>
-        <i class="fa fa-file-invoice me-2 text-success"></i> Bill
-        <small class="text-muted ms-1">{{ $bill->bill_no }}</small>
-    </h4>
+@include('chevron.cnf._page-hdr-styles')
+
+<div class="page-hdr">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <i class="fa fa-file-alt text-primary" aria-hidden="true"></i>
+        <h6 class="mb-0 fw-bold">Bill &mdash; <span class="text-primary">{{ $bill->bill_no }}</span></h6>
+        <span class="badge {{ $statusMeta[1] }} ms-1">{{ $statusMeta[0] }}</span>
+    </div>
     <div class="d-flex gap-2 flex-wrap">
-        <a href="{{ route('chevron.cnf.bills.index') }}" class="btn btn-sm btn-outline-secondary">
-            <i class="fa fa-arrow-left me-1"></i> Back
-        </a>
         @if ($canPrint)
             <a href="{{ route('chevron.cnf.bills.print', $bill->id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark">
                 <i class="fa fa-print me-1"></i> Print
@@ -77,6 +77,9 @@
                 <i class="fa fa-book me-1" aria-hidden="true"></i> Post voucher
             </button>
         @endif
+        <a href="{{ route('chevron.cnf.bills.index') }}" class="btn btn-sm btn-outline-secondary">
+            <i class="fa fa-arrow-left me-1"></i> Back
+        </a>
     </div>
 </div>
 

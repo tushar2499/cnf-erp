@@ -5,7 +5,7 @@ namespace App\Services\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\MoneyReceiptActivityEnum;
 use App\Helpers\NumberHelper;
-use App\Models\NasFreights\NasFreightsBank;
+use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsExportMoneyReceipt as Receipt;
 use App\Models\NasFreights\NasFreightsExportMoneyReceiptAllocation as Allocation;
@@ -259,7 +259,7 @@ class ExportMoneyReceiptService
 
                 $receipt->items()->create([
                     'payment_type'       => $item['payment_type'],
-                    'bank_id'            => $isAdjustment ? null : ($item['bank_id'] ?? null),
+                    'fund_id'            => $isAdjustment ? null : ($item['fund_id'] ?? null),
                     'cheque_card_holder' => $isAdjustment ? null : ($item['cheque_card_holder'] ?? null),
                     'cheque_card_no'     => $isAdjustment ? null : ($item['cheque_card_no'] ?? null),
                     'amount'             => $item['amount'],
@@ -324,11 +324,11 @@ class ExportMoneyReceiptService
     public function formData(?Receipt $receipt): array
     {
         $receipt?->load(['items', 'allocations.booking']);
-        $usedBankIds = $receipt?->items->pluck('bank_id')->filter()->all() ?? [];
+        $usedBankIds = $receipt?->items->pluck('fund_id')->filter()->all() ?? [];
 
         $items = $receipt?->items->map(fn (Item $i) => [
             'payment_type'       => $i->payment_type,
-            'bank_id'            => $i->bank_id,
+            'fund_id'            => $i->fund_id,
             'cheque_card_holder' => $i->cheque_card_holder,
             'cheque_card_no'     => $i->cheque_card_no,
             'amount'             => $i->amount,
@@ -377,9 +377,9 @@ class ExportMoneyReceiptService
             'currencies'          => NasFreightsFreightBooking::currencies(),
             'receiptTypes'        => Receipt::receiptTypes(),
             'rowPayTypes'         => Receipt::rowPayTypes(),
-            'banks'               => NasFreightsBank::where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $usedBankIds))
+            'banks'               => AccFund::forSlug('nas-freights')->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $usedBankIds))
                 ->orderBy('account_name')
-                ->get(['id', 'account_name', 'account_number', 'bank_name'])
+                ->get(['id', 'account_name', 'account_no', 'bank_name'])
                 ->toArray(),
             'existingItems'       => $items,
             'existingBillRows'    => $billRows,

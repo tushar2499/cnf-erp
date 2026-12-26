@@ -32,10 +32,13 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class MoneyReceiptTest extends TestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 5;
 
     protected function setUp(): void
@@ -613,7 +616,7 @@ class MoneyReceiptTest extends TestCase
             'party_id' => 7,
             'pay_type' => 'Mixed',
             'items'    => [
-                ['payment_type' => ChevronMoneyReceipt::ADVANCE_ADJUSTMENT, 'amount' => 400, 'account_id' => 3, 'cheque_card_no' => 'X1'],
+                ['payment_type' => ChevronMoneyReceipt::ADVANCE_ADJUSTMENT, 'amount' => 400, 'fund_id' => 3, 'cheque_card_no' => 'X1'],
                 ['payment_type' => 'Cash', 'amount' => 200],
             ],
         ]));
@@ -623,7 +626,7 @@ class MoneyReceiptTest extends TestCase
         $this->assertEquals(600, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
 
         $adjustment = ChevronMoneyReceipt::where('receipt_type', 'Bill')->firstOrFail()->items->firstWhere('payment_type', ChevronMoneyReceipt::ADVANCE_ADJUSTMENT);
-        $this->assertNull($adjustment->account_id);
+        $this->assertNull($adjustment->fund_id);
         $this->assertNull($adjustment->cheque_card_no);
     }
 
@@ -1516,5 +1519,7 @@ class MoneyReceiptTest extends TestCase
         });
 
         (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
+
+        $this->createFundsTable(null);
     }
 }

@@ -6,7 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\LcActivityEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\NasTrading\StoreNasTradingLcRequest;
-use App\Models\NasTrading\NasTradingBank;
+use App\Models\Accounting\AccFund;
 use App\Models\NasTrading\NasTradingCustomer;
 use App\Models\NasTrading\NasTradingExpenseHead;
 use App\Models\NasTrading\NasTradingImporter;
@@ -50,7 +50,7 @@ class LcController extends Controller
 
     public function create()
     {
-        $banks = NasTradingBank::where('status', 'Active')->get();
+        $banks = AccFund::forSlug('nas-trading')->where('is_active', true)->orderBy('id')->get();
         $importers = NasTradingImporter::where('status', 'Active')->get();
         $psiCompanies = NasTradingPsiCompany::where('status', 'Active')->get();
         $ports = NasTradingPort::where('status', 'Active')->get();
@@ -148,7 +148,8 @@ class LcController extends Controller
     public function show(NasTradingLc $lc)
     {
         $lc->load('items', 'payments', 'otherChargeItems', 'invoiceValues', 'expenses.expenseHead', 'expenses.createdBy:id,name', 'expenses.updatedBy:id,name', 'billOfEntries.dutyAdvances', 'rtValues', 'billPaids');
-        $banks = NasTradingBank::where('status', 'Active')->get();
+        // The LC keeps showing the bank it was opened with, active or not.
+        $banks = AccFund::forSlug('nas-trading')->where(fn ($q) => $q->where('is_active', true)->orWhere('id', $lc->opening_fund_id))->orderBy('id')->get();
         $importers = NasTradingImporter::where('status', 'Active')->get();
         $psiCompanies = NasTradingPsiCompany::where('status', 'Active')->get();
         $ports = NasTradingPort::where('status', 'Active')->get();
@@ -160,7 +161,8 @@ class LcController extends Controller
     public function edit(NasTradingLc $lc)
     {
         $lc->load('items', 'payments', 'otherChargeItems', 'invoiceValues', 'billOfEntries.dutyAdvances', 'rtValues', 'billPaids');
-        $banks = NasTradingBank::where('status', 'Active')->get();
+        // The LC keeps showing the bank it was opened with, active or not.
+        $banks = AccFund::forSlug('nas-trading')->where(fn ($q) => $q->where('is_active', true)->orWhere('id', $lc->opening_fund_id))->orderBy('id')->get();
         $importers = NasTradingImporter::where('status', 'Active')->get();
         $psiCompanies = NasTradingPsiCompany::where('status', 'Active')->get();
         $ports = NasTradingPort::where('status', 'Active')->get();

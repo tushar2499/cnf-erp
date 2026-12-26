@@ -3,10 +3,10 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\Sources\Chevron;
 use App\Services\Accounting\Sources\SourceRegistry;
@@ -21,7 +21,7 @@ class FundLedgerMappingTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         Schema::create('chevron_money_receipts', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
@@ -36,7 +36,7 @@ class FundLedgerMappingTest extends AccountingTestCase
             $table->id();
             $table->unsignedBigInteger('receipt_id');
             $table->string('payment_type', 50);
-            $table->unsignedBigInteger('account_id')->nullable();
+            $table->unsignedBigInteger('fund_id')->nullable();
             $table->decimal('amount', 15, 2)->default(0);
         });
 
@@ -73,7 +73,7 @@ class FundLedgerMappingTest extends AccountingTestCase
             'receipt_type' => $type, 'created_at' => '2026-11-19 10:00:00', 'updated_at' => '2026-11-19 10:00:00',
         ]);
         foreach ($items as [$paymentType, $accountId, $amount]) {
-            DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => $paymentType, 'account_id' => $accountId, 'amount' => $amount]);
+            DB::table('chevron_money_receipt_items')->insert(['receipt_id' => $id, 'payment_type' => $paymentType, 'fund_id' => $accountId, 'amount' => $amount]);
         }
 
         return $id;
@@ -290,6 +290,6 @@ class FundLedgerMappingTest extends AccountingTestCase
         $id = $this->receipt('Bill', [['Bank Transfer', 999, 100]], 1);
 
         $this->assertSame('unmapped', $this->entry($id)['status']);
-        $this->assertSame(0, ChevronAccount::count());
+        $this->assertSame(0, AccFund::count());
     }
 }

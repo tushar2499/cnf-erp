@@ -34,7 +34,7 @@ class StatementUploadScreenTest extends StatementUploadTestCase
     private function sendPark(string $path, string $name = 'october.xlsx'): TestResponse
     {
         return $this->post(route('admin.accounting.statement-uploads.store'),
-            ['chevron_account_id' => $this->fund->id, 'file' => $this->file($path, $name)], self::AJAX);
+            ['fund_id' => $this->fund->id, 'file' => $this->file($path, $name)], self::AJAX);
     }
 
     private function parkAsUser(): AccStatement
@@ -176,13 +176,13 @@ class StatementUploadScreenTest extends StatementUploadTestCase
 
         $this->post($url, [], self::AJAX)
             ->assertStatus(422)
-            ->assertJsonPath('errors.chevron_account_id.0', 'Select a fund.')
+            ->assertJsonPath('errors.fund_id.0', 'Select a fund.')
             ->assertJsonPath('errors.file.0', 'Choose an .xlsx file.');
 
         $this->fund->update(['is_active' => false]);
-        $this->post($url, ['chevron_account_id' => $this->fund->id, 'file' => UploadedFile::fake()->create('notes.pdf', 5, 'application/pdf')], self::AJAX)
+        $this->post($url, ['fund_id' => $this->fund->id, 'file' => UploadedFile::fake()->create('notes.pdf', 5, 'application/pdf')], self::AJAX)
             ->assertStatus(422)
-            ->assertJsonPath('errors.chevron_account_id.0', 'Select a fund.')
+            ->assertJsonPath('errors.fund_id.0', 'Select a fund.')
             ->assertJsonPath('errors.file.0', 'Choose an .xlsx file.');
     }
 
@@ -631,7 +631,7 @@ class StatementUploadScreenTest extends StatementUploadTestCase
         $this->park($this->statement([$this->line('2025-11-12', 'Cash Deposit', 'contra_other', 0, 100000)]), $this->otherFund, 'other.xlsx');
 
         $this->assertSame(2, $this->listJson()['recordsTotal']);
-        $this->assertCount(1, $this->listJson(['stage' => 'draft', 'chevron_account_id' => $this->otherFund->id])['data']);
+        $this->assertCount(1, $this->listJson(['stage' => 'draft', 'fund_id' => $this->otherFund->id])['data']);
         $this->assertCount(0, $this->listJson(['stage' => 'settled'])['data']);
         $this->assertCount(1, $this->listJson(['q' => $statement->number()])['data']);
         $this->assertCount(1, $this->listJson(['q' => 'other'])['data']);

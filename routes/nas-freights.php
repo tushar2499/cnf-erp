@@ -376,7 +376,7 @@ Route::prefix('settings')->name('settings.')->group(function () {
     Route::prefix('banks')->name('banks.')->group(function () {
         Route::get('/', [BankController::class, 'index'])->name('index');
         Route::post('/', [BankController::class, 'store'])->name('store');
-        Route::put('/{bank}', [BankController::class, 'update'])->name('update');
-        Route::delete('/{bank}', [BankController::class, 'destroy'])->name('destroy');
+        Route::put('/{fund}', [BankController::class, 'update'])->name('update');
+        Route::delete('/{fund}', [BankController::class, 'destroy'])->name('destroy');
     });
 });

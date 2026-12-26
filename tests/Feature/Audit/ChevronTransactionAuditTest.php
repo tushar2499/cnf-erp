@@ -10,12 +10,15 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesFundsTable;
 
 /**
  * Jobs, bills, job expenses and money receipts name who created and who last updated them.
  */
 class ChevronTransactionAuditTest extends AuditTestCase
 {
+    use CreatesFundsTable;
+
     private const BRANCH = 1;
 
     protected function setUp(): void
@@ -53,7 +56,8 @@ class ChevronTransactionAuditTest extends AuditTestCase
         DB::table('employees')->insert(['id' => 5, 'name' => 'Rahim', 'code' => 'E5', 'is_active' => 1]);
         DB::table('employee_branch_access')->insert(['employee_id' => 5, 'company_id' => 1, 'branch_id' => self::BRANCH]);
         DB::table('chevron_expense_heads')->insert(['id' => 3, 'name' => 'Wharf', 'is_job' => 1, 'is_active' => 1]);
-        DB::table('chevron_accounts')->insert(['id' => 1, 'account_no' => '100', 'account_name' => 'Cash', 'account_type' => 'Cash', 'is_active' => 1]);
+        $this->createFundsTable(null);
+        DB::table('acc_funds')->insert(['id' => 1, 'company_id' => 1, 'account_no' => '100', 'account_name' => 'Cash', 'fund_type' => 'Cash', 'is_active' => 1]);
     }
 
     private function onChevron(string $username): User
@@ -133,7 +137,7 @@ class ChevronTransactionAuditTest extends AuditTestCase
         ];
         $receiptPayload = fn (int $amount) => [
             'receipt_date' => '2026-11-30', 'receipt_type' => 'Advance', 'party_id' => 1, 'party_name' => 'Acme', 'pay_type' => 'Cash',
-            'advance_mode' => 'general', 'items' => [['payment_type' => 'Cash', 'account_id' => 1, 'amount' => $amount]],
+            'advance_mode' => 'general', 'items' => [['payment_type' => 'Cash', 'fund_id' => 1, 'amount' => $amount]],
         ];
 
         $creator = $this->onChevron('karim');

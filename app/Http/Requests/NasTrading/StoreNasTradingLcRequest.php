@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\NasTrading;
 
+use App\Models\Accounting\AccFund;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreNasTradingLcRequest extends FormRequest
@@ -37,7 +38,7 @@ class StoreNasTradingLcRequest extends FormRequest
             'customer_po_date' => ['nullable', 'date'],
 
             // Bank & Documents
-            'opening_bank_id'      => ['nullable', 'integer'],
+            'opening_fund_id'      => ['nullable', 'integer', AccFund::existsRule('nas-trading')],
             'port_of_dest_id'      => ['nullable', 'integer'],
             'country_of_origin'    => ['nullable', 'string', 'max:100'],
             'payment_mode'         => ['nullable', 'string', 'max:100'],

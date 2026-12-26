@@ -24,7 +24,7 @@ class JobCostLedgerHeadTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->account('010210', self::WIP, '0102', 3, 'asset');
         $this->account('0501', 'Direct Expenses', '05', 2, 'expense');
         $this->account('050101', 'Cost Of Service', '0501', 3, 'expense');

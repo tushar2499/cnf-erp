@@ -47,9 +47,14 @@
 </div>
 
 <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-common" type="button" role="tab">
+            <i class="fa fa-layer-group me-1" aria-hidden="true"></i> Common Setup
+        </button>
+    </li>
     @foreach($companies as $i => $company)
         <li class="nav-item" role="presentation">
-            <button class="nav-link {{ $i === 0 ? 'active' : '' }}" data-bs-toggle="tab" data-bs-target="#tab-{{ $company->slug }}" type="button" role="tab">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-{{ $company->slug }}" type="button" role="tab">
                 {{ $company->name }}
             </button>
         </li>
@@ -57,8 +62,15 @@
 </ul>
 
 <div class="tab-content border border-top-0 rounded-bottom bg-white p-3">
+    <div class="tab-pane fade show active" id="tab-common" role="tabpanel">
+        {{-- Own and contra ledgers both belong to the Cash and Bank accounts, so they share one section. --}}
+        @include('admin.accounting.mappings.partials.party-heads', ['company' => (object) ['slug' => 'common', 'name' => 'Common Setup'], 'hasRules' => false, 'parts' => [
+            'fund' => ['overview' => $fundOverview, 'suggestions' => $groupSuggestions['fund']],
+            'fund_contra' => ['overview' => $contraOverview, 'suggestions' => $groupSuggestions['fund_contra']],
+        ]])
+    </div>
     @foreach($companies as $i => $company)
-        <div class="tab-pane fade {{ $i === 0 ? 'show active' : '' }}" id="tab-{{ $company->slug }}" role="tabpanel">
+        <div class="tab-pane fade" id="tab-{{ $company->slug }}" role="tabpanel">
             @php
                 // A tab without a posting rule section has no second step, and its cards say nothing about rules.
                 $companyRuleSources = $ruleSources->where('company', $company->slug);
@@ -72,11 +84,6 @@
             @endif
             @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
                 'customer' => ['overview' => $partyOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['customer']],
-            ]])
-            {{-- Own and contra ledgers both belong to the Cash and Bank accounts, so they share one section. --}}
-            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
-                'fund' => ['overview' => $fundOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund']],
-                'fund_contra' => ['overview' => $contraOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['fund_contra']],
             ]])
             @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
                 'branch' => ['overview' => $branchOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['branch']],

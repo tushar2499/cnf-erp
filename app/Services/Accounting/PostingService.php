@@ -2,9 +2,9 @@
 
 namespace App\Services\Accounting;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccVoucher;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\Company;
 use App\Services\Accounting\Sources\AccountingSource;
 use App\Services\Accounting\Sources\MatchOptions;
@@ -147,7 +147,7 @@ class PostingService
             return;
         }
 
-        foreach (ChevronAccount::whereIn('id', $fundIds)->get() as $fund) {
+        foreach (AccFund::forCompany($company->id)->whereIn('id', $fundIds)->get() as $fund) {
             $this->partyLedgers->ensureFund($company, $fund);
         }
 

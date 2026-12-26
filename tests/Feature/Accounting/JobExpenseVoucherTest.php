@@ -36,7 +36,7 @@ class JobExpenseVoucherTest extends AccountingTestCase
     {
         parent::setUp();
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         $this->expenseTables();
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\JobExpenseSource::class]));
 
@@ -583,6 +583,30 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->assertSame(0, ChevronJobExpense::count());
     }
 
+    public function test_a_new_expense_line_without_a_date_takes_the_header_date(): void
+    {
+        $this->travelTo('2026-12-01');
+        $payload = $this->payload(750);
+        $payload['rows'][0]['expense_date'] = '';
+
+        $this->asChevron()->from(route('chevron.cnf.job-expenses.create'))
+            ->post(route('chevron.cnf.job-expenses.store'), $payload)
+            ->assertSessionHasErrors('rows.0.expense_date');
+
+        $this->get(route('chevron.cnf.job-expenses.create'))->assertOk()
+            ->assertSee('name="rows[0][expense_date]" class="form-control form-control-sm item-date" value="2026-11-19" aria-label="Expense date" data-auto>', false)
+            ->assertDontSee('value="2026-12-01"', false);
+    }
+
+    public function test_the_edit_form_keeps_each_saved_line_date(): void
+    {
+        $expense = $this->expense([[500, 500, 'Yes']], ['date' => '2026-11-25']);
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()
+            ->assertSee('id="expenseDate" class="form-control form-control-sm" value="2026-11-25"', false)
+            ->assertSee('name="rows[0][expense_date]" class="form-control form-control-sm item-date" value="2026-11-19" aria-label="Expense date" >', false);
+    }
+
     public function test_the_migration_fills_missing_approved_amounts_and_updates_the_expense(): void
     {
         $draft = $this->expense([[100, 0, 'Yes'], [50, 0, 'No']], ['expense_no' => 'EXP000001']);
@@ -735,6 +759,16 @@ class JobExpenseVoucherTest extends AccountingTestCase
                 'debit_account_id' => $this->group('010210'), 'debit_head_type' => 'branch', 'credit_account_id' => $this->acc['cash']->id,
             ]);
         }
+    }
+
+    public function test_the_view_and_edit_pages_have_the_header_bar_of_the_job_pages(): void
+    {
+        $expense = $this->expense();
+
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertOk()
+            ->assertSeeInOrder(['class="page-hdr"', 'Job Expense &mdash;', $expense->expense_no, 'Back'], false);
+        $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()
+            ->assertSeeInOrder(['class="page-hdr"', 'Edit Job Expense &mdash;', $expense->expense_no, 'Change No', 'Back to List'], false);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Models\NasFreights;
 
+use App\Models\Accounting\AccFund;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -10,7 +11,7 @@ class NasFreightsImportMoneyReceiptItem extends Model
     protected $table = 'nas_freights_import_money_receipt_items';
 
     protected $fillable = [
-        'receipt_id', 'payment_type', 'bank_id', 'cheque_card_holder', 'cheque_card_no', 'amount', 'cheque_date',
+        'receipt_id', 'payment_type', 'fund_id', 'cheque_card_holder', 'cheque_card_no', 'amount', 'cheque_date',
     ];
 
     protected function casts(): array
@@ -25,6 +26,6 @@ class NasFreightsImportMoneyReceiptItem extends Model
 
     public function bank(): BelongsTo
     {
-        return $this->belongsTo(NasFreightsBank::class, 'bank_id');
+        return $this->belongsTo(AccFund::class, 'fund_id');
     }
 }

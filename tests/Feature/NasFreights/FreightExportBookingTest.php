@@ -15,11 +15,13 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\CreatesExportReceiptAllocations;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class FreightExportBookingTest extends TestCase
 {
     use CreatesExportReceiptAllocations;
+    use CreatesFundsTable;
 
     protected function setUp(): void
     {
@@ -43,6 +45,7 @@ class FreightExportBookingTest extends TestCase
         $this->createSchema();
         $this->createExportReceiptAllocationTable();
         $this->seedUserAndCompany();
+        $this->createFundsTable();
     }
 
     /**

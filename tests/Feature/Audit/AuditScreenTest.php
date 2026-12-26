@@ -8,12 +8,15 @@ use App\Models\NasTrading\NasTradingLcExpense;
 use App\Models\NasTrading\NasTradingShipment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Tests\CreatesFundsTable;
 
 /**
  * Who created and last updated a record is shown on its view page and sent with list rows.
  */
 class AuditScreenTest extends AuditTestCase
 {
+    use CreatesFundsTable;
+
     private User $creator;
 
     protected function setUp(): void
@@ -22,6 +25,7 @@ class AuditScreenTest extends AuditTestCase
 
         $this->createModelTables('', 'Chevron', 'NasTrading');
         $this->addAuditColumns();
+        $this->createFundsTable(null);
 
         $this->creator = $this->user('karim', super: true);
         DB::table('companies')->insert(['id' => 1, 'name' => 'Chevron Lines', 'slug' => 'chevron-lines', 'type' => 'cnf', 'is_active' => 1]);

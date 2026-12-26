@@ -25,9 +25,6 @@ class ChevronBill extends Model
     /** Key of this document in accounting. The bill list and the Posting screen use the same one. */
     public const ACCOUNTING_SOURCE = 'chevron.bill';
 
-    /** The first serial of the bill number (context/plans/034), written as 0001. */
-    public const SERIAL_START = 1;
-
     /** The paper serials last restarted in this year. From it on, a new year does not restart them. */
     public const SERIAL_CONTINUES_FROM = 2026;
 
@@ -193,35 +190,75 @@ class ChevronBill extends Model
     }
 
     /**
-     * The serial of a new bill (context/plans/048). All branches share one series, and no bill of any branch or year
-     * may already have it. It carries on from the highest serial of the years from SERIAL_CONTINUES_FROM and passes
-     * over used ones. Old bills share serials, so this is checked here and not by a database key. Call inside the
-     * transaction that saves the bill: the lock makes a second save wait.
+     * The serial of a new bill (context/plans/048 and 070), as the column keeps it.
      */
-    public static function nextBillSerial(): int
+    public static function nextBillSerial(string $prefix = ChevronJobTypeSeries::DEFAULT_PREFIX): int
     {
-        $bills = static::lockForUpdate()->toBase()->get(['bill_serial', 'bill_year']);
-        $used = $bills->pluck('bill_serial', 'bill_serial');
-        $serial = max((int) $bills->where('bill_year', '>=', self::SERIAL_CONTINUES_FROM)->max('bill_serial') + 1, self::SERIAL_START);
+        return (int) self::nextWrittenSerial($prefix);
+    }
 
-        while ($used->has($serial)) {
-            $serial++;
+    /**
+     * The serial of a new bill as its number shows it: the 2-digit prefix and a running number, such as 003127 or
+     * 1010000. Bills of one prefix share a series, that a new year does not restart. No bill of any branch or year may
+     * already have the serial, in the ERP or as the number on its paper bill. It carries on from the highest of those
+     * in the prefix among the years from SERIAL_CONTINUES_FROM and passes over used ones. Old bills share serials, so
+     * this is checked here and not by a database key. Call inside the transaction that saves the bill: the lock makes a
+     * second save wait.
+     */
+    private static function nextWrittenSerial(string $prefix): string
+    {
+        $used = [];
+        $highest = 0;
+
+        foreach (static::lockForUpdate()->toBase()->get(['bill_no', 'bill_serial', 'bill_year', 'statement_bill_no']) as $bill) {
+            // The column drops leading zeros, so the ERP serial is read from the number when the two agree.
+            $written = preg_match('/^\d+/', (string) $bill->bill_no, $part) === 1 && (int) $part[0] === (int) $bill->bill_serial
+                ? $part[0]
+                : (string) $bill->bill_serial;
+
+            // The paper number carries the Dhaka or transport prefix, which the ERP serial of an upload does not.
+            foreach ([$written, BillNumber::paperDigits($bill->statement_bill_no)] as $serial) {
+                if ($serial === '') {
+                    continue;
+                }
+
+                $used[(int) $serial] = true;
+
+                if ((int) $bill->bill_year >= self::SERIAL_CONTINUES_FROM) {
+                    $highest = max($highest, ChevronJobTypeSeries::running($serial, $prefix) ?? 0);
+                }
+            }
         }
 
-        return $serial;
+        $running = $highest + 1;
+
+        while (isset($used[(int) ChevronJobTypeSeries::serial($prefix, $running)])) {
+            $running++;
+        }
+
+        return ChevronJobTypeSeries::serial($prefix, $running);
     }
 
     /**
      * What uploaded bills may not repeat among these serials, by BillNumber::seriesKey(). A serial of a bill made in
-     * the ERP is taken in every branch. A serial of a statement bill is taken in its own branch, because two branches
-     * can have the same one on paper.
+     * the ERP is taken in every branch, also as the paper number it stands for: 100514 is Dhaka's 514 and 200045 is
+     * transport's 45. A serial of a statement bill is taken in its own branch, because two branches can have the same
+     * one on paper.
      *
      * @param  list<int>  $serials
      * @return array<string, true>
      */
-    public static function seriesTaken(array $serials, bool $lock = false): array
+    public static function seriesTaken(array $serials, bool $lock = false, ?int $ignoreId = null): array
     {
-        $query = static::query()->whereNotNull('serial_branch_id')->whereIn('bill_serial', array_values(array_unique($serials)));
+        $serials = array_values(array_unique($serials));
+        $query = static::query()->whereNotNull('serial_branch_id')->whereIn('bill_serial', array_merge(
+            $serials,
+            array_map(fn (int $serial) => $serial + 100000, $serials),
+            array_map(fn (int $serial) => $serial + 200000, $serials),
+        ));
+        if ($ignoreId) {
+            $query->whereKeyNot($ignoreId);
+        }
         if ($lock) {
             $query->lockForUpdate();
         }
@@ -230,8 +267,17 @@ class ChevronBill extends Model
 
         $taken = [];
         foreach ($query->toBase()->get(['serial_branch_id', 'bill_year', 'bill_serial', 'bill_suffix', 'statement_bill_no']) as $bill) {
+            $serial = (int) $bill->bill_serial;
+            $numbers = [[$serial, (string) $bill->bill_suffix]];
+
+            if ($bill->statement_bill_no === null && $serial >= 100000 && $serial < 300000) {
+                $numbers[] = [$serial % 100000, $serial >= 200000 ? 'T' : (string) $bill->bill_suffix];
+            }
+
             foreach ($bill->statement_bill_no === null ? $branchIds : [$bill->serial_branch_id] as $branchId) {
-                $taken[BillNumber::seriesKey((int) $branchId, (int) $bill->bill_year, (int) $bill->bill_serial, (string) $bill->bill_suffix)] = true;
+                foreach ($numbers as [$number, $suffix]) {
+                    $taken[BillNumber::seriesKey((int) $branchId, (int) $bill->bill_year, $number, $suffix)] = true;
+                }
             }
         }
 
@@ -239,18 +285,18 @@ class ChevronBill extends Model
     }
 
     /**
-     * The number of a new bill for a job branch, with the columns that keep its parts. Call inside the transaction
-     * that saves the bill.
+     * The number of a new bill for a job branch, with the columns that keep its parts. $seriesPrefix is
+     * ChevronJob::billSeriesPrefix(). Call inside the transaction that saves the bill.
      *
      * @return array{bill_no: string, bill_serial: int, serial_branch_id: int, bill_year: int, bill_suffix: string}
      */
-    public static function numberInSeries(int $branchId, int $year, string $prefix): array
+    public static function numberInSeries(int $branchId, int $year, string $prefix, string $seriesPrefix = ChevronJobTypeSeries::DEFAULT_PREFIX): array
     {
-        $serial = self::nextBillSerial();
+        $serial = self::nextWrittenSerial($seriesPrefix);
 
         return [
-            'bill_no'          => BillNumber::format($serial, $prefix, (string) ChevronBranch::whereKey($branchId)->value('code'), $year),
-            'bill_serial'      => $serial,
+            'bill_no'          => BillNumber::format((int) $serial, $prefix, (string) ChevronBranch::whereKey($branchId)->value('code'), $year, width: strlen($serial)),
+            'bill_serial'      => (int) $serial,
             'serial_branch_id' => $branchId,
             'bill_year'        => $year,
             'bill_suffix'      => '',

@@ -11,11 +11,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Tests\CreatesExportReceiptAllocations;
+use Tests\CreatesFundsTable;
 use Tests\TestCase;
 
 class BillItemDescriptionTest extends TestCase
 {
     use CreatesExportReceiptAllocations;
+    use CreatesFundsTable;
 
     protected function setUp(): void
     {
@@ -211,6 +213,8 @@ class BillItemDescriptionTest extends TestCase
             $table->string('name');
             $table->timestamps();
         });
+
+        $this->createFundsTable();
     }
 
     private function actingAsSuperUser(): void

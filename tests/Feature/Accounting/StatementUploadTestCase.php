@@ -3,6 +3,7 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccAccount;
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccStatement;
@@ -10,7 +11,6 @@ use App\Models\Accounting\AccStatementLine;
 use App\Models\Accounting\AccStatementUpload;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronAccount;
 use App\Models\User;
 use App\Services\Accounting\BankStatementImporter;
 use App\Services\Accounting\StatementFileException;
@@ -33,9 +33,9 @@ abstract class StatementUploadTestCase extends AccountingTestCase
 {
     protected const HEADER = ['SL.', 'Date', 'Details', 'Particulars', 'Voucher_No.', 'Chart_of_Accounts', 'Ledger', 'Deprtment', 'Debit', 'Credit', 'Balance', 'Remarks'];
 
-    protected ChevronAccount $fund;
+    protected AccFund $fund;
 
-    protected ChevronAccount $otherFund;
+    protected AccFund $otherFund;
 
     protected User $user;
 
@@ -50,10 +50,11 @@ abstract class StatementUploadTestCase extends AccountingTestCase
 
         Carbon::setTestNow('2026-12-21 10:00:00');
 
-        $this->chevronAccountsTable();
+        $this->fundsTable();
         (require database_path('migrations/2026_11_25_120629_add_contra_asset_groups_to_acc_accounts.php'))->up();
         (require database_path('migrations/2026_12_21_173750_create_acc_statement_uploads_table.php'))->up();
         (require database_path('migrations/2026_12_22_142006_create_acc_statements_and_lines_tables.php'))->up();
+        $this->addFundColumns();
 
         $this->user = User::factory()->create();
         $this->actingAs($this->user);
@@ -107,7 +108,7 @@ abstract class StatementUploadTestCase extends AccountingTestCase
             'nature'                                         => $parent->nature, 'is_group' => false, 'parent_id' => $parent->id] + $extra);
     }
 
-    protected function linkFund(ChevronAccount $fund, string $bankKey, string $contraKey): void
+    protected function linkFund(AccFund $fund, string $bankKey, string $contraKey): void
     {
         foreach ([[AccPartyControlHead::TYPE_FUND, AccPartyControlHead::ROLE_BANK, $bankKey],
             [AccPartyControlHead::TYPE_FUND_CONTRA, AccPartyControlHead::ROLE_CONTRA, $contraKey]] as [$type, $role, $key]) {
@@ -268,7 +269,7 @@ abstract class StatementUploadTestCase extends AccountingTestCase
     /**
      * Park a workbook for the fund (the main fund unless another is given).
      */
-    protected function park(string $path, ?ChevronAccount $fund = null, string $name = 'statement.xlsx'): AccStatement
+    protected function park(string $path, ?AccFund $fund = null, string $name = 'statement.xlsx'): AccStatement
     {
         return $this->service()->park($fund ?? $this->fund, $path, $name, $this->user->id)['statement'];
     }
@@ -281,7 +282,7 @@ abstract class StatementUploadTestCase extends AccountingTestCase
     /**
      * The message of the refusal when a workbook is parked. A file problem and a validation refusal both count.
      */
-    protected function parkRefusal(string $path, ?ChevronAccount $fund = null): string
+    protected function parkRefusal(string $path, ?AccFund $fund = null): string
     {
         try {
             $this->park($path, $fund);

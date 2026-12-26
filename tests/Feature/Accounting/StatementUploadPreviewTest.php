@@ -37,7 +37,7 @@ class StatementUploadPreviewTest extends StatementUploadTestCase
         $this->assertSame([20, 0, 0, AccStatement::STATUS_OPEN], [$statement->lines_total, $statement->lines_skipped, $statement->lines_settled, $statement->status]);
         $this->assertSame(['2025-10-27', '2025-12-18'], [$statement->from_date->toDateString(), $statement->to_date->toDateString()]);
         $this->assertSame([0.0, 694365.0], [(float) $statement->opening_balance, (float) $statement->closing_balance]);
-        $this->assertSame([$this->fund->id, $this->acc['bank']->id, $this->acc['contra']->id], [$statement->chevron_account_id, $statement->account_id, $statement->contra_account_id]);
+        $this->assertSame([$this->fund->id, $this->acc['bank']->id, $this->acc['contra']->id], [$statement->fund_id, $statement->account_id, $statement->contra_account_id]);
         $this->assertSame('statement.xlsx', $statement->file_name);
         $this->assertSame(64, strlen($statement->file_hash));
 
@@ -267,7 +267,7 @@ class StatementUploadPreviewTest extends StatementUploadTestCase
         $this->assertSame([20, 694365.0], [$first->lines_total, (float) $first->closing_balance]);
 
         $second = $this->park($path, $this->otherFund);
-        $this->assertSame([2, 99925.0, $this->otherFund->id], [$second->lines_total, (float) $second->closing_balance, $second->chevron_account_id]);
+        $this->assertSame([2, 99925.0, $this->otherFund->id], [$second->lines_total, (float) $second->closing_balance, $second->fund_id]);
     }
 
     public function test_a_workbook_without_the_selected_account_says_which_it_holds(): void
@@ -338,7 +338,7 @@ class StatementUploadPreviewTest extends StatementUploadTestCase
         $other = $this->park($this->statement([$this->line('2025-11-12', 'Cash Deposit', 'contra_other', 0, 100000)]), $this->otherFund);
 
         $this->assertSame(2, AccStatement::count());
-        $this->assertSame($this->otherFund->id, $other->chevron_account_id);
+        $this->assertSame($this->otherFund->id, $other->fund_id);
     }
 
     public function test_lines_already_on_a_posted_voucher_are_parked_as_skipped(): void

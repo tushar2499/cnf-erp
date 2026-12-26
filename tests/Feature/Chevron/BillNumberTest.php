@@ -4,6 +4,7 @@ namespace Tests\Feature\Chevron;
 
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -58,7 +59,7 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Example Co. Ltd'));
 
         $bill = ChevronBill::sole();
-        $this->assertSame('0001/ECL/CTG/2026', $bill->bill_no);
+        $this->assertSame('000001/ECL/CTG/2026', $bill->bill_no);
         $this->assertSame([1, self::CHITTAGONG, 2026, ''], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year, $bill->bill_suffix]);
     }
 
@@ -75,7 +76,7 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Delta Food Mills'));
 
         $this->assertSame(
-            ['0001/ECL/CTG/2026', '0002/ECL/CTG/2026', '0003/BTI/DK/2026', '0004/DFM/CTG/2027'],
+            ['000001/ECL/CTG/2026', '000002/ECL/CTG/2026', '000003/BTI/DK/2026', '000004/DFM/CTG/2027'],
             ChevronBill::orderBy('id')->pluck('bill_no')->all()
         );
     }
@@ -95,7 +96,7 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Beta Trade International', self::DHAKA));
 
         $this->assertSame(
-            ['3122/ECL/CTG/2026', '3123/BTI/DK/2026'],
+            ['003122/ECL/CTG/2026', '003123/BTI/DK/2026'],
             ChevronBill::orderByDesc('id')->limit(2)->pluck('bill_no')->reverse()->values()->all()
         );
 
@@ -103,7 +104,7 @@ class BillNumberTest extends AuditTestCase
         $this->onBranch(self::CHITTAGONG);
         $this->saveBill($this->job('Example Co. Ltd'));
 
-        $this->assertSame('3124/ECL/CTG/2027', ChevronBill::orderByDesc('id')->value('bill_no'));
+        $this->assertSame('003124/ECL/CTG/2027', ChevronBill::orderByDesc('id')->value('bill_no'));
     }
 
     /**
@@ -117,7 +118,7 @@ class BillNumberTest extends AuditTestCase
 
         $this->saveBill($this->job('Example Co. Ltd'));
 
-        $this->assertSame('0004/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
+        $this->assertSame('000004/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
     }
 
     public function test_an_upload_may_not_repeat_an_erp_serial_in_any_branch(): void
@@ -140,25 +141,97 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->job('Example Co. Ltd'));
 
         $bill = ChevronBill::sole();
-        $this->assertSame('0001/ECL/CTG/2026', $bill->bill_no);
+        $this->assertSame('000001/ECL/CTG/2026', $bill->bill_no);
         // The bill itself stays with the branch it was made in.
         $this->assertSame([self::DHAKA, self::CHITTAGONG], [(int) $bill->branch_id, (int) $bill->serial_branch_id]);
     }
 
-    public function test_the_serial_grows_past_four_digits(): void
+    public function test_after_9999_the_running_number_grows_and_the_prefix_stays(): void
     {
         $this->uploadedBill(9999, self::CHITTAGONG, 2026);
+        $this->rule(self::CHITTAGONG, '10', 2);
+        $this->uploadedBill(9999, self::DHAKA, 2026, '2026/109999');
 
         $this->saveBill($this->job('Example Co. Ltd'));
+        $this->saveBill($this->job('Example Co. Ltd'));
+        $this->saveBill($this->typedJob(['job_type_id' => 2]));
 
-        $this->assertSame('10000/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
+        $this->assertSame(
+            ['0010000/ECL/CTG/2026', '0010001/ECL/CTG/2026', '1010000/ECL/CTG/2026'],
+            ChevronBill::orderByDesc('id')->limit(3)->pluck('bill_no')->reverse()->values()->all()
+        );
+    }
+
+    public function test_a_bill_serial_starts_with_the_prefix_of_the_job_type_and_branch(): void
+    {
+        $this->rule(self::CHITTAGONG, '11');
+
+        $this->saveBill($this->typedJob(['job_type_id' => 1]));
+        // The same rule, found from the number of a job without a job type.
+        DB::table('chevron_job_types')->insert(['id' => 1, 'name' => 'Import', 'code' => 'IM']);
+        $this->saveBill($this->typedJob(['job_no' => 'CF_IMCTG-2026-000007']));
+        // No rule for this type: the 00 series.
+        $this->saveBill($this->typedJob(['job_type_id' => 2]));
+
+        $this->assertSame(
+            ['110001/ECL/CTG/2026', '110002/ECL/CTG/2026', '000001/ECL/CTG/2026'],
+            ChevronBill::orderBy('id')->pluck('bill_no')->all()
+        );
+    }
+
+    public function test_rules_with_one_prefix_share_its_series(): void
+    {
+        $this->rule(self::CHITTAGONG, '11');
+        $this->rule(self::DHAKA, '11');
+
+        $this->saveBill($this->typedJob(['job_type_id' => 1]));
+        $this->onBranch(self::DHAKA);
+        $this->saveBill($this->typedJob(['job_type_id' => 1], self::DHAKA));
+
+        $this->assertSame([110001, 110002], ChevronBill::orderBy('id')->pluck('bill_serial')->map(fn ($serial) => (int) $serial)->all());
+    }
+
+    public function test_a_prefix_goes_on_after_the_numbers_on_the_paper_bills(): void
+    {
+        $this->rule(self::CHITTAGONG, '10');
+        $this->uploadedBill(1031, self::DHAKA, 2026, '2026/101031');
+
+        $this->saveBill($this->typedJob(['job_type_id' => 1]));
+
+        $this->assertSame('101032/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
+    }
+
+    public function test_a_transport_bill_starts_with_20_whatever_the_rule_says(): void
+    {
+        $this->rule(self::CHITTAGONG, '11');
+        $this->uploadedBill(44, self::CHITTAGONG, 2026, '2026/200044', 'T');
+
+        $this->saveBill($this->typedJob(['job_type_id' => 1, 'job_category' => 'transport']));
+
+        $this->assertSame('200045/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
+
+        // An upload may not repeat that paper number.
+        $this->assertArrayHasKey(BillNumber::seriesKey(self::CHITTAGONG, 2026, 45, 'T'), ChevronBill::seriesTaken([45]));
+    }
+
+    public function test_an_edit_takes_a_new_serial_only_when_the_new_job_has_another_prefix(): void
+    {
+        $this->rule(self::CHITTAGONG, '11');
+        $this->saveBill($this->typedJob(['job_type_id' => 1]));
+        $bill = ChevronBill::sole();
+
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($this->typedJob(['job_type_id' => 1])))->assertSessionHasNoErrors();
+        $this->assertSame('110001/ECL/CTG/2026', $bill->fresh()->bill_no);
+
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($this->typedJob(['job_type_id' => 2])))->assertSessionHasNoErrors();
+        $this->assertSame('000001/ECL/CTG/2026', $bill->fresh()->bill_no);
     }
 
     public function test_the_year_is_the_year_the_bill_is_made_not_of_the_bill_date(): void
     {
         $this->saveBill($this->job('Example Co. Ltd'), ['bill_date' => '2025-12-31']);
 
-        $this->assertSame('0001/ECL/CTG/2026', ChevronBill::sole()->bill_no);
+        $this->assertSame('000001/ECL/CTG/2026', ChevronBill::sole()->bill_no);
     }
 
     public function test_a_bill_without_a_linked_customer_uses_the_initials_of_the_party_name(): void
@@ -166,7 +239,7 @@ class BillNumberTest extends AuditTestCase
         $this->saveBill($this->jobWithoutCustomer('Delta Food Mills'));
         $this->saveBill($this->jobWithoutCustomer(''));
 
-        $this->assertSame(['0001/DFM/CTG/2026', '0002/CUS/CTG/2026'], ChevronBill::orderBy('id')->pluck('bill_no')->all());
+        $this->assertSame(['000001/DFM/CTG/2026', '000002/CUS/CTG/2026'], ChevronBill::orderBy('id')->pluck('bill_no')->all());
     }
 
     public function test_an_edit_that_changes_the_customer_changes_only_the_prefix_part(): void
@@ -177,9 +250,9 @@ class BillNumberTest extends AuditTestCase
         $this->travelTo('2027-03-01 10:00:00');
         $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($this->job('Beta Trade International')))
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Bill 0001/BTI/CTG/2026 updated successfully.');
+            ->assertSessionHas('success', 'Bill 000001/BTI/CTG/2026 updated successfully.');
 
-        $this->assertSame('0001/BTI/CTG/2026', $bill->fresh()->bill_no);
+        $this->assertSame('000001/BTI/CTG/2026', $bill->fresh()->bill_no);
         $this->assertSame(1, (int) $bill->fresh()->bill_serial);
     }
 
@@ -195,7 +268,7 @@ class BillNumberTest extends AuditTestCase
 
         // The year stays the one the bill was made in.
         $bill->refresh();
-        $this->assertSame('0515/ECL/DK/2026', $bill->bill_no);
+        $this->assertSame('000515/ECL/DK/2026', $bill->bill_no);
         $this->assertSame([515, self::DHAKA, 2026], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year]);
     }
 
@@ -208,11 +281,11 @@ class BillNumberTest extends AuditTestCase
         // Renaming the party on the job is no change of job: the number stays.
         DB::table('chevron_jobs')->where('id', $job['id'])->update(['party_name' => 'Renamed Mills']);
         $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($job))->assertSessionHasNoErrors();
-        $this->assertSame('0001/DFM/CTG/2026', $bill->fresh()->bill_no);
+        $this->assertSame('000001/DFM/CTG/2026', $bill->fresh()->bill_no);
 
         $this->put(route('chevron.cnf.bills.update', $bill), $this->payload($this->jobWithoutCustomer('Echo Textile')))->assertSessionHasNoErrors();
 
-        $this->assertSame('0001/ET/CTG/2026', $bill->fresh()->bill_no);
+        $this->assertSame('000001/ET/CTG/2026', $bill->fresh()->bill_no);
     }
 
     public function test_a_later_change_of_the_customer_prefix_does_not_rename_the_bill(): void
@@ -223,7 +296,7 @@ class BillNumberTest extends AuditTestCase
 
         $this->put(route('chevron.cnf.bills.update', ChevronBill::sole()), $this->payload($job, ['remarks' => 'Checked']))->assertSessionHasNoErrors();
 
-        $this->assertSame('0001/ECL/CTG/2026', ChevronBill::sole()->bill_no);
+        $this->assertSame('000001/ECL/CTG/2026', ChevronBill::sole()->bill_no);
     }
 
     public function test_a_number_in_the_old_form_is_left_alone_by_an_edit(): void
@@ -249,7 +322,7 @@ class BillNumberTest extends AuditTestCase
 
         $this->assertSame(['0501/X/CTG/2026'], $found('2026/000501'));
         $this->assertSame(['0501/X/CTG/2026'], $found('0501/X'));
-        $this->assertSame(['0502/ECL/CTG/2026'], $found('0502'));
+        $this->assertSame(['000502/ECL/CTG/2026'], $found('0502'));
     }
 
     public function test_the_old_renumber_migration_takes_only_bil_numbers_and_can_be_undone(): void
@@ -296,14 +369,33 @@ class BillNumberTest extends AuditTestCase
     }
 
     /** A bill of the statement, renumbered, shown on the branch the test is signed in on. */
-    private function uploadedBill(int $serial, int $seriesBranch, int $year): void
+    private function uploadedBill(int $serial, int $seriesBranch, int $year, ?string $paperNo = null, string $suffix = ''): void
     {
         ChevronBill::create([
             'bill_no'           => sprintf('%04d/X/%s/%d', $serial, $seriesBranch === self::DHAKA ? 'DK' : 'CTG', $year),
-            'bill_serial'       => $serial, 'serial_branch_id' => $seriesBranch, 'bill_year' => $year, 'bill_suffix' => '',
-            'statement_bill_no' => sprintf('%d/%06d', $year, $serial),
+            'bill_serial'       => $serial, 'serial_branch_id' => $seriesBranch, 'bill_year' => $year, 'bill_suffix' => $suffix,
+            'statement_bill_no' => $paperNo ?? sprintf('%d/%06d', $year, $serial),
             'branch_id'         => self::CHITTAGONG,
         ]);
+    }
+
+    private function rule(int $branchId, string $billPrefix, int $jobTypeId = 1): void
+    {
+        ChevronJobTypeSeries::create(['job_type_id' => $jobTypeId, 'branch_id' => $branchId, 'job_prefix' => '00', 'bill_prefix' => $billPrefix]);
+    }
+
+    /**
+     * A job of the same customer with more columns filled in.
+     *
+     * @param  array<string, mixed>  $columns
+     * @return array{id: int}
+     */
+    private function typedJob(array $columns, int $branchId = self::CHITTAGONG): array
+    {
+        $job = $this->job('Example Co. Ltd', $branchId);
+        DB::table('chevron_jobs')->where('id', $job['id'])->update($columns);
+
+        return $job;
     }
 
     /**

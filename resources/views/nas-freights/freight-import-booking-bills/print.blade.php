@@ -173,7 +173,7 @@
         ).'.';
 
         $bank = $bill->bank;
-        $bankBranch = trim((string) $bank?->bank_branch);
+        $bankBranch = trim((string) $bank?->branch_name);
         if ($bankBranch !== '' && ! str_contains(strtoupper($bankBranch), 'BRANCH')) {
             $bankBranch .= ' Branch';
         }
@@ -260,7 +260,7 @@
                     <div><strong>Bank Details:</strong></div>
                     <div>ACCOUNT NAME: <strong class="upper">{{ $bank->account_name }}</strong></div>
                     <div>NAME OF THE BANK: <strong class="upper">{{ $bank->bank_name }}{{ $bankBranch !== '' ? ' ('.$bankBranch.')' : '' }};</strong></div>
-                    <div>ACCOUNT NO: <strong>{{ $bank->account_number }}</strong>;@if($bank->routing_number) ROUTING: <strong>{{ $bank->routing_number }}</strong>;@endif</div>
+                    <div>ACCOUNT NO: <strong>{{ $bank->account_no }}</strong>;@if($bank->routing_number) ROUTING: <strong>{{ $bank->routing_number }}</strong>;@endif</div>
                 </div>
             @endif
 
