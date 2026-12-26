@@ -14,6 +14,7 @@
 #rowsTable th { background:#1a6b60; color:#fff; padding:.4rem .5rem; white-space:nowrap; }
 #rowsTable td { padding:.3rem .4rem; vertical-align:middle; border-bottom:1px solid #e9ecef; }
 #rowsTable input[type=number], #rowsTable input[type=text], #rowsTable select { font-size:.78rem; padding:.2rem .4rem; }
+#rowsTable tfoot td { background:#e8f4f1; font-weight:700; padding:.4rem; }
 .row-del-btn { background:none; border:none; color:#dc3545; font-size:.9rem; cursor:pointer; }
 .total-bar { background:#f0f8ff; border-top:2px solid #0c2340; padding:.4rem .75rem; font-size:.82rem; font-weight:600; }
 #productsTable { width:100%; border-collapse:collapse; font-size:.8rem; }
@@ -170,7 +171,6 @@
                     <th style="min-width:140px">Challan No</th>
                     <th style="min-width:90px">Capacity</th>
                     <th style="min-width:160px">Supplier</th>
-                    <th style="min-width:80px">Qty</th>
                     <th style="min-width:100px">Supplier Rate</th>
                     <th style="min-width:100px">Customer Rate</th>
                     <th style="min-width:90px">Demrr. Days</th>
@@ -182,6 +182,7 @@
                 </tr>
             </thead>
             <tbody id="rowsBody"></tbody>
+            @include('nas-freights.bookings._cover-van-totals')
         </table>
         <div class="total-bar">Total Items: <span id="totalItems">0</span></div>
     </div>
@@ -259,14 +260,21 @@ var existingItems    = @json($booking->items);
 var existingProducts = @json($booking->products);
 
 function recalc() {
-    var rowTotal = 0;
+    const totals = { sup: 0, cus: 0, cusDem: 0, supDem: 0 };
     $('#rowsBody tr').each(function () {
-        const qty  = parseFloat($(this).find('.row-qty').val()) || 0;
-        const rate = parseFloat($(this).find('.row-cus-rate').val()) || 0;
-        const amt  = qty * rate;
-        $(this).find('.row-amount').val(amt.toFixed(2));
-        rowTotal += amt;
+        const val = selector => parseFloat($(this).find(selector).val()) || 0;
+        const rate = val('.row-cus-rate');
+        $(this).find('.row-amount').val(rate.toFixed(2));
+        totals.sup += val('.row-sup-rate');
+        totals.cus += rate;
+        totals.cusDem += val('.row-cus-dem');
+        totals.supDem += val('.row-sup-dem');
     });
+    $('#totSupRate').text(totals.sup.toFixed(2));
+    $('#totCusRate, #totAmount').text(totals.cus.toFixed(2));
+    $('#totCusDem').text(totals.cusDem.toFixed(2));
+    $('#totSupDem').text(totals.supDem.toFixed(2));
+    const rowTotal = totals.cus;
     const tds = (rowTotal * (parseFloat($('#fldTdsPct').val()) || 0)) / 100;
     const vat = (rowTotal * (parseFloat($('#fldVatPct').val()) || 0)) / 100;
     const ait = (rowTotal * (parseFloat($('#fldAitPct').val()) || 0)) / 100;
@@ -372,12 +380,11 @@ $(function () {
                 </select>
                 <input type="hidden" name="items[${rowCount}][supplier_name]" class="row-supplier-name" value="${i.supplier_name || ''}">
             </td>
-            <td><input type="number" name="items[${rowCount}][qty]" class="form-control form-control-sm row-qty" value="${i.qty || 1}" min="0" step="0.01" placeholder="0"></td>
             <td><input type="number" name="items[${rowCount}][supplier_rate]" class="form-control form-control-sm row-sup-rate" value="${i.supplier_rate || 0}" min="0" step="0.01" placeholder="0.00"></td>
             <td><input type="number" name="items[${rowCount}][customer_rate]" class="form-control form-control-sm row-cus-rate" value="${i.customer_rate || 0}" min="0" step="0.01" placeholder="0.00"></td>
             <td><input type="number" name="items[${rowCount}][demurrage_days]" class="form-control form-control-sm" value="${i.demurrage_days || 0}" min="0" placeholder="0"></td>
-            <td><input type="number" name="items[${rowCount}][cus_demurrage_charge]" class="form-control form-control-sm" value="${i.cus_demurrage_charge || 0}" min="0" step="0.01" placeholder="0.00"></td>
-            <td><input type="number" name="items[${rowCount}][sup_demurrage_charge]" class="form-control form-control-sm" value="${i.sup_demurrage_charge || 0}" min="0" step="0.01" placeholder="0.00"></td>
+            <td><input type="number" name="items[${rowCount}][cus_demurrage_charge]" class="form-control form-control-sm row-cus-dem" value="${i.cus_demurrage_charge || 0}" min="0" step="0.01" placeholder="0.00"></td>
+            <td><input type="number" name="items[${rowCount}][sup_demurrage_charge]" class="form-control form-control-sm row-sup-dem" value="${i.sup_demurrage_charge || 0}" min="0" step="0.01" placeholder="0.00"></td>
             <td><input type="number" name="items[${rowCount}][amount]" class="form-control form-control-sm row-amount bg-light" readonly value="${i.amount || 0}" placeholder="0.00"></td>
             <td><input type="text" name="items[${rowCount}][location_from]" class="form-control form-control-sm" value="${i.location_from || ''}" placeholder="From"></td>
             <td><input type="text" name="items[${rowCount}][location_to]" class="form-control form-control-sm" value="${i.location_to || ''}" placeholder="To"></td>
@@ -409,7 +416,7 @@ $(function () {
         $('#totalItems').text($('#rowsBody tr').length);
     }
 
-    $(document).on('input change', '.row-qty, .row-cus-rate', recalc);
+    $(document).on('input change', '.row-sup-rate, .row-cus-rate, .row-cus-dem, .row-sup-dem', recalc);
 
     $(document).on('change', '.row-supplier', function () {
         const name = $(this).find('option:selected').data('name') || '';

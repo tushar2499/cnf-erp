@@ -128,6 +128,7 @@ class CustomerBillReportAmountTest extends TestCase
         });
 
         Schema::create('nas_freights_customer_bill_items', function (Blueprint $table) {
+            $table->text('note')->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('booking_id')->nullable();
@@ -530,6 +531,45 @@ class CustomerBillReportAmountTest extends TestCase
             ->assertOk()
             ->assertSee('name="challan_no"', false)
             ->assertSee('value="CH-0012345"', false);
+    }
+
+    public function test_bill_form_item_table_locks_booking_fields_and_shows_column_totals(): void
+    {
+        $bill = $this->storeFormBill([]);
+        $pages = [
+            route('nas-freights.customer-bills.create'),
+            route('nas-freights.customer-bills.edit', $bill->id),
+        ];
+
+        foreach ($pages as $page) {
+            $html = $this->withFreightSession()->get($page)->assertOk()->getContent();
+
+            foreach (['bdate', 'icode', 'iname', 'loc', 'price'] as $field) {
+                $this->assertMatchesRegularExpression('/row-'.$field.'[^>]* readonly /', $html);
+            }
+
+            foreach (['ddate', 'demday', 'demamt', 'discpct'] as $field) {
+                $this->assertDoesNotMatchRegularExpression('/row-'.$field.'[^>]* readonly/', $html);
+            }
+
+            foreach (['Price', 'DemDay', 'DemAmt', 'Disc', 'Ait', 'Vat', 'Tds', 'Line'] as $total) {
+                $this->assertStringContainsString('id="tot'.$total.'"', $html);
+            }
+        }
+    }
+
+    public function test_bill_item_note_is_saved_and_loaded_back_on_edit(): void
+    {
+        $bill = $this->storeFormBill([], ['note' => '  Waited "2 days" at port  ']);
+
+        $this->assertSame('Waited "2 days" at port', $bill->items()->value('note'));
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.edit', $bill->id))
+            ->assertOk()
+            ->assertSee('Waited \u00222 days\u0022 at port', false);
+
+        $this->assertNull($this->storeFormBill([], ['note' => ''])->items()->value('note'));
     }
 
     public function test_mushak_names_the_destination_only_when_all_rows_share_it(): void

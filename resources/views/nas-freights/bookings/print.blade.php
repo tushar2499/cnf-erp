@@ -400,7 +400,6 @@
         $products = $booking->products;
 
         $subTotal = (float) $items->sum('amount');
-        $totalQty = (float) $items->sum('qty');
         $totalDemAmt = (float) $items->sum('cus_demurrage_charge');
         $tdsAmount = (float) $booking->tds_amount;
         $vatAmount = (float) $booking->vat_amount;
@@ -578,10 +577,9 @@
                     <th style="width:11%">Vehicle No</th>
                     <th style="width:8%">Challan No</th>
                     <th style="width:7%">Capacity</th>
-                    <th style="width:12%">Supplier</th>
+                    <th style="width:17%">Supplier</th>
                     <th style="width:10%">From</th>
                     <th style="width:10%">To</th>
-                    <th style="width:5%">Qty</th>
                     <th style="width:8%">Rate</th>
                     <th style="width:6%">Dem. Days</th>
                     <th style="width:9%">Dem. Charge</th>
@@ -598,7 +596,6 @@
                         <td>{{ $item->supplier_name ?: '—' }}</td>
                         <td>{{ $item->location_from ?: '—' }}</td>
                         <td>{{ $item->location_to ?: '—' }}</td>
-                        <td class="c">{{ number_format((float) $item->qty, 2) }}</td>
                         <td class="r">{{ number_format((float) $item->customer_rate, 2) }}</td>
                         <td class="c">{{ (float) $item->demurrage_days > 0 ? rtrim(rtrim(number_format((float) $item->demurrage_days, 2), '0'), '.') : '—' }}</td>
                         <td class="r">{{ (float) $item->cus_demurrage_charge > 0 ? number_format((float) $item->cus_demurrage_charge, 2) : '—' }}</td>
@@ -606,13 +603,12 @@
                     </tr>
                 @empty
                     <tr class="empty-row">
-                        <td colspan="12">No trips recorded</td>
+                        <td colspan="11">No trips recorded</td>
                     </tr>
                 @endforelse
                 @if ($items->isNotEmpty())
                     <tr class="total-row">
                         <td colspan="7" class="r">Total</td>
-                        <td class="c">{{ number_format($totalQty, 2) }}</td>
                         <td></td>
                         <td></td>
                         <td class="r">{{ $totalDemAmt > 0 ? number_format($totalDemAmt, 2) : '' }}</td>

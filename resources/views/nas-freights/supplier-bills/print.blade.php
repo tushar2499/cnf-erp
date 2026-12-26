@@ -319,7 +319,6 @@
     </div>
 
     @php
-        $totalNod = $supplierBill->items->sum('b_qty');
         $totalRate = $supplierBill->items->sum('price');
         $totalDemDay = $supplierBill->items->sum('demurrage_day');
         $totalDemAmt = $supplierBill->items->sum('demurrage_amount');
@@ -463,8 +462,7 @@
                     <th style="width:9%">Job No</th>
                     <th style="width:10%">Delivery Date</th>
                     <th style="width:11%">Cover Van No</th>
-                    <th style="width:20%">Location</th>
-                    <th style="width:6%">NOD</th>
+                    <th style="width:26%">Location</th>
                     <th style="width:9%">Rate</th>
                     <th style="width:8%">Dem. Days</th>
                     <th style="width:10%">Dem. Amount</th>
@@ -481,7 +479,6 @@
                         </td>
                         <td>{{ $item->item_code ?? '—' }}</td>
                         <td>{{ $item->location ?? '—' }}</td>
-                        <td class="c">{{ number_format($item->b_qty, 2) }}</td>
                         <td class="r">{{ number_format($item->price, 2) }}</td>
                         <td class="c">{{ number_format((float) ($item->demurrage_day ?? 0), 2) }}</td>
                         <td class="r">{{ number_format((float) ($item->demurrage_amount ?? 0), 2) }}</td>
@@ -490,7 +487,6 @@
                 @endforeach
                 <tr class="total-row">
                     <td colspan="5" style="text-align:right;">Total</td>
-                    <td class="c">{{ number_format($totalNod, 2) }}</td>
                     <td class="r">{{ number_format($totalRate, 2) }}</td>
                     <td class="c">{{ $totalDemDay }}</td>
                     <td class="r">{{ number_format($totalDemAmt, 2) }}</td>
@@ -573,7 +569,7 @@
 
             function buildFooterRow(pageNum, totalPages) {
                 var tr = document.createElement('tr');
-                tr.innerHTML = '<td colspan="10" style="border:none;padding:0">' +
+                tr.innerHTML = '<td colspan="9" style="border:none;padding:0">' +
                     '<div class="page-footer"><table><tr>' +
                     '<td style="width:35%"></td>' +
                     '<td style="width:30%;text-align:center">Page ' + pageNum + ' of ' + totalPages + '</td>' +

@@ -185,14 +185,14 @@ class SupplierBillShowTest extends TestCase
         $this->assertStringContainsString('Supplier Payment Order (2)', $html);
         $this->assertSame([[
             'SL', 'Supplier Name', 'Payment Order No', 'Job No', 'Delivery Date', 'Cover Van No',
-            'Location', 'NOD', 'Rate', 'Dem. Days', 'Dem. Amount', 'Total Amount',
+            'Location', 'Rate', 'Dem. Days', 'Dem. Amount', 'Total Amount',
         ]], $this->cells($html, '//table[@id="itemsTable"]/thead/tr'));
         $this->assertSame([
-            ['1', 'Shahnaz Enterprise', 'SPO-000197', 'TMS-DK-2026-0000683', '01 Sep 2026', 'D/M/TA-13-4117', 'Bhaluka Site', '1.00', '10,000.00', '0.00', '0.00', '10,000.00'],
-            ['2', 'Shahnaz Enterprise', 'SPO-000197', 'TMS-DK-2026-0000690', '02 Sep 2026', 'D/M/TA-13-4117', 'Bhaluka Site', '1.00', '10,000.00', '2.00', '2,500.00', '12,500.00'],
+            ['1', 'Shahnaz Enterprise', 'SPO-000197', 'TMS-DK-2026-0000683', '01 Sep 2026', 'D/M/TA-13-4117', 'Bhaluka Site', '10,000.00', '0.00', '0.00', '10,000.00'],
+            ['2', 'Shahnaz Enterprise', 'SPO-000197', 'TMS-DK-2026-0000690', '02 Sep 2026', 'D/M/TA-13-4117', 'Bhaluka Site', '10,000.00', '2.00', '2,500.00', '12,500.00'],
         ], $this->cells($html, '//table[@id="itemsTable"]/tbody/tr'));
         $this->assertSame(
-            [['Total', '2.00', '20,000.00', '2', '2,500.00', '22,500.00']],
+            [['Total', '20,000.00', '2', '2,500.00', '22,500.00']],
             $this->cells($html, '//table[@id="itemsTable"]/tfoot/tr'),
         );
     }
@@ -237,7 +237,45 @@ class SupplierBillShowTest extends TestCase
 
         $this->assertSame([[
             'SL', 'Job No', 'Delivery Date', 'Cover Van No', 'Location',
-            'NOD', 'Rate', 'Dem. Days', 'Dem. Amount', 'Total Amount',
+            'Rate', 'Dem. Days', 'Dem. Amount', 'Total Amount',
         ]], $this->cells($html, '//table[contains(@class, "items")]/thead/tr'));
+    }
+
+    public function test_bill_form_pages_lock_booking_fields_and_give_notes_a_placeholder(): void
+    {
+        $bill = $this->seedBill([$this->item(null, '2026-09-01')]);
+
+        foreach ([route('nas-freights.supplier-bills.create'), route('nas-freights.supplier-bills.edit', $bill)] as $page) {
+            $html = $this->get($page)->assertOk()->getContent();
+
+            foreach (['bdate', 'icode', 'iname', 'loc', 'price'] as $field) {
+                $this->assertMatchesRegularExpression('/row-'.$field.'[^>]* readonly /', $html);
+            }
+
+            foreach (['edate', 'demday', 'notes'] as $field) {
+                $this->assertDoesNotMatchRegularExpression('/row-'.$field.'"[^>]* readonly/', $html);
+            }
+
+            $this->assertMatchesRegularExpression('/row-notes"[^>]* placeholder="/', $html);
+        }
+    }
+
+    public function test_bill_saved_without_quantity_fields_stores_a_quantity_of_one(): void
+    {
+        $this->createActivityLogTable();
+        $row = $this->item(null, '2026-09-01');
+        unset($row['b_qty']);
+
+        $this->post(route('nas-freights.supplier-bills.store'), [
+            'from_date'     => '2026-09-01',
+            'to_date'       => '2026-09-30',
+            'bill_date'     => '2026-09-30',
+            'supplier_name' => 'Shahnaz Enterprise',
+            'items'         => [$row + ['booking_item_id' => null, 'entry_date' => null]],
+        ])->assertOk();
+
+        $item = NasFreightsSupplierBillItem::firstOrFail();
+        $this->assertEquals([1, 1, 0], [$item->b_qty, $item->d_qty, $item->due_qty]);
+        $this->assertEquals(10000, NasFreightsSupplierBill::firstOrFail()->total_amount);
     }
 }

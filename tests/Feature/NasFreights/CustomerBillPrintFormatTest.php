@@ -119,6 +119,7 @@ class CustomerBillPrintFormatTest extends TestCase
         });
 
         Schema::create('nas_freights_customer_bill_items', function (Blueprint $table) {
+            $table->text('note')->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('booking_id')->nullable();
@@ -571,13 +572,13 @@ class CustomerBillPrintFormatTest extends TestCase
         unlink($path);
 
         // Row 9 = the item row, row 10 = total, 11 = TDS, 12 = VAT, 13 = Gross
-        $this->assertEquals(105, $sheet->getCell('J9')->getValue());
-        $this->assertEquals(105, $sheet->getCell('M9')->getValue());
-        $this->assertEquals(105, $sheet->getCell('M10')->getValue());
-        $this->assertEquals(2, $sheet->getCell('M11')->getValue());
-        $this->assertEquals(10, $sheet->getCell('M12')->getValue());
-        $this->assertEquals((float) $bill->total_amount, (float) $sheet->getCell('M13')->getValue());
-        $this->assertEquals(117, $sheet->getCell('M13')->getValue());
+        $this->assertEquals(105, $sheet->getCell('I9')->getValue());
+        $this->assertEquals(105, $sheet->getCell('L9')->getValue());
+        $this->assertEquals(105, $sheet->getCell('L10')->getValue());
+        $this->assertEquals(2, $sheet->getCell('L11')->getValue());
+        $this->assertEquals(10, $sheet->getCell('L12')->getValue());
+        $this->assertEquals((float) $bill->total_amount, (float) $sheet->getCell('L13')->getValue());
+        $this->assertEquals(117, $sheet->getCell('L13')->getValue());
     }
 
     public function test_print_route_falls_back_to_general_for_unknown_format(): void
@@ -588,5 +589,20 @@ class CustomerBillPrintFormatTest extends TestCase
             ->get(route('nas-freights.customer-bills.print', $bill->id))
             ->assertOk()
             ->assertViewIs('nas-freights.customer-bills.print-general');
+    }
+
+    public function test_bill_saved_without_quantity_fields_charges_the_price_once(): void
+    {
+        $row = $this->itemRow();
+        unset($row['b_qty'], $row['d_qty'], $row['due_qty']);
+
+        $this->withFreightSession()
+            ->postJson(route('nas-freights.customer-bills.store'), $this->billPayload(['items' => json_encode([$row])]))
+            ->assertOk();
+
+        $bill = NasFreightsCustomerBill::with('items')->firstOrFail();
+        $item = $bill->items->first();
+        $this->assertEquals([1, 1, 0, 100], [$item->b_qty, $item->d_qty, $item->due_qty, $item->line_amount]);
+        $this->assertEquals(100, $bill->total_amount);
     }
 }

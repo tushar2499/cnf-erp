@@ -58,6 +58,8 @@
         .req {
             color: #dc3545;
         }
+    #rowsTable input[readonly] { background-color:#e8eff5; color:#6b7280; cursor:not-allowed; }
+    #rowsTable input[type=date][readonly]::-webkit-calendar-picker-indicator { visibility:hidden; }
     </style>
 @endpush
 
@@ -186,9 +188,6 @@
                             <th>Item Code</th>
                             <th>Item Name</th>
                             <th>Location</th>
-                            <th>B.Qty</th>
-                            <th>D.Qty</th>
-                            <th>Due Qty</th>
                             <th>Price</th>
                             <th>Demurrage Day</th>
                             <th>Demurrage Amount</th>
@@ -199,7 +198,7 @@
                     <tbody id="rowsBody"></tbody>
                     <tfoot>
                         <tr style="background:#f1f5f9; font-weight:600;">
-                            <td colspan="13" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total
+                            <td colspan="10" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total
                                 Amount:</td>
                             <td class="text-end text-success" id="fldTotalAmt"
                                 style="font-size:.85rem; padding:.4rem .5rem;">0.00</td>
@@ -272,34 +271,28 @@
 
         function addRow(item) {
             rowIdx++;
-            var bQty = parseFloat(item.b_qty || 0);
-            var dQty = parseFloat(item.d_qty || 0);
-            var dueQty = parseFloat(item.due_qty != null ? item.due_qty : bQty - dQty);
             var price = parseFloat(item.price || 0);
             var demDay = parseFloat(item.demurrage_day || 0);
             var demRate = parseFloat(item.demurrage_rate || 0);
             var demAmt = parseFloat(item.demurrage_amount != null ? item.demurrage_amount : (demDay * demRate));
-            var lineAmt = parseFloat(item.line_amount || (bQty * price + demAmt));
+            var lineAmt = parseFloat(item.line_amount || (price + demAmt));
 
             var tr = `<tr>
         <td class="text-center row-sl">${rowIdx}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
-        <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" style="width:130px"></td>
+        <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-edate" value="${item.booking_date||''}" style="width:130px"></td>
-        <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" style="width:110px"></td>
-        <td><input type="text" class="form-control form-control-sm row-iname" value="${item.item_name||''}" style="width:190px"></td>
-        <td><input type="text" class="form-control form-control-sm row-loc"   value="${item.location||''}" style="width:200px"></td>
-        <td><input type="number" class="form-control form-control-sm row-bqty text-end" value="${bQty}" min="0" step="0.01" style="width:65px" onchange="rowRecalc(this)"></td>
-        <td><input type="number" class="form-control form-control-sm row-dqty text-end" value="${dQty}" min="0" step="0.01" style="width:65px" oninput="rowRecalc(this)"></td>
-        <td><input type="number" class="form-control form-control-sm row-dueqty text-end bg-light" value="${dueQty.toFixed(2)}" readonly style="width:65px"></td>
-        <td><input type="number" class="form-control form-control-sm row-price text-end" value="${price}" min="0" step="0.01" style="width:85px" oninput="rowRecalc(this)"></td>
+        <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
+        <td><input type="text" class="form-control form-control-sm row-iname" value="${item.item_name||''}" readonly tabindex="-1" style="width:190px"></td>
+        <td><input type="text" class="form-control form-control-sm row-loc"   value="${item.location||''}" readonly tabindex="-1" style="width:200px"></td>
+        <td><input type="number" class="form-control form-control-sm row-price text-end" value="${price}" readonly tabindex="-1" style="width:85px"></td>
         <td>
             <input type="number" class="form-control form-control-sm row-demday text-end" value="${demDay}" min="0" step="1" style="width:75px" oninput="rowRecalc(this)">
             <input class="row-demrate" type="hidden" value="${demRate}">
         </td>
         <td><input type="number" class="form-control form-control-sm row-demamt text-end bg-light" value="${demAmt.toFixed(2)}" readonly style="width:90px"></td>
         <td><input type="number" class="form-control form-control-sm row-lineamt text-end bg-light fw-bold" value="${lineAmt.toFixed(2)}" readonly style="width:90px"></td>
-        <td><input type="text"   class="form-control form-control-sm row-notes" value="${item.notes||''}" style="width:120px"></td>
+        <td><input type="text"   class="form-control form-control-sm row-notes" value="${item.notes||''}" placeholder="e.g. Waiting charge at port" style="width:120px"></td>
         <td style="display:none">
             <input class="row-booking-id"      type="hidden" value="${item.booking_id||''}">
             <input class="row-booking-item-id" type="hidden" value="${item.booking_item_id||''}">
@@ -312,16 +305,12 @@
 
         function rowRecalc(el) {
             var $tr = $(el).closest('tr');
-            var bQty = parseFloat($tr.find('.row-bqty').val()) || 0;
-            var dQty = parseFloat($tr.find('.row-dqty').val()) || 0;
-            var dueQty = Math.max(0, bQty - dQty);
-            $tr.find('.row-dueqty').val(dueQty.toFixed(2));
             var price = parseFloat($tr.find('.row-price').val()) || 0;
             var demDay = parseFloat($tr.find('.row-demday').val()) || 0;
             var demRate = parseFloat($tr.find('.row-demrate').val()) || 0;
             var demAmt = demDay * demRate;
             $tr.find('.row-demamt').val(demAmt.toFixed(2));
-            var lineAmt = bQty * price + demAmt;
+            var lineAmt = price + demAmt;
             $tr.find('.row-lineamt').val(lineAmt.toFixed(2));
             recalcTotal();
         }
@@ -427,9 +416,6 @@
                 item_code: '',
                 item_name: '',
                 location: '',
-                b_qty: 1,
-                d_qty: 0,
-                due_qty: 1,
                 price: 0,
                 demurrage_day: 0,
                 demurrage_rate: 0,
@@ -468,9 +454,6 @@
                     item_code: $tr.find('.row-icode').val(),
                     item_name: $tr.find('.row-iname').val(),
                     location: $tr.find('.row-loc').val(),
-                    b_qty: $tr.find('.row-bqty').val(),
-                    d_qty: $tr.find('.row-dqty').val(),
-                    due_qty: $tr.find('.row-dueqty').val(),
                     price: $tr.find('.row-price').val(),
                     demurrage_day: $tr.find('.row-demday').val(),
                     demurrage_amount: $tr.find('.row-demamt').val(),

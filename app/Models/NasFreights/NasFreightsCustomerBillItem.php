@@ -15,7 +15,7 @@ class NasFreightsCustomerBillItem extends Model
         'b_qty', 'd_qty', 'due_qty', 'demurrage_day', 'demurrage_amount',
         'price', 'disc_percent', 'discount',
         'ait_percent', 'ait_amount', 'vat_amount', 'tds_amount',
-        'line_amount',
+        'line_amount', 'note',
     ];
 
     /**

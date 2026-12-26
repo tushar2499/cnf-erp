@@ -90,3 +90,4 @@ Design and implementation plans for the ERP, kept in git next to the code.
 | 072 | [Change a wrong job, expense or bill number on the edit page](072-chevron-change-job-expense-bill-number.md) | Chevron | In progress. Code and tests done 2026-12-26; browser check open |
 | 073 | [Job page header on the job expense and bill pages](073-chevron-job-expense-bill-page-header.md) | Chevron | Built and tested 2026-12-26; browser check open |
 | 074 | [Expense line date starts from the job expense date](074-chevron-job-expense-item-date-from-main-date.md) | Chevron | In progress. Code and tests done 2026-12-26; save and reopen check open |
+| 075 | [Transport booking view page, cover van totals, no cover van quantity](075-nas-freights-transport-booking-view-totals-no-qty.md) | NAS Freights | In progress. Code and tests done 2026-12-26; local migration and browser check open |

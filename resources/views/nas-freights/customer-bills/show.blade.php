@@ -147,9 +147,6 @@
                         <th>Challan No</th>
                         <th>Item Name</th>
                         <th>Location</th>
-                        <th class="text-end">B.Qty</th>
-                        <th class="text-end">D.Qty</th>
-                        <th class="text-end">Due Qty</th>
                         <th class="text-end">Price</th>
                         <th class="text-end">Dem. Days</th>
                         <th class="text-end">Dem. Amount</th>
@@ -171,9 +168,6 @@
                         <td>{{ $item->bookingItem?->challan_no ?? '—' }}</td>
                         <td>{{ $item->item_name }}</td>
                         <td>{{ $item->location }}</td>
-                        <td class="text-end">{{ number_format($item->b_qty, 2) }}</td>
-                        <td class="text-end">{{ number_format($item->d_qty, 2) }}</td>
-                        <td class="text-end">{{ number_format($item->due_qty, 2) }}</td>
                         <td class="text-end">{{ number_format($item->price, 2) }}</td>
                         <td class="text-end">{{ number_format((float)($item->demurrage_day ?? 0), 2) }}</td>
                         <td class="text-end">{{ number_format((float)($item->demurrage_amount ?? 0), 2) }}</td>
@@ -188,7 +182,7 @@
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="18" class="text-end">Total Amount:</td>
+                        <td colspan="15" class="text-end">Total Amount:</td>
                         <td class="text-end text-success">{{ number_format($customerBill->total_amount, 2) }}</td>
                     </tr>
                 </tfoot>

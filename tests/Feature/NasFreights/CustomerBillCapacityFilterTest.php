@@ -86,6 +86,7 @@ class CustomerBillCapacityFilterTest extends TestCase
         });
 
         Schema::create('nas_freights_customer_bill_items', function (Blueprint $table) {
+            $table->text('note')->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('booking_id')->nullable();

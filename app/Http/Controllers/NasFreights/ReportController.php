@@ -71,22 +71,27 @@ class ReportController extends Controller
         $sheet->getStyle('A2')->applyFromArray(['font' => ['bold' => true, 'size' => 12], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
 
         $dateStr = '';
+
         if ($request->filled('from_date')) {
             $dateStr .= 'From: '.Carbon::parse($request->from_date)->format('d/m/Y').'   ';
         }
+
         if ($request->filled('to_date')) {
             $dateStr .= 'To: '.Carbon::parse($request->to_date)->format('d/m/Y');
         }
+
         $sheet->mergeCells('A3:P3');
         $sheet->setCellValue('A3', trim($dateStr));
         $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         $headers = ['SL', 'Job No', 'Job Date', 'Entry By', 'Sales Person', 'Customer', 'Supplier', 'Cover Van Details', 'Challan No', 'Location', 'Supplier Rate', 'Customer Rate', 'Profit', 'Remarks', 'Billed', 'Bill No'];
         $col = 'A';
+
         foreach ($headers as $h) {
             $sheet->setCellValue($col.'4', $h);
             $col++;
         }
+
         $sheet->getStyle('A4:P4')->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1A6B60']],
@@ -97,6 +102,7 @@ class ReportController extends Controller
         $ts = 0;
         $tc = 0;
         $tp = 0;
+
         foreach ($rows as $i => $item) {
             $b = $item->booking;
             $loc = trim(($item->location_from ?? '').($item->location_to ? ' - '.$item->location_to : ''));
@@ -105,14 +111,18 @@ class ReportController extends Controller
             $tc += $item->customer_rate;
             $tp += $profit;
             $sheet->fromArray([$i + 1, $b?->job_no, $b?->job_date?->format('d M Y'), $b?->entry_by, $b?->sales_person_name, $b?->customer_name, $item->supplier_name, $item->cover_van_no, $item->challan_no ?? '', $loc, (float) $item->supplier_rate, (float) $item->customer_rate, (float) $profit, $b?->note, $item->is_billed ? 'Billed' : 'Pending', $item->bill_no ?? ''], null, 'A'.$row);
+
             foreach (['K', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }
+
             if ($row % 2 === 0) {
                 $sheet->getStyle('A'.$row.':P'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
             }
+
             $row++;
         }
+
         $sheet->mergeCells('A'.$row.':J'.$row);
         $sheet->setCellValue('A'.$row, 'Total ('.$rows->count().' rows)');
         $sheet->setCellValue('K'.$row, $ts);
@@ -120,6 +130,7 @@ class ReportController extends Controller
         $sheet->setCellValue('M'.$row, $tp);
         $sheet->getStyle('A'.$row.':P'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D4E8D4']]]);
         $sheet->getStyle('A'.$row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
         foreach (['K', 'L', 'M'] as $c) {
             $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         }
@@ -127,6 +138,7 @@ class ReportController extends Controller
         foreach (['A' => 4, 'B' => 14, 'C' => 12, 'D' => 10, 'E' => 14, 'F' => 20, 'G' => 20, 'H' => 16, 'I' => 14, 'J' => 28, 'K' => 14, 'L' => 14, 'M' => 14, 'N' => 24, 'O' => 10, 'P' => 16] as $c => $w) {
             $sheet->getColumnDimension($c)->setWidth($w);
         }
+
         if ($row > 5) {
             $sheet->getStyle('A4:P'.$row)->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
         }
@@ -182,12 +194,15 @@ class ReportController extends Controller
         $sheet->getStyle('A2')->applyFromArray(['font' => ['bold' => true, 'size' => 12], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
 
         $dateStr = '';
+
         if ($request->filled('from_date')) {
             $dateStr .= 'From: '.Carbon::parse($request->from_date)->format('d M, Y').'   ';
         }
+
         if ($request->filled('to_date')) {
             $dateStr .= 'To: '.Carbon::parse($request->to_date)->format('d M, Y');
         }
+
         $sheet->mergeCells('A3:N3');
         $sheet->setCellValue('A3', trim($dateStr));
         $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -203,10 +218,12 @@ class ReportController extends Controller
 
         $headers = ['SL', 'Job No', 'Bill No', 'Bill Date', 'LC No', 'Invoice No', 'Net Amount', 'Dem. Amt', 'TDS %', 'TDS Amt', 'Vat %', 'Vat Amt', 'Total Amt', 'Remarks'];
         $col = 'A';
+
         foreach ($headers as $h) {
             $sheet->setCellValue($col.$headerRow, $h);
             $col++;
         }
+
         $sheet->getStyle('A'.$headerRow.':N'.$headerRow)->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1A6B60']],
@@ -219,6 +236,7 @@ class ReportController extends Controller
         $tTds = 0;
         $tVat = 0;
         $tTotal = 0;
+
         foreach ($bills as $i => $bill) {
             $jobNos = $bill->items->pluck('booking.job_no')->filter()->unique()->implode(', ');
             $lcNos = $bill->items->pluck('booking.lc_no')->filter()->unique()->implode(', ');
@@ -229,14 +247,18 @@ class ReportController extends Controller
             $tVat += $bill->vat_amount;
             $tTotal += $bill->total_amount;
             $sheet->fromArray([$i + 1, $jobNos, $bill->bill_no, $bill->bill_date?->format('d M Y'), $lcNos, $invNos, $bill->net_amount, $bill->demurrage_total, (float) $bill->tds_percent, (float) $bill->tds_amount, (float) $bill->vat_percent, (float) $bill->vat_amount, (float) $bill->total_amount, $bill->note], null, 'A'.$row, true);
+
             foreach (['G', 'H', 'J', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }
+
             if ($row % 2 === 0) {
                 $sheet->getStyle('A'.$row.':N'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
             }
+
             $row++;
         }
+
         $sheet->mergeCells('A'.$row.':F'.$row);
         $sheet->setCellValue('A'.$row, 'Total ('.$bills->count().' bills)');
         $sheet->setCellValue('G'.$row, $tNet);
@@ -246,6 +268,7 @@ class ReportController extends Controller
         $sheet->setCellValue('M'.$row, $tTotal);
         $sheet->getStyle('A'.$row.':N'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D4E8D4']]]);
         $sheet->getStyle('A'.$row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
         foreach (['G', 'H', 'J', 'L', 'M'] as $c) {
             $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         }
@@ -253,6 +276,7 @@ class ReportController extends Controller
         foreach (['A' => 4, 'B' => 16, 'C' => 18, 'D' => 12, 'E' => 20, 'F' => 20, 'G' => 14, 'H' => 12, 'I' => 8, 'J' => 12, 'K' => 8, 'L' => 12, 'M' => 14, 'N' => 20] as $c => $w) {
             $sheet->getColumnDimension($c)->setWidth($w);
         }
+
         if ($row > $headerRow + 1) {
             $sheet->getStyle('A'.$headerRow.':N'.$row)->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
         }
@@ -312,12 +336,15 @@ class ReportController extends Controller
         $sheet->getStyle('A2')->applyFromArray(['font' => ['bold' => true, 'size' => 12], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
 
         $dateStr = '';
+
         if ($request->filled('from_date')) {
             $dateStr .= 'From: '.Carbon::parse($request->from_date)->format('d M, Y').'   ';
         }
+
         if ($request->filled('to_date')) {
             $dateStr .= 'To: '.Carbon::parse($request->to_date)->format('d M, Y');
         }
+
         $sheet->mergeCells('A3:M3');
         $sheet->setCellValue('A3', trim($dateStr));
         $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -333,10 +360,12 @@ class ReportController extends Controller
 
         $headers = ['SL', 'Bill No', 'Bill Date', 'Cover Van No', 'Vehicle Type', 'Capacity', 'Source', 'Destination', 'Net Amount', 'Total Dem.', 'Vat %', 'Vat Amt', 'Total Amt'];
         $col = 'A';
+
         foreach ($headers as $h) {
             $sheet->setCellValue($col.$headerRow, $h);
             $col++;
         }
+
         $sheet->getStyle('A'.$headerRow.':M'.$headerRow)->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1A6B60']],
@@ -348,6 +377,7 @@ class ReportController extends Controller
         $tDem = 0;
         $tVat = 0;
         $tTotal = 0;
+
         foreach ($items as $i => $item) {
             $bill = $item->bill;
             $bItem = $item->bookingItem;
@@ -365,14 +395,18 @@ class ReportController extends Controller
             $tVat += $vatAmt;
             $tTotal += $rowTotal;
             $sheet->fromArray([$i + 1, $bill?->bill_no, $bill?->bill_date?->format('d M Y'), $item->item_code, $vanType, $cap, $src, $dst, $net, $dem, $vatPct, $vatAmt, $rowTotal], null, 'A'.$row, true);
+
             foreach (['I', 'J', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }
+
             if ($row % 2 === 0) {
                 $sheet->getStyle('A'.$row.':M'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
             }
+
             $row++;
         }
+
         $sheet->mergeCells('A'.$row.':H'.$row);
         $sheet->setCellValue('A'.$row, 'Total ('.$items->count().' items)');
         $sheet->setCellValue('I'.$row, $tNet);
@@ -381,6 +415,7 @@ class ReportController extends Controller
         $sheet->setCellValue('M'.$row, $tTotal);
         $sheet->getStyle('A'.$row.':M'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D4E8D4']]]);
         $sheet->getStyle('A'.$row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
         foreach (['I', 'J', 'L', 'M'] as $c) {
             $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         }
@@ -388,6 +423,7 @@ class ReportController extends Controller
         foreach (['A' => 4, 'B' => 18, 'C' => 12, 'D' => 14, 'E' => 16, 'F' => 10, 'G' => 18, 'H' => 18, 'I' => 14, 'J' => 12, 'K' => 8, 'L' => 12, 'M' => 14] as $c => $w) {
             $sheet->getColumnDimension($c)->setWidth($w);
         }
+
         if ($row > $headerRow + 1) {
             $sheet->getStyle('A'.$headerRow.':M'.$row)->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
         }
@@ -401,9 +437,11 @@ class ReportController extends Controller
 
     private function getBookingRows(Request $request): Collection
     {
+
         if (! $request->hasAny(['from_date', 'to_date', 'customer_id', 'supplier_id', 'vehicle', 'location_from', 'status'])) {
             return collect();
         }
+
         $rows = NasFreightsBookingItem::with('booking')
             ->join('nas_freights_bookings', 'nas_freights_bookings.id', '=', 'nas_freights_booking_items.booking_id')
             ->select('nas_freights_booking_items.*')
@@ -437,28 +475,34 @@ class ReportController extends Controller
 
     private function getBills(Request $request): array
     {
+
         if (! $request->hasAny(['from_date', 'to_date', 'customer_id', 'sales_type'])) {
             return [collect(), null];
         }
+
         $query = NasFreightsCustomerBill::with(['items.booking'])
             ->where('branch_id', session('nas_freights_branch_id'));
+
         if ($request->filled('from_date')) {
             $query->whereDate('bill_date', '>=', $request->from_date);
         }
+
         if ($request->filled('to_date')) {
             $query->whereDate('bill_date', '<=', $request->to_date);
         }
+
         if ($request->filled('customer_id')) {
             $query->where('customer_id', $request->customer_id);
         }
+
         if ($request->filled('sales_type')) {
             $query->where('delivery_type', $request->sales_type);
         }
 
         $bills = $query->orderBy('id')->get();
         $customer = $request->filled('customer_id')
-            ? NasFreightsCustomer::find($request->customer_id)
-            : null;
+        ? NasFreightsCustomer::find($request->customer_id)
+        : null;
 
         return [$bills, $customer];
     }
@@ -466,6 +510,7 @@ class ReportController extends Controller
     private function getBillItems(Request $request): array
     {
         [$bills, $customer] = $this->getBills($request);
+
         if ($bills->isEmpty()) {
             return [collect(), $customer, $bills];
         }
@@ -485,8 +530,7 @@ class ReportController extends Controller
 
         $items->each(function ($item) use ($bookingItems) {
             $candidates = $bookingItems[$item->booking_id] ?? collect();
-            $resolved = $candidates->firstWhere('cover_van_no', $item->item_code)
-                       ?? $candidates->first(); // fallback: first item of that booking
+            $resolved = $candidates->firstWhere('cover_van_no', $item->item_code) ?? $candidates->first(); // fallback: first item of that booking
             $item->setRelation('bookingItem', $resolved);
         });
 

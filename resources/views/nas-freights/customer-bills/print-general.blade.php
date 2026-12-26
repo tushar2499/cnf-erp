@@ -405,8 +405,7 @@
                     <th style="width:7%">Challan No</th>
                     <th style="width:9%">Cover Van Type</th>
                     <th style="width:5%">Capacity</th>
-                    <th style="width:4%">Qty</th>
-                    <th style="width:16%">Destination</th>
+                    <th style="width:20%">Destination</th>
                     <th style="width:8%">Net Amt</th>
                     <th style="width:5%">Dem. Days</th>
                     <th style="width:8%">Total Dem.</th>
@@ -442,7 +441,6 @@
                         <td class="c">{{ $bItem?->challan_no ?? '—' }}</td>
                         <td>{{ $vanType }}</td>
                         <td class="c">{{ $capacity }}</td>
-                        <td class="r">{{ number_format($item->b_qty, 2) }}</td>
                         <td>{{ $item->location }}</td>
                         <td class="r">{{ number_format($netAmt, 2) }}</td>
                         <td class="c">{{ $demDays }}</td>
@@ -451,7 +449,7 @@
                     </tr>
                 @endforeach
                 <tr class="total-row">
-                    <td colspan="9" style="text-align:right">Total Amount</td>
+                    <td colspan="8" style="text-align:right">Total Amount</td>
                     <td class="r">{{ number_format($subTotal, 2) }}</td>
                     <td class="c">{{ $totalDemDays }}</td>
                     <td class="r">{{ number_format($totalDem, 2) }}</td>
@@ -551,7 +549,7 @@
 
             function buildFooterRow(pageNum, totalPages) {
                 var tr = document.createElement('tr');
-                tr.innerHTML = '<td colspan="13" style="border:none;padding:0">' +
+                tr.innerHTML = '<td colspan="12" style="border:none;padding:0">' +
                     '<div class="page-footer"><table><tr>' +
                     '<td style="width:35%"></td>' +
                     '<td style="width:30%;text-align:center">Page ' + pageNum + ' of ' + totalPages + '</td>' +

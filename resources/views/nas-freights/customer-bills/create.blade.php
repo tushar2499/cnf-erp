@@ -12,6 +12,8 @@
 #rowsTable input[type=number], #rowsTable input[type=text] { font-size:.75rem; padding:.2rem .3rem; height:auto; min-width:60px; }
 .req { color:#dc3545; }
 .form-control[readonly] { background-color: #e8eff5 !important; color: #6b7280; cursor: not-allowed; }
+#rowsTable tfoot td { background:#f1f5f4; font-weight:700; text-align:right; padding-right:calc(.6rem + 1px); border-top:2px solid #1a6b60; }
+#rowsTable input[type=date][readonly]::-webkit-calendar-picker-indicator { visibility:hidden; }
 </style>
 @endpush
 
@@ -219,9 +221,6 @@
                     <th>Item Code</th>
                     <th>Item Name</th>
                     <th>Location</th>
-                    <th>B.Qty</th>
-                    <th>D.Qty</th>
-                    <th>Due Qty</th>
                     <th>Price</th>
                     <th>Dem. Days</th>
                     <th>Dem. Amount</th>
@@ -231,9 +230,25 @@
                     <th>VAT Amt</th>
                     <th>TDS Amt</th>
                     <th>Line Amount</th>
+                    <th>Note</th>
                 </tr>
             </thead>
             <tbody id="rowsBody"></tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="7">Total</td>
+                    <td id="totPrice">0.00</td>
+                    <td id="totDemDay">0.00</td>
+                    <td id="totDemAmt">0.00</td>
+                    <td></td>
+                    <td id="totDisc">0.00</td>
+                    <td id="totAit">0.00</td>
+                    <td id="totVat">0.00</td>
+                    <td id="totTds">0.00</td>
+                    <td id="totLine">0.00</td>
+                    <td></td>
+                </tr>
+            </tfoot>
         </table>
     </div>
 </div>
@@ -292,9 +307,6 @@ var rowIdx = 0;
 function addRow(item) {
     rowIdx++;
     var i = rowIdx;
-    var bQty   = parseFloat(item.b_qty  || 0);
-    var dQty   = parseFloat(item.d_qty  || 0);
-    var dueQty = parseFloat(item.due_qty != null ? item.due_qty : bQty - dQty);
     var price  = parseFloat(item.price || 0);
     var demDay  = parseFloat(item.demurrage_day || 0);
     var demRate = parseFloat(item.demurrage_rate || 0);
@@ -305,32 +317,31 @@ function addRow(item) {
     var tr = `<tr data-idx="${i}">
         <td class="text-center row-sl">${i}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
-        <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" style="width:130px"></td>
+        <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-ddate" value="${item.delivery_date||''}" style="width:130px"></td>
-        <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" style="width:110px"></td>
-        <td><input type="text" class="form-control form-control-sm row-iname" value="${item.item_name||''}" style="width:180px"></td>
-        <td><input type="text" class="form-control form-control-sm row-loc"   value="${item.location||''}" style="width:200px"></td>
-        <td><input type="number" class="form-control form-control-sm row-bqty text-end" value="${bQty}" min="0" step="0.01" style="width:70px" onchange="rowRecalc(this)"></td>
-        <td><input type="number" class="form-control form-control-sm row-dqty text-end" value="${dQty}" min="0" step="0.01" style="width:70px" oninput="rowRecalc(this)"></td>
-        <td><input type="number" class="form-control form-control-sm row-dueqty text-end bg-light" value="${dueQty.toFixed(2)}" readonly style="width:70px"></td>
-        <td><input type="number" class="form-control form-control-sm row-price text-end" value="${price}" min="0" step="0.01" style="width:85px" oninput="rowRecalc(this)"></td>
+        <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
+        <td><input type="text" class="form-control form-control-sm row-iname" value="${item.item_name||''}" readonly tabindex="-1" style="width:180px"></td>
+        <td><input type="text" class="form-control form-control-sm row-loc"   value="${item.location||''}" readonly tabindex="-1" style="width:200px"></td>
+        <td><input type="number" class="form-control form-control-sm row-price text-end" value="${price}" readonly tabindex="-1" style="width:85px"></td>
         <td>
             <input type="number" class="form-control form-control-sm row-demday text-end" value="${demDay.toFixed(2)}" min="0" step="0.01" style="width:75px" oninput="rowDemRecalc(this)">
             <input class="row-demrate" type="hidden" value="${demRate}">
         </td>
         <td><input type="number" class="form-control form-control-sm row-demamt text-end" value="${demAmt.toFixed(2)}" min="0" step="0.01" style="width:85px" oninput="recalcBill()"></td>
         <td><input type="number" class="form-control form-control-sm row-discpct text-end" value="${discPct}" min="0" step="0.01" style="width:65px" oninput="rowRecalc(this)"></td>
-        <td><input type="number" class="form-control form-control-sm row-disc text-end bg-light" value="${disc.toFixed(2)}" readonly style="width:80px"></td>
+        <td><input type="number" class="form-control form-control-sm row-disc text-end bg-light" value="${disc.toFixed(2)}" readonly tabindex="-1" style="width:80px"></td>
         <td><input type="number" class="form-control form-control-sm row-aitamt text-end" value="0.00" readonly tabindex="-1" style="width:80px"></td>
         <td><input type="number" class="form-control form-control-sm row-vatamt text-end" value="0.00" readonly tabindex="-1" style="width:80px"></td>
         <td><input type="number" class="form-control form-control-sm row-tdsamt text-end" value="0.00" readonly tabindex="-1" style="width:80px"></td>
         <td><input type="number" class="form-control form-control-sm row-lineamt text-end fw-bold" value="0.00" readonly tabindex="-1" style="width:90px"></td>
+        <td><input type="text" class="form-control form-control-sm row-note" placeholder="e.g. Waited 2 days at port" style="width:220px"></td>
         <td style="display:none">
             <input class="row-booking-id"      type="hidden" value="${item.booking_id||''}">
             <input class="row-booking-item-id" type="hidden" value="${item.booking_item_id||''}">
         </td>
     </tr>`;
     var $tr = $(tr).appendTo('#rowsBody');
+    $tr.find('.row-note').val(item.note || '');
     calcRow($tr);
     reindex();
     recalcBill();
@@ -340,19 +351,18 @@ function round2(n) {
     return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-/* TDS, AIT and VAT come from the master and apply to the price only (qty x price less
+/* TDS, AIT and VAT come from the master and apply to the price only (price less
    discount), not demurrage. Line Amount = price base + AIT + VAT; TDS is shown per row and
    added once in the bill total. "VAT on AIT" = Yes charges VAT on price base + AIT.
    Mirrors CustomerBillController::calculateBill(). */
 function calcRow($tr) {
-    var dQty    = parseFloat($tr.find('.row-dqty').val()) || 0;
     var price   = parseFloat($tr.find('.row-price').val()) || 0;
     var discPct = parseFloat($tr.find('.row-discpct').val()) || 0;
     var aitPct  = parseFloat($('#fldAitPct').val()) || 0;
     var vatPct  = parseFloat($('#fldVatPct').val()) || 0;
     var tdsPct  = parseFloat($('#fldTdsPct').val()) || 0;
     var vatOnAit = $('#fldVatOnAit').val() === '1';
-    var gross   = round2(dQty * price);
+    var gross   = round2(price);
     var disc    = round2(gross * discPct / 100);
     var base    = round2(gross - disc);
     var ait     = round2(base * aitPct / 100);
@@ -368,9 +378,6 @@ function calcRow($tr) {
 
 function rowRecalc(el) {
     var $tr   = $(el).closest('tr');
-    var dQty  = parseFloat($tr.find('.row-dqty').val()) || 0;
-    var bQty  = parseFloat($tr.find('.row-bqty').val()) || 0;
-    $tr.find('.row-dueqty').val(Math.max(0, bQty - dQty).toFixed(2));
     calcRow($tr);
     recalcBill();
 }
@@ -391,13 +398,24 @@ function rowDemRecalc(el) {
     recalcBill();
 }
 
-/* Item Total = sum of qty x price less discount: the amount TDS, AIT and VAT are charged on.
+/* Item Total = sum of price less discount: the amount TDS, AIT and VAT are charged on.
    With "VAT on AIT" = Yes the VAT base is Item Total + AIT, shown in the dropdown's hint. */
 function showItemTotal(rateBase, aitAmt) {
     $('#fldItemTotal').val(round2(rateBase).toFixed(2));
     $('#vatOnAitHelp').text($('#fldVatOnAit').val() === '1'
         ? 'VAT charged on Rate + AIT: ' + round2(rateBase + aitAmt).toFixed(2)
         : 'Yes = VAT charged on Rate + AIT.');
+}
+
+/* Footer row: one total under each money and day column of the item table. */
+function showColumnTotals() {
+    var columns = { totPrice: '.row-price', totDemDay: '.row-demday', totDemAmt: '.row-demamt', totDisc: '.row-disc',
+        totAit: '.row-aitamt', totVat: '.row-vatamt', totTds: '.row-tdsamt', totLine: '.row-lineamt' };
+    $.each(columns, function (id, selector) {
+        var sum = 0;
+        $('#rowsBody ' + selector).each(function () { sum += parseFloat(this.value) || 0; });
+        $('#' + id).text(round2(sum).toFixed(2));
+    });
 }
 
 function recalcBill() {
@@ -419,6 +437,7 @@ function recalcBill() {
     showItemTotal(rateBase, aitAmt);
     $('#fldTotalAmt').val(totalAmt.toFixed(2));
     $('#rowCount').text($('#rowsBody tr').length);
+    showColumnTotals();
 }
 
 function reindex() {
@@ -510,7 +529,7 @@ $('#btnClearData').on('click', function () {
 
 /* ── Add Empty Row ── */
 $('#btnAddRow').on('click', function () {
-    addRow({ booking_date:'', delivery_date:'', item_code:'', item_name:'', location:'', b_qty:1, d_qty:0, due_qty:1, price:0, demurrage_day:0, demurrage_rate:0, demurrage_amount:0, disc_percent:0, discount:0, line_amount:0 });
+    addRow({ booking_date:'', delivery_date:'', item_code:'', item_name:'', location:'', price:0, demurrage_day:0, demurrage_rate:0, demurrage_amount:0, disc_percent:0, discount:0, line_amount:0 });
 });
 
 /* ── Submit ── */
@@ -533,9 +552,6 @@ $('#billForm').on('submit', function (e) {
             item_code:       $tr.find('.row-icode').val(),
             item_name:       $tr.find('.row-iname').val(),
             location:        $tr.find('.row-loc').val(),
-            b_qty:           $tr.find('.row-bqty').val(),
-            d_qty:           $tr.find('.row-dqty').val(),
-            due_qty:         $tr.find('.row-dueqty').val(),
             price:            $tr.find('.row-price').val(),
             demurrage_day:    $tr.find('.row-demday').val(),
             demurrage_amount: $tr.find('.row-demamt').val(),
@@ -545,6 +561,7 @@ $('#billForm').on('submit', function (e) {
             vat_amount:       $tr.find('.row-vatamt').val(),
             tds_amount:       $tr.find('.row-tdsamt').val(),
             line_amount:      $tr.find('.row-lineamt').val(),
+            note:             $tr.find('.row-note').val(),
         });
     });
 

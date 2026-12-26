@@ -108,7 +108,6 @@
                         <th class="text-center">Delivery Date</th>
                         <th>Cover Van No</th>
                         <th>Location</th>
-                        <th class="text-center">NOD</th>
                         <th class="text-end">Rate</th>
                         <th class="text-center">Dem. Days</th>
                         <th class="text-end">Dem. Amount</th>
@@ -125,7 +124,6 @@
                         <td class="text-center">{{ $row->delivery_date ? \Carbon\Carbon::parse($row->delivery_date)->format('d M Y') : '—' }}</td>
                         <td>{{ $row->cover_van_no ?? '—' }}</td>
                         <td class="wrap">{{ $row->location ?? '—' }}</td>
-                        <td class="text-center">{{ number_format($row->nod, 2) }}</td>
                         <td class="text-end">{{ number_format($row->rate, 2) }}</td>
                         <td class="text-center">{{ number_format((float) ($row->demurrage_days ?? 0), 2) }}</td>
                         <td class="text-end">{{ number_format((float) ($row->demurrage_amount ?? 0), 2) }}</td>
@@ -136,7 +134,6 @@
                 <tfoot>
                     <tr>
                         <td colspan="7" class="text-end">Total</td>
-                        <td class="text-center">{{ number_format($paymentOrderRows->sum('nod'), 2) }}</td>
                         <td class="text-end">{{ number_format($paymentOrderRows->sum('rate'), 2) }}</td>
                         <td class="text-center">{{ $paymentOrderRows->sum('demurrage_days') }}</td>
                         <td class="text-end">{{ number_format($paymentOrderRows->sum('demurrage_amount'), 2) }}</td>

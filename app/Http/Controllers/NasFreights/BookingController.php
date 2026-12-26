@@ -13,6 +13,7 @@ use App\Http\Requests\NasFreights\Booking\EditBookingRequest;
 use App\Http\Requests\NasFreights\Booking\IndexBookingRequest;
 use App\Http\Requests\NasFreights\Booking\PrintBookingRequest;
 use App\Http\Requests\NasFreights\Booking\RejectBookingRequest;
+use App\Http\Requests\NasFreights\Booking\ShowBookingRequest;
 use App\Http\Requests\NasFreights\Booking\StoreBookingRequest;
 use App\Http\Requests\NasFreights\Booking\UpdateBookingRequest;
 use App\Models\Company;
@@ -42,6 +43,7 @@ class BookingController extends Controller
             $toDate = $request->input('to_date');
 
             $branchMap = NasFreightsBranch::pluck('name', 'id')->all();
+            $canView = $request->user()->hasPermission('freight.booking.view');
 
             $query = NasFreightsBooking::with('items')
                 ->where('branch_id', session('nas_freights_branch_id'))
@@ -72,7 +74,6 @@ class BookingController extends Controller
                 ->filterColumn('location_to', function ($q, $keyword) {
                     $q->whereHas('items', fn ($qi) => $qi->where('location_to', 'like', "%{$keyword}%"));
                 })
-                ->addColumn('t_qty', fn ($r) => number_format($r->items->sum('qty'), 2))
                 ->addColumn('item_amount', fn ($r) => number_format($r->items->sum('amount'), 2))
                 ->editColumn('job_date', fn ($r) => $r->job_date ? date('d M Y', strtotime($r->job_date)) : '—')
                 ->editColumn('delivery_date', fn ($r) => $r->delivery_date ? date('d M Y', strtotime($r->delivery_date)) : '—')
@@ -89,9 +90,12 @@ class BookingController extends Controller
                         ? '<span class="badge bg-success">BILLED</span>'
                         : '<span class="badge bg-warning text-dark">Submitted</span>';
                 })
-                ->addColumn('action', function ($r) {
+                ->addColumn('action', function ($r) use ($canView) {
                     $canAct = ! in_array($r->status, ['Approved', 'Rejected']);
                     $html = '<div class="d-flex flex-nowrap gap-1">';
+                    if ($canView) {
+                        $html .= '<a href="'.route('nas-freights.bookings.show', $r->id).'" class="btn btn-xs btn-outline-info" title="View" aria-label="View booking '.e($r->job_no).'"><i class="fa fa-eye"></i></a>';
+                    }
                     $html .= '<a href="'.route('nas-freights.bookings.print', $r->id).'" target="_blank" rel="noopener" class="btn btn-xs btn-outline-dark" title="Print" aria-label="Print booking '.e($r->job_no).'"><i class="fa fa-print"></i></a>';
                     if ($canAct) {
                         $html .= '<a href="'.route('nas-freights.bookings.edit', $r->id).'" class="btn btn-xs btn-outline-primary" title="Edit"><i class="fa fa-edit"></i></a>';
@@ -301,6 +305,15 @@ class BookingController extends Controller
         return response()->json(['message' => 'Booking updated successfully.', 'redirect' => route('nas-freights.bookings.index')]);
     }
 
+    public function show(ShowBookingRequest $request, NasFreightsBooking $booking)
+    {
+        abort_unless((int) $booking->branch_id === (int) session('nas_freights_branch_id'), 404);
+
+        $booking->load(['items' => fn ($q) => $q->orderBy('id'), 'products', 'branch']);
+
+        return view('nas-freights.bookings.show', compact('booking'));
+    }
+
     public function printView(PrintBookingRequest $request, NasFreightsBooking $booking)
     {
         abort_unless((int) $booking->branch_id === (int) session('nas_freights_branch_id'), 404);
@@ -384,7 +397,6 @@ class BookingController extends Controller
                 'supplier_name' => $item->supplier_name,
                 'location_from' => $item->location_from,
                 'location_to'   => $item->location_to,
-                'qty'           => number_format((float) $item->qty, 2),
                 'amount'        => number_format((float) $item->amount, 2),
             ])
             ->all();

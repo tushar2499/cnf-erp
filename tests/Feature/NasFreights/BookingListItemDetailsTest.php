@@ -220,6 +220,14 @@ class BookingListItemDetailsTest extends TestCase
         return json_decode($response->json("data.{$index}.item_rows"), true);
     }
 
+    public function test_list_page_gives_the_item_panel_a_close_button(): void
+    {
+        $this->withFreightSession()
+            ->get(route('nas-freights.bookings.index'))
+            ->assertOk()
+            ->assertSee('js-items-close', false);
+    }
+
     public function test_list_returns_every_item_of_a_booking_in_item_order(): void
     {
         $booking = $this->makeBooking('TMS-0001');
@@ -242,7 +250,6 @@ class BookingListItemDetailsTest extends TestCase
             'supplier_name' => 'Odd Transport',
             'location_from' => 'Dhaka',
             'location_to'   => 'Chattogram',
-            'qty'           => '1.00',
             'amount'        => '1,200.50',
         ], $rows[0]);
     }
@@ -283,7 +290,7 @@ class BookingListItemDetailsTest extends TestCase
             $this->assertStringNotContainsString($secret, $response->getContent());
         }
         $this->assertSame(
-            ['cover_van_no', 'capacity', 'supplier_name', 'location_from', 'location_to', 'qty', 'amount'],
+            ['cover_van_no', 'capacity', 'supplier_name', 'location_from', 'location_to', 'amount'],
             array_keys($this->itemRows($response)[0]),
         );
     }

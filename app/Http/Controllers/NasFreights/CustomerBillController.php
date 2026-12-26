@@ -155,9 +155,6 @@ class CustomerBillController extends Controller
                 'item_code'        => $item->cover_van_no,
                 'item_name'        => $item->cover_van_no.($item->location_from ? ' || '.$item->location_from : ''),
                 'location'         => $loc,
-                'b_qty'            => (float) $item->qty,
-                'd_qty'            => (float) $item->qty,
-                'due_qty'          => 0,
                 'price'            => (float) $item->customer_rate,
                 'disc_percent'     => 0,
                 'discount'         => 0,
@@ -165,7 +162,7 @@ class CustomerBillController extends Controller
                 'demurrage_day'    => (float) ($item->demurrage_days ?: 0),
                 'demurrage_rate'   => (float) ($item->cus_demurrage_charge ?: 0),
                 'demurrage_amount' => round((float) ($item->demurrage_days ?: 0) * (float) ($item->cus_demurrage_charge ?: 0), 2),
-                'line_amount'      => round((float) $item->qty * (float) $item->customer_rate, 2),
+                'line_amount'      => round((float) $item->customer_rate, 2),
             ];
         });
 
@@ -373,7 +370,7 @@ class CustomerBillController extends Controller
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet()->setTitle('Transport Bill');
 
-        $sheet->mergeCells('A1:M1');
+        $sheet->mergeCells('A1:L1');
         $sheet->setCellValue('A1', 'TRANSPORT BILL');
         $sheet->getStyle('A1')->applyFromArray(['font' => ['bold' => true, 'size' => 14, 'underline' => true], 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]]);
         $sheet->getRowDimension(1)->setRowHeight(22);
@@ -395,13 +392,13 @@ class CustomerBillController extends Controller
         $sheet->getStyle('H3:H6')->getFont()->setBold(true);
         $sheet->getStyle('I3:I4')->getFont()->setBold(true);
 
-        $headers = ['SL', 'Job No', 'Delivery Date', 'Cover Van No', 'Challan No', 'Cover Van Type', 'Capacity', 'Qty', 'Destination', 'Net Amt', 'Dem. Days', 'Total Dem.', 'Total Amt'];
+        $headers = ['SL', 'Job No', 'Delivery Date', 'Cover Van No', 'Challan No', 'Cover Van Type', 'Capacity', 'Destination', 'Net Amt', 'Dem. Days', 'Total Dem.', 'Total Amt'];
         $col = 'A';
         foreach ($headers as $h) {
             $sheet->setCellValue($col.'8', $h);
             $col++;
         }
-        $sheet->getStyle('A8:M8')->applyFromArray([
+        $sheet->getStyle('A8:L8')->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '000000']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
@@ -430,51 +427,50 @@ class CustomerBillController extends Controller
                 $bItem?->challan_no ?? '—',
                 $vanType,
                 $capacity,
-                (float) $item->b_qty,
                 $item->location,
                 $netAmt,
                 $demDays,
                 $demAmt,
                 (float) $rowTot,
             ], null, 'A'.$row);
-            foreach (['J', 'L', 'M'] as $c) {
+            foreach (['I', 'K', 'L'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
             }
             if ($row % 2 === 0) {
-                $sheet->getStyle('A'.$row.':M'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
+                $sheet->getStyle('A'.$row.':L'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F5FAF9');
             }
             $row++;
         }
 
-        $sheet->mergeCells('A'.$row.':I'.$row);
+        $sheet->mergeCells('A'.$row.':H'.$row);
         $sheet->setCellValue('A'.$row, 'Total Amount');
-        $sheet->setCellValue('J'.$row, $subTotal);
-        $sheet->setCellValue('K'.$row, $totalDemDays);
-        $sheet->setCellValue('L'.$row, $totalDem);
-        $sheet->setCellValue('M'.$row, $subTotal + $totalDem);
-        $sheet->getStyle('A'.$row.':M'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E8E8E8']]]);
+        $sheet->setCellValue('I'.$row, $subTotal);
+        $sheet->setCellValue('J'.$row, $totalDemDays);
+        $sheet->setCellValue('K'.$row, $totalDem);
+        $sheet->setCellValue('L'.$row, $subTotal + $totalDem);
+        $sheet->getStyle('A'.$row.':L'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E8E8E8']]]);
         $sheet->getStyle('A'.$row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        foreach (['J', 'L', 'M'] as $c) {
+        foreach (['I', 'K', 'L'] as $c) {
             $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         }
         $row++;
 
-        $sheet->setCellValue('L'.$row, 'TDS Amount ('.number_format($tdsPct, 2).'%)');
-        $sheet->setCellValue('M'.$row, $tdsAmt);
-        $sheet->getStyle('L'.$row)->getFont()->setBold(true);
-        $sheet->getStyle('M'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->setCellValue('K'.$row, 'TDS Amount ('.number_format($tdsPct, 2).'%)');
+        $sheet->setCellValue('L'.$row, $tdsAmt);
+        $sheet->getStyle('K'.$row)->getFont()->setBold(true);
+        $sheet->getStyle('L'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         $row++;
 
-        $sheet->setCellValue('L'.$row, 'VAT Amount ('.number_format($vatPct, 2).'%)');
-        $sheet->setCellValue('M'.$row, $vatAmt);
-        $sheet->getStyle('L'.$row)->getFont()->setBold(true);
-        $sheet->getStyle('M'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->setCellValue('K'.$row, 'VAT Amount ('.number_format($vatPct, 2).'%)');
+        $sheet->setCellValue('L'.$row, $vatAmt);
+        $sheet->getStyle('K'.$row)->getFont()->setBold(true);
+        $sheet->getStyle('L'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         $row++;
 
-        $sheet->setCellValue('L'.$row, 'Gross Amount');
-        $sheet->setCellValue('M'.$row, $grossAmt);
-        $sheet->getStyle('L'.$row.':M'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D0D0D0']]]);
-        $sheet->getStyle('M'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->setCellValue('K'.$row, 'Gross Amount');
+        $sheet->setCellValue('L'.$row, $grossAmt);
+        $sheet->getStyle('K'.$row.':L'.$row)->applyFromArray(['font' => ['bold' => true], 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'D0D0D0']]]);
+        $sheet->getStyle('L'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
         $row += 2;
 
         $sheet->setCellValue('A'.$row, 'Please make all CHEQUE payable to NAS Freights And Logistics Ltd.');
@@ -485,10 +481,10 @@ class CustomerBillController extends Controller
         $sheet->setCellValue('A'.$row, 'For NAS Freights And Logistics Ltd.');
         $sheet->getStyle('A'.$row)->getFont()->setBold(true);
 
-        foreach (['A' => 5, 'B' => 12, 'C' => 12, 'D' => 12, 'E' => 12, 'F' => 12, 'G' => 9, 'H' => 8, 'I' => 20, 'J' => 12, 'K' => 10, 'L' => 12, 'M' => 12] as $c => $w) {
+        foreach (['A' => 5, 'B' => 12, 'C' => 12, 'D' => 12, 'E' => 12, 'F' => 12, 'G' => 9, 'H' => 20, 'I' => 12, 'J' => 10, 'K' => 12, 'L' => 12] as $c => $w) {
             $sheet->getColumnDimension($c)->setWidth($w);
         }
-        $sheet->getStyle('A8:M'.($row - 4))->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
+        $sheet->getStyle('A8:L'.($row - 4))->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CCCCCC']]]]);
 
         $writer = new Xlsx($spreadsheet);
 
@@ -585,7 +581,7 @@ class CustomerBillController extends Controller
         $aitAmount = $vatAmount = $tdsAmount = $subTotal = $demurrage = 0.0;
 
         foreach ($items as $item) {
-            $gross = round((float) ($item['d_qty'] ?? 0) * (float) ($item['price'] ?? 0), 2);
+            $gross = round((float) ($item['d_qty'] ?? 1) * (float) ($item['price'] ?? 0), 2);
             $discPercent = max(0.0, (float) ($item['disc_percent'] ?? 0));
             $discount = round($gross * $discPercent / 100, 2);
             $base = round($gross - $discount, 2);
@@ -643,8 +639,8 @@ class CustomerBillController extends Controller
                 'item_code'        => $item['item_code'] ?? null,
                 'item_name'        => $item['item_name'] ?? null,
                 'location'         => $item['location'] ?? null,
-                'b_qty'            => $item['b_qty'] ?? 0,
-                'd_qty'            => $item['d_qty'] ?? 0,
+                'b_qty'            => $item['b_qty'] ?? 1,
+                'd_qty'            => $item['d_qty'] ?? 1,
                 'due_qty'          => $item['due_qty'] ?? 0,
                 'price'            => $item['price'] ?? 0,
                 'disc_percent'     => $item['disc_percent'],
@@ -656,6 +652,7 @@ class CustomerBillController extends Controller
                 'demurrage_day'    => $item['demurrage_day'] ?? 0,
                 'demurrage_amount' => $item['demurrage_amount'] ?? 0,
                 'line_amount'      => $item['line_amount'],
+                'note'             => filled($item['note'] ?? null) ? trim($item['note']) : null,
             ]);
         }
     }

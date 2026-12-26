@@ -136,24 +136,40 @@
             padding: .5rem .75rem .65rem 1rem;
         }
 
+        /* Head and table share one box, so the Close button ends at the table's right edge */
+        #bookingsTable .item-panel-box {
+            display: inline-block;
+            max-width: 100%;
+            vertical-align: top;
+        }
+
         #bookingsTable .item-panel-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
             margin-bottom: .35rem;
             font-size: .75rem;
             color: #495057;
         }
 
+        #bookingsTable .item-panel-close {
+            flex-shrink: 0;
+            min-height: 26px;
+            padding: .1rem .6rem;
+            font-size: .75rem;
+        }
+
         #bookingsTable .item-panel-scroll {
-            display: inline-block;
-            max-width: 100%;
             max-height: 260px;
             overflow: auto;
-            vertical-align: top;
             background: #fff;
             border: 1px solid #dee2e6;
         }
 
         #bookingsTable .item-panel-table {
             width: auto;
+            min-width: 100%;
             margin: 0;
         }
 
@@ -236,7 +252,6 @@
                             <th>Supplier</th>
                             <th>Location From</th>
                             <th>Location To</th>
-                            <th>T. Qty</th>
                             <th>Item Amount</th>
                             <th>AIT Amt</th>
                             <th>TDS Amt</th>
@@ -263,7 +278,6 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
                             <th></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -374,16 +388,17 @@
                         '<td>' + esc(clean(i.capacity) || '—') + '</td>' +
                         '<td>' + esc(clean(i.supplier_name) || '—') + '</td>' +
                         '<td>' + route + '</td>' +
-                        '<td class="text-end">' + esc(i.qty) + '</td>' +
                         '<td class="text-end">' + esc(i.amount) + '</td></tr>';
-                }).join('') || '<tr><td colspan="7" class="text-muted">No cover vans on this booking.</td></tr>';
+                }).join('') || '<tr><td colspan="6" class="text-muted">No cover vans on this booking.</td></tr>';
 
                 return '<div class="item-panel" id="booking-items-' + esc(row.id) + '" role="region" aria-label="Cover vans of ' + esc(clean(row.job_no)) + '">' +
-                    '<div class="item-panel-head">' + esc(head) + '</div>' +
+                    '<div class="item-panel-box"><div class="item-panel-head"><span>' + esc(head) + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-light border item-panel-close js-items-close">' +
+                    '<i class="fa fa-times me-1" aria-hidden="true"></i>Close</button></div>' +
                     '<div class="item-panel-scroll"><table class="table table-sm table-bordered item-panel-table">' +
                     '<thead><tr><th class="text-end">#</th><th>Cover Van</th><th>Capacity</th><th>Supplier</th><th>From &rarr; To</th>' +
-                    '<th class="text-end">Qty</th><th class="text-end">Amount</th></tr></thead>' +
-                    '<tbody>' + body + '</tbody></table></div></div>';
+                    '<th class="text-end">Amount</th></tr></thead>' +
+                    '<tbody>' + body + '</tbody></table></div></div></div>';
             }
 
             function syncToggles($tr, open, row) {
@@ -519,13 +534,6 @@
                         searchable: true
                     },
                     {
-                        data: 't_qty',
-                        name: 't_qty',
-                        orderable: false,
-                        searchable: false,
-                        className: 'text-end'
-                    },
-                    {
                         data: 'item_amount',
                         name: 'item_amount',
                         orderable: false,
@@ -656,6 +664,14 @@
                 } else {
                     openPanel(dtRow);
                 }
+            });
+
+            /* The panel sits in the child row, right after its booking row */
+            $('#bookingsTable tbody').on('click', '.js-items-close', function() {
+                var $tr = $(this).closest('tr').prev('tr');
+                closePanel(table.row($tr));
+                /* The button is gone, so focus goes back to what opened the panel */
+                $tr.find('.js-items-toggle').trigger('focus');
             });
 
             $('#fromDate').on('change', function() {
