@@ -5,7 +5,7 @@
 @push('styles')
 <style>
     #billsTable th, #billsTable td { font-size: .78rem; vertical-align: middle; white-space: nowrap; }
-    #billsTable .alloc-amount, #billsTable .alloc-ait, #billsTable .alloc-vat { min-width: 110px; }
+    #billsTable .alloc-amount, #billsTable .alloc-ait, #billsTable .alloc-vat { min-width: 100px; }
     #billsTable .invalid-feedback { white-space: normal; }
     #balanceCheck.is-ok { color: var(--bs-success); }
     #balanceCheck.is-bad { color: var(--bs-danger); }
@@ -41,13 +41,13 @@
         <div class="card-header fw-bold"><i class="fa fa-info-circle me-2"></i>Receipt Information</div>
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-4">
+                <div class="col-md-6 col-lg-3">
                     <label class="form-label" for="receiptDate">Money Receipt Date <span class="text-danger">*</span></label>
                     <input type="date" name="receipt_date" id="receiptDate" class="form-control form-control-sm @error('receipt_date') is-invalid @enderror"
                            value="{{ old('receipt_date', isset($receipt) ? $receipt->receipt_date->format('Y-m-d') : date('Y-m-d')) }}" required>
                 </div>
 
-                <div class="col-md-4">
+                <div class="col-md-6 col-lg-3">
                     <label class="form-label" for="partySelect">Party Name <span class="text-danger">*</span></label>
                     <select id="partySelect" name="party_id" class="form-select form-select-sm @error('party_name') is-invalid @enderror" style="width:100%">
                         @if($partyNameValue !== '')
@@ -62,17 +62,7 @@
                     </div>
                 </div>
 
-                <div class="col-md-4">
-                    <label class="form-label" for="payType">Payment Method <span class="text-danger">*</span></label>
-                    <select name="pay_type" id="payType" class="form-select form-select-sm @error('pay_type') is-invalid @enderror" required>
-                        <option value="">--Select Payment Method--</option>
-                        @foreach($payTypes as $pt)
-                            <option value="{{ $pt }}" {{ old('pay_type', $receipt->pay_type ?? '') == $pt ? 'selected' : '' }}>{{ $pt }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="col-md-4">
+                <div class="col-md-6 col-lg-3">
                     <span class="form-label d-block" id="receiptTypeLabel">Receipt For <span class="text-danger">*</span></span>
                     <div class="btn-group w-100" role="group" aria-labelledby="receiptTypeLabel" id="receiptTypeGroup" tabindex="-1">
                         @foreach($receiptTypes as $rt)
@@ -82,7 +72,7 @@
                     </div>
                 </div>
 
-                <div class="col-md-4 d-none" id="advanceModeCol">
+                <div class="col-md-6 col-lg-3 d-none" id="advanceModeCol">
                     <span class="form-label d-block" id="advanceModeLabel">Advance For</span>
                     <div class="btn-group w-100" role="group" aria-labelledby="advanceModeLabel" id="advanceModeGroup">
                         <input type="radio" class="btn-check" name="advance_mode" id="advanceModeGeneral" value="general" autocomplete="off" {{ $advanceMode === 'general' ? 'checked' : '' }}>
@@ -91,53 +81,12 @@
                         <label class="btn btn-sm btn-outline-primary" for="advanceModeJob">Job-wise</label>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
 
-                <div class="col-md-4">
-                    <label class="form-label" for="totalAmountDisplay">Total Collected</label>
-                    <input type="text" id="totalAmountDisplay" class="form-control form-control-sm text-end bg-light fw-bold" readonly value="0.00">
-                </div>
-
-                {{-- Job-wise advance rows (shown before Description) --}}
-                <div class="col-12 d-none" id="advanceJobs">
-                    <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center fw-bold">
-                            <span><i class="fa fa-briefcase me-2"></i>Job-wise Advance</span>
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddJob">
-                                <i class="fa fa-plus me-1"></i> Add Job
-                            </button>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive">
-                                <table class="table table-bordered table-sm mb-0" id="jobsTable" tabindex="-1">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>Job No</th>
-                                            <th style="width:200px" class="text-end">Advance Amount</th>
-                                            <th style="width:40px"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="jobsBody"></tbody>
-                                    <tfoot class="table-light">
-                                        <tr>
-                                            <th class="text-end">Assigned to jobs</th>
-                                            <th class="text-end" id="jobTotal">0.00</th>
-                                            <th></th>
-                                        </tr>
-                                        <tr>
-                                            <th class="text-end">General advance (no job)</th>
-                                            <th class="text-end" id="jobUnassigned">0.00</th>
-                                            <th></th>
-                                        </tr>
-                                    </tfoot>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {{-- Bill-wise collection (shown before Description) --}}
-                <div class="col-12 d-none" id="billPanel">
-                <div class="card">
+    {{-- Bill-wise collection --}}
+    <div class="card mb-3 d-none" id="billPanel">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 fw-bold">
             <span><i class="fa fa-file-invoice me-2"></i>Outstanding Bills</span>
             <div class="d-flex align-items-center gap-2">
@@ -154,15 +103,15 @@
                             <th style="width:40px" class="text-center">
                                 <input type="checkbox" class="form-check-input" id="billCheckAll" aria-label="Select all bills">
                             </th>
-                            <th>Bill No</th>
-                            <th>Bill Date</th>
+                            <th>Bill No / Date</th>
                             <th>Job No</th>
                             <th class="text-end">Bill Amount</th>
                             <th class="text-end">Collected</th>
                             <th class="text-end">Balance</th>
-                            <th class="text-end">Amount</th>
                             <th class="text-end">AIT</th>
                             <th class="text-end">VAT</th>
+                            <th class="text-end">Payable</th>
+                            <th class="text-end">Amount</th>
                             <th class="text-center">Settle</th>
                             <th class="text-end">Remaining</th>
                         </tr>
@@ -170,35 +119,76 @@
                     <tbody id="billsBody"></tbody>
                     <tfoot class="table-light">
                         <tr>
-                            <th colspan="6" class="text-end">Selected</th>
+                            <th colspan="5" class="text-end">Selected</th>
                             <th class="text-end" id="selectedBalance">0.00</th>
-                            <th class="text-end" id="allocTotal">0.00</th>
                             <th class="text-end" id="aitTotal">0.00</th>
                             <th class="text-end" id="vatTotal">0.00</th>
+                            <th class="text-end" id="payableTotal">0.00</th>
+                            <th class="text-end" id="allocTotal">0.00</th>
                             <th colspan="2"></th>
                         </tr>
                     </tfoot>
                 </table>
             </div>
         </div>
-                </div>
-                </div>
+    </div>
 
-                <div class="col-12">
-                    <label class="form-label" for="description">Description</label>
-                    <textarea name="description" id="description" class="form-control form-control-sm" rows="2" placeholder="Optional remarks...">{{ old('description', $receipt->description ?? '') }}</textarea>
-                </div>
+    {{-- Job-wise advance --}}
+    <div class="card mb-3 d-none" id="advanceJobs">
+        <div class="card-header d-flex justify-content-between align-items-center fw-bold">
+            <span><i class="fa fa-briefcase me-2"></i>Job-wise Advance</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddJob">
+                <i class="fa fa-plus me-1"></i> Add Job
+            </button>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm mb-0" id="jobsTable" tabindex="-1">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Job No</th>
+                            <th style="width:200px" class="text-end">Advance Amount</th>
+                            <th style="width:40px"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="jobsBody"></tbody>
+                    <tfoot class="table-light">
+                        <tr>
+                            <th class="text-end">Assigned to jobs</th>
+                            <th class="text-end" id="jobTotal">0.00</th>
+                            <th></th>
+                        </tr>
+                        <tr>
+                            <th class="text-end">General advance (no job)</th>
+                            <th class="text-end" id="jobUnassigned">0.00</th>
+                            <th></th>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
         </div>
     </div>
 
-    {{-- Payment Rows --}}
+    {{-- Payment --}}
     <div class="card mb-3">
         <div class="card-header d-flex justify-content-between align-items-center fw-bold">
             <span><i class="fa fa-list me-2"></i>Payment Details</span>
-            <button type="button" class="btn btn-sm btn-danger" id="btnAddRow">
-                <i class="fa fa-plus me-1"></i> Add
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddRow">
+                <i class="fa fa-plus me-1"></i> Add Payment
             </button>
+        </div>
+        <div class="card-body border-bottom">
+            <div class="row">
+                <div class="col-md-6 col-lg-3">
+                    <label class="form-label" for="payType">Payment Method <span class="text-danger">*</span></label>
+                    <select name="pay_type" id="payType" class="form-select form-select-sm @error('pay_type') is-invalid @enderror" required>
+                        <option value="">--Select Payment Method--</option>
+                        @foreach($payTypes as $pt)
+                            <option value="{{ $pt }}" {{ old('pay_type', $receipt->pay_type ?? '') == $pt ? 'selected' : '' }}>{{ $pt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -209,17 +199,30 @@
                             <th style="width:190px">Acc No</th>
                             <th>Cheque/Card Holder</th>
                             <th style="width:160px">Cheque/Card No</th>
-                            <th style="width:130px">Amount</th>
+                            <th style="width:130px" class="text-end">Amount</th>
                             <th style="width:150px">Cheque Date</th>
                             <th style="width:40px"></th>
                         </tr>
                     </thead>
-                    <tbody id="itemsBody">
-                    </tbody>
+                    <tbody id="itemsBody"></tbody>
+                    <tfoot class="table-light">
+                        <tr>
+                            <th colspan="4" class="text-end">Total Collected</th>
+                            <th class="text-end" id="totalAmountDisplay">0.00</th>
+                            <th colspan="2"></th>
+                        </tr>
+                    </tfoot>
                 </table>
             </div>
         </div>
         <div class="card-footer d-none fw-semibold" id="balanceCheck" aria-live="polite"></div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <label class="form-label" for="description">Description</label>
+            <textarea name="description" id="description" class="form-control form-control-sm" rows="2" placeholder="Optional remarks...">{{ old('description', $receipt->description ?? '') }}</textarea>
+        </div>
     </div>
 
     <div class="d-flex gap-2">
@@ -249,6 +252,20 @@ var billsRequest     = 0;
 var jobRowSeq        = 0;
 var advanceRequest   = 0;
 var advanceAvailable = 0;
+
+// Every dropdown is a Select2. Changing its options or value by script needs redraw().
+function select2Box($select, options) {
+    $select.select2($.extend({
+        theme: 'bootstrap-5',
+        width: '100%',
+        selectionCssClass: 'select2--small',
+        dropdownCssClass: 'select2--small'
+    }, options));
+}
+
+function redraw($select) {
+    $select.trigger('change.select2');
+}
 
 function esc(v) {
     return String(v === null || v === undefined ? '' : v)
@@ -290,6 +307,7 @@ function refreshRowAccounts($tr) {
 
     // A selection that no longer fits is dropped together with its account number.
     if (selected && !$account.val()) { $tr.find('.row-account-no').val(''); }
+    redraw($account);
 }
 
 function rowTypeChoices(selected) {
@@ -318,6 +336,7 @@ function applyRowState($tr) {
     } else {
         $details.prop('disabled', false);
     }
+    redraw($tr.find('.row-account'));
 }
 
 function refreshRowTypes() {
@@ -325,7 +344,7 @@ function refreshRowTypes() {
         var current = $(this).val();
         var allowed = rowTypeChoices(current === adjustmentLabel && currentType() === 'Bill' ? current : '');
         var keep = allowed.indexOf(current) !== -1 ? current : '';
-        $(this).html(typeOptions(keep)).val(keep);
+        redraw($(this).html(typeOptions(keep)).val(keep));
         refreshRowAccounts($(this).closest('tr'));
         applyRowState($(this).closest('tr'));
     });
@@ -353,6 +372,7 @@ function syncPayMethod() {
     } else if ($method.val() === adjustmentLabel) {
         $method.val(types.some(function (t) { return t === adjustmentLabel; }) ? 'Mixed' : '');
     }
+    redraw($method);
 }
 
 function loadAdvance() {
@@ -398,7 +418,9 @@ function addRow(data) {
         '</tr>';
     $('#itemsBody').append(row);
     reIndexRows();
-    applyRowState($('#itemsBody tr').last());
+    var $tr = $('#itemsBody tr').last();
+    select2Box($tr.find('select'));
+    applyRowState($tr);
 }
 
 function reIndexRows() {
@@ -434,7 +456,29 @@ function rowValues($tr) {
     return { balance: balance, amount: amount, ait: ait, vat: vat, settle: $tr.find('.alloc-settle').is(':checked'), left: money(balance - amount - ait - vat) };
 }
 
+// Money still to receive on a bill after the AIT and VAT the customer deducted.
+function payable($tr) {
+    var v = rowValues($tr);
+    return Math.max(money(v.balance - v.ait - v.vat), 0);
+}
+
+// The amount follows AIT and VAT until it is typed by hand.
+function fillAmount($tr) {
+    var $amount = $tr.find('.alloc-amount');
+    if (!$amount.data('typed')) { $amount.val(payable($tr)); }
+}
+
+// A full row is settled and locked. A tick by hand, which writes off the rest, is kept as the user left it.
+function syncSettle($tr) {
+    var $settle = $tr.find('.alloc-settle');
+    var on = $tr.find('.bill-check').is(':checked') && currentType() === 'Bill';
+    var full = on && rowValues($tr).left <= 0;
+    $settle.prop('checked', full || (on && !!$settle.data('byHand')));
+    $settle.prop('disabled', !on || full);
+}
+
 function showRemaining($tr) {
+    $tr.find('.alloc-payable').text(number_fmt(payable($tr)));
     var $cell = $tr.find('.alloc-left');
     if (!$tr.find('.bill-check').is(':checked')) { $cell.text('—'); return; }
     var v = rowValues($tr);
@@ -451,20 +495,23 @@ function columnTotal(selector) {
 
 function recalcAll() {
     var collected = collectedTotal();
-    $('#totalAmountDisplay').val(number_fmt(collected));
+    $('#totalAmountDisplay').text(number_fmt(collected));
 
     var selectedBalance = 0;
+    var selectedPayable = 0;
     $('#billsBody tr[data-bill-id]').each(function () {
         if ($(this).find('.bill-check').is(':checked')) {
             selectedBalance += parseFloat($(this).data('balance')) || 0;
+            selectedPayable += payable($(this));
         }
     });
     var allocated = allocatedTotal();
     $('#selectedBalance').text(number_fmt(selectedBalance));
+    $('#payableTotal').text(number_fmt(selectedPayable));
     $('#allocTotal').text(number_fmt(allocated));
     $('#aitTotal').text(number_fmt(columnTotal('.alloc-ait')));
     $('#vatTotal').text(number_fmt(columnTotal('.alloc-vat')));
-    $('#billsBody tr[data-bill-id]').each(function () { showRemaining($(this)); });
+    $('#billsBody tr[data-bill-id]').each(function () { syncSettle($(this)); showRemaining($(this)); });
     updateBillCount();
 
     var jobTotal = jobAssignedTotal();
@@ -535,6 +582,7 @@ function toastErrors(messages) {
 function focusField(id) {
     var el = id ? document.getElementById(id) : null;
     if (!el) { return; }
+    if ($(el).hasClass('select2-hidden-accessible')) { el = $(el).next('.select2').find('.select2-selection')[0]; }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (typeof el.focus === 'function') { el.focus({ preventScroll: true }); }
 }
@@ -591,9 +639,7 @@ function addJobRow(data) {
         }
     }
 
-    $select.select2({
-        theme: 'bootstrap-5',
-        width: '100%',
+    select2Box($select, {
         placeholder: 'Type a job number to search...',
         ajax: {
             url: '{{ route('chevron.cnf.money-receipts.party-jobs') }}',
@@ -685,6 +731,7 @@ function allocMessage($tr) {
 }
 
 function validateAllocRow($tr) {
+    syncSettle($tr);
     var message = allocMessage($tr);
     setRowError($tr, message);
     return message === '';
@@ -711,21 +758,21 @@ function renderBills(bills) {
         var $tr = $(
             '<tr data-bill-id="' + id + '" data-balance="' + b.balance + '" data-search="' + esc(((b.bill_no || '') + ' ' + (b.job_no || '')).toLowerCase()) + '">' +
             '<td class="text-center"><input type="checkbox" class="form-check-input bill-check" id="bill-check-' + id + '" aria-label="Select bill ' + esc(b.bill_no) + '"></td>' +
-            '<td><label for="bill-check-' + id + '" class="mb-0">' + esc(b.bill_no) + '</label></td>' +
-            '<td>' + esc(b.bill_date || '—') + '</td>' +
+            '<td><label for="bill-check-' + id + '" class="mb-0 fw-semibold">' + esc(b.bill_no) + '</label><div class="text-muted">' + esc(b.bill_date || '—') + '</div></td>' +
             '<td>' + esc(b.job_no || '—') + '</td>' +
             '<td class="text-end">' + number_fmt(b.due_amount) + '</td>' +
             '<td class="text-end">' + number_fmt(b.received_amount) + '</td>' +
-            '<td class="text-end fw-semibold">' + number_fmt(b.balance) + '</td>' +
+            '<td class="text-end">' + number_fmt(b.balance) + '</td>' +
+            '<td><input type="number" class="form-control form-control-sm text-end alloc-ait" id="ait-' + id + '" name="allocations[' + id + '][ait]" ' +
+                'min="0" step="0.01" placeholder="e.g. 500.00" aria-label="AIT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
+            '<td><input type="number" class="form-control form-control-sm text-end alloc-vat" id="vat-' + id + '" name="allocations[' + id + '][vat]" ' +
+                'min="0" step="0.01" placeholder="e.g. 750.00" aria-label="VAT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
+            '<td class="text-end fw-bold alloc-payable">' + number_fmt(b.balance) + '</td>' +
             '<td>' +
                 '<input type="number" class="form-control form-control-sm text-end alloc-amount" id="collect-' + id + '" name="allocations[' + id + '][amount]" ' +
                     'min="0" step="0.01" placeholder="e.g. 5000.00" aria-label="Amount to collect for ' + esc(b.bill_no) + '" disabled>' +
                 '<input type="hidden" class="alloc-bill" name="allocations[' + id + '][bill_id]" value="' + id + '" disabled>' +
             '</td>' +
-            '<td><input type="number" class="form-control form-control-sm text-end alloc-ait" id="ait-' + id + '" name="allocations[' + id + '][ait]" ' +
-                'min="0" step="0.01" placeholder="AIT e.g. 500.00" aria-label="AIT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
-            '<td><input type="number" class="form-control form-control-sm text-end alloc-vat" id="vat-' + id + '" name="allocations[' + id + '][vat]" ' +
-                'min="0" step="0.01" placeholder="VAT e.g. 750.00" aria-label="VAT deducted for ' + esc(b.bill_no) + '" disabled></td>' +
             '<td class="text-center"><input type="checkbox" class="form-check-input alloc-settle" name="allocations[' + id + '][settle]" value="1" ' +
                 'aria-label="Settle bill ' + esc(b.bill_no) + '" disabled></td>' +
             '<td class="text-end text-nowrap alloc-left">—</td>' +
@@ -736,16 +783,17 @@ function renderBills(bills) {
         if (pendingAllocs[id] !== undefined) {
             $tr.find('.bill-check').prop('checked', true);
             var saved = pendingAllocs[id];
-            $tr.find('.alloc-amount').val(saved.amount);
             $tr.find('.alloc-ait').val(parseFloat(saved.ait) ? saved.ait : '');
             $tr.find('.alloc-vat').val(parseFloat(saved.vat) ? saved.vat : '');
-            $tr.find('.alloc-settle').prop('checked', !!Number(saved.settle));
+            $tr.find('.alloc-amount').val(saved.amount)
+                .data('typed', saved.amount !== null && saved.amount !== '' && money(saved.amount) !== payable($tr));
+            $tr.find('.alloc-settle').data('byHand', !!Number(saved.settle) && rowValues($tr).left > 0);
         }
         syncRow($tr);
 
         var key = 'allocations.' + id + '.amount';
         var keyBill = 'allocations.' + id + '.bill_id';
-        var rowError = serverErrors[key] || serverErrors[keyBill] || serverErrors['allocations.' + id + '.ait'];
+        var rowError = serverErrors[key] || serverErrors[keyBill] || serverErrors['allocations.' + id + '.ait'] || serverErrors['allocations.' + id + '.vat'];
         if (rowError) {
             setRowError($tr, rowError[0]);
         }
@@ -797,7 +845,7 @@ function updateTypeUI() {
     $('#advanceJobs').toggleClass('d-none', !jobMode);
     $('#advanceJobs :input').prop('disabled', !jobMode);
     $('#payType option').filter(function () { return this.value === adjustmentLabel; }).prop('disabled', type !== 'Bill');
-    if (type !== 'Bill' && $('#payType').val() === adjustmentLabel) { $('#payType').val(''); }
+    if (type !== 'Bill' && $('#payType').val() === adjustmentLabel) { redraw($('#payType').val('')); }
     $('#billsBody tr[data-bill-id]').each(function () { syncRow($(this)); });
     refreshRowTypes();
     recalcAll();
@@ -810,7 +858,7 @@ function showClientErrors(errors) {
 
 $(function () {
     // Party
-    $('#partySelect').select2({
+    select2Box($('#partySelect'), {
         ajax: {
             url: '{{ route('chevron.cnf.money-receipts.search-parties') }}',
             dataType: 'json',
@@ -878,11 +926,12 @@ $(function () {
         var $amount = $tr.find('.alloc-amount');
         syncRow($tr);
         if ($(this).is(':checked')) {
-            if (!$amount.val()) { $amount.val($tr.data('balance')); }
+            fillAmount($tr);
             validateAllocRow($tr);
         } else {
             $tr.find('.alloc-amount, .alloc-ait, .alloc-vat').val('');
-            $tr.find('.alloc-settle').prop('checked', false);
+            $amount.removeData('typed');
+            $tr.find('.alloc-settle').removeData('byHand');
         }
         recalcAll();
     });
@@ -893,12 +942,19 @@ $(function () {
     });
 
     $(document).on('change', '.alloc-settle', function () {
+        $(this).data('byHand', this.checked);
         validateAllocRow($(this).closest('tr'));
         recalcAll();
     });
 
     $(document).on('input', '.alloc-amount, .alloc-ait, .alloc-vat', function () {
-        validateAllocRow($(this).closest('tr'));
+        var $tr = $(this).closest('tr');
+        if ($(this).hasClass('alloc-amount')) {
+            $(this).data('typed', this.value !== '');
+        } else {
+            fillAmount($tr);
+        }
+        validateAllocRow($tr);
         recalcAll();
     });
 
@@ -932,6 +988,7 @@ $(function () {
     });
 
     // Initial state
+    select2Box($('#payType'));
     if (existing.length) {
         existing.forEach(function (item) { addRow(item); });
     } else {

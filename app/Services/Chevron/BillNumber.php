@@ -3,6 +3,7 @@
 namespace App\Services\Chevron;
 
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronJobTypeSeries;
 
 /**
  * The bill number 0001/EPL/DK/2026 (context/plans/048): serial, customer prefix, branch of the job, year. A suffix
@@ -25,6 +26,42 @@ class BillNumber
             str_replace('/', '', trim($branchCode)) ?: 'XX',
             $year,
         );
+    }
+
+    /**
+     * The serial and suffix an uploaded bill is numbered with: the 2-digit bill prefix of its job, then the running
+     * number of the paper bill (context/plans/078). A transport paper number is always 20 and needs no _T for it.
+     *
+     * @param  array{serial: int, suffix: string}  $number  From parseStatement().
+     * @return array{serial: string, suffix: string}
+     */
+    public static function written(array $number, string $jobPrefix): array
+    {
+        $transport = $number['suffix'] === 'T';
+
+        return [
+            'serial' => ChevronJobTypeSeries::serial($transport ? ChevronJobTypeSeries::TRANSPORT_PREFIX : $jobPrefix, $number['serial']),
+            'suffix' => $transport ? '' : $number['suffix'],
+        ];
+    }
+
+    /**
+     * The number of an uploaded bill with the columns that keep its parts, such as 100235/EPL/DK/2026.
+     *
+     * @param  array{year: int, serial: int, suffix: string}  $number  From parseStatement().
+     * @return array{bill_no: string, bill_serial: int, serial_branch_id: int, bill_year: int, bill_suffix: string}
+     */
+    public static function columns(array $number, string $jobPrefix, string $customerPrefix, int $branchId, string $branchCode): array
+    {
+        $written = self::written($number, $jobPrefix);
+
+        return [
+            'bill_no'          => self::format((int) $written['serial'], $customerPrefix, $branchCode, $number['year'], $written['suffix'], strlen($written['serial'])),
+            'bill_serial'      => (int) $written['serial'],
+            'serial_branch_id' => $branchId,
+            'bill_year'        => $number['year'],
+            'bill_suffix'      => $written['suffix'],
+        ];
     }
 
     /**

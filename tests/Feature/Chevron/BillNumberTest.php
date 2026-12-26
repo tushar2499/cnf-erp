@@ -211,7 +211,7 @@ class BillNumberTest extends AuditTestCase
         $this->assertSame('200045/ECL/CTG/2026', ChevronBill::orderByDesc('id')->value('bill_no'));
 
         // An upload may not repeat that paper number.
-        $this->assertArrayHasKey(BillNumber::seriesKey(self::CHITTAGONG, 2026, 45, 'T'), ChevronBill::seriesTaken([45]));
+        $this->assertArrayHasKey(BillNumber::seriesKey(self::CHITTAGONG, 2026, 200045, ''), ChevronBill::seriesTaken(ChevronBill::writtenSerials([45])));
     }
 
     public function test_an_edit_takes_a_new_serial_only_when_the_new_job_has_another_prefix(): void

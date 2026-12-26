@@ -25,6 +25,7 @@ use DOMXPath;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use ReflectionProperty;
 use Spatie\Activitylog\Models\Activity;
@@ -294,6 +295,67 @@ class ImportMoneyReceiptTest extends TestCase
 
         $this->assertSame('FIMR-'.'000002', $second->receipt_no);
         $this->assertSame([0.0, 'Paid'], [$bill->fresh()->balance, $bill->fresh()->collectionState()]);
+    }
+
+    public function test_bill_rows_ask_for_ait_and_vat_before_the_amount(): void
+    {
+        $html = $this->get(route(self::ROUTE.'create'))->assertOk()->getContent();
+        preg_match_all('/<th[^>]*>([^<]+)<\/th>/', Str::betweenFirst($html, 'id="billsTable"', '</thead>'), $headings);
+
+        $this->assertSame(
+            ['Bill No / Date', 'Booking/Job No', 'Bill Amount', 'Collected', 'Balance', 'AIT', 'VAT', 'Payable', 'Amount', 'Settle', 'Remaining'],
+            $headings[1],
+        );
+    }
+
+    public function test_a_fully_paid_row_is_settled_without_the_tick(): void
+    {
+        $full = $this->bill(1000);
+        $part = $this->bill(500);
+
+        $this->save($this->form([[$full, 900, ['ait' => 60, 'vat' => 40]], [$part, 200]]));
+
+        $this->assertTrue(NasFreightsImportMoneyReceiptAllocation::where('bill_id', $full->id)->value('is_settled'));
+        $this->assertFalse(NasFreightsImportMoneyReceiptAllocation::where('bill_id', $part->id)->value('is_settled'));
+        $this->assertEquals(0, $full->fresh()->settled_amount);
+    }
+
+    public function test_the_list_has_a_search_box_per_column(): void
+    {
+        $bill = $this->bill(1000);
+        $this->save($this->form([[$bill, 400]]));
+        $this->save($this->advanceForm(50));
+
+        $head = Str::betweenFirst($this->get(route(self::ROUTE.'index'))->getContent(), 'id="mrTable"', '</thead>');
+        $this->assertSame(6, substr_count($head, '<input'));
+
+        $found = function (string $column, string $term): int {
+            $this->app->forgetInstance('datatables.request');
+
+            return count($this->getJson(route(self::ROUTE.'index', [
+                'draw'    => 1,
+                'columns' => [['data' => $column, 'name' => $column, 'searchable' => 'true', 'search' => ['value' => $term]]],
+            ]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->json('data'));
+        };
+
+        $this->assertSame(
+            [2, 0, 1, 1],
+            [$found('pay_types', 'Cash'), $found('pay_types', 'Cheque'), $found('receipt_date', '2026-12-10'), $found('reference', $bill->bill_no)],
+        );
+    }
+
+    public function test_the_print_page_has_the_receipt_sheet_parts(): void
+    {
+        $receipt = $this->save($this->form([[$this->bill(1000), 400, ['ait' => 50, 'vat' => 100]]]));
+        $advance = $this->save($this->advanceForm(50));
+
+        $this->get(route(self::ROUTE.'print', $receipt))->assertOk()->assertSeeInOrder([
+            'Received with thanks from', 'Acme Traders', 'In payment of bills', 'Bill No', 'Collected Amount', '400.00', 'Total', '400.00', 'Payment details', 'Authorized Signature', 'Printed on',
+        ])->assertDontSee('>AIT<', false)->assertDontSee('>VAT<', false)->assertDontSee('>Balance<', false)
+            ->assertDontSee('>Bill Date<', false)->assertDontSee('>Bill Amount<', false)->assertDontSee('1,000.00');
+        $this->get(route(self::ROUTE.'print', $advance))->assertOk()->assertSeeInOrder([
+            'Advance received against', 'General advance (no job)', 'Total advance', '50.00', 'Payment details',
+        ]);
     }
 
     public function test_ait_vat_and_settle_close_a_bill_without_counting_as_money(): void

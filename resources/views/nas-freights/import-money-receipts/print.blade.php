@@ -1,120 +1,259 @@
-@php
-    $extraColumns = collect(['ait_amount' => 'AIT', 'vat_amount' => 'VAT', 'settled_amount' => 'Settled'])
-        ->filter(fn ($label, $column) => (float) $billRows->sum($column) > 0);
-@endphp
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <title>Money Receipt {{ $receipt->receipt_no }}</title>
-    <style>
-        @page { size: A4; margin: 12mm; }
-        body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 0; }
-        .company { text-align: center; border-bottom: 2px solid #111; padding-bottom: 8px; }
-        .company h1 { font-size: 20px; margin: 0 0 3px; }
-        h2 { font-size: 14px; text-align: center; margin: 10px 0; text-transform: uppercase; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        .grid th, .grid td { border: 1px solid #444; padding: 4px 6px; text-align: left; }
-        .meta td { padding: 2px 0; vertical-align: top; }
-        .num { text-align: right !important; }
-        .signatures { display: flex; justify-content: space-between; margin-top: 55px; }
-        .signatures div { border-top: 1px solid #111; padding-top: 4px; width: 200px; text-align: center; }
-        .toolbar { text-align: right; padding: 8px; }
-        @media print { .toolbar { display: none; } }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Money Receipt — {{ $receipt->receipt_no }}</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; background: #f1f3f5; }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+.toolbar { display: flex; gap: 8px; justify-content: center; padding: 10px; }
+.toolbar button { padding: 7px 20px; font-size: 13px; cursor: pointer; border-radius: 4px; border: 1px solid #1d3b63; background: #fff; color: #1d3b63; }
+.toolbar button.primary { background: #1d3b63; color: #fff; }
+.toolbar button:focus-visible { outline: 2px solid #1d3b63; outline-offset: 2px; }
+
+.page { width: 210mm; min-height: 280mm; margin: 0 auto 16px; padding: 12mm 14mm; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
+
+/* Letterhead */
+.letterhead { display: flex; align-items: center; gap: 14px; padding-bottom: 8px; border-bottom: 3px solid #1d3b63; }
+.logo, .logo-default { width: 58px; height: 58px; flex: none; }
+.logo { object-fit: contain; }
+.logo-default { background: #1d3b63; color: #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
+.co-name { font-size: 18px; font-weight: 700; color: #1d3b63; letter-spacing: .3px; }
+.co-line { font-size: 9.5px; color: #444; margin-top: 2px; }
+
+.doc-title { text-align: center; font-size: 15px; font-weight: 700; letter-spacing: 2px; margin: 12px 0 10px; text-transform: uppercase; }
+
+/* Meta */
+.meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.meta .block { flex: 1; border: 1px solid #c9ced6; border-radius: 3px; padding: 8px 10px; }
+.meta .lbl { font-size: 8.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #666; }
+.meta .val { font-size: 12px; font-weight: 700; margin-top: 2px; }
+.meta table { width: 100%; border-collapse: collapse; }
+.meta td { padding: 1.5px 0; vertical-align: top; }
+.meta td:first-child { width: 38%; color: #555; }
+
+/* Amount */
+.amount { border: 2px solid #1d3b63; border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; text-align: center; }
+.amount .big { font-size: 22px; font-weight: 700; color: #1d3b63; letter-spacing: .5px; }
+.amount .words { font-size: 10.5px; font-style: italic; margin-top: 3px; }
+
+/* Tables */
+.section-title { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #1d3b63; margin: 12px 0 4px; }
+table.grid { width: 100%; border-collapse: collapse; }
+table.grid th { background: #e9edf3; border: 1px solid #8a94a3; padding: 4px 6px; text-align: left; font-size: 10px; }
+table.grid th.num { text-align: right; }
+table.grid td { border: 1px solid #b4bbc6; padding: 3px 6px; vertical-align: middle; }
+table.grid tfoot td, table.grid tfoot th { background: #f3f5f8; border: 1px solid #8a94a3; font-weight: 700; padding: 4px 6px; }
+table.bills th, table.bills td, table.grid.bills tfoot td { font-size: 12px; padding: 6px 10px; }
+.muted { color: #666; }
+
+.note { margin-top: 10px; font-size: 10px; color: #333; }
+.note strong { color: #000; }
+
+/* Signatures */
+.signatures { display: flex; justify-content: space-between; gap: 24px; margin-top: 54px; }
+.sig { flex: 1; text-align: center; font-size: 10px; font-weight: 700; }
+.sig .line { border-top: 1px solid #000; margin: 0 14px 4px; }
+
+.footer { margin-top: 18px; padding-top: 6px; border-top: 1px solid #c9ced6; display: flex; justify-content: space-between; font-size: 8.5px; color: #777; }
+
+@media print {
+    body { background: #fff; }
+    .toolbar { display: none !important; }
+    .page { width: 100%; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+    @page { size: A4 portrait; margin: 12mm 14mm; }
+    table.grid tr { page-break-inside: avoid; }
+    .signatures, .amount { page-break-inside: avoid; }
+}
+</style>
 </head>
 <body>
-    <div class="toolbar">
-        <button type="button" onclick="window.print()">Print</button>
-        <button type="button" onclick="window.close()">Close</button>
-    </div>
+@php
+    $coName       = $company?->name ?? 'NAS Freights';
+    $address      = $branch?->address ?: $company?->address;
+    $phone        = $branch?->phone ?: $company?->phone;
+    $isAdvance    = $receipt->receipt_type === 'Advance';
+    $advanceLines = $advanceRows->sortBy(fn ($a) => $a->booking_id === null ? 1 : 0)->values();
+    $method       = $receipt->items->pluck('payment_type')->unique()->implode(', ') ?: 'No Payment';
+    $hasCheque    = $receipt->items->contains(fn ($i) => stripos((string) $i->payment_type, 'cheque') !== false);
+@endphp
 
-    <div class="company">
-        <h1>{{ $company?->name ?? 'NAS Freights' }}</h1>
-        <div>{{ $company?->address }}</div>
-        @if($company?->phone)<div>Phone: {{ $company->phone }}</div>@endif
-    </div>
+<div class="toolbar">
+    <button type="button" class="primary" onclick="window.print()">Print</button>
+    <button type="button" onclick="window.close()">Close</button>
+</div>
 
-    <h2>Import Money Receipt</h2>
+<div class="page">
 
-    <table class="meta">
-        <tr>
-            <td style="width:110px">Receipt No</td><td><strong>{{ $receipt->receipt_no }}</strong></td>
-            <td style="width:110px">Date</td><td>{{ $receipt->receipt_date->format('d M Y') }}</td>
-        </tr>
-        <tr>
-            <td>Received From</td><td><strong>{{ $receipt->party_name }}</strong></td>
-            <td>Receipt For</td><td>{{ $receipt->receipt_type }}</td>
-        </tr>
-        <tr>
-            <td>Amount</td><td><strong>{{ $receipt->currency }} {{ number_format((float) $receipt->total_amount, 2) }}</strong></td>
-            @if($receipt->currency !== 'BDT')
-                <td>Rate / BDT</td><td>{{ (float) $receipt->exchange_rate }} / {{ number_format($receipt->totalBdt(), 2) }}</td>
-            @endif
-        </tr>
-        <tr><td>In Words</td><td colspan="3">{{ $amountInWords }}</td></tr>
-        @if($receipt->description)
-            <tr><td>Description</td><td colspan="3">{{ $receipt->description }}</td></tr>
+    {{-- Letterhead --}}
+    <div class="letterhead">
+        @if ($company?->logo)
+            <img class="logo" src="{{ asset('storage/'.$company->logo) }}" alt="{{ $coName }} logo">
+        @else
+            <div class="logo-default" aria-hidden="true">{{ strtoupper(mb_substr($coName, 0, 2)) }}</div>
         @endif
-    </table>
+        <div>
+            <div class="co-name">{{ $coName }}</div>
+            @if ($branch)
+                <div class="co-line"><strong>{{ $branch->name }}</strong>@if ($address) — {{ $address }}@endif</div>
+            @elseif ($address)
+                <div class="co-line">{{ $address }}</div>
+            @endif
+            @if ($phone || $company?->email)
+                <div class="co-line">
+                    @if ($phone) Phone: {{ $phone }} @endif
+                    @if ($phone && $company?->email) &nbsp;|&nbsp; @endif
+                    @if ($company?->email) Email: {{ $company->email }} @endif
+                </div>
+            @endif
+        </div>
+    </div>
 
-    @if($billRows->isNotEmpty())
-        <table class="grid">
+    <div class="doc-title">Import Money Receipt</div>
+
+    {{-- Party + receipt meta --}}
+    <div class="meta">
+        <div class="block">
+            <div class="lbl">Received with thanks from</div>
+            <div class="val">{{ $receipt->party_name }}</div>
+        </div>
+        <div class="block">
+            <table>
+                <tr><td>Receipt No</td><td><strong>{{ $receipt->receipt_no }}</strong></td></tr>
+                <tr><td>Date</td><td>{{ $receipt->receipt_date?->format('d M Y') }}</td></tr>
+                <tr><td>Receipt For</td><td>{{ $receipt->receipt_type }} Payment</td></tr>
+                <tr><td>Method</td><td>{{ $method }}</td></tr>
+                @if ($receipt->currency !== 'BDT')
+                    <tr><td>Rate / BDT</td><td>{{ (float) $receipt->exchange_rate }} / {{ number_format($receipt->totalBdt(), 2) }}</td></tr>
+                @endif
+            </table>
+        </div>
+    </div>
+
+    {{-- Amount --}}
+    <div class="amount">
+        <div class="big">{{ $receipt->currency }} {{ number_format((float) $receipt->total_amount, 2) }}</div>
+        <div class="words">( {{ $amountInWords }} )</div>
+    </div>
+
+    {{-- Against --}}
+    @if ($billRows->isNotEmpty())
+        <div class="section-title">In payment of bills</div>
+        <table class="grid bills">
             <thead>
                 <tr>
-                    <th>Bill No</th><th>Booking/Job No</th><th class="num">Bill Amount</th><th class="num">Received Now</th>
-                    @foreach($extraColumns as $label)<th class="num">{{ $label }}</th>@endforeach
-                    <th class="num">Balance</th>
+                    <th>Bill No</th>
+                    <th class="num" style="width:35%">Collected Amount</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach($billRows as $row)
+                @foreach ($billRows as $row)
                     @php $bill = $row->bill; @endphp
                     <tr>
-                        <td>{{ $bill->bill_no.$bill->bill_prefix_ref }}</td>
-                        <td>{{ $bill->jobRefNo() ?? '—' }}</td>
-                        <td class="num">{{ number_format($bill->collectableAmount(), 2) }}</td>
-                        <td class="num">{{ number_format((float) $row->amount, 2) }}</td>
-                        @foreach($extraColumns as $column => $label)<td class="num">{{ number_format((float) $row->{$column}, 2) }}</td>@endforeach
-                        <td class="num">{{ number_format($bill->balance, 2) }}</td>
+                        <td><strong>{{ $bill->bill_no.$bill->bill_prefix_ref }}</strong></td>
+                        <td class="num"><strong>{{ number_format((float) $row->amount, 2) }}</strong></td>
                     </tr>
                 @endforeach
             </tbody>
+            <tfoot>
+                <tr>
+                    <td class="num">Total</td>
+                    <td class="num">{{ number_format((float) $billRows->sum('amount'), 2) }}</td>
+                </tr>
+            </tfoot>
         </table>
-    @elseif($advanceRows->isNotEmpty())
+    @elseif ($isAdvance)
+        <div class="section-title">Advance received against</div>
         <table class="grid">
-            <thead><tr><th>Advance Against</th><th class="num">Amount</th></tr></thead>
+            <thead>
+                <tr>
+                    <th style="width:28px">#</th>
+                    <th>Booking/Job No</th>
+                    <th class="num">Amount</th>
+                </tr>
+            </thead>
             <tbody>
-                @foreach($advanceRows as $row)
+                @foreach ($advanceLines as $row)
                     <tr>
-                        <td>{{ $row->booking?->freight_booking_no ?? 'General advance (no job)' }}</td>
+                        <td>{{ $loop->iteration }}</td>
+                        <td>
+                            @if ($row->booking)
+                                <strong>{{ $row->booking->freight_booking_no }}</strong>
+                            @else
+                                <span class="muted">General advance (no job)</span>
+                            @endif
+                        </td>
                         <td class="num">{{ number_format((float) $row->amount, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="2" class="num">Total advance</td>
+                    <td class="num">{{ number_format((float) $advanceLines->sum('amount'), 2) }}</td>
+                </tr>
+            </tfoot>
         </table>
     @endif
 
-    @if($receipt->items->isNotEmpty())
+    {{-- Payment details --}}
+    @if ($receipt->items->isNotEmpty())
+        <div class="section-title">Payment details</div>
         <table class="grid">
-            <thead><tr><th>Payment</th><th>Bank</th><th>Cheque/Card No</th><th>Cheque Date</th><th class="num">Amount</th></tr></thead>
+            <thead>
+                <tr>
+                    <th style="width:28px">#</th>
+                    <th>Type</th>
+                    <th>Bank</th>
+                    <th>Holder</th>
+                    <th>Cheque / Card No</th>
+                    <th>Cheque Date</th>
+                    <th class="num">Amount</th>
+                </tr>
+            </thead>
             <tbody>
-                @foreach($receipt->items as $item)
+                @foreach ($receipt->items as $item)
                     <tr>
+                        <td>{{ $loop->iteration }}</td>
                         <td>{{ $item->payment_type }}</td>
-                        <td>{{ $item->bank?->bank_name ?? '—' }}</td>
+                        <td>{{ collect([$item->bank?->bank_name, $item->bank?->account_no])->filter()->implode(' — ') ?: '—' }}</td>
+                        <td>{{ $item->cheque_card_holder ?: '—' }}</td>
                         <td>{{ $item->cheque_card_no ?: '—' }}</td>
                         <td>{{ $item->cheque_date?->format('d M Y') ?? '—' }}</td>
                         <td class="num">{{ number_format((float) $item->amount, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="6" class="num">Total</td>
+                    <td class="num">{{ number_format((float) $receipt->items->sum('amount'), 2) }}</td>
+                </tr>
+            </tfoot>
         </table>
     @endif
 
+    @if (filled($receipt->description))
+        <div class="note"><strong>Remarks:</strong> {{ $receipt->description }}</div>
+    @endif
+    @if ($hasCheque)
+        <div class="note"><strong>Note:</strong> Cheque payments are subject to realization.</div>
+    @endif
+
+    {{-- Signatures --}}
     <div class="signatures">
-        <div>Received By</div>
-        <div>Authorised Signature</div>
+        <div class="sig"><div class="line"></div>Received By (Party)</div>
+        <div class="sig"><div class="line"></div>Authorized Signature</div>
     </div>
+
+    <div class="footer">
+        <span>Printed on {{ now()->format('d M Y, h:i A') }}</span>
+        <span>{{ $receipt->receipt_no }}</span>
+    </div>
+</div>
+
 </body>
 </html>

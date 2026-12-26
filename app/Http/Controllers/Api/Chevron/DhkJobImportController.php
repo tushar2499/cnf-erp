@@ -11,6 +11,7 @@ use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\DhkWorkbookReader;
+use App\Services\Chevron\StatementJobRows;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,12 +25,13 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  * Reads the job sheet ("C&F_Job_D_DHK" or "DHK JOB INFORMATION") of the Dhaka workbook and must be used
  * before the DHK job expense import so expenses link up to existing jobs.
  * A job that was registered from an old bill file (context/plans/046) is not skipped: this list has its real details.
+ * The "CNF Statement" workbook is accepted too: the Dhaka jobs it names that the ERP lacks (StatementJobRows).
  * Deliberately separate from JobImportController (Chittagong) so the
  * Chittagong pipeline is never affected.
  */
 class DhkJobImportController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService, private DhkWorkbookReader $workbookReader) {}
+    public function __construct(private ActivityLogService $activityLogService, private DhkWorkbookReader $workbookReader, private StatementJobRows $statementJobs) {}
 
     private const HEAD_OFFICE_BRANCH_ID = 5;
 
@@ -143,7 +145,11 @@ class DhkJobImportController extends Controller
     private function loadRows(string $pathname): array
     {
         set_time_limit(300);
-        ini_set('memory_limit', '512M');
+        ini_set('memory_limit', '768M');
+
+        if ($this->statementJobs->isStatement($pathname)) {
+            return $this->statementJobs->dhkRows($pathname);
+        }
 
         return $this->workbookReader->rows($pathname, self::SHEET_NAMES, 'AA');
     }

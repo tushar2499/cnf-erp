@@ -38,7 +38,7 @@ final class HealthcareBillDetailReader extends BillDetailReader
         for ($row = 1; $row <= $lastRow; $row++) {
             for ($column = 1; $column <= self::LAST_COLUMN; $column++) {
                 $text = $this->text($sheet, $column, $row);
-                if ($text !== null && preg_match('#^(\d{1,6})\s*/\s*[A-Z]{1,6}\s*/\s*(?:CTG|DK|DHK)\s*/\s*(20\d\d)#i', $text, $found)) {
+                if ($text !== null && preg_match('#^(\d{1,6})\s*/+\s*[A-Z]{1,6}\s*/\s*(?:CTG|DK|DHK)\s*/\s*(20\d\d)#i', $text, $found)) {
                     $starts[] = [$row, $found[2], $this->branchSerial($text, (int) $found[1])];
 
                     break;

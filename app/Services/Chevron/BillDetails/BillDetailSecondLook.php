@@ -46,7 +46,7 @@ final class BillDetailSecondLook
             $matches = $this->bySameNumber($matches, $positions, $open);
         }
 
-        return $this->matcher->markDuplicates($this->bySameJobAndAmount($matches, $open));
+        return $this->matcher->onePerBill($this->matcher->markDuplicates($this->bySameJobAndAmount($matches, $open)));
     }
 
     /**
@@ -173,7 +173,8 @@ final class BillDetailSecondLook
         }
 
         $joined = $this->matcher->against($block, $bill);
-        if (! $joined->status->isReady()) {
+        // A saved amount still above the lines of both takes them too: the upload keeps the amount as it is.
+        if (! $joined->status->isReady() && $joined->status !== BillDetailStatus::NetAboveFile) {
             return $matches;
         }
 
@@ -201,7 +202,8 @@ final class BillDetailSecondLook
     }
 
     /**
-     * The bills of the database that have no lines and that no block is ready for.
+     * The bills of the database that no block is ready for. A bill that has lines already counts too, so the workbook
+     * is the same whatever the database holds (context/plans/078).
      *
      * @param  list<BillDetailMatch>  $matches
      * @return list<array{bill: BillDetailBillCandidate, number: string, jobs: list<string>}>
@@ -218,7 +220,6 @@ final class BillDetailSecondLook
         $rows = DB::table('chevron_bills as b')
             ->leftJoin('chevron_customers as c', 'c.id', '=', 'b.customer_id')
             ->leftJoin('chevron_jobs as j', 'j.id', '=', 'b.job_id')
-            ->whereNotExists(fn ($query) => $query->from('chevron_bill_items')->whereColumn('chevron_bill_items.bill_id', 'b.id'))
             ->orderBy('b.id')
             ->get(['b.id', DB::raw('COALESCE(b.statement_bill_no, b.bill_no) as bill_no'), 'b.bill_type', 'b.net_payable', 'b.advance_amount', 'c.name as customer', 'j.job_no']);
 

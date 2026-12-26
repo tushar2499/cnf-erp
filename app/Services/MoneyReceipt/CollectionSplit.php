@@ -6,7 +6,7 @@ namespace App\Services\MoneyReceipt;
  * How one bill row of a money receipt counts against the bill (context/plans/067 and 068).
  *
  * Amount is money received. AIT and VAT are tax the customer deducted at source. Settle writes off what is
- * still unpaid. Money above the balance is the excess, which becomes the party's advance.
+ * still unpaid. A row that leaves nothing unpaid is settled by itself. Money above the balance is the excess, which becomes the party's advance.
  */
 class CollectionSplit
 {
@@ -26,7 +26,7 @@ class CollectionSplit
             'vat_amount'     => $vat,
             'settled_amount' => $settle && $short > 0 ? $short : 0.0,
             'excess_amount'  => $short < 0 ? round(-$short, 2) : 0.0,
-            'is_settled'     => $settle,
+            'is_settled'     => $settle || $short <= 0,
         ];
     }
 

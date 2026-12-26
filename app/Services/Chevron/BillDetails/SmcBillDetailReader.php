@@ -51,7 +51,7 @@ final class SmcBillDetailReader extends BillDetailReader
             if ($text === null) {
                 continue;
             }
-            if (preg_match('#^(?:BILL NO\s*:?\s*)?(\d{1,6})\s*/\s*(?:(?:CTG|DK|DHK)\s*/\s*SMC|SMC\s*/\s*(?:CTG|DK|DHK))\s*/\s*(20\d\d)#i', $text, $found)) {
+            if (preg_match('#^(?:BILL NO\s*:?\s*)?(\d{1,6})\s*/\s*(?:(?:CTG|DK|DHK)\s*/\s*SMT?C|SMT?C\s*/\s*(?:CTG|DK|DHK))\s*/\s*(20\d\d)#i', $text, $found)) {
                 $starts[] = [$row, $found[2], $this->branchSerial($text, (int) $found[1])];
             }
         }

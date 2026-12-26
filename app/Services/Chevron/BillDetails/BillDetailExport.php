@@ -24,6 +24,8 @@ final readonly class BillDetailExport
         public array $unreadable = [],
         public int $filesRead = 0,
         public array $newBills = [],
+        public array $billFacts = [],
+        public array $customers = [],
     ) {}
 
     /**
@@ -74,5 +76,15 @@ final readonly class BillDetailExport
     public function ready(): array
     {
         return array_values(array_filter($this->matches, fn (BillDetailMatch $match) => $match->status->isReady()));
+    }
+
+    /**
+     * The matches whose lines go into the Items sheet.
+     *
+     * @return list<BillDetailMatch>
+     */
+    public function writable(): array
+    {
+        return array_values(array_filter($this->matches, fn (BillDetailMatch $match) => $match->status->hasLinesToWrite()));
     }
 }

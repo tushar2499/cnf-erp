@@ -11,6 +11,7 @@ use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobNumberChange;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use App\Models\Company;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillHeaderFields;
@@ -349,8 +350,9 @@ class BillStatementImportController extends Controller
     {
         $existing = $this->knownNumbers(ChevronBill::query()->toBase()->get(['bill_no', 'statement_bill_no']));
         $billedJobIds = ChevronBill::whereNull('statement_bill_no')->whereNotNull('bill_serial')->pluck('job_id')->filter()->flip();
-        $series = ChevronBill::seriesTaken(array_values(array_filter(array_map(fn (array $bill) => BillNumber::parseStatement($bill['bill_no'])['serial'] ?? null, $bills))));
+        $series = ChevronBill::seriesTaken(ChevronBill::writtenSerials(array_values(array_filter(array_map(fn (array $bill) => BillNumber::parseStatement($bill['bill_no'])['serial'] ?? null, $bills)))));
         $jobs = $this->jobIndex();
+        $prefixes = ChevronJob::billSeriesPrefixesOf(array_values(array_unique(array_column($jobs, 'id'))));
         $customers = $this->customersByLedgerCode();
         $branches = ChevronBranch::pluck('id', 'code')->mapWithKeys(fn ($id, $code) => [strtoupper(trim((string) $code)) => $id]);
         $branchCodes = ChevronBranch::pluck('code', 'id');
@@ -379,8 +381,8 @@ class BillStatementImportController extends Controller
             $number = null;
             if ($reason === null && ($number = BillNumber::parseStatement($bill['bill_no'])) !== null) {
                 $seriesBranch = $job['branch_id'] ?: (int) $branchId;
-                $number += ['branch_id' => $seriesBranch, 'branch_code' => (string) $branchCodes->get($seriesBranch)];
-                $key = BillNumber::seriesKey($seriesBranch, $number['year'], $number['serial'], $number['suffix']);
+                $number += ['branch_id' => $seriesBranch, 'branch_code' => (string) $branchCodes->get($seriesBranch), 'job_prefix' => $prefixes[$job['id']] ?? ChevronJobTypeSeries::DEFAULT_PREFIX];
+                $key = $this->seriesKeyOf($number);
                 $reason = isset($series[$key]) ? 'serial_taken' : null;
                 $series[$key] = true;
             }
@@ -515,14 +517,14 @@ class BillStatementImportController extends Controller
                 $numbers = array_column($chunk, 'bill_no');
                 $taken = $this->knownNumbers(ChevronBill::whereIn('statement_bill_no', $numbers)->orWhereIn('bill_no', $numbers)
                     ->lockForUpdate()->toBase()->get(['bill_no', 'statement_bill_no']));
-                $series = ChevronBill::seriesTaken(array_column(array_filter(array_column($chunk, 'number')), 'serial'), lock: true);
+                $series = ChevronBill::seriesTaken(ChevronBill::writtenSerials(array_column(array_filter(array_column($chunk, 'number')), 'serial')), lock: true);
                 $jobs = ChevronJob::whereIn('id', array_column($chunk, 'job_id'))->get()->keyBy('id');
 
                 foreach ($chunk as $bill) {
                     $number = $bill['number'];
                     $reason = match (true) {
                         $taken->has(mb_strtoupper($bill['bill_no']))                                                                                           => 'bill_exists',
-                        $number !== null && isset($series[BillNumber::seriesKey($number['branch_id'], $number['year'], $number['serial'], $number['suffix'])]) => 'serial_taken',
+                        $number !== null && isset($series[$this->seriesKeyOf($number)])                                                                        => 'serial_taken',
                         default                                                                                                                                => null,
                     };
 
@@ -615,13 +617,17 @@ class BillStatementImportController extends Controller
             return ['bill_no' => $bill['bill_no']];
         }
 
-        return [
-            'bill_no'          => BillNumber::format($number['serial'], (string) $bill['customer']->prefix, $number['branch_code'], $number['year'], $number['suffix']),
-            'bill_serial'      => $number['serial'],
-            'serial_branch_id' => $number['branch_id'],
-            'bill_year'        => $number['year'],
-            'bill_suffix'      => $number['suffix'],
-        ];
+        return BillNumber::columns($number, $number['job_prefix'], (string) $bill['customer']->prefix, $number['branch_id'], $number['branch_code']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $number  A parsed statement number with its branch and the prefix of its job.
+     */
+    private function seriesKeyOf(array $number): string
+    {
+        $written = BillNumber::written($number, $number['job_prefix']);
+
+        return BillNumber::seriesKey($number['branch_id'], $number['year'], (int) $written['serial'], $written['suffix']);
     }
 
     /**

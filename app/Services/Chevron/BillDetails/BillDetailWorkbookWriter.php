@@ -29,7 +29,11 @@ final class BillDetailWorkbookWriter
 
     public const SHEET_LISTS = 'Lists';
 
-    public const BILLS_HEADER = ['bill_no', 'customer', 'bill_type', 'source_file', 'source_block', 'lines_total', 'file_total', 'advance', 'statement_net', 'deduction', 'status', 'note', 'advance_type'];
+    public const BILLS_HEADER = ['bill_no', 'customer', 'bill_type', 'source_file', 'source_block', 'lines_total', 'file_total', 'advance', 'statement_net', 'deduction', 'status', 'note', 'advance_type', 'prefix', 'branch', 'bill_date', 'job_in_file', 'job_no', 'goods', 'lc_no', 'be_no', 'be_date', 'bl_no', 'invoice_no', 'invoice_date'];
+
+    public const SHEET_CUSTOMERS = 'Customers';
+
+    public const CUSTOMERS_HEADER = ['customer_id', 'customer', 'erp_prefix', 'file_prefix', 'other_prefixes', 'files', 'bills', 'status'];
 
     public const PROBLEMS_HEADER = ['status', 'bill_no', 'customer', 'source_file', 'source_block', 'lines_total', 'statement_net', 'deduction', 'reason'];
 
@@ -51,6 +55,7 @@ final class BillDetailWorkbookWriter
         $this->items($book->createSheet(), $export);
         $this->heads($book->createSheet(), $export);
         $this->lists($book->createSheet(), $export);
+        $this->fill($book->createSheet(), self::SHEET_CUSTOMERS, self::CUSTOMERS_HEADER, array_map('array_values', $export->customers), [14, 45, 12, 12, 30, 8, 8, 16], []);
 
         $book->setActiveSheetIndex(0);
 
@@ -88,11 +93,57 @@ final class BillDetailWorkbookWriter
                 ($bill?->status ?? $match->status)->value,
                 $bill !== null ? (trim($match->note.' '.$bill->note) ?: $bill->status->reason()) : $match->note,
                 $block->advanceType(),
+                ...$this->creationColumns($export, $match, $bill),
             ];
         }
 
-        $this->fill($sheet, self::SHEET_BILLS, self::BILLS_HEADER, $rows, [26, 30, 12, 60, 16, 14, 14, 14, 14, 14, 22, 70, 14], [6, 7, 8, 9, 10]);
+        $this->fill($sheet, self::SHEET_BILLS, self::BILLS_HEADER, $rows, [26, 30, 12, 60, 16, 14, 14, 14, 14, 14, 22, 70, 14, 10, 8, 13, 20, 24, 40, 20, 18, 13, 22, 24, 13], [6, 7, 8, 9, 10]);
+        $this->keepAsText($sheet, $rows, [17, 18, 19, 20, 21, 23, 24]);
         $this->colourStatus($sheet, 'K', count($rows));
+    }
+
+    /**
+     * What the upload needs to create the bill where the database lacks it (context/plans/078).
+     *
+     * @return list<string>
+     */
+    private function creationColumns(BillDetailExport $export, BillDetailMatch $match, ?BillDetailNewBill $new): array
+    {
+        $header = $match->block->header ?? new BillDetailHeader;
+        $facts = $export->billFacts[$match->bill?->id ?? 0] ?? ['bill_date' => '', 'job_no' => ''];
+        $serial = $match->block->serial;
+
+        return [
+            (string) $match->block->party,
+            $new?->branch ?? ($serial >= 100000 && $serial < 200000 ? 'DK' : 'CTG'),
+            $new?->billDate ?? ($facts['bill_date'] ?: (string) $header->billDate),
+            (string) $header->jobNo,
+            $new?->jobNo ?? $facts['job_no'],
+            (string) $header->goods,
+            (string) $header->lcNo,
+            (string) $header->beNo,
+            (string) $header->beDate,
+            (string) $header->blNo,
+            (string) $header->invoiceNo,
+            (string) $header->invoiceDate,
+        ];
+    }
+
+    /**
+     * Paper numbers are text: as a number, `0000134626010012` loses its zeros and `12E5` becomes 1,200,000.
+     *
+     * @param  list<list<mixed>>  $rows
+     * @param  list<int>  $columns  Counted from 1.
+     */
+    private function keepAsText(Worksheet $sheet, array $rows, array $columns): void
+    {
+        foreach ($rows as $index => $row) {
+            foreach ($columns as $column) {
+                if ((string) $row[$column - 1] !== '') {
+                    $sheet->setCellValueExplicit([$column, $index + 2], (string) $row[$column - 1], DataType::TYPE_STRING);
+                }
+            }
+        }
     }
 
     private function problems(Worksheet $sheet, BillDetailExport $export): void
@@ -165,14 +216,7 @@ final class BillDetailWorkbookWriter
 
         $this->fill($sheet, self::SHEET_NEW_BILLS, self::NEW_BILLS_HEADER, $rows, [20, 34, 12, 9, 13, 20, 24, 14, 14, 14, 20, 70, 40, 20, 18, 13, 22, 24, 13, 60, 16, 14], [8, 9, 10]);
 
-        // Paper numbers are text: as a number, `0000134626010012` loses its zeros and `12E5` becomes 1,200,000.
-        foreach ($rows as $index => $row) {
-            foreach ([6, 13, 14, 15, 17, 18] as $column) {
-                if ($row[$column - 1] !== '') {
-                    $sheet->setCellValueExplicit([$column, $index + 2], $row[$column - 1], DataType::TYPE_STRING);
-                }
-            }
-        }
+        $this->keepAsText($sheet, $rows, [6, 13, 14, 15, 17, 18]);
 
         // The columns a person may correct before the upload.
         $last = max(count($rows) + 1, 2);
@@ -187,7 +231,7 @@ final class BillDetailWorkbookWriter
     {
         $mapper = new BillDetailHeadMapper;
         $rows = [];
-        foreach ($export->ready() as $match) {
+        foreach ($export->writable() as $match) {
             foreach ($match->block->lines as $position => $line) {
                 $rows[] = [$match->bill->billNo, $position + 1, $line->particular, $mapper->key($line->particular), $line->amount];
             }

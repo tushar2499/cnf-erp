@@ -30,6 +30,9 @@ class BillDetailImportController extends Controller
         'customer_not_found' => 'customer not found',
         'head_missing'       => 'expense head missing',
         'amount_changed'     => 'bill amount changed',
+        'lines_mismatch'     => 'lines differ from their total',
+        'job_has_same_type'  => 'possible double of a bill of the same job',
+        'customer_mismatch'  => 'number belongs to another customer',
     ];
 
     public function __construct(

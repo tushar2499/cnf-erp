@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Chevron;
 
+use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -399,6 +401,76 @@ class CtgJobImportTest extends TestCase
             ->assertJsonPath('preview.1.warnings.0', "Customer 'UNKNOWN LTD' not found; saved as party name only.");
 
         $this->assertSame(1, ChevronJob::count());
+    }
+
+    /** The three sheets of the CNF Statement, with a ledger account for one customer. */
+    private function makeStatement(array $rows): UploadedFile
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->removeSheetByIndex(0);
+        $header = ['SL', 'Sales Person', 'Job Number', 'Working Station', 'Import/Export', 'Importer Name', 'Bill Number', 'Bill Date', 'Bill Submission Date', 'LC Number', 'HBL/MAWB No'];
+
+        foreach (['CTG', 'DK', 'Other_Transport'] as $name) {
+            $spreadsheet->createSheet()->setTitle($name)->fromArray([$header, ...($rows[$name] ?? [])]);
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'statement').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        return new UploadedFile($path, 'CNF Statement.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+    }
+
+    private function createLedger(int $customerId, string $code): void
+    {
+        Schema::create('acc_accounts', function (Blueprint $table) {
+            $table->id();
+            $table->string('code');
+        });
+        Schema::create('acc_party_ledgers', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('company_id')->nullable();
+            $table->string('party_type');
+            $table->unsignedBigInteger('party_id');
+            $table->unsignedBigInteger('account_id');
+        });
+
+        $accountId = DB::table('acc_accounts')->insertGetId(['code' => $code]);
+        $companyId = DB::table('companies')->insertGetId(['name' => 'Chevron Lines', 'slug' => 'chevron-lines']);
+        DB::table('acc_party_ledgers')->insert(['company_id' => $companyId, 'party_type' => AccPartyControlHead::TYPE_CUSTOMER, 'party_id' => $customerId, 'account_id' => $accountId]);
+    }
+
+    public function test_the_cnf_statement_adds_only_the_chittagong_jobs_the_erp_lacks(): void
+    {
+        $customer = ChevronCustomer::create(['customer_id' => 'C-1', 'name' => 'Beximco  Pharma']);
+        $this->createLedger($customer->id, '0102040004');
+        ChevronJob::create(['job_no' => 'CF_IMCTG-2026-000010', 'branch_id' => 6, 'customer_id' => $customer->id]);
+        ChevronJob::create(['job_no' => 'CF_EXCTG-2026-800180_PJ', 'branch_id' => 6]);
+        $importer = '0102040004_BPL_BEXIMCO PHARMA_Dhaka';
+        $statement = [
+            'CTG' => [
+                [1, 'Halim', '2026/0010', 'CTG', 'IMPORT', $importer],
+                [2, 'Halim', '2026/0010_PJ', 'CTG', 'IMPORT', $importer, '2026/015', null, null, 72826010643, 'GFPL74836'],
+                [3, '', '2026/0011', 'CTG'],
+                [4, 'Halim', '2026/8180_PJ', 'CTG', '', $importer],
+            ],
+            'DK' => [[1, 'Halim', '2026/100400', 'DK', 'IMPORT', $importer]],
+        ];
+
+        $this->postJson(self::PREVIEW_URL, ['file' => $this->makeStatement($statement)])
+            ->assertOk()
+            ->assertJsonPath('summary.rows_in_file', 1)
+            ->assertJsonPath('summary.new_jobs', 1);
+
+        $this->postJson(self::IMPORT_URL, ['file' => $this->makeStatement($statement)])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1)
+            ->assertJsonPath('linked_partials', 1);
+
+        $job = ChevronJob::where('job_no', 'CF_IMCTG-2026-000010_PJ')->firstOrFail();
+        $this->assertSame($customer->id, (int) $job->customer_id);
+        $this->assertSame('72826010643', $job->lc_no);
+        $this->assertSame('GFPL74836', $job->bl_no);
+        $this->assertSame(3, ChevronJob::count());
     }
 
     public function test_import_requires_a_file(): void

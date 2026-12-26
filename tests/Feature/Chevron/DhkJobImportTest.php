@@ -301,6 +301,45 @@ class DhkJobImportTest extends TestCase
         $this->assertSame(0, ChevronJob::count());
     }
 
+    public function test_the_cnf_statement_adds_only_the_dhaka_jobs_the_erp_lacks(): void
+    {
+        Schema::create('acc_accounts', function (Blueprint $table) {
+            $table->id();
+            $table->string('code');
+        });
+        Schema::create('acc_party_ledgers', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('company_id')->nullable();
+            $table->string('party_type');
+            $table->unsignedBigInteger('party_id');
+            $table->unsignedBigInteger('account_id');
+        });
+        ChevronJob::create(['job_no' => 'CF_IMDHK-2026-100010', 'branch_id' => 5]);
+
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->removeSheetByIndex(0);
+        foreach (['CTG', 'DK', 'Other_Transport'] as $name) {
+            $spreadsheet->createSheet()->setTitle($name)->fromArray([['SL', 'Sales Person', 'Job Number', 'Import/Export', 'Importer Name']]);
+        }
+        $spreadsheet->getSheetByName('DK')->fromArray([
+            [1, 'Halim', '2026/100010', 'IMPORT', '0102040424_NAS Freight Ltd_Dhaka'],
+            [2, 'Halim', '2026/110167', 'EXPORT', '0102040424_NAS Freight Ltd_Dhaka'],
+            [3, '', '2026/100011', 'IMPORT'],
+        ], null, 'A2');
+        $path = tempnam(sys_get_temp_dir(), 'statement').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        $this->postJson('/api/chevron/jobs/dhk/import', ['file' => new UploadedFile($path, 'CNF Statement.xlsx', null, null, true)])
+            ->assertOk()
+            ->assertJsonPath('inserted', 1);
+
+        $job = ChevronJob::where('job_no', 'CF_EXDHK-2026-110167')->firstOrFail();
+        $this->assertSame(5, (int) $job->branch_id);
+        $this->assertSame('NAS Freight Ltd', $job->party_name);
+        $this->assertSame(ChevronJob::REGISTERED_FROM_BILL, $job->remarks);
+        $this->assertSame(2, ChevronJob::count());
+    }
+
     public function test_import_requires_file(): void
     {
         $this->postJson('/api/chevron/jobs/dhk/import')

@@ -3,6 +3,7 @@
 namespace App\Services\Chevron\BillDetails;
 
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\BillNumber;
@@ -25,7 +26,7 @@ final class BillDetailNewBillRules
     private const TYPES = [BillDetailBlock::TYPE_CNF, BillDetailBlock::TYPE_TRANSPORT];
 
     /** What `existing` returns when there is nothing to look up. */
-    public const NOTHING = ['numbers' => [], 'by_job' => [], 'series' => [], 'job_branches' => []];
+    public const NOTHING = ['numbers' => [], 'by_job' => [], 'series' => [], 'job_branches' => [], 'job_prefixes' => []];
 
     /** @var array<string, list<int>>|null Customer ids by name without spaces, dots and case. */
     private ?array $customers = null;
@@ -87,7 +88,7 @@ final class BillDetailNewBillRules
      *
      * @param  list<string>  $billNos  The numbers of the workbook, which are the statement's.
      * @param  list<int>  $jobIds
-     * @return array{numbers: array<string, true>, by_job: array<int, list<array{bill_no: string, bill_type: string, sub_total: float, net: float, in_erp: bool}>>, series: array<string, true>, job_branches: array<int, int>}
+     * @return array{numbers: array<string, true>, by_job: array<int, list<array{bill_no: string, bill_type: string, sub_total: float, net: float, in_erp: bool}>>, series: array<string, true>, job_branches: array<int, int>, job_prefixes: array<int, string>}
      */
     public function existing(array $billNos, array $jobIds, bool $lock = false): array
     {
@@ -103,8 +104,9 @@ final class BillDetailNewBillRules
             }
         }
 
-        foreach (DB::table('chevron_bills')->whereIn('job_id', $jobIds)->get(['job_id', 'bill_no', 'statement_bill_no', 'bill_type', 'bill_serial', 'sub_total', 'net_payable', 'advance_amount']) as $bill) {
+        foreach (DB::table('chevron_bills')->whereIn('job_id', $jobIds)->get(['id', 'job_id', 'bill_no', 'statement_bill_no', 'bill_type', 'bill_serial', 'sub_total', 'net_payable', 'advance_amount']) as $bill) {
             $found['by_job'][(int) $bill->job_id][] = [
+                'id'        => (int) $bill->id,
                 'bill_no'   => (string) $bill->bill_no,
                 'bill_type' => (string) $bill->bill_type,
                 'sub_total' => (float) $bill->sub_total,
@@ -115,7 +117,8 @@ final class BillDetailNewBillRules
         }
 
         $serials = array_filter(array_map(fn (string $billNo) => BillNumber::parseStatement($billNo)['serial'] ?? null, $billNos));
-        $found['series'] = ChevronBill::seriesTaken(array_values($serials), $lock);
+        $found['series'] = ChevronBill::seriesTaken(ChevronBill::writtenSerials(array_values($serials)), $lock);
+        $found['job_prefixes'] = ChevronJob::billSeriesPrefixesOf($jobIds);
         $found['job_branches'] = DB::table('chevron_jobs')->whereIn('id', $jobIds)->pluck('branch_id', 'id')->map(fn ($branchId) => (int) $branchId)->all();
 
         return $found;
@@ -150,12 +153,21 @@ final class BillDetailNewBillRules
         }
 
         $advance = round(max((float) ($bill['advance'] ?? 0.0), 0.0), 2);
-        $net = round($lines - $advance, 2);
-        if ($net < 0 && $bill['advance_type'] !== BillDetailAdvanceReceipts::TYPE_ADVANCE) {
-            return $stop('net_negative', 'The duty the customer paid is '.$this->money(-$net).' more than the lines.');
+        $left = round($lines - $advance, 2);
+        $saved = $bill['statement_net'] ?? null;
+        if ($saved === null && $left < 0 && $bill['advance_type'] !== BillDetailAdvanceReceipts::TYPE_ADVANCE) {
+            return $stop('net_negative', 'The duty the customer paid is '.$this->money(-$left).' more than the lines.');
         }
         // The customer gave more than the bill: nothing is due, and the rest stays in the customer's advance balance.
-        $net = max($net, 0.0);
+        $net = max($saved ?? $left, 0.0);
+        $subTotal = $lines;
+        $deduction = 0.0;
+        // A saved amount of the statement is kept: the gap below the lines is the deduction, and lines that do not
+        // reach it leave the sub total at the saved amount (context/plans/078, D7).
+        if ($saved !== null && ! ($net <= self::TOLERANCE && $left < 0)) {
+            $deduction = max(round($left - $net, 2), 0.0);
+            $subTotal = $left - $net < -self::TOLERANCE ? round($net + $advance, 2) : $lines;
+        }
 
         if ($bill['bill_date'] === '') {
             return $stop('no_bill_date', 'The bill has no date. Type it in the bill_date column.');
@@ -171,9 +183,10 @@ final class BillDetailNewBillRules
         if (count($customers) > 1 && in_array($job['job']['customer_id'] ?? null, $customers, true)) {
             $customers = [$job['job']['customer_id']];
         }
-        if (count($customers) !== 1) {
+        // A customer the database lacks is created by the upload (context/plans/078).
+        if (count($customers) > 1 || BillDetailJobFinder::normal($bill['customer']) === '') {
             return $stop('customer_not_found', $customers === []
-                ? 'No customer has the name "'.$bill['customer'].'". Add the customer first.'
+                ? 'The bill names no customer. Type it in the customer column.'
                 : 'Several customers have the name "'.$bill['customer'].'".');
         }
 
@@ -192,21 +205,66 @@ final class BillDetailNewBillRules
             }
 
             if ($other['bill_type'] === $bill['bill_type'] && (abs($other['sub_total'] - $lines) <= self::TOLERANCE || ($net > 0 && abs($other['net'] - $net) <= self::TOLERANCE))) {
-                return $stop('same_bill_exists', 'The job '.$job['job']['job_no'].' already has the bill '.$other['bill_no'].' with this amount.');
+                return ['other' => $other['bill_no']] + $stop('same_bill_exists', 'The job '.$job['job']['job_no'].' already has the bill '.$other['bill_no'].' with this amount.');
+            }
+        }
+
+        // A suffixed number (`_PB`) is knowingly a second bill. Else a second bill of one job and type may be a double.
+        if (! str_contains($bill['bill_no'], '_')) {
+            foreach ($existing['by_job'][$job['job']['id'] ?? 0] ?? [] as $other) {
+                if ($other['bill_type'] === $bill['bill_type']) {
+                    return $stop('job_has_same_type', 'The job '.$job['job']['job_no'].' already has the '.$other['bill_type'].' bill '.$other['bill_no'].' with another amount, so this may be a double.');
+                }
             }
         }
 
         $seriesKey = null;
         if (($number = BillNumber::parseStatement($bill['bill_no'])) !== null) {
-            $seriesBranch = ($existing['job_branches'][$job['job']['id'] ?? 0] ?? 0) ?: $branchId;
-            $seriesKey = BillNumber::seriesKey($seriesBranch, $number['year'], $number['serial'], $number['suffix']);
+            $jobId = $job['job']['id'] ?? 0;
+            $seriesBranch = ($existing['job_branches'][$jobId] ?? 0) ?: $branchId;
+            $written = BillNumber::written($number, $existing['job_prefixes'][$jobId] ?? $this->newJobPrefix((string) ($job['register'] ?? ''), $branchId));
+            $seriesKey = BillNumber::seriesKey($seriesBranch, $number['year'], (int) $written['serial'], $written['suffix']);
 
             if (isset($existing['series'][$seriesKey])) {
-                return $stop('serial_taken', 'Another bill already has the serial '.$number['serial'].'.');
+                return $stop('serial_taken', 'Another bill already has the serial '.$written['serial'].'.');
             }
         }
 
-        return ['outcome' => 'create', 'message' => '', 'lines' => $lines, 'advance' => $advance, 'net' => $net, 'customer_id' => $customers[0], 'branch_id' => $branchId, 'job_id' => $job['job']['id'] ?? null, 'register' => $job['register'] ?? null, 'series_key' => $seriesKey];
+        return ['outcome' => 'create', 'message' => '', 'lines' => $lines, 'sub_total' => $subTotal, 'deduction' => $deduction, 'advance' => $advance, 'net' => $net, 'customer_id' => $customers[0] ?? null, 'branch_id' => $branchId, 'job_id' => $job['job']['id'] ?? null, 'register' => $job['register'] ?? null, 'series_key' => $seriesKey];
+    }
+
+    /**
+     * Creates the customer a bill names and the database lacks, with the prefix of its paper bills when that is free.
+     * A second bill of the same customer finds it.
+     */
+    public function registerCustomer(string $name, ?string $prefix, bool &$made = false): int
+    {
+        $found = $this->customersNamed($name);
+        if ($found !== []) {
+            return $found[0];
+        }
+
+        $customer = ChevronCustomer::create([
+            'created_by'  => auth()->id(),
+            'updated_by'  => auth()->id(),
+            'id_prefix'   => 'CUS-',
+            'customer_id' => ChevronCustomer::generateCustomerId('CUS-'),
+            'name'        => mb_substr($name, 0, 255),
+            'prefix'      => $prefix,
+            'status'      => 'Active',
+        ]);
+        $this->customers[BillDetailJobFinder::normal($name)] = [(int) $customer->id];
+        $made = true;
+
+        return (int) $customer->id;
+    }
+
+    /**
+     * After a rolled back chunk the customers it created are gone, so the names are read again.
+     */
+    public function forgetCustomers(): void
+    {
+        $this->customers = null;
     }
 
     /**
@@ -219,8 +277,6 @@ final class BillDetailNewBillRules
     public function registerJob(array $bill, array $judged): ChevronJob
     {
         $jobNo = (string) $judged['register'];
-        $export = str_starts_with($jobNo, 'CF_EX');
-        $this->jobTypes ??= DB::table('chevron_job_types')->pluck('id', 'name')->mapWithKeys(fn ($id, $name) => [strtolower(trim((string) $name)) => (int) $id])->all();
         $text = fn (string $value): ?string => $value !== '' ? mb_substr($value, 0, 255) : null;
 
         return (new ChevronJob)->saveWithAudit([
@@ -228,7 +284,7 @@ final class BillDetailNewBillRules
             'job_category' => ChevronJob::categoryForJobNo($jobNo),
             'branch_id'    => $judged['branch_id'],
             'service_id'   => 1,
-            'job_type_id'  => $this->jobTypes[$export ? 'export' : 'import'] ?? null,
+            'job_type_id'  => $this->jobTypeId($jobNo),
             'job_date'     => $bill['be_date'] !== '' && $bill['be_date'] <= $bill['bill_date'] ? $bill['be_date'] : $bill['bill_date'],
             'customer_id'  => $judged['customer_id'],
             'party_name'   => (string) DB::table('chevron_customers')->where('id', $judged['customer_id'])->value('name'),
@@ -255,7 +311,7 @@ final class BillDetailNewBillRules
     public function attributes(array $bill, array $judged, ChevronJob $job): array
     {
         $header = BillHeaderFields::copyFromJob($job);
-        $used = $bill['advance_type'] === BillDetailAdvanceReceipts::TYPE_ADVANCE ? min($judged['advance'], $judged['lines']) : 0.0;
+        $used = $bill['advance_type'] === BillDetailAdvanceReceipts::TYPE_ADVANCE ? min($judged['advance'], round($judged['sub_total'] - $judged['deduction'], 2)) : 0.0;
         $duty = $bill['advance_type'] === BillDetailAdvanceReceipts::TYPE_ADVANCE ? 0.0 : $judged['advance'];
         $text = fn (mixed $value, int $length = 255): ?string => filled($value) ? mb_substr((string) $value, 0, $length) : null;
         $first = fn (string $file, mixed $fromJob): mixed => $file !== '' ? $file : $fromJob;
@@ -290,13 +346,13 @@ final class BillDetailNewBillRules
             'invoice_value_bdt'     => $header['invoice_value_bdt'] ?: null,
             'currency_type'         => $text($header['currency_type'], 10),
             'currency_rate'         => $header['currency_rate'] ?: null,
-            'sub_total'             => $judged['lines'],
+            'sub_total'             => $judged['sub_total'],
             'commission_on'         => 'FIXED',
             'commission_amount'     => 0,
-            'total_payable'         => $judged['lines'],
+            'total_payable'         => $judged['sub_total'],
             'less_customs_duty_tax' => $duty,
-            'income_tax_cnf_com'    => 0,
-            'net_payable'           => round($judged['lines'] - $duty, 2),
+            'income_tax_cnf_com'    => $judged['deduction'],
+            'net_payable'           => round($judged['sub_total'] - $duty - $judged['deduction'], 2),
             'advance_amount'        => $used,
             'due_amount'            => $judged['net'],
             'status'                => BillDetailAdvanceReceipts::billStatus($used, $judged['net']),
@@ -319,19 +375,32 @@ final class BillDetailNewBillRules
 
         $branchId = (int) ($job->branch_id ?: $judged['branch_id']);
 
-        return [
-            'bill_no' => BillNumber::format(
-                $number['serial'],
-                (string) DB::table('chevron_customers')->where('id', $judged['customer_id'])->value('prefix'),
-                (string) DB::table('chevron_branches')->where('id', $branchId)->value('code'),
-                $number['year'],
-                $number['suffix'],
-            ),
-            'bill_serial'      => $number['serial'],
-            'serial_branch_id' => $branchId,
-            'bill_year'        => $number['year'],
-            'bill_suffix'      => $number['suffix'],
-        ];
+        return BillNumber::columns(
+            $number,
+            $job->billSeriesPrefix(),
+            (string) DB::table('chevron_customers')->where('id', $judged['customer_id'])->value('prefix'),
+            $branchId,
+            (string) DB::table('chevron_branches')->where('id', $branchId)->value('code'),
+        );
+    }
+
+    /** The job type a registered job takes from the IM or EX part of its number. */
+    private function jobTypeId(string $jobNo): ?int
+    {
+        $this->jobTypes ??= DB::table('chevron_job_types')->pluck('id', 'name')->mapWithKeys(fn ($id, $name) => [strtolower(trim((string) $name)) => (int) $id])->all();
+
+        return $this->jobTypes[str_starts_with($jobNo, 'CF_EX') ? 'export' : 'import'] ?? null;
+    }
+
+    /** The bill prefix of a job that is not registered yet. */
+    private function newJobPrefix(string $jobNo, int $branchId): string
+    {
+        return (new ChevronJob)->forceFill([
+            'job_no'       => $jobNo,
+            'job_category' => ChevronJob::categoryForJobNo($jobNo),
+            'job_type_id'  => $this->jobTypeId($jobNo),
+            'branch_id'    => $branchId,
+        ])->billSeriesPrefix();
     }
 
     /**
@@ -353,9 +422,17 @@ final class BillDetailNewBillRules
 
     private function branchId(string $code): ?int
     {
-        $this->branches ??= DB::table('chevron_branches')->pluck('id', 'code')->mapWithKeys(fn ($id, $branch) => [strtoupper(trim((string) $branch)) => (int) $id])->all();
+        $this->branches ??= DB::table('chevron_branches')->pluck('id', 'code')->mapWithKeys(fn ($id, $branch) => [$this->branchCode((string) $branch) => (int) $id])->all();
 
-        return $this->branches[strtoupper($code)] ?? null;
+        return $this->branches[$this->branchCode($code)] ?? null;
+    }
+
+    /** Dhaka is `DK`, `D/K` or `DAC` on the paper bills and `DHK` or `D/K` as a branch code. */
+    private function branchCode(string $code): string
+    {
+        $code = strtoupper(str_replace('/', '', trim($code)));
+
+        return in_array($code, ['DK', 'DAC'], true) ? 'DHK' : $code;
     }
 
     private function money(float $amount): string

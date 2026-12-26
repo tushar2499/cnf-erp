@@ -30,7 +30,7 @@ final class BillDetailLayouts
             new BillDetailLayout('nas-trading', ['NAS Trading'], ['NAS TRADING%'], NasTradingBillDetailReader::class),
             new BillDetailLayout('radiant', ['Radiant', 'MILLENNIAL PACK'], ['RADIANT%', 'PHARMACIL%', 'JENPHAR%', 'MILLENNIAL%'], RadiantBillDetailReader::class),
             new BillDetailLayout('reckitt', ['Reckitt Benckiser'], ['RECKITT%'], ReckittBillDetailReader::class),
-            new BillDetailLayout('smc', ['SMC'], ['SMC%'], SmcBillDetailReader::class),
+            new BillDetailLayout('smc', ['SMC'], ['SMC%', 'SOCIAL MARKETING%'], SmcBillDetailReader::class),
             new BillDetailLayout('syngenta', ['Syngenta'], ['SYNGENTA%'], SyngentaBillDetailReader::class),
             new BillDetailLayout('everest', ['Everest Pharmaceruticals Ltd', 'EVERST AGROGENICS LTD'], ['EVEREST%'], EverestBillDetailReader::class),
         ];

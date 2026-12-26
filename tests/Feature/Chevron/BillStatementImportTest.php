@@ -78,7 +78,7 @@ class BillStatementImportTest extends TestCase
 
         // Saved under the ERP number of its Bill Number, with its place in the series of the job's branch.
         $bill = ChevronBill::sole();
-        $this->assertSame(['1447/RPLC/CTG/2026', '2026/001447'], [$bill->bill_no, $bill->statement_bill_no]);
+        $this->assertSame(['001447/RPLC/CTG/2026', '2026/001447'], [$bill->bill_no, $bill->statement_bill_no]);
         $this->assertSame([1447, self::CTG, 2026, ''], [(int) $bill->bill_serial, (int) $bill->serial_branch_id, (int) $bill->bill_year, $bill->bill_suffix]);
         $this->assertSame('C&F', $bill->bill_type);
         $this->assertSame('2026-11-29', $bill->bill_date->toDateString());
@@ -221,7 +221,7 @@ class BillStatementImportTest extends TestCase
         $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk()->assertJsonPath('inserted_bills', 3);
 
         $this->assertSame(
-            ['0501_PB/RPLC/CTG/2026', '0044_T/RPLC/CTG/2026', '0235/RPLC/DK/2026'],
+            ['000501_PB/RPLC/CTG/2026', '200044/RPLC/CTG/2026', '100235/RPLC/DK/2026'],
             ChevronBill::orderBy('id')->pluck('bill_no')->all(),
         );
         // A second upload adds nothing, although the bills have other numbers now.
@@ -344,6 +344,22 @@ class BillStatementImportTest extends TestCase
 
     private function createSchema(): void
     {
+        Schema::create('chevron_job_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('code');
+        });
+        DB::table('chevron_job_types')->insert([['id' => 1, 'name' => 'Import', 'code' => 'IM'], ['id' => 2, 'name' => 'Export', 'code' => 'EX']]);
+        Schema::create('chevron_job_type_series', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('job_type_id');
+            $table->unsignedBigInteger('branch_id');
+            $table->string('job_prefix', 2)->default('00');
+            $table->string('bill_prefix', 2)->default('00');
+            $table->timestamps();
+        });
+        DB::table('chevron_job_type_series')->insert(['job_type_id' => 1, 'branch_id' => self::DK, 'bill_prefix' => '10']);
+
         Schema::create('chevron_branches', function (Blueprint $table) {
             $table->id();
             $table->string('code', 20)->nullable();
@@ -378,9 +394,10 @@ class BillStatementImportTest extends TestCase
             $table->string('job_no')->unique();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('job_type_id')->nullable();
 
             foreach ([
-                'party_name', 'party_address', 'goods_name', 'mate_code', 'po_no', 'pack_quantity', 'pack_unit', 'gross_weight',
+                'job_category', 'party_name', 'party_address', 'goods_name', 'mate_code', 'po_no', 'pack_quantity', 'pack_unit', 'gross_weight',
                 'gross_weight_unit', 'lc_no', 'lca_no', 'be_no', 'be_date', 'invoice_no', 'hbi_hawb_no', 'invoice_date', 'bl_no',
                 'mbl_mawb_no', 'bl_date', 'delivery_date', 'assessable_value', 'invoice_value_1', 'invoice_value_2',
                 'currency_type', 'currency_rate',

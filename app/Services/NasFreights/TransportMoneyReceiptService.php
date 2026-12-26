@@ -8,6 +8,7 @@ use App\Helpers\NumberHelper;
 use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccVoucher;
 use App\Models\NasFreights\NasFreightsBooking as Booking;
+use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsCustomerBill as Bill;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceipt as Receipt;
@@ -398,6 +399,7 @@ class TransportMoneyReceiptService
 
         return [
             'receipt'       => $receipt,
+            'branch'        => NasFreightsBranch::find($receipt->branch_id),
             'amountInWords' => NumberHelper::amountInWords($total),
             'billRows'      => $receipt->allocations->whereNotNull('bill_id')->values(),
             'advanceRows'   => $receipt->receipt_type === Receipt::TYPE_ADVANCE ? $receipt->allocations->values() : collect(),

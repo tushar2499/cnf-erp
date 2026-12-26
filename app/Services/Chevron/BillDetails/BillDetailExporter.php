@@ -27,6 +27,8 @@ final class BillDetailExporter
         private readonly BillDetailHeaderReader $headers,
         private readonly BillDetailNewBillPlanner $newBills,
         private readonly BillDetailSecondLook $secondLook,
+        private readonly BillDetailCustomerPrefixes $prefixes,
+        private readonly BillDetailJobSheets $jobSheets,
     ) {}
 
     /**
@@ -94,10 +96,12 @@ final class BillDetailExporter
 
         $matches = $this->secondLook->improve($matches);
         $newBills = $this->newBills->plan($matches);
+        // After the planner: a row of these sheets is never a new bill.
+        $matches = array_merge($matches, $this->jobSheets->matches($root, $matches, $customer));
 
         $particulars = [];
         foreach ($matches as $match) {
-            if ($match->status->isReady()) {
+            if ($match->status->hasLinesToWrite()) {
                 foreach ($match->block->lines as $line) {
                     $particulars[] = $line->particular;
                 }
@@ -122,7 +126,30 @@ final class BillDetailExporter
             unreadable: $unreadable,
             filesRead: $filesRead,
             newBills: $newBills,
+            billFacts: $this->billFacts($matches),
+            customers: $this->prefixes->rows($matches, $newBills),
         );
+    }
+
+    /**
+     * The date and job number of each matched bill, so that the upload can create it where it is missing.
+     *
+     * @param  list<BillDetailMatch>  $matches
+     * @return array<int, array{bill_date: string, job_no: string}> By bill id.
+     */
+    private function billFacts(array $matches): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(fn (BillDetailMatch $match) => $match->bill?->id, $matches))));
+
+        $facts = [];
+        foreach (array_chunk($ids, 500) as $part) {
+            $bills = DB::table('chevron_bills as b')->leftJoin('chevron_jobs as j', 'j.id', '=', 'b.job_id')->whereIn('b.id', $part)->get(['b.id', 'b.bill_date', 'j.job_no']);
+            foreach ($bills as $bill) {
+                $facts[(int) $bill->id] = ['bill_date' => substr((string) $bill->bill_date, 0, 10), 'job_no' => (string) $bill->job_no];
+            }
+        }
+
+        return $facts;
     }
 
     /**

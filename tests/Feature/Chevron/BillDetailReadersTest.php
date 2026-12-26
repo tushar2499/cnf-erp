@@ -99,6 +99,16 @@ class BillDetailReadersTest extends TestCase
         $this->assertSame(0, preg_match($reader->sheetPattern(), 'Statement Info'));
     }
 
+    public function test_a_number_without_the_prefix_or_with_the_old_smc_prefix_is_read(): void
+    {
+        $apl = IOFactory::load($this->aristoWorkbook($this->directory.'/1623.xlsx'))->getSheetByName('APL');
+        $apl->setCellValue('A8', 'BILL NO: 1623/2026');
+        $this->assertSame(1623, (new AristoBillDetailReader)->read($apl, '1623.xlsx')[0]->serial);
+
+        $smc = IOFactory::load($this->smcWorkbook($this->directory.'/2579.xlsx', '2579/CTG/SMTC/2026'))->getSheetByName('SMC');
+        $this->assertSame(2579, (new SmcBillDetailReader)->read($smc, '2579.xlsx')[0]->serial);
+    }
+
     public function test_the_aristo_reader_finds_both_bills_and_the_advance(): void
     {
         $path = $this->aristoWorkbook($this->directory.'/1765-1766.xlsx');
@@ -325,7 +335,7 @@ class BillDetailReadersTest extends TestCase
     {
         $reader = new HealthcareBillDetailReader;
 
-        foreach ([['1041/HPL/CTG /2026', 'H9', 1041], ['1067/HCL/CTG /2026', 'H9', 1067], ['1189/HfL/CTG /2026', 'H9', 1189], ['355/ SD/CTG /2026', 'H9', 355], ['105/HPL/CTG /2026', 'H7', 105]] as [$billNo, $cell, $serial]) {
+        foreach ([['1041/HPL/CTG /2026', 'H9', 1041], ['1067/HCL/CTG /2026', 'H9', 1067], ['1189/HfL/CTG /2026', 'H9', 1189], ['355/ SD/CTG /2026', 'H9', 355], ['105/HPL/CTG /2026', 'H7', 105], ['2007//HPL/CTG /2026', 'H9', 2007]] as [$billNo, $cell, $serial]) {
             $sheet = IOFactory::load($this->healthcareWorkbook($this->directory.'/bill.xlsx', $billNo))->getSheetByName('PHARMA');
             if ($cell !== 'H9') {
                 $sheet->setCellValue('H9', null);

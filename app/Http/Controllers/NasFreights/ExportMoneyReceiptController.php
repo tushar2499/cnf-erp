@@ -42,9 +42,11 @@ class ExportMoneyReceiptController extends Controller
             ->addColumn('reference', fn (Receipt $r) => $this->receipts->referenceLabel($r))
             ->filterColumn('reference', fn ($q, string $keyword) => $this->receipts->filterByReference($q, $keyword))
             ->addColumn('pay_types', fn (Receipt $r) => $r->items->pluck('payment_type')->unique()->implode(', ') ?: '—')
+            ->filterColumn('pay_types', fn ($q, string $keyword) => $q->whereHas('items', fn ($item) => $item->where('payment_type', 'like', "%{$keyword}%")))
+            ->addColumn('type_badge', fn (Receipt $r) => '<span class="badge '.($r->receipt_type === Receipt::TYPE_ADVANCE ? 'bg-info text-dark' : 'bg-success').'">'.e($r->receipt_type).'</span>')
             ->addColumn('action', fn (Receipt $r) => $this->actionButtons($r, $request->user()))
             ->removeColumn('items', 'allocations')
-            ->rawColumns(['action'])
+            ->rawColumns(['action', 'type_badge'])
             ->make(true);
     }
 

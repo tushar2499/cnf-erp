@@ -10,6 +10,7 @@ use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\StatementJobRows;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  * Reads the "JOB INFO" sheet when the workbook has one, otherwise the active sheet. The header row is
  * located by its "Job No" cell and every column is found by header name, so extra leading columns and
  * blank rows above the header (as in the "DUE JOB INFORMATION" export) do not matter.
+ *
+ * The "CNF Statement" workbook is accepted too: the Chittagong jobs it names that the ERP lacks (StatementJobRows).
  *
  * Rules:
  *   - A job number that already exists in chevron_jobs (any branch, case and spaces ignored) is skipped.
@@ -38,7 +41,7 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  */
 class CtgJobImportController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(private ActivityLogService $activityLogService, private StatementJobRows $statementJobs) {}
 
     private const SHEET_NAME = 'JOB INFO';
 
@@ -235,6 +238,10 @@ class CtgJobImportController extends Controller
      */
     private function loadRows(string $pathname): array
     {
+        if ($this->statementJobs->isStatement($pathname)) {
+            return $this->statementJobs->ctgRows($pathname);
+        }
+
         $reader = IOFactory::createReaderForFile($pathname);
         $reader->setReadDataOnly(true);
 

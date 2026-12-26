@@ -92,7 +92,7 @@ class ExportBillDetailsCommandTest extends TestCase
             ->assertSuccessful();
 
         $book = IOFactory::load($this->out);
-        $this->assertSame(['Bills', 'Problems', 'NewBills', 'Items', 'Heads', 'Lists'], $book->getSheetNames());
+        $this->assertSame(['Bills', 'Problems', 'NewBills', 'Items', 'Heads', 'Lists', 'Customers'], $book->getSheetNames());
         $this->assertSame(Worksheet::SHEETSTATE_HIDDEN, $book->getSheetByName('Lists')->getSheetState());
 
         $bills = $this->rows($book, 'Bills');
@@ -100,7 +100,7 @@ class ExportBillDetailsCommandTest extends TestCase
             [
                 ['2026/000700', 'C&F', 'READY', 'BILL!A13'],
                 ['2026/000700_PB', 'Transport', 'NEW_BILL', 'BILL!A72'],
-                ['2026/000701', 'C&F', 'DETAILS_EXIST', 'BILL!A13'],
+                ['2026/000701', 'C&F', 'READY', 'BILL!A13'],
                 ['2026/000701_PB', 'Transport', 'NEW_BILL', 'BILL!A72'],
             ],
             array_map(fn (array $row) => [$row[0], $row[2], $row[10], $row[4]], $bills),
@@ -113,10 +113,10 @@ class ExportBillDetailsCommandTest extends TestCase
         // lines total, file total, advance, saved amount, deduction
         $this->assertEquals([20840, 20840, null, 16850.87, 3989.13], array_slice($bills[0], 5, 5));
 
-        $problems = $this->rows($book, 'Problems');
-        $this->assertSame(['DETAILS_EXIST'], array_column($problems, 0), 'A bill the import creates is no problem.');
-        $this->assertSame(['BRITISH AMERICAN TOBACCO BD. CO. LTD.'], array_column($problems, 2));
-        $this->assertSame('The bill already has lines in the database.', $problems[0][8]);
+        $this->assertSame([], array_filter(array_column($this->rows($book, 'Problems'), 0)), 'A bill that has lines already is no problem.');
+
+        // What the upload needs to create the bill where it is missing: branch in the 15th column.
+        $this->assertSame(['CTG', 'CTG'], [$bills[0][14], $bills[2][14]]);
 
         // The Transport bills are not in the database: they are new bills, beside the C&F bill of the same number.
         $this->assertSame(
@@ -124,12 +124,12 @@ class ExportBillDetailsCommandTest extends TestCase
             array_map(fn (array $row) => [$row[0], $row[2], $row[3], $row[10]], $this->rows($book, 'NewBills')),
         );
 
-        // Only the Ready bill and the new bills have lines.
+        // Every bill has its lines, the one that is filled already too: another database may lack them.
         $items = $this->rows($book, 'Items');
-        $this->assertSame(['2026/000700', '2026/000700_PB', '2026/000701_PB'], array_values(array_unique(array_column($items, 0))));
-        $this->assertSame([1, 2, 3, 4, 1, 1], array_column($items, 1));
+        $this->assertSame(['2026/000700', '2026/000701', '2026/000700_PB', '2026/000701_PB'], array_values(array_unique(array_column($items, 0))));
+        $this->assertSame([1, 2, 3, 4, 1, 2, 3, 4, 1, 1], array_column($items, 1));
         $this->assertSame(['SEA AGENCY COMMISSION FOR ST CONTAINER CTG PART FCL', 'EXAMINATION AT PORT UP TO CONTAINERS PART FCL', 'WELFARE FUND', 'SHIPPING AGENT CHARGE'], array_column(array_slice($items, 0, 4), 3));
-        $this->assertEquals([11500, 6850, 100, 2390, 49500, 49500], array_column($items, 4));
+        $this->assertEquals([11500, 6850, 100, 2390, 11500, 6850, 100, 2390, 49500, 49500], array_column($items, 4));
 
         $heads = array_column($this->rows($book, 'Heads'), null, 0);
         $this->assertSame(['WELFARE FUND', 'PORT & JETTY', 'Yes'], [$heads['WELFARE FUND'][2], $heads['WELFARE FUND'][3], $heads['WELFARE FUND'][4]]);
@@ -211,11 +211,11 @@ class ExportBillDetailsCommandTest extends TestCase
             ['2026/444_PB', 'NET_ABOVE_FILE', 'Dhaka Ice Cream/2026/CTG/04 Apr/444_D.xlsx'],
         ], array_map(fn (array $row) => [$row[0], $row[10], $row[3]], $bills));
         $this->assertEquals([8826940.78, 8826940.78, 8770000, 56940.78, 0], array_slice($bills[0], 5, 5));
-        // Only the READY bill gives lines.
-        $this->assertCount(3, $this->rows($book, 'Items'));
+        // Both bills give lines: the upload keeps the saved amount of the second one.
+        $this->assertCount(4, $this->rows($book, 'Items'));
 
         // The demurrage-only file has the number 444 and the suffix D: it finds the bill 2026/444_PB. The statement amount
-        // equals the lines, so the advance was not taken off and the bill is left to a person.
+        // equals the lines, so the advance was not taken off; the note says so.
         $problems = $this->rows($book, 'Problems');
         $this->assertSame([['NET_ABOVE_FILE', '2026/444_PB']], array_map(fn (array $row) => [$row[0], $row[1]], $problems));
     }
@@ -734,6 +734,8 @@ class ExportBillDetailsCommandTest extends TestCase
         Schema::create('chevron_customers', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('customer_id')->nullable();
+            $table->string('prefix', 20)->nullable();
         });
 
         Schema::create('chevron_bills', function (Blueprint $table) {

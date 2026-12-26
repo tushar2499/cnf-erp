@@ -44,11 +44,14 @@ abstract class BillDetailReader
                 continue;
             }
 
-            if (preg_match('#\b([A-Z]{2,6})\s*[/_-]\s*(?:CTG|DK|DHK)\b#i', $text, $found) === 1 && ! in_array(strtoupper($found[1]), ['IM', 'EX'], true)) {
+            // "12/NLP/IMP/CTG/2026": the import or export word is not the company.
+            $text = (string) preg_replace('#\b(?:IM|EX|IMP|EXP)\s*[/_-]\s*(?=(?:CTG|DK|DHK|DAC)\b)#i', '', $text);
+
+            if (preg_match('#\b([A-Z]{2,6})\s*[/_-]\s*(?:CTG|DK|DHK|DAC)\b#i', $text, $found) === 1 && ! in_array(strtoupper($found[1]), ['IM', 'EX', 'IMP', 'EXP'], true)) {
                 return strtoupper($found[1]);
             }
 
-            if (preg_match('#(?:CTG|DK|DHK)\s*[/_-]\s*([A-Z]{2,6})\b#i', $text, $found) === 1) {
+            if (preg_match('#(?:CTG|DK|DHK|DAC)\s*[/_-]\s*([A-Z]{2,6})\b#i', $text, $found) === 1) {
                 return strtoupper($found[1]);
             }
         }

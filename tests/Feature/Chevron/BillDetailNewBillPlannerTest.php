@@ -190,9 +190,9 @@ class BillDetailNewBillPlannerTest extends TestCase
         );
 
         $this->assertSame([
-            BillDetailStatus::LinesNeTotal, BillDetailStatus::FileNameDiffers,
+            BillDetailStatus::NewBill, BillDetailStatus::FileNameDiffers,
             BillDetailStatus::NewBill, BillDetailStatus::SameAsOtherFile,
-            BillDetailStatus::FilesDiffer, BillDetailStatus::FilesDiffer,
+            BillDetailStatus::NewBill, BillDetailStatus::OtherFileUsed,
         ], array_map(fn (BillDetailNewBill $bill) => $bill->status, $bills));
     }
 
@@ -289,13 +289,14 @@ class BillDetailNewBillPlannerTest extends TestCase
         $this->assertEquals([1500.0, 1500.0, 50.0], [$cnf->block->linesTotal(), $cnf->block->fileTotal, $cnf->deduction]);
         $this->assertFalse($transport->status->isProblem());
 
-        // Both blocks together still do not explain the amount: nothing is joined.
+        // The amount is above both blocks together: the bill still takes their lines and the amount stays.
         $above = new BillDetailBillCandidate(1, '2026/000700', 'C&F', 9000.0, false, self::BAT);
         $matches = $this->secondLook(
             new BillDetailMatch($this->block(serial: 700, type: 'C&F'), BillDetailStatus::NetAboveFile, $above),
             $this->lacking($this->block(serial: 700, type: 'Transport', amount: 500.0)),
         );
-        $this->assertSame([BillDetailStatus::NetAboveFile, BillDetailStatus::NoDbBill], [$matches[0]->status, $matches[1]->status]);
+        $this->assertSame([BillDetailStatus::NetAboveFile, BillDetailStatus::InOtherBill], [$matches[0]->status, $matches[1]->status]);
+        $this->assertEquals(1500.0, $matches[0]->block->linesTotal());
     }
 
     public function test_a_bill_saved_under_another_customer_type_or_number_is_found_by_its_job(): void

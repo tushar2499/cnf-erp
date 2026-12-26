@@ -398,6 +398,24 @@ class ChevronJob extends Model
     }
 
     /**
+     * billSeriesPrefix() of many jobs, reading each rule once.
+     *
+     * @param  list<int>  $jobIds
+     * @return array<int, string>
+     */
+    public static function billSeriesPrefixesOf(array $jobIds): array
+    {
+        $known = [];
+        $prefixes = [];
+        foreach (static::whereIn('id', $jobIds)->get(['id', 'job_no', 'job_category', 'job_type_id', 'branch_id']) as $job) {
+            $rule = implode('|', [$job->job_category, $job->job_type_id, $job->branch_id, $job->job_type_id ? '' : substr(trim((string) $job->job_no), 0, 5)]);
+            $prefixes[(int) $job->id] = $known[$rule] ??= $job->billSeriesPrefix();
+        }
+
+        return $prefixes;
+    }
+
+    /**
      * "CF_{IM|EX}{branch}-{year}-{serial}" for a regular job, "TR_{IM|EX}{branch}-{year}-{serial}" for a transport job.
      * The IM or EX part is the Job Type. The serial is a 2-digit prefix and a running number (context/plans/070): the
      * prefix of the job type and branch, and always 20 for a transport job. Call inside a DB transaction.

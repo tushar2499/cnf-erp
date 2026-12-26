@@ -10,6 +10,7 @@ use App\Http\Controllers\Chevron\MoneyReceiptController;
 use App\Http\Requests\Chevron\Bill\DestroyBillRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
 use App\Http\Requests\Chevron\Customer\IndexCustomerRequest;
+use App\Http\Requests\Chevron\MoneyReceipt\CreateMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\DestroyMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\IndexMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\PrintMoneyReceiptRequest;
@@ -29,6 +30,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -467,6 +469,23 @@ class MoneyReceiptTest extends TestCase
         $this->assertLessThan($receiptNoHeader, $voucherHeader);
         $this->assertLessThan($voucherColumn, $actionColumn);
         $this->assertLessThan($receiptNoColumn, $voucherColumn);
+    }
+
+    public function test_bill_collection_form_asks_for_ait_and_vat_before_the_amount(): void
+    {
+        auth()->setUser($this->userWithAllPermissions());
+        view()->share('errors', new ViewErrorBag);
+        $html = app(MoneyReceiptController::class)->create(CreateMoneyReceiptRequest::create('/', 'GET'))->render();
+
+        $head = substr($html, strpos($html, 'id="billsTable"'));
+        $head = substr($head, 0, strpos($head, '</thead>'));
+        preg_match_all('/<th[^>]*>([^<]+)<\/th>/', $head, $headings);
+
+        $this->assertSame(
+            ['Bill No / Date', 'Job No', 'Bill Amount', 'Collected', 'Balance', 'AIT', 'VAT', 'Payable', 'Amount', 'Settle', 'Remaining'],
+            $headings[1],
+        );
+        $this->assertStringContainsString('id="payableTotal"', $html);
     }
 
     public function test_show_page_lists_bills_with_balance_and_settled_status(): void
@@ -1111,6 +1130,19 @@ class MoneyReceiptTest extends TestCase
         $this->assertSame('No Payment', $receipt->pay_type);
         $this->assertSame(0, $receipt->items()->count());
         $this->assertEquals(900, $bill->fresh()->balance);
+    }
+
+    public function test_a_fully_paid_bill_is_settled_without_the_tick(): void
+    {
+        $full = $this->makeBill(1000);
+        $part = $this->makeBill(500, 'BIL000002');
+
+        $this->storeReceipt($this->billPayload([], 900, $this->rows($full, ['amount' => 900, 'ait' => 60, 'vat' => 40])));
+        $this->storeReceipt($this->billPayload([[$part->id, 200]]));
+
+        $this->assertTrue(ChevronMoneyReceiptAllocation::where('bill_id', $full->id)->firstOrFail()->is_settled);
+        $this->assertFalse(ChevronMoneyReceiptAllocation::where('bill_id', $part->id)->firstOrFail()->is_settled);
+        $this->assertEquals(0, $full->fresh()->settled_amount);
     }
 
     public function test_settle_writes_off_the_rest_until_the_receipt_is_deleted(): void

@@ -46,16 +46,18 @@ final class BillDetailWorkbookReader
         }
 
         $reader->setReadDataOnly(true);
-        $reader->setLoadSheetsOnly([...array_keys(self::REQUIRED), BillDetailWorkbookWriter::SHEET_NEW_BILLS]);
+        $reader->setLoadSheetsOnly([...array_keys(self::REQUIRED), BillDetailWorkbookWriter::SHEET_NEW_BILLS, BillDetailWorkbookWriter::SHEET_CUSTOMERS]);
         $book = $reader->load($path);
 
         $newBills = $book->getSheetByName(BillDetailWorkbookWriter::SHEET_NEW_BILLS);
+        $customers = $book->getSheetByName(BillDetailWorkbookWriter::SHEET_CUSTOMERS);
 
         $workbook = [
             'bills'     => $this->bills($book->getSheetByName(BillDetailWorkbookWriter::SHEET_BILLS)),
             'items'     => $this->items($book->getSheetByName(BillDetailWorkbookWriter::SHEET_ITEMS)),
             'heads'     => $this->heads($book->getSheetByName(BillDetailWorkbookWriter::SHEET_HEADS)),
             'new_bills' => $newBills === null ? [] : $this->newBills($newBills),
+            'prefixes'  => $customers === null ? [] : $this->prefixes($customers),
         ];
 
         $book->disconnectWorksheets();
@@ -88,10 +90,48 @@ final class BillDetailWorkbookReader
                 'deduction'     => $this->number($values['deduction'] ?? null),
                 'advance_type'  => strtoupper($this->text($values['advance_type'] ?? null)),
                 'status'        => strtoupper($this->text($values['status'] ?? null)),
-            ];
+            ] + $this->creationColumns($values);
         }
 
         return $bills;
+    }
+
+    /**
+     * What is needed to create a bill the database lacks. A workbook made before plan 078 has none of these.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, string>
+     */
+    private function creationColumns(array $values): array
+    {
+        $columns = [];
+        foreach (['branch', 'job_in_file', 'job_no', 'goods', 'lc_no', 'be_no', 'bl_no', 'invoice_no'] as $column) {
+            $columns[$column] = $this->text($values[$column] ?? null);
+        }
+        foreach (['bill_date', 'be_date', 'invoice_date'] as $column) {
+            $columns[$column] = BillDetailHeaderReader::date($values[$column] ?? null);
+        }
+
+        return $columns;
+    }
+
+    /**
+     * The paper prefix of each customer, by the customer's name without spaces and punctuation.
+     *
+     * @return array<string, string>
+     */
+    private function prefixes(Worksheet $sheet): array
+    {
+        $prefixes = [];
+        foreach ($this->rows($sheet) as $values) {
+            $name = BillDetailJobFinder::normal($this->text($values['customer'] ?? null));
+            $prefix = strtoupper($this->text($values['file_prefix'] ?? null));
+            if ($name !== '' && $prefix !== '') {
+                $prefixes[$name] = $prefix;
+            }
+        }
+
+        return $prefixes;
     }
 
     /**
@@ -196,7 +236,8 @@ final class BillDetailWorkbookReader
             }
         }
 
-        foreach ((self::REQUIRED[$sheet->getTitle()] ?? self::NEW_BILLS) as $required) {
+        $needed = self::REQUIRED[$sheet->getTitle()] ?? ($sheet->getTitle() === BillDetailWorkbookWriter::SHEET_NEW_BILLS ? self::NEW_BILLS : []);
+        foreach ($needed as $required) {
             if (! isset($columns[$required])) {
                 throw new RuntimeException('Sheet "'.$sheet->getTitle().'" has no column "'.$required.'".');
             }

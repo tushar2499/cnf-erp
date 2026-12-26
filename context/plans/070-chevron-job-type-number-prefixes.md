@@ -67,7 +67,7 @@ These defaults are used unless changed before the build.
 | D6 | Transport jobs (`TR_`) and their bills start with `20`. The job type rules have no effect on them. Confirmed by the user. | |
 | D7 | A job without a job type takes the type from its number (`CF_IM…`, `CF_EX…`), else `00`. | |
 | D8 | An edited bill takes a new serial only when its job changes and the branch or bill prefix differs. | Never renumber on edit |
-| D9 | Uploads keep the numbers from their files. The rules do not apply to them. | |
+| D9 | Changed by the user 2026-12-26: bill uploads and saved bills follow the rules too (plan 078, section 8). Job uploads keep the numbers from their files. | |
 | D10 | Job prefixes are filled from the current numbers (table in section 2) so no series restarts. Bill prefixes start as `00`. | Start everything empty |
 
 ## 5. No duplicates

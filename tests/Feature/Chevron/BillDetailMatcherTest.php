@@ -103,11 +103,11 @@ class BillDetailMatcherTest extends TestCase
         $this->assertSame(BillDetailStatus::LinesNeTotal, $match->status);
     }
 
-    public function test_a_bill_that_has_lines_already_is_left_alone(): void
+    public function test_a_bill_that_has_lines_already_is_judged_like_any_other(): void
     {
         $match = $this->matcher->match($this->block(lines: [100.0]), $this->index($this->bill(1, '2026/000700', net: 100, hasItems: true)));
 
-        $this->assertSame(BillDetailStatus::DetailsExist, $match->status);
+        $this->assertSame(BillDetailStatus::Ready, $match->status);
     }
 
     public function test_several_bills_of_one_number_are_told_apart_by_the_amount(): void
@@ -122,7 +122,7 @@ class BillDetailMatcherTest extends TestCase
         $this->assertSame([BillDetailStatus::Ready, 1], [$match->status, $match->bill->id]);
     }
 
-    public function test_several_bills_that_all_fit_stay_ambiguous(): void
+    public function test_of_several_bills_that_all_fit_the_nearest_amount_is_taken(): void
     {
         $index = $this->index(
             $this->bill(1, '2026/000953', net: 40010.84),
@@ -131,7 +131,7 @@ class BillDetailMatcherTest extends TestCase
 
         $match = $this->matcher->match($this->block(lines: [41000.0], serial: 953), $index);
 
-        $this->assertSame(BillDetailStatus::Ambiguous, $match->status);
+        $this->assertSame([BillDetailStatus::Ready, 1], [$match->status, $match->bill->id]);
     }
 
     public function test_a_bill_explained_to_the_paisa_wins_over_a_partial_bill_that_only_fits_the_range(): void
@@ -155,7 +155,7 @@ class BillDetailMatcherTest extends TestCase
         $this->assertStringContainsString('did not take the advance off', $match->note);
     }
 
-    public function test_copies_with_the_same_lines_count_once_and_different_files_are_all_left_out(): void
+    public function test_copies_with_the_same_lines_count_once_and_one_of_different_files_is_used(): void
     {
         $bill = $this->bill(1, '2026/000700', net: 100);
         $original = $this->matcher->match($this->block(lines: [100.0], file: 'a/700.xls'), $this->index($bill));
@@ -168,10 +168,10 @@ class BillDetailMatcherTest extends TestCase
 
         $different = $this->matcher->markDuplicates([$original, $copy, $other]);
         $this->assertSame(
-            [BillDetailStatus::FilesDiffer, BillDetailStatus::FilesDiffer, BillDetailStatus::FilesDiffer],
+            [BillDetailStatus::Ready, BillDetailStatus::SameAsOtherFile, BillDetailStatus::OtherFileUsed],
             array_map(fn ($match) => $match->status, $different),
         );
-        $this->assertStringContainsString('a/700 - USER.xls', $different[0]->note);
+        $this->assertStringContainsString('a/700.xls', $different[2]->note);
     }
 
     public function test_the_one_file_that_explains_the_saved_amount_to_the_paisa_wins_over_a_cancelled_draft(): void
@@ -195,7 +195,7 @@ class BillDetailMatcherTest extends TestCase
         }
     }
 
-    public function test_a_copy_of_the_exact_file_counts_with_it_and_two_different_exact_files_are_all_left_out(): void
+    public function test_a_copy_of_the_exact_file_counts_with_it_and_the_first_of_two_exact_files_is_used(): void
     {
         $bill = $this->bill(1, '2026/000700', net: 100);
         $exact = $this->matcher->match($this->block(lines: [100.0], file: 'a/700.xls'), $this->index($bill));
@@ -212,7 +212,7 @@ class BillDetailMatcherTest extends TestCase
 
         $result = $this->matcher->markDuplicates([$exact, $otherExact, $draft]);
         $this->assertSame(
-            [BillDetailStatus::FilesDiffer, BillDetailStatus::FilesDiffer, BillDetailStatus::FilesDiffer],
+            [BillDetailStatus::Ready, BillDetailStatus::OtherFileUsed, BillDetailStatus::OtherFileUsed],
             array_map(fn ($match) => $match->status, $result),
         );
     }
@@ -233,7 +233,7 @@ class BillDetailMatcherTest extends TestCase
         $this->assertTrue(BillDetailStatus::NoDbBill->isProblem());
     }
 
-    public function test_the_note_of_files_that_differ_says_when_a_file_name_names_another_bill(): void
+    public function test_the_note_of_a_left_out_file_says_when_its_file_name_names_another_bill(): void
     {
         $bill = $this->bill(1, '2026/002627_PB', net: 100);
         $named = $this->matcher->match($this->block(lines: [100.0], serial: 2627, file: 'bat/Export/2627.xlsx'), $this->index($bill));
@@ -247,9 +247,8 @@ class BillDetailMatcherTest extends TestCase
         $a = $this->matcher->match($this->block(lines: [110.0], serial: 2627, file: 'bat/Export/2627.xlsx'), $this->index($bill));
         $b = $this->matcher->match($this->block(lines: [120.0], serial: 2627, file: 'bat/Export/2629.xlsx'), $this->index($bill));
         $result = $this->matcher->markDuplicates([$a, $b]);
-        $this->assertSame(BillDetailStatus::FilesDiffer, $result[0]->status);
-        $this->assertStringContainsString('2629.xlsx (120.00, file name says 2629)', $result[0]->note);
-        $this->assertStringNotContainsString('2627.xlsx (110.00, file name says', $result[0]->note);
+        $this->assertSame([BillDetailStatus::Ready, BillDetailStatus::OtherFileUsed], [$result[0]->status, $result[1]->status]);
+        $this->assertStringContainsString('(120.00, file name says 2629) is left out', $result[1]->note);
     }
 
     public function test_a_layout_can_allow_a_bigger_deduction_than_the_default(): void

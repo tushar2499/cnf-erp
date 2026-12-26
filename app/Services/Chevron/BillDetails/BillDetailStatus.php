@@ -60,6 +60,15 @@ enum BillDetailStatus: string
     }
 
     /**
+     * Whether the lines of the block go to its bill. Amounts that do not agree do not keep the lines out: the upload
+     * then leaves the saved amount as it is (context/plans/078, D7).
+     */
+    public function hasLinesToWrite(): bool
+    {
+        return in_array($this, [self::Ready, self::DeductionTooBig, self::NetAboveFile, self::LinesNeTotal], true);
+    }
+
+    /**
      * Whether a person has to look at it. A block that another file already covers is not a problem.
      */
     public function isProblem(): bool

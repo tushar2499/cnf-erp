@@ -33,7 +33,7 @@ final class AristoBillDetailReader extends BillDetailReader
         $starts = [];
         for ($row = 1; $row <= $lastRow; $row++) {
             $text = $this->text($sheet, 1, $row);
-            if ($text !== null && preg_match('#^(?:BILL NO\s*:?\s*)?(\d{1,6})\s*/\s*APL\s*/\s*(?:CTG|DK|DHK)\s*/\s*(20\d\d)#i', $text, $found)) {
+            if ($text !== null && preg_match('#^(?:BILL NO\s*:?\s*(?=\d+\s*/\s*20)|(?:BILL NO\s*:?\s*)?(?=\d+\s*/\s*APL))(\d{1,6})(?:\s*/\s*APL\s*/\s*(?:CTG|DK|DHK))?\s*/\s*(20\d\d)#i', $text, $found)) {
                 $starts[] = [$row, $found[2], $this->branchSerial($text, (int) $found[1])];
             }
         }

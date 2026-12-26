@@ -52,7 +52,7 @@ final class BillDetailImporter
     private const SAMPLE_SIZE = 10;
 
     /** A bill that is saved already, or must not be touched. It is counted, not reported as a failure. */
-    private const SKIPPED = ['details_exist', 'posted', 'bill_exists'];
+    private const SKIPPED = ['details_exist', 'posted', 'bill_exists', 'same_bill_exists'];
 
     /** The type of a head the import creates. The other imports use the same default. */
     private const NEW_HEAD_TYPE = 'External';
@@ -92,7 +92,7 @@ final class BillDetailImporter
                 'advance'      => $row['advance'],
                 'advance_type' => $row['bill']['advance_type'],
                 'deduction'    => $row['deduction'],
-                'net_amount'   => $row['bill']['statement_net'],
+                'net_amount'   => $row['db']['due_amount'],
             ], array_slice($fill, 0, 100)),
             'preview_new'           => array_map(fn (array $row) => [
                 'bill_no'      => $row['bill']['bill_no'],
@@ -132,10 +132,12 @@ final class BillDetailImporter
         $created = 0;
         $receiptsCreated = 0;
         $jobsCreated = 0;
+        $customersCreated = 0;
         $late = [];
 
         foreach (array_chunk($batch, self::CHUNK_SIZE) as $chunk) {
-            [$done, $new, $notDone, $receipts, $jobs] = $this->saveChunk($chunk, $headIds, $plan);
+            [$done, $new, $notDone, $receipts, $jobs, $customers] = $this->saveChunk($chunk, $headIds, $plan);
+            $customersCreated += $customers;
             $jobsCreated += $jobs;
             $receiptsCreated += $receipts;
             $filled += $done;
@@ -154,55 +156,59 @@ final class BillDetailImporter
         $remaining = max(count($write) - count($batch), 0);
 
         return $stats + [
-            'summary'          => $this->summary($workbook, $plan),
-            'bills_filled'     => $filled,
-            'bills_created'    => $created,
-            'receipts_created' => $receiptsCreated,
-            'jobs_created'     => $jobsCreated,
-            'remaining'        => $remaining,
-            'skipped'          => $this->groups($rows),
-            'failed'           => $this->failed($rows),
+            'summary'           => $this->summary($workbook, $plan),
+            'bills_filled'      => $filled,
+            'bills_created'     => $created,
+            'receipts_created'  => $receiptsCreated,
+            'jobs_created'      => $jobsCreated,
+            'customers_created' => $customersCreated,
+            'remaining'         => $remaining,
+            'skipped'           => $this->groups($rows),
+            'failed'            => $this->failed($rows),
         ];
     }
 
     // ─── The plan ─────────────────────────────────────────────────────────────
 
     /**
-     * Every READY row and every NEW_BILL row of the workbook judged against the database as it is now.
+     * Every bill of the workbook that has lines, judged against the database as it is now: a bill it has is filled, a
+     * bill it lacks is created (context/plans/078). The Bills sheet and the NewBills sheet are read alike.
      *
      * @param  array<string, mixed>  $workbook
-     * @return array{rows: list<array<string, mixed>>, heads: array<string, array<string, mixed>>, rules: BillDetailNewBillRules}
+     * @return array{rows: list<array<string, mixed>>, heads: array<string, array<string, mixed>>, rules: BillDetailNewBillRules, prefixes: array<string, string>}
      */
     private function plan(array $workbook): array
     {
-        $ready = array_values(array_filter($workbook['bills'], fn (array $bill) => $bill['status'] === 'READY'));
-
-        $new = array_values(array_filter($workbook['new_bills'] ?? [], fn (array $bill) => $bill['status'] === BillDetailStatus::NewBill->value));
+        $bills = $this->rowsWithLines($workbook);
 
         $used = [];
-        foreach ([...$ready, ...$new] as $bill) {
-            foreach ($workbook['items'][strtoupper($bill['bill_no'])] ?? [] as $item) {
+        $times = [];
+        foreach ($bills as $bill) {
+            $key = strtoupper($bill['bill_no']);
+            $times[$key] = ($times[$key] ?? 0) + 1;
+            foreach ($workbook['items'][$key] ?? [] as $item) {
                 $used[$item['head_key']] = true;
             }
         }
 
         $heads = $this->resolveHeads($workbook['heads'], array_keys($used));
 
-        $times = [];
-        foreach ([...$ready, ...$new] as $bill) {
-            $key = strtoupper($bill['bill_no']);
-            $times[$key] = ($times[$key] ?? 0) + 1;
-        }
-
         $database = [];
-        foreach (array_chunk(array_map(fn (array $bill) => $bill['bill_no'], $ready), 500) as $numbers) {
+        foreach (array_chunk(array_map(fn (array $bill) => $bill['bill_no'], $bills), 500) as $numbers) {
             $database += $this->databaseBills($numbers);
         }
-        $receipts = $this->receiptsOf([...$ready, ...$new]);
+        $receipts = $this->receiptsOf($bills);
 
         $rows = [];
-        foreach ($ready as $bill) {
+        $new = [];
+        foreach ($bills as $bill) {
             $key = strtoupper($bill['bill_no']);
+            if (! isset($database[$key]) && $bill['creatable']) {
+                $new[] = $bill;
+
+                continue;
+            }
+
             $items = $workbook['items'][$key] ?? [];
             $rows[] = ['bill' => $bill, 'items' => $items] + $this->judge($bill, $database[$key] ?? null, $items, $heads, $times[$key] > 1, $receipts[$key] ?? null);
         }
@@ -218,7 +224,17 @@ final class BillDetailImporter
 
         foreach ($new as $bill) {
             $key = strtoupper($bill['bill_no']);
-            $row = $this->judgeNew($rules, $bill, $workbook['items'][$key] ?? [], $jobs[$key], $existing, $heads, $times[$key] > 1, $receipts[$key] ?? null);
+            $items = $workbook['items'][$key] ?? [];
+            $row = $this->judgeNew($rules, $bill, $items, $jobs[$key], $existing, $heads, $times[$key] > 1, $receipts[$key] ?? null);
+
+            // The job has this bill under another number: its lines go there when it has none.
+            if ($row['outcome'] === 'same_bill_exists' && isset($row['other'])) {
+                $other = $this->databaseBills([$row['other']])[strtoupper($row['other'])] ?? null;
+                if ($other !== null && ! $other['has_items']) {
+                    $row = ['bill' => ['target' => $row['other'], 'customer' => ''] + $bill, 'items' => $items]
+                        + $this->judge(['customer' => ''] + $bill, $other, $items, $heads, false, $receipts[$key] ?? null);
+                }
+            }
 
             // A later row of the workbook cannot take the same serial.
             if (($row['series_key'] ?? null) !== null) {
@@ -227,7 +243,42 @@ final class BillDetailImporter
             $rows[] = $row;
         }
 
-        return ['rows' => $rows, 'heads' => $heads, 'rules' => $rules];
+        return ['rows' => $rows, 'heads' => $heads, 'rules' => $rules, 'prefixes' => $workbook['prefixes'] ?? []];
+    }
+
+    /**
+     * The Bills rows whose lines can be written, then the NEW_BILL rows. A Bills row of an older workbook has no date
+     * or branch, so it can only be filled.
+     *
+     * @param  array<string, mixed>  $workbook
+     * @return list<array<string, mixed>>
+     */
+    private function rowsWithLines(array $workbook): array
+    {
+        $rows = [];
+        foreach ($workbook['bills'] as $bill) {
+            if (BillDetailStatus::tryFrom($bill['status'])?->hasLinesToWrite()) {
+                $rows[] = $bill + ['creatable' => ($bill['branch'] ?? '') !== ''];
+            }
+        }
+
+        $listed = array_flip(array_map(fn (array $bill) => strtoupper($bill['bill_no']), $rows));
+        foreach ($workbook['new_bills'] ?? [] as $bill) {
+            if ($bill['status'] === BillDetailStatus::NewBill->value && ! isset($listed[strtoupper($bill['bill_no'])])) {
+                $rows[] = $bill + ['creatable' => true, 'new_row' => true, 'statement_net' => null, 'deduction' => null];
+            }
+        }
+
+        // Two NEW_BILL rows of one number are a mistake in the workbook, so both stay to be reported.
+        $numbers = array_count_values(array_map(fn (array $bill) => strtoupper($bill['bill_no']), array_filter($workbook['new_bills'] ?? [], fn (array $bill) => $bill['status'] === BillDetailStatus::NewBill->value)));
+        foreach ($workbook['new_bills'] ?? [] as $bill) {
+            $key = strtoupper($bill['bill_no']);
+            if ($bill['status'] === BillDetailStatus::NewBill->value && isset($listed[$key]) && $numbers[$key] > 1) {
+                $rows[] = $bill + ['creatable' => true, 'new_row' => true, 'statement_net' => null, 'deduction' => null];
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -373,6 +424,12 @@ final class BillDetailImporter
             return $stop('type_mismatch', 'The workbook says '.$bill['bill_type'].' but the bill is '.$database['bill_type'].'.');
         }
 
+        // The number of a new bill was free in the database the workbook was made from. Here it may be another customer's.
+        $named = BillDetailJobFinder::normal((string) $bill['customer']);
+        if (($bill['new_row'] ?? false) && $named !== '' && $database['customer'] !== '' && $named !== BillDetailJobFinder::normal($database['customer'])) {
+            return $stop('customer_mismatch', 'The workbook says '.$bill['customer'].' but the bill is of '.$database['customer'].'.');
+        }
+
         if ($database['has_items']) {
             return $stop('details_exist', 'The bill already has lines.');
         }
@@ -386,41 +443,38 @@ final class BillDetailImporter
         }
 
         $lines = round(array_sum(array_column($items, 'amount')), 2);
-        $net = $bill['statement_net'];
 
-        if ($bill['lines_total'] === null || abs($lines - $bill['lines_total']) > self::TOLERANCE) {
-            return $stop('lines_mismatch', 'The lines add up to '.$this->money($lines).' but the Bills sheet says '.($bill['lines_total'] === null ? 'nothing' : $this->money($bill['lines_total'])).'.');
+        if (($bill['lines_total'] ?? null) === null || abs($lines - $bill['lines_total']) > self::TOLERANCE) {
+            return $stop('lines_mismatch', 'The lines add up to '.$this->money($lines).' but the workbook says '.(($bill['lines_total'] ?? null) === null ? 'nothing' : $this->money($bill['lines_total'])).'.');
         }
 
-        if ($net === null) {
-            return $stop('no_amount', 'The workbook has no saved amount for this bill (the statement saved '.$this->money($database['net_payable']).'), so the lines cannot be checked against it.');
+        if (($problem = $this->headProblem($items, $heads)) !== null) {
+            return $stop($problem['outcome'], $problem['message']);
         }
 
-        if (abs($database['net_payable'] - $net) > self::EXACT || abs($database['due_amount'] - $net) > self::EXACT) {
-            return $stop('amount_changed', 'The bill is now '.$this->money($database['due_amount']).' but the workbook was made for '.$this->money($net).'. Make the workbook again.');
+        // Lines only: the amounts of the bill stay as they are (context/plans/078, D7).
+        $linesOnly = ['outcome' => 'fill', 'message' => '', 'db' => $database, 'lines' => $lines, 'advance' => 0.0, 'deduction' => 0.0, 'rounding' => 0.0, 'lines_only' => true];
+
+        // Money was collected, or an advance, deduction or commission was entered since the statement.
+        if (abs($database['net_payable'] - $database['due_amount']) > self::EXACT || $database['advance_amount'] != 0.0 || $database['less_customs_duty_tax'] != 0.0 || $database['income_tax_cnf_com'] != 0.0 || $database['commission_amount'] != 0.0) {
+            return $linesOnly;
         }
 
-        if ($database['advance_amount'] != 0.0 || $database['less_customs_duty_tax'] != 0.0 || $database['income_tax_cnf_com'] != 0.0 || $database['commission_amount'] != 0.0) {
-            return $stop('bill_changed', 'The bill has an advance, a deduction or a commission since the statement, so its amounts are not changed here.');
-        }
-
+        // The saved amount of the database that receives the file, not of the one the workbook was made from.
+        $net = $database['net_payable'];
         $advance = max((float) ($bill['advance'] ?? 0.0), 0.0);
         $over = $this->usesAdvance($bill) && $net <= self::EXACT ? max(round($advance - $lines, 2), 0.0) : 0.0;
         $deduction = round($lines - $advance + $over - $net, 2);
 
-        if ($bill['deduction'] !== null && abs($deduction - $bill['deduction']) > self::TOLERANCE) {
-            return $stop('deduction_mismatch', 'The deduction in the workbook is '.$this->money($bill['deduction']).' but lines, advance and amount give '.$this->money($deduction).'.');
-        }
-
         if ($deduction < -self::TOLERANCE) {
-            return $stop('negative_deduction', 'The lines less the advance ('.$this->money($lines - $advance).') are below the saved amount ('.$this->money($net).').');
+            return $linesOnly;
         }
 
         if ($this->usesAdvance($bill) && ! $database['can_receive']) {
-            return $stop('bill_incomplete', 'The bill has no customer, branch, job or date, so its advance cannot be received.');
+            return $linesOnly;
         }
 
-        if (($problem = $this->advanceProblem($bill, $receiptNo) ?? $this->headProblem($items, $heads)) !== null) {
+        if (($problem = $this->advanceProblem($bill, $receiptNo)) !== null) {
             return $stop($problem['outcome'], $problem['message']);
         }
 
@@ -428,7 +482,7 @@ final class BillDetailImporter
         // amount. That paisa goes to the biggest line, because the saved amount never changes.
         $rounding = max(-$deduction, 0.0);
 
-        return ['outcome' => 'fill', 'message' => '', 'db' => $database, 'lines' => round($lines + $rounding, 2), 'advance' => round($advance, 2), 'deduction' => max($deduction, 0.0), 'rounding' => $rounding];
+        return ['outcome' => 'fill', 'message' => '', 'db' => $database, 'lines' => round($lines + $rounding, 2), 'advance' => round($advance, 2), 'deduction' => max($deduction, 0.0), 'rounding' => $rounding, 'lines_only' => false];
     }
 
     /**
@@ -457,6 +511,7 @@ final class BillDetailImporter
             $vouchers->sharedLock();
         }
         $posted = array_flip($vouchers->pluck('source_id')->all());
+        $customers = DB::table('chevron_customers')->whereIn('id', $bills->pluck('customer_id')->filter()->unique()->all())->pluck('name', 'id');
 
         $found = [];
         foreach ($bills as $bill) {
@@ -471,6 +526,7 @@ final class BillDetailImporter
                 'income_tax_cnf_com'    => (float) $bill->income_tax_cnf_com,
                 'commission_amount'     => (float) $bill->commission_amount,
                 'customer_id'           => $bill->customer_id === null ? null : (int) $bill->customer_id,
+                'customer'              => (string) ($customers[$bill->customer_id] ?? ''),
                 'can_receive'           => $bill->customer_id !== null && $bill->branch_id !== null && $bill->job_id !== null && $bill->bill_date !== null,
                 'has_items'             => isset($withItems[$bill->id]),
                 'posted'                => isset($posted[$bill->id]),
@@ -683,14 +739,15 @@ final class BillDetailImporter
         $created = 0;
         $receipts = 0;
         $jobsCreated = 0;
+        $customersCreated = 0;
 
         try {
-            DB::transaction(function () use ($chunk, $headIds, $plan, &$stopped, &$done, &$created, &$receipts, &$jobsCreated) {
+            DB::transaction(function () use ($chunk, $headIds, $plan, &$stopped, &$done, &$created, &$receipts, &$jobsCreated, &$customersCreated) {
                 $customerIds = array_values(array_filter(array_map(fn (array $row) => $this->usesAdvance($row['bill']) ? ($row['customer_id'] ?? $row['db']['customer_id'] ?? null) : null, $chunk)));
                 $this->receipts->lockCustomers($customerIds);
                 $new = array_values(array_filter($chunk, fn (array $row) => isset($row['new'])));
                 $filling = array_values(array_filter($chunk, fn (array $row) => ! isset($row['new'])));
-                $database = $this->databaseBills(array_map(fn (array $row) => $row['bill']['bill_no'], $filling), lock: true);
+                $database = $this->databaseBills(array_map(fn (array $row) => $row['bill']['target'] ?? $row['bill']['bill_no'], $filling), lock: true);
                 $newJobs = [];
                 foreach ($new as $row) {
                     $newJobs[strtoupper($row['bill']['bill_no'])] = $row['job'];
@@ -708,6 +765,13 @@ final class BillDetailImporter
                         $stopped[] = $again;
 
                         continue;
+                    }
+
+                    if ($again['customer_id'] === null) {
+                        $made = false;
+                        $again['customer_id'] = $plan['rules']->registerCustomer($row['bill']['customer'], $plan['prefixes'][BillDetailJobFinder::normal($row['bill']['customer'])] ?? null, $made);
+                        $customerIds[] = $again['customer_id'];
+                        $customersCreated += $made ? 1 : 0;
                     }
 
                     if ($again['register'] !== null) {
@@ -737,11 +801,18 @@ final class BillDetailImporter
                 }
 
                 foreach ($filling as $row) {
-                    $key = strtoupper($row['bill']['bill_no']);
-                    $again = ['bill' => $row['bill'], 'items' => $row['items']] + $this->judge($row['bill'], $database[$key] ?? null, $row['items'], $plan['heads'], false, $madeBefore[$key] ?? null);
+                    $key = strtoupper($row['bill']['target'] ?? $row['bill']['bill_no']);
+                    $again = ['bill' => $row['bill'], 'items' => $row['items']] + $this->judge($row['bill'], $database[$key] ?? null, $row['items'], $plan['heads'], false, $madeBefore[strtoupper($row['bill']['bill_no'])] ?? null);
 
                     if ($again['outcome'] !== 'fill') {
                         $stopped[] = $again;
+
+                        continue;
+                    }
+
+                    if ($again['lines_only']) {
+                        array_push($rows, ...$this->itemRows($again['db']['id'], $row['items'], $headIds, $now));
+                        $done++;
 
                         continue;
                     }
@@ -756,8 +827,8 @@ final class BillDetailImporter
                     $due = round($net - $used, 2);
 
                     // The bill form adds a bill up the same way. If this does not give the saved amount, nothing is written.
-                    if (abs($due - $row['bill']['statement_net']) > self::EXACT) {
-                        $stopped[] = ['outcome' => 'amount_changed', 'message' => 'The lines, advance and deduction give '.$this->money($due).', not the saved '.$this->money($row['bill']['statement_net']).'.'] + $again;
+                    if (abs($due - $again['db']['due_amount']) > self::EXACT) {
+                        $stopped[] = ['outcome' => 'amount_changed', 'message' => 'The lines, advance and deduction give '.$this->money($due).', not the saved '.$this->money($again['db']['due_amount']).'.'] + $again;
 
                         continue;
                     }
@@ -802,10 +873,12 @@ final class BillDetailImporter
         } catch (Throwable $error) {
             $message = 'The chunk could not be saved and was rolled back: '.mb_substr($error->getMessage(), 0, 200);
 
-            return [0, 0, array_map(fn (array $row) => ['outcome' => 'write_error', 'message' => $message] + $row, $chunk), 0, 0];
+            $plan['rules']->forgetCustomers();
+
+            return [0, 0, array_map(fn (array $row) => ['outcome' => 'write_error', 'message' => $message] + $row, $chunk), 0, 0, 0];
         }
 
-        return [$done, $created, $stopped, $receipts, $jobsCreated];
+        return [$done, $created, $stopped, $receipts, $jobsCreated, $customersCreated];
     }
 
     /**
@@ -837,7 +910,7 @@ final class BillDetailImporter
     {
         $notReady = [];
         foreach ($workbook['bills'] as $bill) {
-            if ($bill['status'] !== 'READY') {
+            if (! BillDetailStatus::tryFrom($bill['status'])?->hasLinesToWrite()) {
                 $notReady[$bill['status']] = ($notReady[$bill['status']] ?? 0) + 1;
             }
         }
@@ -854,25 +927,27 @@ final class BillDetailImporter
         $fill = $this->writable($plan['rows'], 'fill');
         $create = $this->writable($plan['rows'], 'create');
         $lines = fn (array $rows): int => array_sum(array_map(fn (array $row) => count($row['items']), $rows));
-        $withAdvance = array_filter([...$fill, ...$create], fn (array $row) => $this->usesAdvance($row['bill']));
+        $withAdvance = array_filter([...$fill, ...$create], fn (array $row) => $this->usesAdvance($row['bill']) && ! ($row['lines_only'] ?? false));
         $sum = fn (array $rows, string $field): float => round(array_sum(array_column($rows, $field)), 2);
 
         return [
-            'bills_in_workbook'  => count($workbook['bills']),
-            'ready'              => count(array_filter($plan['rows'], fn (array $row) => ! isset($row['new']))),
-            'not_ready'          => $notReady,
-            'to_fill'            => count($fill),
-            'lines_to_save'      => $lines($fill),
-            'lines_total'        => $sum($fill, 'lines'),
-            'deduction_total'    => $sum($fill, 'deduction'),
-            'new_bills'          => count(array_filter($plan['rows'], fn (array $row) => isset($row['new']))),
-            'new_not_ready'      => $newNotReady,
-            'to_create'          => count($create),
-            'new_lines_to_save'  => $lines($create),
-            'new_net_total'      => $sum($create, 'net'),
-            'receipts_to_create' => count($withAdvance),
-            'receipts_total'     => $sum($withAdvance, 'advance'),
-            'jobs_to_create'     => count($this->jobsToCreate($create)),
+            'bills_in_workbook'   => count($workbook['bills']),
+            'ready'               => count(array_filter($plan['rows'], fn (array $row) => ! isset($row['new']))),
+            'not_ready'           => $notReady,
+            'to_fill'             => count($fill),
+            'to_fill_lines_only'  => count(array_filter($fill, fn (array $row) => $row['lines_only'])),
+            'lines_to_save'       => $lines($fill),
+            'lines_total'         => $sum($fill, 'lines'),
+            'deduction_total'     => $sum($fill, 'deduction'),
+            'new_bills'           => count(array_filter($plan['rows'], fn (array $row) => isset($row['new']))),
+            'new_not_ready'       => $newNotReady,
+            'to_create'           => count($create),
+            'new_lines_to_save'   => $lines($create),
+            'new_net_total'       => $sum($create, 'net'),
+            'receipts_to_create'  => count($withAdvance),
+            'receipts_total'      => $sum($withAdvance, 'advance'),
+            'jobs_to_create'      => count($this->jobsToCreate($create)),
+            'customers_to_create' => count(array_unique(array_map(fn (array $row) => BillDetailJobFinder::normal($row['bill']['customer']), array_filter($create, fn (array $row) => $row['customer_id'] === null)))),
         ];
     }
 

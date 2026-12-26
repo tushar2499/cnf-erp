@@ -240,22 +240,34 @@ class ChevronBill extends Model
     }
 
     /**
-     * What uploaded bills may not repeat among these serials, by BillNumber::seriesKey(). A serial of a bill made in
-     * the ERP is taken in every branch, also as the paper number it stands for: 100514 is Dhaka's 514 and 200045 is
-     * transport's 45. A serial of a statement bill is taken in its own branch, because two branches can have the same
-     * one on paper.
+     * Every serial a paper running number may be written with: under each bill prefix, transport's and 00.
+     *
+     * @param  list<int>  $runnings
+     * @return list<int>
+     */
+    public static function writtenSerials(array $runnings): array
+    {
+        return ChevronJobTypeSeries::pluck('bill_prefix')
+            ->push(ChevronJobTypeSeries::DEFAULT_PREFIX, ChevronJobTypeSeries::TRANSPORT_PREFIX)
+            ->unique()
+            ->crossJoin($runnings)
+            ->map(fn (array $pair) => (int) ChevronJobTypeSeries::serial($pair[0], $pair[1]))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * What uploaded bills may not repeat among these written serials, by BillNumber::seriesKey(). A serial of a bill
+     * made in the ERP is taken in every branch. A serial of a statement bill is taken in its own branch, because two
+     * branches can have the same one on paper.
      *
      * @param  list<int>  $serials
      * @return array<string, true>
      */
     public static function seriesTaken(array $serials, bool $lock = false, ?int $ignoreId = null): array
     {
-        $serials = array_values(array_unique($serials));
-        $query = static::query()->whereNotNull('serial_branch_id')->whereIn('bill_serial', array_merge(
-            $serials,
-            array_map(fn (int $serial) => $serial + 100000, $serials),
-            array_map(fn (int $serial) => $serial + 200000, $serials),
-        ));
+        $query = static::query()->whereNotNull('serial_branch_id')->whereIn('bill_serial', array_values(array_unique($serials)));
         if ($ignoreId) {
             $query->whereKeyNot($ignoreId);
         }
@@ -267,17 +279,8 @@ class ChevronBill extends Model
 
         $taken = [];
         foreach ($query->toBase()->get(['serial_branch_id', 'bill_year', 'bill_serial', 'bill_suffix', 'statement_bill_no']) as $bill) {
-            $serial = (int) $bill->bill_serial;
-            $numbers = [[$serial, (string) $bill->bill_suffix]];
-
-            if ($bill->statement_bill_no === null && $serial >= 100000 && $serial < 300000) {
-                $numbers[] = [$serial % 100000, $serial >= 200000 ? 'T' : (string) $bill->bill_suffix];
-            }
-
             foreach ($bill->statement_bill_no === null ? $branchIds : [$bill->serial_branch_id] as $branchId) {
-                foreach ($numbers as [$number, $suffix]) {
-                    $taken[BillNumber::seriesKey((int) $branchId, (int) $bill->bill_year, $number, $suffix)] = true;
-                }
+                $taken[BillNumber::seriesKey((int) $branchId, (int) $bill->bill_year, (int) $bill->bill_serial, (string) $bill->bill_suffix)] = true;
             }
         }
 

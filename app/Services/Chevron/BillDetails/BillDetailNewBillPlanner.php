@@ -111,10 +111,6 @@ final class BillDetailNewBillPlanner
             )).'.');
         }
 
-        if ($block->fileTotal !== null && abs($block->linesTotal() - $block->fileTotal) > BillDetailMatcher::LINES_TOLERANCE) {
-            return $make(BillDetailStatus::LinesNeTotal, sprintf('Lines %s, file total %s.', number_format($block->linesTotal(), 2, '.', ''), number_format($block->fileTotal, 2, '.', '')));
-        }
-
         // A file is often named after its C&F bill only, while its Transport bill has the next number.
         $nameNumber = $block->otherNumberInFileName();
         if ($nameNumber !== null && ! isset($serials[$nameNumber])) {
@@ -122,6 +118,10 @@ final class BillDetailNewBillPlanner
         }
 
         $notes = [];
+        // The lines are saved as they are read (context/plans/078).
+        if ($block->fileTotal !== null && abs($block->linesTotal() - $block->fileTotal) > BillDetailMatcher::LINES_TOLERANCE) {
+            $notes[] = sprintf('Lines %s, file total %s.', number_format($block->linesTotal(), 2, '.', ''), number_format($block->fileTotal, 2, '.', ''));
+        }
         if ($customer === '') {
             $notes[] = 'No customer was found.';
         }
@@ -187,7 +187,7 @@ final class BillDetailNewBillPlanner
     }
 
     /**
-     * Two files for one new bill: the same amounts count once, different amounts are left for a person.
+     * Two files for one new bill: the same amounts count once, of different amounts the newest file is used.
      *
      * @param  list<BillDetailNewBill>  $bills
      * @return list<BillDetailNewBill>
@@ -211,16 +211,17 @@ final class BillDetailNewBillPlanner
                 continue;
             }
 
-            $keys = array_unique(array_map(fn (int $position) => $bills[$position]->block->amountsKey(), $positions));
-            $first = $bills[$positions[0]]->block->file;
-            $files = implode('; ', array_map(fn (int $position) => $bills[$position]->block->file.' ('.number_format($bills[$position]->block->linesTotal(), 2, '.', '').')', $positions));
+            // Of files that differ, the newest is the bill; of copies, the first (context/plans/078).
+            $same = count(array_unique(array_map(fn (int $position) => $bills[$position]->block->amountsKey(), $positions))) === 1;
+            if (! $same) {
+                usort($positions, fn (int $a, int $b) => ($bills[$b]->billDate <=> $bills[$a]->billDate) ?: ($a <=> $b));
+            }
+            $winner = array_shift($positions);
 
-            foreach ($positions as $index => $position) {
-                if (count($keys) > 1) {
-                    $bills[$position] = $bills[$position]->withStatus(BillDetailStatus::FilesDiffer, 'Files with different amounts for this bill, pick one: '.$files);
-                } elseif ($index > 0) {
-                    $bills[$position] = $bills[$position]->withStatus(BillDetailStatus::SameAsOtherFile, 'Same amounts as '.$first.'. That file is used.');
-                }
+            foreach ($positions as $position) {
+                $bills[$position] = $same
+                    ? $bills[$position]->withStatus(BillDetailStatus::SameAsOtherFile, 'Same amounts as '.$bills[$winner]->block->file.'. That file is used.')
+                    : $bills[$position]->withStatus(BillDetailStatus::OtherFileUsed, 'A newer file is used: '.$bills[$winner]->block->file.' ('.number_format($bills[$winner]->block->linesTotal(), 2, '.', '').').');
             }
         }
 

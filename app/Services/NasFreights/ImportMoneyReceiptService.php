@@ -6,6 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\MoneyReceiptActivityEnum;
 use App\Helpers\NumberHelper;
 use App\Models\Accounting\AccFund;
+use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking as Booking;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill as Bill;
@@ -386,6 +387,7 @@ class ImportMoneyReceiptService
 
         return [
             'receipt'       => $receipt,
+            'branch'        => NasFreightsBranch::find($receipt->branch_id),
             'amountInWords' => $receipt->currency === 'BDT'
                 ? NumberHelper::amountInWords($total)
                 // The helper speaks in Taka; another currency keeps the words and names itself.

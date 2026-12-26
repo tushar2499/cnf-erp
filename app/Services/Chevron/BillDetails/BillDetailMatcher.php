@@ -45,8 +45,10 @@ final class BillDetailMatcher
             $exact = array_values(array_filter($fitting, fn (BillDetailBillCandidate $bill) => abs($this->deductionOf($block, $bill)) <= self::EXACT_TOLERANCE));
             $candidates = count($exact) === 1 ? $exact : $fitting;
 
+            // No candidate is clearly the one: the bill whose saved amount the file is nearest to (context/plans/078).
             if (count($candidates) !== 1) {
-                return new BillDetailMatch($block, BillDetailStatus::Ambiguous, null, null, BillDetailStatus::Ambiguous->reason());
+                $candidates = $candidates !== [] ? $candidates : $this->candidatesOf($block, $index[$block->key()]);
+                usort($candidates, fn (BillDetailBillCandidate $a, BillDetailBillCandidate $b) => [abs($this->deductionOf($block, $a)), $a->id] <=> [abs($this->deductionOf($block, $b)), $b->id]);
             }
         }
 
@@ -64,9 +66,9 @@ final class BillDetailMatcher
     /**
      * When one bill is given by several files, only a Ready block can be written. Copies with the same amounts
      * count once (the first file is kept; a different spelling of a line name does not make a different file).
-     * Files with different amounts are all left out, except that one file which explains the saved amount to the
-     * paisa wins over files that only fit the 0 to 35 percent range (a cancelled draft with fewer lines, for
-     * example). A copy or a file that another file replaces is not a problem; files that differ and none wins are.
+     * Of files with different amounts, one which explains the saved amount to the paisa wins (a cancelled draft with
+     * fewer lines only fits the 0 to 35 percent range); else the one nearest the saved amount, then the newest
+     * (context/plans/078). A copy or a file that another file replaces is not a problem.
      *
      * @param  list<BillDetailMatch>  $matches
      * @return list<BillDetailMatch>
@@ -109,10 +111,58 @@ final class BillDetailMatcher
                 continue;
             }
 
-            $files = implode('; ', array_map(fn (int $p) => $matches[$p]->block->file.' ('.number_format($matches[$p]->block->linesTotal(), 2, '.', '').$this->nameHint($matches[$p]->block).')', $positions));
-            foreach ($positions as $p) {
-                $matches[$p] = $matches[$p]->withStatus(BillDetailStatus::FilesDiffer, 'Files with different amounts for this bill, pick one: '.$files);
+            $matches = $this->keepNearest($matches, $positions);
+        }
+
+        return $matches;
+    }
+
+    /**
+     * One block for each bill among all blocks whose lines can be written, so that the upload never gets a bill twice.
+     * A Ready block wins; else the one nearest the saved amount, then the newest.
+     *
+     * @param  list<BillDetailMatch>  $matches
+     * @return list<BillDetailMatch>
+     */
+    public function onePerBill(array $matches): array
+    {
+        $byBill = [];
+        foreach ($matches as $position => $match) {
+            if ($match->status->hasLinesToWrite() && $match->bill !== null) {
+                $byBill[$match->bill->id][] = $position;
             }
+        }
+
+        foreach ($byBill as $positions) {
+            if (count($positions) > 1) {
+                $matches = $this->keepNearest($matches, $positions);
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * @param  list<BillDetailMatch>  $matches
+     * @param  list<int>  $positions  Blocks of one bill.
+     * @return list<BillDetailMatch>
+     */
+    private function keepNearest(array $matches, array $positions): array
+    {
+        $rank = fn (int $p): array => [
+            $matches[$p]->status->isReady() ? 0 : 1,
+            abs($matches[$p]->deduction ?? PHP_FLOAT_MAX),
+        ];
+        usort($positions, fn (int $a, int $b) => ($rank($a) <=> $rank($b))
+            ?: (($matches[$b]->block->header?->billDate ?? '') <=> ($matches[$a]->block->header?->billDate ?? ''))
+            ?: ($a <=> $b));
+
+        $winner = array_shift($positions);
+        foreach ($positions as $p) {
+            $block = $matches[$p]->block;
+            $matches[$p] = $this->signature($block) === $this->signature($matches[$winner]->block)
+                ? $matches[$p]->withStatus(BillDetailStatus::SameAsOtherFile, 'Same amounts as '.$matches[$winner]->block->file.'. That file is used.')
+                : $matches[$p]->withStatus(BillDetailStatus::OtherFileUsed, 'This file ('.number_format($block->linesTotal(), 2, '.', '').$this->nameHint($block).') is left out. Nearer the saved amount: '.$matches[$winner]->block->file.'.');
         }
 
         return $matches;
@@ -168,10 +218,6 @@ final class BillDetailMatcher
 
     private function judge(BillDetailBlock $block, BillDetailBillCandidate $bill): BillDetailMatch
     {
-        if ($bill->hasItems) {
-            return new BillDetailMatch($block, BillDetailStatus::DetailsExist, $bill, null, BillDetailStatus::DetailsExist->reason());
-        }
-
         $lines = $block->linesTotal();
         $deduction = $this->deductionOf($block, $bill);
 
