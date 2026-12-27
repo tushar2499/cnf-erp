@@ -31,6 +31,13 @@
         </div>
     </div>
 
+    @if ($otherBranch ?? null)
+        <div class="alert alert-info d-flex align-items-start gap-2 py-2 mb-2" role="note">
+            <i class="fa fa-code-branch mt-1" aria-hidden="true"></i>
+            <div>Editing a {{ $otherBranch }} branch bill. It stays in that branch.</div>
+        </div>
+    @endif
+
     @if ($errors->any())
         <div class="alert alert-danger alert-dismissible fade show py-2 mb-2" role="alert">
             <ul class="mb-0 small">

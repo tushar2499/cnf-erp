@@ -26,8 +26,9 @@
                         <th scope="col" style="width:32px">SL</th>
                         <th scope="col" style="width:34px"><span class="visually-hidden">Remove</span></th>
                         <th scope="col" style="width:25%">Expense Category</th>
-                        <th scope="col" style="width:31%">Particular Info (Head)</th>
+                        <th scope="col" style="width:29%">Particular Info (Head)</th>
                         <th scope="col" style="width:112px">Amount</th>
+                        <th scope="col" class="text-center" style="width:44px">VAT</th>
                         <th scope="col">Note</th>
                     </tr>
                 </thead>
@@ -53,6 +54,7 @@
                 <input type="text" class="form-control form-control-sm epayment-amount text-end"
                     aria-label="Less E-Payment amount" readonly tabindex="-1" style="font-size:.72rem;">
             </td>
+            <td></td>
             <td></td>
         </tr>
     </template>
@@ -88,6 +90,12 @@
         <td>
             <input type="number" name="rows[0][amount]" class="form-control form-control-sm row-amount text-end"
                 aria-label="Amount" step="0.01" value="0" style="font-size:.72rem;">
+        </td>
+        <td class="text-center">
+            <label class="vat-check">
+                <input type="checkbox" name="rows[0][apply_vat]" value="1" class="form-check-input row-vat"
+                    aria-label="Apply VAT">
+            </label>
         </td>
         <td>
             <input type="text" name="rows[0][note]" class="form-control form-control-sm row-note" aria-label="Note"

@@ -10,7 +10,7 @@
             <div class="modal-body">
                 <p class="mb-3">Current: <strong data-current-number>{{ $bill->bill_no }}</strong></p>
                 <label for="newNumber" class="form-label">New Bill No</label>
-                <input type="text" class="form-control" id="newNumber" name="number" maxlength="100" autocomplete="off"
+                <input type="text" class="form-control" id="newNumber" name="number" value="{{ $bill->bill_no }}" maxlength="100" autocomplete="off"
                     placeholder="e.g. {{ $bill->bill_no }}" aria-describedby="newNumberError" required>
                 <div class="invalid-feedback" id="newNumberError" role="alert"></div>
             </div>

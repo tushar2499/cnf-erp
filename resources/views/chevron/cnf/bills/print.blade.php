@@ -34,22 +34,6 @@ body {
 .btn-back  { background: #fff;    color: #374151; border: 1px solid #9ca3af; }
 .btn-print:focus-visible, .btn-back:focus-visible { outline: 2px solid #1a4a6b; outline-offset: 2px; }
 
-/* Print format dropdown of the toolbar */
-.format-picker { display: flex; align-items: center; gap: 6px; margin-left: 8px; }
-.format-picker label { font-size: 12px; font-weight: 600; color: #374151; }
-.format-picker select {
-    padding: 4px 8px;
-    font-size: 12px;
-    font-family: Arial, sans-serif;
-    color: #111827;
-    background: #fff;
-    border: 1px solid #9ca3af;
-    border-radius: 4px;
-    cursor: pointer;
-    max-width: 240px;
-}
-.format-picker select:focus-visible { outline: 2px solid #1a4a6b; outline-offset: 2px; }
-
 .page { padding: 20px 30px; }
 
 .bill-title {
@@ -69,7 +53,7 @@ body {
 .bill-meta-left, .bill-meta-right { width: 48%; }
 .bill-meta-row { display: flex; margin-bottom: 2px; }
 .bill-meta-label { font-weight: bold; min-width: 90px; }
-.bill-meta-value { flex: 1; }
+.bill-meta-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .party-block { margin-bottom: 8px; font-size: 11px; }
 .party-block .row { display: flex; margin-bottom: 2px; }
@@ -184,7 +168,7 @@ body {
     </div>
     <div class="bill-meta-right">
         <div class="bill-meta-row"><span class="bill-meta-label">Job No :</span> <span class="bill-meta-value">{{ $bill->job_no }}</span></div>
-        <div class="bill-meta-row"><span class="bill-meta-label">L.C No :</span> <span class="bill-meta-value">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</span></div>
+        <div class="bill-meta-row"><span class="bill-meta-label">L.C No :</span> <span class="bill-meta-value">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</span></div>
     </div>
 </div>
 
@@ -220,7 +204,7 @@ body {
     </tr>
     <tr>
         <td class="lbl">MAWB. B.L No</td>
-        <td>{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td>{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="lbl">Invoice Date</td>
         <td>{{ $bill->invoice_date?->format('d M Y') }}</td>
     </tr>
@@ -300,6 +284,13 @@ body {
                 {{ $commLabel }}
             </td>
             <td class="amount">{{ number_format($bill->commission_amount, 2) }}</td>
+        </tr>
+        @endif
+
+        @if((float) $bill->vat_amount > 0)
+        <tr>
+            <td style="padding-left:16px;">VAT @ {{ $bill->vatRateText }}%</td>
+            <td class="amount">{{ number_format($bill->vat_amount, 2) }}</td>
         </tr>
         @endif
 

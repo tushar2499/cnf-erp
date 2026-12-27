@@ -12,7 +12,7 @@ use Tests\Feature\Audit\AuditTestCase;
 
 /**
  * The C&F job list and job pages by branch (plan 055): the main branch starts on its own jobs and may see every
- * branch's, and no branch can edit or delete the job of another.
+ * branch's, may edit it and its number (not delete it), and no other branch can touch the job of another.
  */
 class JobListBranchFilterTest extends AuditTestCase
 {
@@ -101,7 +101,7 @@ class JobListBranchFilterTest extends AuditTestCase
     }
 
     #[Test]
-    public function the_list_offers_no_edit_or_delete_on_another_branchs_job(): void
+    public function the_list_offers_the_main_branch_edit_but_no_delete_on_another_branchs_job(): void
     {
         $this->job('DK-1', self::MAIN);
         $this->job('CTG-1', self::CTG);
@@ -113,11 +113,10 @@ class JobListBranchFilterTest extends AuditTestCase
             $this->assertStringContainsString('title="'.$button.'"', $actions['DK-1']);
         }
 
-        foreach (['View', 'Print', 'Expense Summary'] as $button) {
+        foreach (['View', 'Print', 'Expense Summary', 'Edit'] as $button) {
             $this->assertStringContainsString('title="'.$button.'"', $actions['CTG-1']);
         }
 
-        $this->assertStringNotContainsString('title="Edit"', $actions['CTG-1']);
         $this->assertStringNotContainsString('title="Delete"', $actions['CTG-1']);
     }
 
@@ -133,12 +132,13 @@ class JobListBranchFilterTest extends AuditTestCase
         }
 
         $this->put(route('chevron.cnf.jobs.update', $job), $this->payload())->assertNotFound();
+        $this->patchJson(route('chevron.cnf.jobs.number.update', $job), ['number' => 'CF_IMDK-2026-000005'])->assertNotFound();
         $this->delete(route('chevron.cnf.jobs.destroy', $job))->assertNotFound();
         $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id, 'branch_id' => self::MAIN, 'goods_name' => 'Cotton']);
     }
 
     #[Test]
-    public function the_main_branch_can_view_another_branchs_job_but_not_edit_or_delete_it(): void
+    public function the_main_branch_can_edit_another_branchs_job_but_not_delete_it(): void
     {
         $job = $this->job('CTG-1', self::CTG);
         $partial = $this->job('CTG-1_PJ', self::CTG);
@@ -150,16 +150,30 @@ class JobListBranchFilterTest extends AuditTestCase
             ->assertOk()
             ->assertSee(route('chevron.cnf.jobs.print', $job), false)
             ->assertSee(route('chevron.cnf.jobs.show', $partial), false)
-            ->assertDontSee(route('chevron.cnf.jobs.edit', $job), false)
-            ->assertDontSee(route('chevron.cnf.jobs.edit', $partial), false)
+            ->assertSee(route('chevron.cnf.jobs.edit', $job), false)
+            ->assertSee(route('chevron.cnf.jobs.edit', $partial), false)
             ->assertDontSee('Create Partial Job');
         $this->get(route('chevron.cnf.jobs.print', $job))->assertOk();
         $this->get(route('chevron.cnf.jobs.expense-summary', $job))->assertOk();
 
-        $this->get(route('chevron.cnf.jobs.edit', $job))->assertNotFound();
-        $this->put(route('chevron.cnf.jobs.update', $job), $this->payload())->assertNotFound();
+        DB::table('chevron_ports')->insert([
+            ['id' => 2, 'name' => 'Ctg Own Port', 'code' => 'CTP', 'branch_id' => self::CTG, 'is_active' => 1],
+            ['id' => 3, 'name' => 'Dhaka Own Port', 'code' => 'DAC', 'branch_id' => self::MAIN, 'is_active' => 1],
+        ]);
+
+        $this->get(route('chevron.cnf.jobs.edit', $job))
+            ->assertOk()
+            ->assertSee('Chittagong branch job')
+            ->assertSee('Ctg Own Port')
+            ->assertDontSee('Dhaka Own Port')
+            ->assertDontSee('Create Partial Job')
+            ->assertSee('data-bs-target="#changeNumberModal"', false)
+            ->assertSee('name="number" value="CTG-1"', false);
+        $this->put(route('chevron.cnf.jobs.update', $job), $this->payload() + ['branch_id' => self::MAIN])
+            ->assertRedirect(route('chevron.cnf.jobs.index'));
+        $this->patchJson(route('chevron.cnf.jobs.number.update', $job), ['number' => 'CF_IMCTG-2026-000005'])->assertOk();
         $this->delete(route('chevron.cnf.jobs.destroy', $partial))->assertNotFound();
-        $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id, 'branch_id' => self::CTG, 'goods_name' => 'Cotton']);
+        $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id, 'branch_id' => self::CTG, 'goods_name' => 'Yarn', 'job_no' => 'CF_IMCTG-2026-000005']);
         $this->assertDatabaseHas('chevron_jobs', ['id' => $partial->id]);
     }
 

@@ -32,7 +32,7 @@
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
 .sheet { width: 466.2pt; zoom: .98; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow: hidden; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .small { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; }
@@ -45,7 +45,10 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .center { text-align: center; }
 
 /* "Shipment reference" box */
-.ref td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; white-space: nowrap; overflow: visible; }
+.ref td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; overflow-wrap: break-word; }
+.ref td.first { white-space: nowrap; }
+.ref-right { margin-left: auto; width: max-content; min-width: 156.6pt; white-space: nowrap; }
+.ref-right span { display: inline-block; width: 67.8pt; }
 .ref td.val { padding-left: 5pt; }
 .ref td.first { border-left: 1.5pt solid #000; }
 .ref td.last { border-right: 1.5pt solid #000; }
@@ -61,7 +64,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines td.desc { border-left: 1.5pt solid #000; border-right: .75pt solid #000; border-bottom: .75pt solid #000; white-space: normal; }
 .lines td.note { border-right: .75pt solid #000; border-bottom: .75pt solid #000; text-align: right; }
 .lines td.amount { border-right: 1.5pt solid #000; border-bottom: .75pt solid #000; text-align: right; white-space: nowrap; }
-.lines td.base { border: 1.5pt solid #000; text-align: right; }
+.lines td.base { border: 1.5pt solid #000; text-align: right; white-space: nowrap; }
 .lines .rq { font-size: 9pt; }
 
 /* Totals */
@@ -101,14 +104,10 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tr>
     <tr>
         <td colspan="4" rowspan="2" class="small address">{{ $bill->party_address }}</td>
-        <td colspan="2"></td>
-        <td class="small">Bill No:</td>
-        <td class="small nowrap">{{ $bill->bill_no }}</td>
+        <td colspan="4" class="small"><div class="ref-right"><span>Bill No:</span>{{ $bill->bill_no }}</div></td>
     </tr>
     <tr>
-        <td colspan="2"></td>
-        <td class="small">Job No:</td>
-        <td class="small nowrap">{{ $bill->job_no }}</td>
+        <td colspan="4" class="small"><div class="ref-right"><span>Job No:</span>{{ $bill->job_no }}</div></td>
     </tr>
     <tr>
         <td colspan="3"></td>
@@ -124,7 +123,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tr>
     <tr class="ref small">
         <td class="first">BL No:</td>
-        <td class="val" colspan="5">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="val" colspan="5">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td>Gross Weight:</td>
         <td class="last">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
@@ -142,7 +141,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tr>
     <tr class="ref small">
         <td class="first">LC NO:</td>
-        <td class="val" colspan="5">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td class="val" colspan="5">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td></td>
         <td class="last"></td>
     </tr>
@@ -198,6 +197,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             <td class="{{ $commissionBase ? 'base' : 'desc' }}" style="{{ $commissionBase ? '' : 'border-left:0' }}">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
             <td colspan="2" class="note"></td>
             <td class="amount">{{ $money($bill->commission_amount) }}</td>
+        </tr>
+        @endif
+        @if ((float) $bill->vat_amount > 0)
+        <tr>
+            <td colspan="7" class="desc">VAT @ {{ $bill->vatRateText }}%</td>
+            <td class="amount">{{ $money($bill->vat_amount) }}</td>
         </tr>
         @endif
     </tbody>

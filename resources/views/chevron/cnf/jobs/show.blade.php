@@ -130,7 +130,7 @@
         <a href="{{ route('chevron.cnf.jobs.print', $job->id) }}" target="_blank" class="btn btn-sm btn-outline-dark">
             <i class="fa fa-print me-1"></i> Print
         </a>
-        @if ($isOwnJob)
+        @if ($job->isOpenToBranch((int) session('active_branch_id')))
             <a href="{{ route('chevron.cnf.jobs.edit', $job->id) }}" class="btn btn-sm btn-outline-primary">
                 <i class="fa fa-edit me-1"></i> Edit
             </a>

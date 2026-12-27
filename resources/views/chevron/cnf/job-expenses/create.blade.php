@@ -73,6 +73,13 @@
     </div>
 </div>
 
+@if($otherBranch ?? null)
+<div class="alert alert-info d-flex align-items-start gap-2 py-2" role="note">
+    <i class="fa fa-code-branch mt-1" aria-hidden="true"></i>
+    <div>Editing a {{ $otherBranch }} branch expense. It stays in that branch.</div>
+</div>
+@endif
+
 @if($errors->any())
 <div class="alert alert-danger alert-dismissible fade show py-2">
     <ul class="mb-0 small">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
@@ -259,7 +266,7 @@
 
 @push('scripts')
 <script>
-var SEARCH_JOBS = '{{ route('chevron.cnf.job-expenses.search-jobs') }}';
+var SEARCH_JOBS = @json(route('chevron.cnf.job-expenses.search-jobs', $expense ? ['expense_id' => $expense->id] : []));
 var TODAY       = '{{ $today }}';
 
 function initExpenseHeadSelect($sel) {

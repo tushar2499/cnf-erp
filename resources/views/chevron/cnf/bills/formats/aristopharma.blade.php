@@ -66,7 +66,7 @@
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
 .sheet { width: 567.6pt; zoom: .93; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .b { font-weight: bold; }
@@ -74,7 +74,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .right { text-align: right; }
 .center { text-align: center; }
 .wrap { white-space: normal !important; }
-.open { overflow: visible !important; }
+.open { white-space: nowrap; }
 
 .title-cell { height: 17.4pt !important; font-family: 'Times New Roman', Times, serif; font-size: 13pt; font-weight: bold; text-align: center; border: 1.5pt solid #000; vertical-align: middle; }
 
@@ -170,7 +170,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">L.C. NO.</td>
-        <td colspan="2" class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td class="l2">DOC.R. DT:</td>
         <td class="v2">{{ $date($bill->job?->copy_doc_received_date) }}</td>
     </tr>
@@ -184,7 +184,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="l2">DELIVE DT:</td>
         <td class="v2">{{ $date($bill->delivery_date) }}</td>
     </tr>
@@ -237,6 +237,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endif
             @endif
         @endforeach
+        @if ((float) $bill->vat_amount > 0)
+        <tr>
+            <td colspan="7" class="pl">VAT @ {{ $bill->vatRateText }}%</td>
+            <td class="pa">{{ $money($bill->vat_amount) }}</td>
+        </tr>
+        @endif
     </tbody>
 
     {{-- Totals and words --}}

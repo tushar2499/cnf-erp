@@ -26,6 +26,8 @@ trait CreatesChevronTransportSchema
             $table->string('code')->nullable();
             $table->boolean('is_main')->default(false);
             $table->timestamps();
+            $table->string('transport_job_prefix', 2)->nullable();
+            $table->string('transport_bill_prefix', 2)->nullable();
         });
 
         foreach (['chevron_services', 'chevron_job_types'] as $lookup) {

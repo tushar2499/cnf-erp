@@ -40,7 +40,7 @@ class BillHeaderFieldsTest extends TestCase
      */
     private const NOT_HEADER = [
         'bill_no', 'bill_date', 'bill_type', 'job_no', 'remarks', 'quantity_remark', 'quantity_unit', 'gross_weight_unit',
-        'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'sub_total',
+        'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'vat_amount', 'vatRateText', 'vatShares', 'sub_total',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount',
         'items', 'customer',
     ];

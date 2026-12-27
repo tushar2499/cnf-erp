@@ -237,7 +237,8 @@ class ChevronJob extends Model
     }
 
     /**
-     * Only the job's own branch may edit or delete it, also when the active branch is the main branch.
+     * Only the job's own branch may delete it or make a partial of it, also when the active branch is the main
+     * branch. Editing it and changing its number follow isOpenToBranch.
      */
     public function belongsToBranch(int $branchId): bool
     {
@@ -388,12 +389,12 @@ class ChevronJob extends Model
     }
 
     /**
-     * The prefix of the bill serial of this job: 20 for a transport job, else the rule of its job type and branch.
+     * The prefix of the bill serial of this job: the branch's transport prefix for a transport job, else the rule of its job type and branch.
      */
     public function billSeriesPrefix(): string
     {
         return $this->isTransport()
-            ? ChevronJobTypeSeries::TRANSPORT_PREFIX
+            ? ChevronBranch::transportPrefix((int) $this->branch_id, 'bill_prefix')
             : ChevronJobTypeSeries::prefixFor($this->seriesJobTypeId(), (int) $this->branch_id, 'bill_prefix');
     }
 
@@ -418,7 +419,7 @@ class ChevronJob extends Model
     /**
      * "CF_{IM|EX}{branch}-{year}-{serial}" for a regular job, "TR_{IM|EX}{branch}-{year}-{serial}" for a transport job.
      * The IM or EX part is the Job Type. The serial is a 2-digit prefix and a running number (context/plans/070): the
-     * prefix of the job type and branch, and always 20 for a transport job. Call inside a DB transaction.
+     * prefix of the job type and branch, or the transport prefix of the branch. Call inside a DB transaction.
      */
     public static function generateJobNo(int $jobTypeId, int $branchId, string $category = self::CATEGORY_REGULAR): string
     {
@@ -431,7 +432,7 @@ class ChevronJob extends Model
         $year = now()->year;
         $stem = "{$series}_{$typeCode}{$branchCode}-{$year}-";
         $prefix = $category === self::CATEGORY_TRANSPORT
-            ? ChevronJobTypeSeries::TRANSPORT_PREFIX
+            ? ChevronBranch::transportPrefix($branchId, 'job_prefix')
             : ChevronJobTypeSeries::prefixFor($jobTypeId, $branchId, 'job_prefix');
         $number = fn (int $running): string => $stem.ChevronJobTypeSeries::serial($prefix, $running);
 

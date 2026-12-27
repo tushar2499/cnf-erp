@@ -50,6 +50,7 @@
                     }
 
                     rename(current.textContent.trim(), data.number);
+                    input.defaultValue = data.number;
                     bootstrap.Modal.getOrCreateInstance(modal).hide();
                     Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: data.message, showConfirmButton: false, timer: 4000 });
                 } catch {

@@ -67,6 +67,7 @@ class JobCostLedgerHeadTest extends AccountingTestCase
         $groups += [
             'wip'                  => $this->group('010210'), 'coss_receiptable' => $this->group('050101'),
             'coss_non_receiptable' => $this->group('050101'), 'sales' => $this->group('040101'),
+            'vat_payable'          => $this->group('020107'),
         ];
 
         $heads = [];
@@ -103,8 +104,9 @@ class JobCostLedgerHeadTest extends AccountingTestCase
             $this->assertSame($ledger->id, $this->ledgerOf($role)->id);
         }
         $this->assertSame($before, AccAccount::count());
+        $this->assertSame('0201070001', $this->ledgerOf('vat_payable')->code);
         $this->assertSame($this->chevron()->id, (int) AccPartyLedger::where('party_type', 'job_cost')->value('party_id'));
-        $this->assertSame(4, AccPartyControlHead::where('party_type', 'job_cost')->count());
+        $this->assertSame(5, AccPartyControlHead::where('party_type', 'job_cost')->count());
     }
 
     public function test_the_name_match_ignores_case_and_outer_spaces(): void
@@ -142,7 +144,7 @@ class JobCostLedgerHeadTest extends AccountingTestCase
         $this->save()->assertOk()->assertJsonPath('message', 'Company ledger heads saved.');
 
         $this->assertSame($before, AccAccount::count());
-        $this->assertSame(4, AccPartyLedger::where('party_type', 'job_cost')->count());
+        $this->assertSame(5, AccPartyLedger::where('party_type', 'job_cost')->count());
     }
 
     public function test_an_inactive_ledger_is_not_duplicated_and_nothing_is_saved(): void
@@ -209,7 +211,7 @@ class JobCostLedgerHeadTest extends AccountingTestCase
 
         $this->assertSame($other->id, $this->ledgerOf('wip')->id);
         $this->assertNotNull(AccAccount::find($ledgers['wip']->id));
-        $this->assertSame(4, AccPartyLedger::where('party_type', 'job_cost')->count());
+        $this->assertSame(5, AccPartyLedger::where('party_type', 'job_cost')->count());
     }
 
     public function test_the_two_cost_of_service_ledgers_can_be_swapped(): void

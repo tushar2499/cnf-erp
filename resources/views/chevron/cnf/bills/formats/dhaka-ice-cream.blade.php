@@ -70,14 +70,14 @@
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
 .sheet { width: 561pt; zoom: .94; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .b { font-weight: bold; }
 .u { text-decoration: underline; }
 .right { text-align: right; }
 .center { text-align: center; }
-.open { overflow: visible !important; }
+.open { white-space: nowrap; }
 
 .title-cell { font-family: 'Times New Roman', Times, serif; font-size: 11pt; font-weight: bold; text-align: center; border: 1.5pt solid #000; vertical-align: middle; }
 
@@ -173,7 +173,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">L.C. NO.</td>
-        <td colspan="2" class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td class="l2"></td>
         <td class="v2"></td>
     </tr>
@@ -187,7 +187,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="l2"></td>
         <td class="v2"></td>
     </tr>
@@ -237,6 +237,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endif
             @endif
         @endforeach
+        @if ((float) $bill->vat_amount > 0)
+        <tr>
+            <td colspan="7" class="pl">VAT @ {{ $bill->vatRateText }}%</td>
+            <td class="pa">{{ $money($bill->vat_amount) }}</td>
+        </tr>
+        @endif
     </tbody>
 
     {{-- Totals and words --}}

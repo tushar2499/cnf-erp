@@ -271,6 +271,9 @@
                                     @if ($item->rate && $item->qty)
                                         <span class="text-muted small"> ({{ number_format($item->rate, 2) }} × {{ rtrim(rtrim(number_format($item->qty, 3), '0'), '.') }})</span>
                                     @endif
+                                    @if ($item->apply_vat && (float) $bill->vat_amount > 0)
+                                        <span class="text-muted small"> (VAT)</span>
+                                    @endif
                                 </td>
                                 <td class="num">{{ number_format($item->amount, 2) }}</td>
                             </tr>
@@ -290,6 +293,12 @@
                         <tr>
                             <td class="text-end">{{ $commissionLabel }}</td>
                             <td class="num">{{ number_format((float) $bill->commission_amount, 2) }}</td>
+                        </tr>
+                    @endif
+                    @if ((float) $bill->vat_amount > 0)
+                        <tr>
+                            <td class="text-end">VAT @ {{ $bill->vatRateText }}%</td>
+                            <td class="num">{{ number_format((float) $bill->vat_amount, 2) }}</td>
                         </tr>
                     @endif
                     <tr>

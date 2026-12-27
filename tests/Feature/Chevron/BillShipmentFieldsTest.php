@@ -141,8 +141,10 @@ class BillShipmentFieldsTest extends AuditTestCase
             'healthcare-group' => ['healthcare-group', false, false],
             'nevian'           => ['nevian', false, false],
             'nuvista'          => ['nuvista', true, true],
+            'padma'            => ['padma', false, false],
             'radiant'          => ['radiant', false, false],
             'reckitt'          => ['reckitt', false, false],
+            'renata'           => ['renata', false, false],
             'smc'              => ['smc', false, false],
             'syngenta'         => ['syngenta', true, false],
         ];

@@ -7,7 +7,8 @@
     The lines are in three blocks, each with a sub total: A is the commission and the port and courier lines, B the other
     charges, C the transport lines. A line prints in the Chargeable Bill and Total Amount columns; a line whose head starts
     with "VAT ON" is the VAT bill line, it prints in the VAT column and its rate (the "15%" of its head name) in column D.
-    The VAT is never worked out here (plan 035, Q3). Columns A (VAT base) and D stay empty for every other line.
+    A VAT row's amount is never worked out here (plan 035, Q3). The bill's own VAT percentage (plan 079) fills column A,
+    D and E of each ticked line; without it columns A and D stay empty for every other line.
     "Bill Information (After Deductable)" ends at the bill's own balance: the less-advance row is added when there is an
     advance, and the VDS rows of the sheet are not printed because the bill has no VDS (plan 035, D6, D7).
 --}}
@@ -61,6 +62,13 @@
     ];
 
     $vatLines = $bill->items->filter($isVat);
+
+    // The bill's VAT (plan 079) by line: each ticked line is its own base and gets its share of the VAT.
+    $vatBases = $bill->items->mapWithKeys(fn ($item) => [$item->id => $item->apply_vat ? (float) $item->amount : 0.0])->all();
+    $lineVat = $bill->vatShares($vatBases);
+    $hasBillVat = (float) $bill->vat_amount > 0;
+    $shareOf = fn ($items) => $items->sum(fn ($item) => $lineVat[$item->id]);
+    $baseOf = fn ($items) => $items->where('apply_vat', true)->sum('amount');
     $nonChargeable = (float) $bill->less_customs_duty_tax + (float) $bill->income_tax_cnf_com;
 @endphp
 
@@ -73,7 +81,7 @@
 body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; }
 
 table.sheet { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout: fixed; margin: 0; }
-.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; line-height: 1.15; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .b { font-weight: bold; }
@@ -105,7 +113,7 @@ table.sheet { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout
 .bill tr.hd2 td { background: #ffe699; font-weight: bold; text-align: center; }
 .bill td.name { border-left: 1.5pt solid #000; padding-left: 3pt; }
 .bill td.note { text-align: right; padding-right: 3pt; }
-.bill td.num { text-align: right; padding-right: 6pt; }
+.bill td.num { text-align: right; padding-right: 6pt; white-space: nowrap; }
 .bill td.rate { text-align: center; }
 .bill td.last { border-right: 1.5pt solid #000; }
 .bill tr.sum td { background: #ccffff; font-weight: bold; }
@@ -120,19 +128,19 @@ table.sheet { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout
 .boxes { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout: fixed; }
 .boxes > tbody > tr > td { padding: 0; vertical-align: top; }
 table.info { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.info td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; white-space: nowrap; overflow: hidden; border: .75pt solid #000; }
+.info td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; border: .75pt solid #000; overflow-wrap: break-word; }
 .info td.box-title { font-weight: bold; text-align: center; border: 0; border-top: 1.5pt solid #000; border-left: 1.5pt solid #000; border-right: 1.5pt solid #000; }
 .info tr.cols td { font-weight: bold; text-align: center; }
 .info td.first { border-left: 1.5pt solid #000; }
 .info td.lastc { border-right: 1.5pt solid #000; }
-.info td.amt { text-align: right; padding-right: 6pt; }
+.info td.amt { text-align: right; padding-right: 6pt; white-space: nowrap; }
 .info tr.strong td { font-weight: bold; }
 .info tr.pay td { background: #fce4d6; font-weight: bold; }
 .info tr.net td { font-weight: bold; border-bottom: 1.5pt solid #000; }
 .info tr.vtotal td { background: #ccffff; font-weight: bold; border-bottom: 1.5pt solid #000; }
 
 /* In words, cheque line, signatures */
-.foot td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; white-space: nowrap; overflow: hidden; }
+.foot td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; overflow-wrap: break-word; }
 .foot td.words { white-space: normal; vertical-align: top; height: 28.8pt; }
 .foot td.sign { text-align: center; font-weight: bold; vertical-align: top; }
 .foot td.line { border-bottom: .75pt solid #000; }
@@ -194,7 +202,7 @@ BIN:000002089-0102</td>
         <td class="l"></td><td class="v end"></td>
     </tr>
     <tr>
-        <td class="l start">AWB/ BL Number</td><td class="v">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="l start">AWB/ BL Number</td><td class="v">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="l">Hawb Number</td><td class="v end"></td>
     </tr>
     <tr>
@@ -210,7 +218,7 @@ BIN:000002089-0102</td>
         <td class="l">Invoice Date</td><td class="v end">{{ $date($bill->invoice_date) }}</td>
     </tr>
     <tr>
-        <td class="l start">LC Number</td><td class="v">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td class="l start">LC Number</td><td class="v">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td class="l">Date</td><td class="v end"></td>
     </tr>
     <tr>
@@ -271,29 +279,29 @@ BIN:000002089-0102</td>
         <tr>
             <td class="name wrap">{{ $item->expenseHead?->name ?? '—' }}@if ($item->rate && $item->qty) ({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})@endif</td>
             <td class="note">{{ filled($item->note) ? '('.trim($item->note, '() ').')' : '' }}</td>
-            <td></td>
+            <td class="num">{{ $lineVat[$item->id] > 0 ? $money($item->amount) : '' }}</td>
             <td class="num">{{ $isVat($item) ? '' : $money($item->amount) }}</td>
-            <td class="rate">{{ $isVat($item) ? $vatRate($item) : '' }}</td>
-            <td class="num">{{ $isVat($item) ? $money($item->amount) : '' }}</td>
-            <td class="num last">{{ $money($item->amount) }}</td>
+            <td class="rate">{{ $isVat($item) ? $vatRate($item) : ($lineVat[$item->id] > 0 ? $bill->vatRateText.'%' : '') }}</td>
+            <td class="num">{{ $isVat($item) || $lineVat[$item->id] > 0 ? $money(($isVat($item) ? $item->amount : 0) + $lineVat[$item->id]) : '' }}</td>
+            <td class="num last">{{ $money($item->amount + $lineVat[$item->id]) }}</td>
         </tr>
         @endforeach
         <tr class="sum">
             <td colspan="2" class="name">{{ $subTotalLabel }}</td>
-            <td></td>
+            <td class="num">{{ $hasBillVat ? $moneyOrDash($baseOf($items)) : '' }}</td>
             <td class="num">{{ $moneyOrDash($chargeable($items) + $extra) }}</td>
             <td></td>
-            <td class="num">{{ $moneyOrDash($vatAmount($items)) }}</td>
-            <td class="num last">{{ $moneyOrDash($items->sum('amount') + $extra) }}</td>
+            <td class="num">{{ $moneyOrDash($vatAmount($items) + $shareOf($items)) }}</td>
+            <td class="num last">{{ $moneyOrDash($items->sum('amount') + $extra + $shareOf($items)) }}</td>
         </tr>
         @endif
     @endforeach
     <tr class="all">
         <td colspan="2" class="name">Total (A+B+C)</td>
-        <td></td>
+        <td class="num">{{ $hasBillVat ? $moneyOrDash($baseOf($bill->items)) : '' }}</td>
         <td class="num">{{ $moneyOrDash(($bill->items->isEmpty() ? (float) $bill->sub_total : $bill->items->reject($isVat)->sum('amount')) + $commission) }}</td>
         <td></td>
-        <td class="num">{{ $moneyOrDash($bill->items->filter($isVat)->sum('amount')) }}</td>
+        <td class="num">{{ $moneyOrDash($bill->items->filter($isVat)->sum('amount') + (float) $bill->vat_amount) }}</td>
         <td class="num last">{{ $moneyOrDash($bill->total_payable) }}</td>
     </tr>
 </table>
@@ -309,7 +317,7 @@ BIN:000002089-0102</td>
         <td></td>
         <td>
             <table class="info">
-                <colgroup><col style="width:265.8pt"><col style="width:76.8pt"><col style="width:74.4pt"></colgroup>
+                <colgroup><col style="width:235.8pt"><col style="width:90pt"><col style="width:91.2pt"></colgroup>
                 <tr><td colspan="3" class="box-title">Bill Information (After Deductable)</td></tr>
                 <tr class="cols">
                     <td class="first">Particulars</td><td>Amount</td><td class="lastc">Amount</td>
@@ -347,7 +355,7 @@ BIN:000002089-0102</td>
         </td>
         <td></td>
         <td>
-            @if ($vatLines->isNotEmpty())
+            @if ($vatLines->isNotEmpty() || $hasBillVat)
             <table class="info">
                 <colgroup><col style="width:240.6pt"><col style="width:169.2pt"></colgroup>
                 <tr><td colspan="2" class="box-title">VAT Information</td></tr>
@@ -359,8 +367,13 @@ BIN:000002089-0102</td>
                     <td class="first">{{ $vatLine->expenseHead?->name }}</td><td class="amt lastc">{{ $money($vatLine->amount) }}</td>
                 </tr>
                 @endforeach
+                @if ($hasBillVat)
+                <tr>
+                    <td class="first">VAT @ {{ $bill->vatRateText }}%</td><td class="amt lastc">{{ $money($bill->vat_amount) }}</td>
+                </tr>
+                @endif
                 <tr class="vtotal">
-                    <td class="first">Total</td><td class="amt lastc">{{ $money($vatLines->sum('amount')) }}</td>
+                    <td class="first">Total</td><td class="amt lastc">{{ $money($vatLines->sum('amount') + (float) $bill->vat_amount) }}</td>
                 </tr>
             </table>
             @endif

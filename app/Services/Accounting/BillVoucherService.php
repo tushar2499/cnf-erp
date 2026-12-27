@@ -24,7 +24,8 @@ use Illuminate\Validation\ValidationException;
  * gets only the receivable and Sales lines. The customs duty and tax and income tax deductions are not posted: the
  * receivable and Sales carry the whole bill amount. Approved job expenses and Advance
  * receipts needed by the bill are posted with it. The heads come from the ledger head cards. The bill amount is the sum
- * of the charge rows plus the commission. The posted voucher locks the bill.
+ * of the charge rows plus the commission and the VAT. The VAT is credited to VAT Payable, not to Sales. The posted
+ * voucher locks the bill.
  */
 class BillVoucherService extends LedgerHeadVoucherService
 {
@@ -66,6 +67,8 @@ class BillVoucherService extends LedgerHeadVoucherService
         $receivable = $customer ? $this->customerLedger($company, $customer, AccPartyControlHead::ROLE_RECEIVABLE, $problems) : null;
         $advanceLedger = $customer && $advance > 0 ? $this->customerLedger($company, $customer, AccPartyControlHead::ROLE_ADVANCE, $problems) : null;
         $sales = $this->companyLedger($company, AccPartyControlHead::ROLE_SALES, $problems);
+        $vat = round((float) $bill->vat_amount, 2);
+        $vatPayable = $vat > 0 ? $this->companyLedger($company, AccPartyControlHead::ROLE_VAT_PAYABLE, $problems) : null;
 
         // The cost ledgers are needed only when there is cost to move.
         $costNotes = [];
@@ -94,8 +97,12 @@ class BillVoucherService extends LedgerHeadVoucherService
 
         $lines = [
             $this->line($receivable, $customer, debit: $total),
-            $this->line($sales, $customer, credit: $total),
+            $this->line($sales, $customer, credit: round($total - $vat, 2)),
         ];
+
+        if ($vat > 0) {
+            $lines[] = $this->line($vatPayable, $customer, credit: $vat);
+        }
 
         if ($receiptable > 0) {
             $lines[] = $this->line($receiptableLedger, $customer, debit: $receiptable);
@@ -354,7 +361,7 @@ class BillVoucherService extends LedgerHeadVoucherService
     }
 
     /**
-     * The bill amount: charge rows plus commission. The stored sub total must agree, because the advance and the due
+     * The bill amount: charge rows plus commission and VAT. The stored sub total must agree, because the advance and the due
      * amount were worked out from it.
      *
      * @param  list<string>  $problems
@@ -383,7 +390,7 @@ class BillVoucherService extends LedgerHeadVoucherService
             $problems[] = 'The commission is negative. Correct it before posting.';
         }
 
-        $total = round($rows + (float) $bill->commission_amount, 2);
+        $total = round($rows + (float) $bill->commission_amount + (float) $bill->vat_amount, 2);
         if ($total <= 0) {
             $problems[] = 'This bill has no amount to post.';
         }

@@ -27,6 +27,7 @@ use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -126,7 +127,7 @@ class JobExpenseController extends Controller
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
-            'noJobText'        => $this->noJobText(),
+            'noJobText'        => $this->noJobText($this->workingBranch(null)),
         ]);
     }
 
@@ -192,7 +193,8 @@ class JobExpenseController extends Controller
         return view('chevron.cnf.job-expenses.show', [
             'expense'        => $jobExpense,
             'isOtherBranch'  => ! $isOwnBranch,
-            'canEdit'        => $isOwnBranch && $jobExpense->isEditable() && (bool) $user->hasPermission('cnf.job-expense.edit'),
+            'canEditBranch'  => $jobExpense->isOpenToBranch($branchId),
+            'canEdit'        => $jobExpense->isOpenToBranch($branchId) && $jobExpense->isEditable() && (bool) $user->hasPermission('cnf.job-expense.edit'),
             'canApprove'     => $isOwnBranch && $jobExpense->canBeApproved() && (bool) $user->hasPermission('cnf.job-expense.approve'),
             'canPostVoucher' => $isOwnBranch && $jobExpense->canBePosted() && (bool) $user->hasPermission('cnf.job-expense.post-voucher'),
             'canViewVoucher' => (bool) $user->hasPermission('admin.accounting.voucher.view'),
@@ -201,7 +203,7 @@ class JobExpenseController extends Controller
 
     public function edit(EditJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
-        $this->guardBranch($jobExpense);
+        $this->guardEdit($jobExpense);
         $lockReason = $jobExpense->lockReason();
         abort_if($lockReason !== null, 403, (string) $lockReason);
 
@@ -212,38 +214,44 @@ class JobExpenseController extends Controller
             ->orderBy('name')
             ->get();
 
-        $employees = Employee::whereHas('branchAccess', fn ($q) => $q->where('branch_id', session('active_branch_id')))
+        $branchId = $this->workingBranch($jobExpense);
+        // The saved employee stays in the list: many imported expenses name one the branch cannot pick.
+        $employees = Employee::where(fn (Builder $query) => $query
             ->where('is_active', true)
+            ->whereHas('branchAccess', fn (Builder $access) => $access->where('branch_id', $branchId)))
+            ->orWhere('id', $jobExpense->employee_id)
             ->orderBy('name')
             ->get(['id', 'code', 'name']);
 
         return view('chevron.cnf.job-expenses.create', [
+            'otherBranch'      => $jobExpense->belongsToBranch((int) session('active_branch_id')) ? null : ($jobExpense->branch?->name ?? 'another'),
             'expense'          => $jobExpense,
             'selectedJob'      => $this->selectedJob($jobExpense),
             'expenseHeads'     => $heads,
             'expenseHeadsJson' => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'amount' => (float) $h->amount])->values(),
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
-            'noJobText'        => $this->noJobText(),
+            'noJobText'        => $this->noJobText($branchId),
         ]);
     }
 
     public function update(UpdateJobExpenseRequest $request, ChevronJobExpense $jobExpense)
     {
-        $this->guardBranch($jobExpense);
+        $this->guardEdit($jobExpense);
+        $branchId = $this->workingBranch($jobExpense);
 
         $job = ChevronJob::find($request->job_id);
         if (! $job) {
             return back()->withInput()->withErrors(['job_id' => 'Selected job was not found.']);
         }
         // An expense that keeps its job stays editable, also after its branch stops being the main branch.
-        if ((int) $job->id !== (int) $jobExpense->job_id && ! $job->isOpenToBranch((int) session('active_branch_id'))) {
+        if ((int) $job->id !== (int) $jobExpense->job_id && ! $job->isOpenToBranch($branchId)) {
             return back()->withInput()->withErrors(['job_id' => self::OTHER_BRANCH_JOB]);
         }
 
-        $employee = Employee::find($request->employee_id);
-        if (! $employee || ! $employee->branchAccess()->where('branch_id', session('active_branch_id'))->exists()) {
-            return back()->withInput()->withErrors(['employee_id' => 'Selected employee does not belong to the active branch.']);
+        $keepsEmployee = (int) $request->employee_id === (int) $jobExpense->employee_id;
+        if (! $keepsEmployee && ! Employee::find($request->employee_id)?->branchAccess()->where('branch_id', $branchId)->exists()) {
+            return back()->withInput()->withErrors(['employee_id' => 'Selected employee does not belong to the branch of this expense.']);
         }
 
         $rows = $this->rowsWithOneAmount($request->rows);
@@ -349,7 +357,7 @@ class JobExpenseController extends Controller
 
     public function updateNumber(UpdateJobExpenseNumberRequest $request, ChevronJobExpense $jobExpense, RecordNumberChange $change): JsonResponse
     {
-        $this->guardBranch($jobExpense);
+        $this->guardEdit($jobExpense);
 
         $number = $change->expense($jobExpense, $request->validated('number'));
 
@@ -379,7 +387,7 @@ class JobExpenseController extends Controller
     {
         $q = $request->get('q', '');
         $results = ChevronJob::where('status', 'Active')
-            ->openToBranch((int) session('active_branch_id'))
+            ->openToBranch($this->workingBranch($this->requestedExpense($request)))
             ->where(fn ($s) => $s->where('job_no', 'like', '%'.$q.'%')
                 ->orWhere('party_name', 'like', '%'.$q.'%'))
             ->limit(20)
@@ -452,9 +460,33 @@ class JobExpenseController extends Controller
     /**
      * What the job search says when it finds nothing. A branch that is not main searches only its own jobs.
      */
-    private function noJobText(): string
+    private function noJobText(int $branchId): string
     {
-        return ChevronBranch::isMain((int) session('active_branch_id')) ? 'No job found.' : 'No job found in this branch.';
+        return ChevronBranch::isMain($branchId) ? 'No job found.' : 'No job found in this branch.';
+    }
+
+    private function guardEdit(ChevronJobExpense $expense): void
+    {
+        abort_unless($expense->isOpenToBranch((int) session('active_branch_id')), 404);
+    }
+
+    /**
+     * The branch an expense is worked on in: its own, also when the main branch edits it, else the active branch.
+     * Jobs and employees are picked from it.
+     */
+    private function workingBranch(?ChevronJobExpense $expense): int
+    {
+        return (int) ($expense?->branch_id ?? session('active_branch_id'));
+    }
+
+    /**
+     * The saved expense the form is editing (`expense_id`), when the active branch may open it.
+     */
+    private function requestedExpense(Request $request): ?ChevronJobExpense
+    {
+        $expense = $request->filled('expense_id') ? ChevronJobExpense::find($request->integer('expense_id')) : null;
+
+        return $expense?->isOpenToBranch((int) session('active_branch_id')) ? $expense : null;
     }
 
     private function guardBranch(ChevronJobExpense $expense): void
@@ -580,16 +612,19 @@ class JobExpenseController extends Controller
         $number = e($expense->expense_no);
         $html = '<a href="'.route('chevron.cnf.job-expenses.show', $expense->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View" aria-label="View expense '.$number.'"><i class="fa fa-eye" aria-hidden="true"></i></a> ';
 
-        // The main branch reads another branch's expense. It changes nothing on it (context/plans/055).
-        if (! $expense->belongsToBranch((int) session('active_branch_id'))) {
+        $activeBranchId = (int) session('active_branch_id');
+        if (! $expense->isOpenToBranch($activeBranchId)) {
             return $html;
         }
 
-        if ($expense->canBeApproved() && $user->hasPermission('cnf.job-expense.approve')) {
+        // On another branch's expense the main branch edits only: approve, posting and delete stay with that branch.
+        $isOwnBranch = $expense->belongsToBranch($activeBranchId);
+
+        if ($isOwnBranch && $expense->canBeApproved() && $user->hasPermission('cnf.job-expense.approve')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-approve-expense" data-url="'.route('chevron.cnf.job-expenses.approval.show', $expense->id).'" title="Approve" aria-label="Approve expense '.$number.'"><i class="fa fa-circle-check" aria-hidden="true"></i></button> ';
         }
 
-        if ($expense->canBePosted() && $user->hasPermission('cnf.job-expense.post-voucher')) {
+        if ($isOwnBranch && $expense->canBePosted() && $user->hasPermission('cnf.job-expense.post-voucher')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.job-expenses.voucher.preview', $expense->id).'" title="Post voucher" aria-label="Post voucher for expense '.$number.'"><i class="fa fa-book" aria-hidden="true"></i></button> ';
         }
 
@@ -601,7 +636,7 @@ class JobExpenseController extends Controller
         if ($user->hasPermission('cnf.job-expense.edit')) {
             $html .= '<a href="'.route('chevron.cnf.job-expenses.edit', $expense->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit" aria-label="Edit expense '.$number.'"><i class="fa fa-edit" aria-hidden="true"></i></a> ';
         }
-        if ($user->hasPermission('cnf.job-expense.delete')) {
+        if ($isOwnBranch && $user->hasPermission('cnf.job-expense.delete')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.job-expenses.destroy', $expense->id).'" data-name="'.$number.'" title="Delete" aria-label="Delete expense '.$number.'"><i class="fa fa-trash" aria-hidden="true"></i></button>';
         }
 

@@ -33,8 +33,10 @@ final class BillFormats
             'healthcare-group' => 'Healthcare Group',
             'nevian'           => 'Nevian Life',
             'nuvista'          => 'Nuvista',
+            'padma'            => 'Padma',
             'radiant'          => 'Radiant Group',
             'reckitt'          => 'Reckitt Benckiser',
+            'renata'           => 'Renata',
             'smc'              => 'SMC',
             'syngenta'         => 'Syngenta',
         ];

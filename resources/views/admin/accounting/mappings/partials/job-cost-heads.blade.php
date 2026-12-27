@@ -18,8 +18,8 @@
                 @if($hasRules)
                     The saved ledgers appear at the top of the Debit and Credit lists in a rule.
                 @endif
-                A job expense posted from the expense list debits Work in Process. A bill posted from the bill list credits Sales
-                and moves the job's cost from Work in Process to Cost of Service.
+                A job expense posted from the expense list debits Work in Process. A bill posted from the bill list credits Sales,
+                puts its VAT in VAT Payable and moves the job's cost from Work in Process to Cost of Service.
                 @if($hasRules)
                     Neither needs a posting rule.
                 @endif

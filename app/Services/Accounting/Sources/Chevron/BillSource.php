@@ -33,6 +33,7 @@ class BillSource extends AccountingSource
         return [
             'line'               => ['label' => 'Bill item', 'match' => 'chevron_expense_head'],
             'commission'         => ['label' => 'Commission'],
+            'vat'                => ['label' => 'VAT'],
             'less_customs_duty'  => ['label' => 'Less customs duty & tax'],
             'income_tax_cnf_com' => ['label' => 'Income tax on C&F commission'],
             'advance_adjust'     => ['label' => 'Advance applied against bill'],
@@ -64,6 +65,7 @@ class BillSource extends AccountingSource
 
             return $entry
                 ->addPart('commission', $bill->commission_amount)
+                ->addPart('vat', $bill->vat_amount)
                 ->addPart('less_customs_duty', $bill->less_customs_duty_tax)
                 ->addPart('income_tax_cnf_com', $bill->income_tax_cnf_com)
                 ->addPart('advance_adjust', $bill->advance_amount);

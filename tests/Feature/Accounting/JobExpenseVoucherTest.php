@@ -768,7 +768,8 @@ class JobExpenseVoucherTest extends AccountingTestCase
         $this->asChevron()->get(route('chevron.cnf.job-expenses.show', $expense->id))->assertOk()
             ->assertSeeInOrder(['class="page-hdr"', 'Job Expense &mdash;', $expense->expense_no, 'Back'], false);
         $this->asChevron()->get(route('chevron.cnf.job-expenses.edit', $expense->id))->assertOk()
-            ->assertSeeInOrder(['class="page-hdr"', 'Edit Job Expense &mdash;', $expense->expense_no, 'Change No', 'Back to List'], false);
+            ->assertSeeInOrder(['class="page-hdr"', 'Edit Job Expense &mdash;', $expense->expense_no, 'Change No', 'Back to List'], false)
+            ->assertSee('name="number" value="'.$expense->expense_no.'"', false);
     }
 
     /**

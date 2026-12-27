@@ -4,6 +4,7 @@ namespace Tests\Feature\Chevron;
 
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobTypeSeries;
+use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +49,21 @@ class TransportJobNumberTest extends TestCase
         $year = now()->year;
 
         $this->assertSame("TR_IMCTG-{$year}-200001", $this->transportNo());
+    }
+
+    public function test_transport_job_and_bill_numbers_start_with_the_prefix_of_the_branch(): void
+    {
+        $year = now()->year;
+        DB::table('chevron_branches')->where('id', 6)->update(['transport_job_prefix' => '30', 'transport_bill_prefix' => '31']);
+        $this->rule(self::IMPORT_TYPE, 6, '10');
+        $job = $this->makeChevronJob("TR_IMCTG-{$year}-200073", ['job_category' => 'transport']);
+
+        $this->assertSame("TR_IMCTG-{$year}-300001", $this->transportNo());
+        $this->assertSame('31', $job->billSeriesPrefix());
+        $this->assertSame('310031', BillNumber::written(['serial' => 31, 'suffix' => 'T'], '00', 6)['serial']);
+        // A branch without its own prefix keeps 20.
+        $this->assertSame("TR_IMDK-{$year}-200001", $this->transportNo(self::IMPORT_TYPE, 5));
+        $this->assertSame('200031', BillNumber::written(['serial' => 31, 'suffix' => 'T'], '00', 5)['serial']);
     }
 
     public function test_next_transport_job_continues_after_the_highest_serial(): void

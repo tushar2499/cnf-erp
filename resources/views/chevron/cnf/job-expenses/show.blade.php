@@ -56,12 +56,19 @@
 </div>
 
 @if ($isOtherBranch)
-    {{-- Says why there is no Edit or Post voucher button --}}
+    {{-- Says why there is no Post voucher button, and no Edit for a branch that is not main --}}
     <div class="alert alert-info d-flex align-items-start gap-2 py-2" role="note">
-        <i class="fa fa-eye mt-1" aria-hidden="true"></i>
-        <div>View only: this expense belongs to the {{ $expense->branch?->name ?? 'another' }} branch.</div>
+        <i class="fa {{ $canEditBranch ? 'fa-code-branch' : 'fa-eye' }} mt-1" aria-hidden="true"></i>
+        <div>
+            @if ($canEditBranch)
+                This expense belongs to the {{ $expense->branch?->name ?? 'another' }} branch. Approve, post voucher and delete stay with that branch.
+            @else
+                View only: this expense belongs to the {{ $expense->branch?->name ?? 'another' }} branch.
+            @endif
+        </div>
     </div>
-@elseif ($lockReason)
+@endif
+@if ($lockReason && $canEditBranch)
     <div class="alert alert-secondary d-flex align-items-start gap-2 py-2" role="note">
         <i class="fa fa-lock mt-1" aria-hidden="true"></i>
         <div>{{ $lockReason }}</div>

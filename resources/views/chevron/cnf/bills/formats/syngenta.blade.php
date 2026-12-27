@@ -73,7 +73,7 @@
 body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
 
 .sheet { width: 745.5pt; zoom: .72; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 13.8pt; vertical-align: middle; line-height: 1.15; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 13.8pt; vertical-align: middle; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 .sheet td.fl { border-left: 1.5pt solid #000; }
 .sheet td.fr { border-right: 1.5pt solid #000; }
@@ -272,7 +272,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
     <tr>
         <td class="fl"></td>
         <td class="lab">Bank L/C Ref.</td>
-        <td class="val yellow">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td class="val yellow">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td class="lab">B/E No.</td>
         <td class="val yellow last">{{ $bill->be_no }}</td>
         <td class="fr"></td>
@@ -280,7 +280,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
     <tr>
         <td class="fl"></td>
         <td class="lab">AWB or BL No.</td>
-        <td class="val yellow">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="val yellow">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="lab">B/E Date</td>
         <td class="val yellow last">{{ $date($bill->be_date) }}</td>
         <td class="fr"></td>
@@ -354,6 +354,16 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
             @endif
             @endif
         @endforeach
+        {{-- The bill's VAT (plan 079). In the GL block below it is part of "C&F Comission and Others". --}}
+        @if ((float) $bill->vat_amount > 0)
+        <tr class="line regular">
+            <td class="fl" style="border:0; border-left:1.5pt solid #000"></td>
+            <td colspan="5" class="name" style="border-left:1.5pt solid #000">VAT @ {{ $bill->vatRateText }}%</td>
+            <td class="fill"></td><td class="fill"></td><td class="fill"></td>
+            <td class="fill amt edge">{{ $money($bill->vat_amount) }}</td>
+            <td class="fr" style="border:0; border-right:1.5pt solid #000"></td>
+        </tr>
+        @endif
     </tbody>
 
     {{-- Totals --}}
@@ -435,7 +445,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
         <tr>
             <td class="fl"></td>
             <td colspan="1" class="b">BILL#</td>
-            <td colspan="3">{{ $bill->bill_no }}</td>
+            <td colspan="3" style="white-space:nowrap">{{ $bill->bill_no }}</td>
             <td class="b right">DATE :</td>
             <td>{{ $date($bill->bill_date) }}</td>
             <td class="b right">Vendor Code : </td>

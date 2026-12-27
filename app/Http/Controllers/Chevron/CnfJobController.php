@@ -43,6 +43,9 @@ class CnfJobController extends Controller
 
     private function formData(?ChevronJob $job = null): array
     {
+        // The main branch edits other branches' jobs, so the ports are the job's branch, not the active one.
+        $branchId = $job?->branch_id ?? session('active_branch_id');
+
         return [
             'job'             => $job,
             'packingLines'    => ($job ?? new ChevronJob)->formLines('packings'),
@@ -50,7 +53,7 @@ class CnfJobController extends Controller
             'services'        => ChevronService::where('is_active', true)->orderBy('name')->get(),
             'jobTypes'        => ChevronJobType::where('is_active', true)->orderBy('name')->get(),
             'categories'      => ChevronJob::categories(),
-            'ports'           => ChevronPort::where('branch_id', session('active_branch_id'))->where('is_active', true)->orderBy('name')->get(),
+            'ports'           => ChevronPort::where('branch_id', $branchId)->where('is_active', true)->orderBy('name')->get(),
             'currencies'      => ChevronJob::currencies(),
             'countries'       => ChevronJob::countries(),
             'units'           => ChevronItem::units(),
@@ -104,7 +107,7 @@ class CnfJobController extends Controller
                     'Pending' => '<span class="badge bg-warning text-dark">Pending</span>',
                     default   => '<span class="badge bg-secondary">Closed</span>',
                 })
-                ->addColumn('action', function ($r) use ($request, $activeBranchId) {
+                ->addColumn('action', function ($r) use ($request, $activeBranchId, $isMainBranch) {
                     $html = '';
                     $isOwnJob = $r->belongsToBranch($activeBranchId);
 
@@ -120,7 +123,7 @@ class CnfJobController extends Controller
                         $html .= '<a href="'.route('chevron.cnf.jobs.expense-summary', $r->id).'" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-1" title="Expense Summary" aria-label="Expense summary for '.e($r->job_no).'"><i class="fa fa-file-invoice-dollar"></i></a> ';
                     }
 
-                    if ($isOwnJob && $request->user()->hasPermission('cnf.job.edit')) {
+                    if (($isOwnJob || $isMainBranch) && $request->user()->hasPermission('cnf.job.edit')) {
                         $html .= '<a href="'.route('chevron.cnf.jobs.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a> ';
                     }
 
@@ -151,6 +154,7 @@ class CnfJobController extends Controller
         $data = $this->prepareData($request, $lines);
         $jobTypeId = (int) $request->job_type_id;
         $branchId = (int) session('active_branch_id');
+        $data['branch_id'] = $branchId;
         $category = (string) $request->input('job_category', ChevronJob::CATEGORY_REGULAR);
 
         $saveJob = fn () => DB::transaction(function () use ($data, $lines, $jobTypeId, $branchId, $category) {
@@ -279,7 +283,7 @@ class CnfJobController extends Controller
 
     public function edit(EditJobRequest $request, ChevronJob $job)
     {
-        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $this->loadPartialRelations($job);
 
@@ -288,8 +292,7 @@ class CnfJobController extends Controller
 
     public function update(UpdateJobRequest $request, ChevronJob $job)
     {
-        // A save writes the active branch on the job, so another branch's job would move.
-        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $original = $job->getRawOriginal();
         $linesBefore = $this->lineSummary($job);
@@ -321,7 +324,7 @@ class CnfJobController extends Controller
 
     public function updateNumber(UpdateJobNumberRequest $request, ChevronJob $job, RecordNumberChange $change): JsonResponse
     {
-        abort_unless($job->belongsToBranch((int) session('active_branch_id')), 404);
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $number = $change->job($job, $request->validated('number'));
 
@@ -514,7 +517,7 @@ class CnfJobController extends Controller
      */
     private function prepareData(Request $request, array $lines): array
     {
-        $data = $request->except(['_token', '_method', 'job_no', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by', 'packings', 'assessable_values']);
+        $data = $request->except(['_token', '_method', 'job_no', 'branch_id', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by', 'packings', 'assessable_values']);
 
         // The job columns hold the totals of the lines
         foreach ($lines as $relation => $rows) {
@@ -627,8 +630,6 @@ class CnfJobController extends Controller
             }
 
         }
-
-        $data['branch_id'] = session('active_branch_id');
 
         return $data;
     }

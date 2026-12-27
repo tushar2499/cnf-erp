@@ -7,6 +7,7 @@ use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
+use App\Models\Chevron\ChevronJob;
 use App\Models\User;
 use App\Services\Chevron\BillFormats;
 use Illuminate\Database\Schema\Blueprint;
@@ -250,6 +251,20 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertMatchesRegularExpression('/@media print\s*\{[^}]*\.no-print\s*\{\s*display:\s*none\s*!important/', $html);
     }
 
+    #[DataProvider('prints')]
+    public function test_the_dropdown_is_a_select2_that_opens_inside_the_toolbar(string $code): void
+    {
+        $html = $this->print($this->bill(null, customer: true), ['format' => $code])->assertOk()->getContent();
+
+        $jquery = strpos($html, 'jquery-3.7.1.min.js');
+        $select2 = strpos($html, 'select2.min.js');
+
+        $this->assertNotFalse($jquery, "{$code}: jQuery is loaded.");
+        $this->assertGreaterThan($jquery, $select2, "{$code}: Select2 is loaded after jQuery.");
+        $this->assertSame(1, substr_count($html, 'select2.min.js'), "{$code}: Select2 is loaded once.");
+        $this->assertStringContainsString('dropdownParent: $picker', $html, "{$code}: the open list stays off the paper.");
+    }
+
     public function test_the_dropdown_adds_no_page_rule_and_no_script_that_prints(): void
     {
         $partial = (string) file_get_contents(resource_path('views/chevron/cnf/bills/_format-picker.blade.php'));
@@ -267,6 +282,12 @@ class BillPrintFormatTest extends AuditTestCase
 
         $this->assertStringNotContainsString('autofocus', $this->print($bill)->assertOk()->getContent());
         $this->assertStringContainsString('autofocus', $this->print($bill, ['format' => 'smc'])->assertOk()->getContent());
+
+        // Select2 hides the select, so the script has to move the focus to the Select2 box.
+        $focusScript = "reloaded because of a choice: the keyboard stays on the dropdown.\n    \$selection.trigger('focus');";
+        $normalise = fn (string $html) => str_replace("\r\n", "\n", $html);
+        $this->assertStringNotContainsString($focusScript, $normalise($this->print($bill)->getContent()));
+        $this->assertStringContainsString($focusScript, $normalise($this->print($bill, ['format' => 'smc'])->getContent()));
         $this->assertStringContainsString('autofocus', $this->print($bill, ['format' => 'general'])->assertOk()->getContent());
     }
 
@@ -340,6 +361,170 @@ class BillPrintFormatTest extends AuditTestCase
         preg_match('/@page\s*\{[^}]*margin:\s*(\d+(\.\d+)?)mm/', $css, $top);
         $this->assertGreaterThanOrEqual(15, (float) $top[1], "{$code}: leave room on top for the company pad.");
         $this->assertStringContainsString('class="no-print"', $css);
+    }
+
+    #[DataProvider('prints')]
+    public function test_a_slash_prints_only_when_the_value_before_it_is_there(string $code): void
+    {
+        $lone = $this->bill(null, customer: true, bill: ['bl_ref' => 'HBL-7788', 'lc_ref' => 'LCAF-9911']);
+
+        $html = $this->print($lone, ['format' => $code])->assertOk()->getContent();
+
+        $this->assertStringContainsString('HBL-7788', $html);
+        $this->assertDoesNotMatchRegularExpression('#/\s*(HBL-7788|LCAF-9911)#', $html);
+
+        $lone->update(['bl_no' => 'MBL-1122', 'lc_no' => 'LC-3344']);
+
+        $html = $this->print($lone, ['format' => $code])->assertOk()->getContent();
+
+        $this->assertStringContainsString('MBL-1122 / HBL-7788', $html);
+        $this->assertStringContainsString('LC-3344 / LCAF-9911', $html);
+    }
+
+    public function test_renata_prints_the_mbl_mawb_no_of_the_job(): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-MAW', 'branch_id' => self::BRANCH]);
+        $bill = $this->bill('renata', bill: ['job_id' => $job->id, 'bl_ref' => 'OLD-MAWB']);
+
+        $this->print($bill)->assertOk()->assertSee('OLD-MAWB');
+
+        $job->update(['mbl_mawb_no' => 'MAWB-4455']);
+
+        $this->print($bill)->assertOk()->assertSee('MAWB-4455')->assertDontSee('OLD-MAWB');
+        $this->assertSame('OLD-MAWB', $bill->fresh()->bl_ref);
+    }
+
+    public function test_renata_totals_the_transport_lines_before_the_vat_line(): void
+    {
+        $bill = $this->bill('renata', bill: ['bill_type' => 'Transport']);
+
+        // Imported bills hold transport lines under other categories, "General" and "DELIVERY SECTION".
+        foreach ([
+            ['DELIVERY SECTION', 'VAT ON', 26250],
+            ['General', 'CTG PORT TO VATIARY', 175000],
+        ] as [$categoryName, $headName, $amount]) {
+            $category = ChevronExpenseCategory::firstOrCreate(['name' => $categoryName])->id;
+            $head = ChevronExpenseHead::firstOrCreate(['name' => $headName], ['expense_category_id' => $category])->id;
+            $bill->items()->create(['expense_category_id' => $category, 'expense_head_id' => $head, 'amount' => $amount]);
+        }
+
+        $this->print($bill)->assertOk()->assertSeeInOrder([
+            'TRANSPORTATION', 'CTG PORT TO VATIARY', 'TOTAL=', '175,000.00', 'VAT ON', '26,250.00', 'TOTAL TK.',
+        ])->assertDontSee('>OTHER<', false);
+    }
+
+    public function test_renata_prints_no_minimum_when_the_commission_has_no_base(): void
+    {
+        $bill = $this->bill('renata', items: true);
+
+        $this->print($bill)->assertOk()->assertDontSee('MINIMUM');
+    }
+
+    public function test_padma_prints_its_boxes_and_the_commission_limit(): void
+    {
+        $bill = $this->bill('padma', items: true, bill: [
+            'mate_code' => 'MATE-5566', 'remarks' => 'URGENT DELIVERY', 'invoice_value_bdt' => 100000,
+        ]);
+
+        // 0.5% of 100,000 is 500.00
+        foreach ([777.77 => 'MINIMUM', 300 => 'MAXIMUM'] as $commission => $limit) {
+            $bill->update(['commission_amount' => $commission]);
+
+            $this->print($bill)->assertOk()->assertSee('MATE-5566')->assertSee('URGENT DELIVERY')
+                ->assertSee($limit)->assertDontSee('@ 0.50%');
+        }
+
+        $bill->update(['commission_amount' => 500]);
+
+        $this->print($bill)->assertOk()->assertSee('AGENCY COMMISSION @ 0.50% ON INVOICE VALUE')
+            ->assertDontSee('MINIMUM')->assertDontSee('MAXIMUM');
+    }
+
+    /**
+     * A cell that hides its overflow cuts a long number off the printed bill. A format lets it wrap instead.
+     */
+    #[DataProvider('prints')]
+    public function test_no_print_hides_text_that_does_not_fit(string $code): void
+    {
+        $html = $this->print($this->bill($code === BillFormats::GENERAL ? null : $code, items: true))->assertOk()->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('/\.(sheet|info|foot|lines|totals|ref)\b[^{}]*\{[^}]*(overflow:\s*hidden|text-overflow)/', $html);
+    }
+
+    // ── VAT (context/plans/079) ──
+
+    #[DataProvider('prints')]
+    public function test_a_bill_with_vat_prints_it_with_the_total_and_balance(string $code): void
+    {
+        $html = $this->print($this->vatBill($code))->assertOk()->getContent();
+
+        // 15% of the lines 111.11 and 333.33. Nevian prints it by line.
+        $vat = $code === 'nevian' ? ['16.67', '50.00', '66.67'] : ['66.67'];
+
+        foreach ([...$vat, 'VAT', '3,177.75', '2,264.18'] as $text) {
+            $this->assertStringContainsString($text, $html, "{$code}: {$text} is missing.");
+        }
+    }
+
+    #[DataProvider('prints')]
+    public function test_a_bill_without_vat_prints_no_vat_row(string $code): void
+    {
+        $html = $this->print($this->bill($code === BillFormats::GENERAL ? null : $code, items: true))->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('VAT @', $html);
+        $this->assertStringNotContainsString('ADD VAT', $html);
+    }
+
+    public function test_reckitt_keeps_its_blocks_with_the_vat_in_their_add_vat_rows(): void
+    {
+        $html = $this->print($this->vatBill('reckitt'))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/A\. C & F SERVICES.*666\.66.*ADD VAT 15%.*66\.67.*733\.33.*C\. REIMBURSEMENT/s', str_replace('&amp;', '&', $html));
+        $this->assertStringNotContainsString('ADD VAT 15% ON', $html);
+    }
+
+    public function test_reckitt_prints_the_vat_of_a_ticked_reimbursement_line_under_that_block(): void
+    {
+        $bill = $this->vatBill('reckitt', ['vat_amount' => 133.33, 'total_payable' => 3244.41, 'due_amount' => 2330.84]);
+        $bill->items()->where('amount', 444.44)->update(['apply_vat' => true]);
+
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/C\. REIMBURSEMENT.*ADD VAT 15% ON REIMBURSEMENT.*66\.66.*AGENCY COMMISSION/s', $html);
+    }
+
+    public function test_a_transport_bill_prints_its_vat_under_the_lines(): void
+    {
+        foreach (['bat', 'renata'] as $code) {
+            $html = $this->print($this->vatBill($code, ['bill_type' => 'Transport']))->assertOk()->getContent();
+
+            $this->assertStringContainsString('66.67', $html, "{$code}: the VAT of a transport bill.");
+        }
+    }
+
+    public function test_the_bill_page_shows_the_vat_and_marks_the_lines_with_it(): void
+    {
+        $bill = $this->vatBill(BillFormats::GENERAL);
+
+        $this->get(route('chevron.cnf.bills.show', $bill->id))->assertOk()
+            ->assertSee('VAT @ 15%')->assertSee('66.67')->assertSee('(VAT)');
+    }
+
+    /**
+     * The bill of bill() with VAT on the welfare and labour lines.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    private function vatBill(string $code, array $overrides = []): ChevronBill
+    {
+        $bill = $this->bill($code === BillFormats::GENERAL ? null : $code, items: true);
+        $bill->update($overrides + [
+            'vat_rate'      => 15, 'vat_amount' => 66.67,
+            'total_payable' => 3177.75, 'net_payable' => 3177.75, 'due_amount' => 2264.18,
+        ]);
+        $bill->items()->whereIn('amount', [111.11, 333.33])->update(['apply_vat' => true]);
+
+        return $bill;
     }
 
     public function test_printing_needs_the_print_permission(): void

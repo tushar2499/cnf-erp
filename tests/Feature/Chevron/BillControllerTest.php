@@ -292,6 +292,8 @@ class BillControllerTest extends TestCase
     private function createBillSchema(): void
     {
         Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->decimal('vat_rate', 5, 2)->nullable();
+            $table->decimal('vat_amount', 15, 2)->default(0);
             $table->id();
 
             foreach ([
@@ -316,6 +318,7 @@ class BillControllerTest extends TestCase
     private function createBillItemSchema(): void
     {
         Schema::create('chevron_bill_items', function (Blueprint $table) {
+            $table->boolean('apply_vat')->default(false);
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Chevron\Job;
 
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobType;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -42,7 +44,7 @@ class UpdateJobNumberRequest extends FormRequest
         /** @var ChevronJob $job */
         $job = $this->route('job');
         $series = $job->isTransport() ? 'TR' : 'CF';
-        $example = $series.'_'.($job->jobType?->code ?? 'IM').($job->branch?->code ?? 'CTG').'-'.now()->year.'-'.($series === 'TR' ? '200001' : '000001');
+        $example = $series.'_'.($job->jobType?->code ?? 'IM').($job->branch?->code ?? 'CTG').'-'.now()->year.'-'.($series === 'TR' ? ChevronBranch::transportPrefix((int) $job->branch_id, 'job_prefix').'0001' : '000001');
 
         return ['number.regex' => 'Use the form '.$example.'.'];
     }
@@ -61,7 +63,10 @@ class UpdateJobNumberRequest extends FormRequest
     {
         /** @var ChevronJob $job */
         $job = $this->route('job');
-        [$series, $serial] = $job->isTransport() ? ['TR', '20\d{4,}'] : ['CF', '\d{6,}'];
+        // A transport job numbered before the prefix changed still starts with 20.
+        [$series, $serial] = $job->isTransport()
+            ? ['TR', '(?:'.ChevronJobTypeSeries::TRANSPORT_PREFIX.'|'.ChevronBranch::transportPrefix((int) $job->branch_id, 'job_prefix').')\d{4,}']
+            : ['CF', '\d{6,}'];
         $types = $job->jobType?->code ? [$job->jobType->code] : ChevronJobType::pluck('code')->filter()->all();
         $types = implode('|', array_map(fn (string $code) => preg_quote($code, '/'), $types));
         $branch = $job->branch?->code ? preg_quote($job->branch->code, '/') : '[A-Z]+';

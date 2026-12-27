@@ -10,7 +10,7 @@
             <div class="modal-body">
                 <p class="mb-3">Current: <strong data-current-number>{{ $job->job_no }}</strong></p>
                 <label for="newNumber" class="form-label">New Job No</label>
-                <input type="text" class="form-control" id="newNumber" name="number" maxlength="100" autocomplete="off"
+                <input type="text" class="form-control" id="newNumber" name="number" value="{{ $job->job_no }}" maxlength="100" autocomplete="off"
                     placeholder="e.g. {{ $job->job_no }}" aria-describedby="newNumberError" required>
                 <div class="invalid-feedback" id="newNumberError" role="alert"></div>
             </div>

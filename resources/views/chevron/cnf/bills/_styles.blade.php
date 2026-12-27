@@ -46,7 +46,7 @@
         /* Fixed columns: a long head name is cut off with … instead of squeezing the amount */
         #rowsTable {
             table-layout: fixed;
-            min-width: 540px;
+            min-width: 590px;
         }
 
         #rowsTable th {
@@ -60,6 +60,20 @@
         #rowsTable td {
             padding: .2rem .3rem;
             vertical-align: middle;
+        }
+
+        /* The whole cell ticks the box */
+        .vat-check {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 28px;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        .vat-check .form-check-input {
+            margin: 0;
         }
 
         .rows-empty {
@@ -1084,7 +1098,8 @@
             .rules-filter .bill-input,
             .expense-toolbar .btn,
             .expense-voucher-btn,
-            .expense-add-btn {
+            .expense-add-btn,
+            .vat-check {
                 min-height: 44px;
             }
 

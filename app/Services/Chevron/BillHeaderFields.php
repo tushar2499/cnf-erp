@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * The information the headers of the bill prints show (context/plans/040): the one list of those fields, which of
- * the 14 prints (General and the 13 formats) show each one, and the check that says what a bill would print blank.
+ * the 15 prints (General and the 14 formats) show each one, and the check that says what a bill would print blank.
  *
  * The prints read the bill in three ways. Most fields come from the bill's own saved values, copied from the job or
  * typed on the bill form (`source` bill). Eight come live from the job (`source` job) and are not in the bill form at
@@ -39,6 +39,11 @@ final class BillHeaderFields
         'invoice_value_bdt' => 'number',
     ];
 
+    /** The columns of FROM_JOB a format also takes from the job. Renata's M.A.W. number is the job's MBL/MAWB No. */
+    private const FORMAT_FROM_JOB = [
+        'renata' => ['bl_ref'],
+    ];
+
     /** The fields the check looks at, in the order of the General header table, then the fields only other formats print. */
     public static function fields(): array
     {
@@ -47,21 +52,21 @@ final class BillHeaderFields
             ['key' => 'party_address', 'label' => 'Address', 'source' => 'party', 'kind' => 'text', 'jobLabel' => 'Party Address', 'printedBy' => self::every(), 'wide' => true],
             ['key' => 'lc_no', 'label' => 'L.C No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'LC No', 'printedBy' => self::every(), 'extra' => 'lc_ref'],
             ['key' => 'goods_description', 'label' => 'Description of Goods', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Goods Name', 'printedBy' => self::every(), 'copyKey' => 'goods_name', 'wide' => true],
-            ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'syngenta']],
+            ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'padma', 'syngenta']],
             ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['general', 'aristopharma', 'bat', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
-            ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'syngenta']],
+            ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'padma', 'syngenta']],
             ['key' => 'etb_date', 'label' => 'ETB Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'ETB Date', 'printedBy' => ['general', 'aristopharma', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
             ['key' => 'quantity', 'label' => 'Quantity', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Pack Quantity', 'printedBy' => self::every(), 'unit' => 'quantity_unit', 'unitDefault' => ''],
-            ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'radiant', 'reckitt', 'smc'])],
+            ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'padma', 'radiant', 'reckitt', 'renata', 'smc'])],
             ['key' => 'gross_weight', 'label' => 'Weight', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Gross Weight', 'printedBy' => self::except(['smc']), 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
             ['key' => 'invoice_no', 'label' => 'Invoice No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Invoice No', 'printedBy' => self::every()],
             ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/L No', 'printedBy' => self::every(), 'extra' => 'bl_ref'],
             ['key' => 'invoice_date', 'label' => 'Invoice Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Invoice Date', 'printedBy' => self::except(['beximco', 'nuvista'])],
             ['key' => 'be_no', 'label' => 'B.E No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/E No', 'printedBy' => self::every()],
-            ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'radiant', 'reckitt'])],
+            ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'padma', 'radiant', 'reckitt'])],
             ['key' => 'be_date', 'label' => 'B.E Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'B/E Date', 'printedBy' => self::every()],
-            ['key' => 'currency_type', 'label' => 'Currency', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Currency', 'printedBy' => ['general', 'bat', 'beximco', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'nuvista', 'smc', 'syngenta']],
-            ['key' => 'currency_rate', 'label' => 'Currency Rate', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => ['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'smc', 'syngenta']],
+            ['key' => 'currency_type', 'label' => 'Currency', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Currency', 'printedBy' => ['general', 'bat', 'beximco', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'nuvista', 'renata', 'smc', 'syngenta']],
+            ['key' => 'currency_rate', 'label' => 'Currency Rate', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => ['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'renata', 'smc', 'syngenta']],
             ['key' => 'assessable_value', 'label' => 'Assessable Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Assessable Value', 'printedBy' => self::except(['bat'])],
             ['key' => 'invoice_value_bdt', 'label' => 'Invoice Value BDT', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => self::except(['bat', 'beximco', 'everest', 'nuvista'])],
             ['key' => 'net_weight', 'label' => 'Net Weight', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Net Weight', 'printedBy' => ['beximco', 'nuvista', 'smc'], 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
@@ -113,10 +118,10 @@ final class BillHeaderFields
     }
 
     /**
-     * The bill as the General print shows it: a copy with the job's values over the bill's saved ones. The copy is
-     * for showing only and is never saved.
+     * The bill as a print shows it: a copy with the job's values over the bill's saved ones, all of FROM_JOB for
+     * General, the columns of FORMAT_FROM_JOB for a format. The copy is for showing only and is never saved.
      */
-    public static function withJobValues(ChevronBill $bill, ?ChevronJob $job): ChevronBill
+    public static function withJobValues(ChevronBill $bill, ?ChevronJob $job, string $format = BillFormats::GENERAL): ChevronBill
     {
         $shown = clone $bill;
 
@@ -126,8 +131,10 @@ final class BillHeaderFields
 
         $jobCopy = self::copyFromJob($job);
 
-        foreach (self::FROM_JOB as $column => $kind) {
-            if (self::isBlank($kind, $jobCopy[$column])) {
+        $columns = $format === BillFormats::GENERAL ? array_keys(self::FROM_JOB) : (self::FORMAT_FROM_JOB[$format] ?? []);
+
+        foreach ($columns as $column) {
+            if (self::isBlank(self::FROM_JOB[$column], $jobCopy[$column])) {
                 continue;
             }
 
@@ -160,9 +167,9 @@ final class BillHeaderFields
         $jobCopy = self::copyFromJob($job);
         $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
 
-        // The General print reads some of these from the job first (context/plans/053), so its check does too.
-        if ($billCopy && BillFormats::printedCode($customer?->bill_format) === BillFormats::GENERAL) {
-            $billCopy = self::withJobValues($billCopy, $job);
+        // A print reads some of these from the job first (context/plans/053), so its check does too.
+        if ($billCopy) {
+            $billCopy = self::withJobValues($billCopy, $job, BillFormats::printedCode($customer?->bill_format));
         }
 
         $party = $billCopy ?? (new ChevronBill)->forceFill(['job_id' => $job->id, 'customer_id' => $customer?->id])
@@ -280,7 +287,7 @@ final class BillHeaderFields
     }
 
     /**
-     * Every print: General and the 13 formats.
+     * Every print: General and the 14 formats.
      *
      * @return list<string>
      */

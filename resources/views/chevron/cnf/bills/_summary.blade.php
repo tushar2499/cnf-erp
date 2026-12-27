@@ -57,6 +57,28 @@
                 </span>
             </div>
             <hr class="totals-divider">
+            {{-- VAT: only the percentage is typed. The amount is worked out from the ticked rows. --}}
+            <div class="totals-row">
+                <label class="totals-label" for="vatRate">VAT %</label>
+                <div class="d-flex gap-1 comm-rate-row" style="flex:1; min-width:0;">
+                    <input type="number" name="vat_rate" id="vatRate"
+                        class="form-control totals-input text-end {{ $errors->has('vat_rate') ? 'is-invalid' : '' }}"
+                        step="0.01" min="0" max="100" inputmode="decimal" placeholder="00" style="flex:0 0 4rem;"
+                        aria-describedby="vatRateFeedback"
+                        aria-invalid="{{ $errors->has('vat_rate') ? 'true' : 'false' }}"
+                        value="{{ old('vat_rate', $bill?->vat_rate) }}">
+                    <input type="number" id="vatAmount" class="form-control totals-input text-end" step="0.01"
+                        value="{{ $bill?->vat_amount ?? 0 }}" aria-label="VAT amount" style="flex:1; min-width:0;"
+                        readonly tabindex="-1">
+                </div>
+            </div>
+            <div class="advance-feedback is-error {{ $errors->has('vat_rate') ? '' : 'd-none' }}" id="vatRateFeedback"
+                role="alert">{{ $errors->first('vat_rate') }}</div>
+            <div class="advance-feedback is-warning d-none" id="vatDoubleNote" role="status">
+                <i class="fa fa-exclamation-triangle me-1" aria-hidden="true"></i>A VAT row is also on this bill. Check VAT
+                is not charged twice.
+            </div>
+            <hr class="totals-divider">
             {{-- Total Payable --}}
             <div class="totals-row totals-row-total">
                 <label class="totals-label" for="totalPayable">Total Payable</label>

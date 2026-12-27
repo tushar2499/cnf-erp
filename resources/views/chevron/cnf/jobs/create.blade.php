@@ -299,6 +299,14 @@
             </h6>
             @if ($job)
                 <span class="badge bg-primary ms-1">{{ $job->job_no }}</span>
+                @php
+                    $isOwnJob = $job->belongsToBranch((int) session('active_branch_id'));
+                @endphp
+                @unless ($isOwnJob)
+                    <span class="badge bg-warning text-dark text-nowrap">
+                        <i class="fa fa-building me-1" aria-hidden="true"></i>{{ $job->branch?->name }} branch job
+                    </span>
+                @endunless
                 @unless ($job->followsParentNumber())
                     <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-bs-toggle="modal" data-bs-target="#changeNumberModal">
                         <i class="fa fa-pencil-alt me-1" aria-hidden="true"></i>Change No
@@ -313,7 +321,7 @@
             @endif
         </div>
         <div class="d-flex gap-2 flex-wrap">
-            @if ($job)
+            @if ($job && $isOwnJob)
                 @include('chevron.cnf.jobs._partial-job-button', ['job' => $job, 'isEditPage' => true])
             @endif
             <a href="{{ route('chevron.cnf.jobs.index') }}" class="btn btn-sm btn-outline-secondary">

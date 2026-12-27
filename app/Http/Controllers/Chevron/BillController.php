@@ -51,7 +51,7 @@ class BillController extends Controller
         private LessEPayment $lessEPayment,
     ) {}
 
-    private function formData(): array
+    private function formData(int $branchId): array
     {
         $allCategories = ChevronExpenseCategory::orderBy('name')->get();
         $allHeads = ChevronExpenseHead::orderBy('name')->get();
@@ -73,7 +73,7 @@ class BillController extends Controller
             'allExpenseHeadsJson'      => $allHeads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
             'today'                    => now()->format('Y-m-d'),
             // A branch that is not main searches only its own jobs, and the empty result says so.
-            'noJobText'                => ChevronBranch::isMain((int) session('active_branch_id')) ? 'No job found.' : 'No job found in this branch.',
+            'noJobText'                => ChevronBranch::isMain($branchId) ? 'No job found.' : 'No job found in this branch.',
         ];
     }
 
@@ -159,7 +159,7 @@ class BillController extends Controller
     {
         $selectedJob = $this->selectedJob(null);
 
-        return view('chevron.cnf.bills.create', array_merge($this->formData(), [
+        return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch(null)), [
             'selectedJob'     => $selectedJob,
             'bill'            => null,
             'billFormat'      => $this->billCustomer($selectedJob, null)?->bill_format,
@@ -173,7 +173,7 @@ class BillController extends Controller
         // Two saves of one series at once can deadlock, and the loser runs again.
         DB::transaction(function () use ($request) {
             $entry = $this->billEntry($request);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax']), $request);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax'], $this->workingBranch(null)), $request);
 
             $bill = ChevronBill::create(array_merge(
                 $data,
@@ -193,7 +193,7 @@ class BillController extends Controller
 
     public function edit(EditBillRequest $request, ChevronBill $bill)
     {
-        $this->guardBranch($bill);
+        $this->guardEdit($bill);
         $lockReason = $bill->lockReason();
         abort_if($lockReason !== null, 403, (string) $lockReason);
 
@@ -203,11 +203,13 @@ class BillController extends Controller
             'expense_category_id' => $i->expense_category_id,
             'expense_head_id'     => $i->expense_head_id,
             'amount'              => $i->amount,
+            'apply_vat'           => $i->apply_vat,
             'note'                => $i->note,
         ])->values();
         $selectedJob = $this->selectedJob($bill);
 
-        return view('chevron.cnf.bills.create', array_merge($this->formData(), [
+        return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch($bill)), [
+            'otherBranch'         => $bill->belongsToBranch((int) session('active_branch_id')) ? null : ($bill->branch?->name ?? 'another'),
             'selectedJob'         => $selectedJob,
             'bill'                => $bill,
             'billFormat'          => $this->billCustomer($selectedJob, $bill)?->bill_format,
@@ -220,12 +222,12 @@ class BillController extends Controller
 
     public function update(UpdateBillRequest $request, ChevronBill $bill)
     {
-        $this->guardBranch($bill);
+        $this->guardEdit($bill);
 
         $lockReason = DB::transaction(function () use ($request, $bill) {
             $previousCustomerId = $bill->customer_id;
             $entry = $this->billEntry($request, $bill);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax']), $request, $bill);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax'], $this->workingBranch($bill)), $request, $bill);
 
             // Voucher posting takes the same row lock.
             $bill = ChevronBill::lockForUpdate()->findOrFail($bill->id);
@@ -281,7 +283,7 @@ class BillController extends Controller
 
     public function updateNumber(UpdateBillNumberRequest $request, ChevronBill $bill, RecordNumberChange $change): JsonResponse
     {
-        $this->guardBranch($bill);
+        $this->guardEdit($bill);
 
         $number = $change->bill($bill, $request->validated('number'));
 
@@ -323,7 +325,7 @@ class BillController extends Controller
     }
 
     /**
-     * The main branch also reads another branch's bill: without Edit and Post voucher.
+     * The main branch also reads and edits another branch's bill: without Post voucher.
      */
     public function show(ShowBillRequest $request, ChevronBill $bill)
     {
@@ -343,7 +345,7 @@ class BillController extends Controller
             'inWords'            => NumberHelper::amountInWords((float) $bill->due_amount),
             'advanceCollections' => $bill->advanceCollections(),
             'receiptCollections' => $bill->receiptCollections(),
-            'canEdit'            => $isOwnBranch && $bill->isEditable() && (bool) $user?->hasPermission('cnf.bill.edit'),
+            'canEdit'            => $bill->isEditable() && (bool) $user?->hasPermission('cnf.bill.edit'),
             'canPrint'           => (bool) $user?->hasPermission('cnf.bill.print'),
             'canOpenReceipts'    => (bool) $user?->hasPermission('cnf.money-receipt.list'),
             'canPostVoucher'     => $isOwnBranch && $bill->canBePosted() && (bool) $user?->hasPermission('cnf.bill.post-voucher'),
@@ -364,10 +366,8 @@ class BillController extends Controller
         $activeFormat = $this->printFormat($request, $bill);
         $formatChosen = $request->query->has('format');
 
-        // The General print shows the job's values where the job has them (context/plans/053).
-        if ($activeFormat === BillFormats::GENERAL) {
-            $bill = BillHeaderFields::withJobValues($bill, $bill->job);
-        }
+        // General, and some fields of a format, print the job's value where the job has it (context/plans/053).
+        $bill = BillHeaderFields::withJobValues($bill, $bill->job, $activeFormat);
 
         return view(
             BillFormats::viewFor($activeFormat),
@@ -396,11 +396,9 @@ class BillController extends Controller
      */
     public function advanceInfo(IndexBillRequest $request): JsonResponse
     {
-        $branchId = (int) session('active_branch_id');
         $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
-        $bill = $request->filled('bill_id')
-        ? ChevronBill::where('branch_id', $branchId)->find($request->integer('bill_id'))
-        : null;
+        $bill = $this->requestedBill($request);
+        $branchId = $this->workingBranch($bill);
         $customer = $this->billCustomer($job, $bill);
         $jobCollections = $customer && $job
         ? ChevronMoneyReceipt::advanceCollectionsForJob($branchId, $customer->id, $job->id)
@@ -420,7 +418,8 @@ class BillController extends Controller
             'job_advance'     => round((float) $jobCollections->sum('amount'), 2),
             'total_advance'   => $customer ? max(ChevronMoneyReceipt::advanceBalance($branchId, $customer->id, null, $bill?->id), 0.0) : 0.0,
             'available'       => $this->availableAdvance($customer?->id, $bill),
-            'statement_url'   => $customer ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
+            // The statement page shows the active branch only, so no link for another branch's bill.
+            'statement_url'   => $customer && $branchId === (int) session('active_branch_id') ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
         ]);
     }
 
@@ -524,7 +523,7 @@ class BillController extends Controller
             ->get()
         : collect();
         $canOpen = (bool) $request->user()?->hasPermission('cnf.job-expense.list');
-        $branchId = (int) session('active_branch_id');
+        $branchId = $this->workingBranch($this->requestedBill($request));
         $entries = $expenses->map(fn (ChevronJobExpense $expense) => $this->jobExpenseEntry($expense, $canOpen, $branchId));
         $approved = $entries->where('is_approved', true);
 
@@ -541,7 +540,7 @@ class BillController extends Controller
         $q = $request->input('q', '');
         // Spaces match any run of spaces: many stored names have two.
         $name = '%'.preg_replace('/\s+/', '%', trim((string) $q)).'%';
-        $jobs = ChevronJob::openToBranch((int) session('active_branch_id'))
+        $jobs = ChevronJob::openToBranch($this->workingBranch($this->requestedBill($request)))
             ->with('customer:id,name')
             ->where(fn (Builder $match) => $match->where('job_no', 'like', "%{$q}%")
                 ->orWhere('party_name', 'like', $name)
@@ -582,11 +581,9 @@ class BillController extends Controller
             throw ValidationException::withMessages(['job_id' => 'Select a job.']);
         }
 
-        $branchId = (int) session('active_branch_id');
         $jobId = $request->integer('job_id');
-        $bill = $request->filled('bill_id')
-        ? ChevronBill::with(['job', 'customer'])->where('branch_id', $branchId)->find($request->integer('bill_id'))
-        : null;
+        $bill = $this->requestedBill($request);
+        $branchId = $this->workingBranch($bill);
         $billOfJob = $bill && (int) $bill->job_id === $jobId ? $bill : null;
         $job = ChevronJob::openToBranch($branchId)->find($jobId) ?? $billOfJob?->job;
 
@@ -800,21 +797,21 @@ class BillController extends Controller
     }
 
     /**
-     * Advance this bill may draw: the customer's balance in the active branch (the bill's own advance counts as
+     * Advance this bill may draw: the customer's balance in the bill's branch (the bill's own advance counts as
      * available again). Without a linked customer only advance already entered by hand on an old bill stays valid.
      */
     private function availableAdvance(?int $customerId, ?ChevronBill $bill): float
     {
 
         if ($customerId) {
-            return max(ChevronMoneyReceipt::advanceBalance((int) session('active_branch_id'), $customerId, null, $bill?->id), 0.0);
+            return max(ChevronMoneyReceipt::advanceBalance($this->workingBranch($bill), $customerId, null, $bill?->id), 0.0);
         }
 
         return $bill && ! $bill->customer_id ? (float) $bill->advance_amount : 0.0;
     }
 
     /**
-     * Refuses a job of another branch unless the active branch is the main branch. An edit that keeps its job is
+     * Refuses a job of another branch unless the bill's branch is the main branch. An edit that keeps its job is
      * always allowed.
      */
     private function ensureJobIsOpen(?ChevronJob $job, ?ChevronBill $bill): void
@@ -824,14 +821,14 @@ class BillController extends Controller
             return;
         }
 
-        if (! $job->isOpenToBranch((int) session('active_branch_id'))) {
+        if (! $job->isOpenToBranch($this->workingBranch($bill))) {
             throw ValidationException::withMessages(['job_id' => 'This job belongs to another branch. Only the main branch can bill it.']);
         }
 
     }
 
     /**
-     * Checks the job against the active branch, then the advance on a bill against the customer's balance and the
+     * Checks the job against the bill's branch, then the advance on a bill against the customer's balance and the
      * bill's net payable, and links the bill to its customer. Locks the customer rows first, the same order money
      * receipts use.
      *
@@ -908,7 +905,7 @@ class BillController extends Controller
 
         return $this->activityLogService->values($bill) + $party + [
             'rows' => $bill->items
-                ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2))
+                ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2).($item->apply_vat ? ' (VAT)' : ''))
                 ->implode('; '),
         ];
     }
@@ -932,6 +929,30 @@ class BillController extends Controller
         abort_unless($bill->belongsToBranch((int) session('active_branch_id')), 404);
     }
 
+    private function guardEdit(ChevronBill $bill): void
+    {
+        abort_unless($bill->isOpenToBranch((int) session('active_branch_id')), 404);
+    }
+
+    /**
+     * The branch a bill is worked on in: its own, also when the main branch edits it, else the active branch. Jobs,
+     * advance and the saved branch all follow it.
+     */
+    private function workingBranch(?ChevronBill $bill): int
+    {
+        return (int) ($bill?->branch_id ?? session('active_branch_id'));
+    }
+
+    /**
+     * The saved bill the form is editing (`bill_id`), when the active branch may open it.
+     */
+    private function requestedBill(Request $request): ?ChevronBill
+    {
+        $bill = $request->filled('bill_id') ? ChevronBill::find($request->integer('bill_id')) : null;
+
+        return $bill?->isOpenToBranch((int) session('active_branch_id')) ? $bill : null;
+    }
+
     /**
      * The amount of one charge row, as it is saved.
      *
@@ -940,6 +961,16 @@ class BillController extends Controller
     private function rowAmount(array $row): float
     {
         return round((float) ($row['amount'] ?? 0), 2);
+    }
+
+    /**
+     * Whether VAT applies to a charge row. A minus amount is the Less E-Payment row, which never has VAT.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function rowHasVat(array $row): bool
+    {
+        return filter_var($row['apply_vat'] ?? false, FILTER_VALIDATE_BOOLEAN) && $this->rowAmount($row) >= 0;
     }
 
     /**
@@ -963,7 +994,7 @@ class BillController extends Controller
      * @param  array<int, array<string, mixed>>  $rows
      * @return array<string, mixed>
      */
-    private function prepareData(Request $request, array $rows, float $incomeTax): array
+    private function prepareData(Request $request, array $rows, float $incomeTax, int $branchId): array
     {
 
         // With rows, worked out from them as they are saved: the browser's sub total is not trusted. A bill without
@@ -983,7 +1014,12 @@ class BillController extends Controller
             $commAmt = round($base * $commRate / 100, 2);
         }
 
-        $totalPayable = round($subTotal + $commAmt, 2);
+        // VAT of the ticked rows (context/plans/079). The Less E-Payment row is a deduction, so it never has VAT.
+        $vatRate = (float) $request->vat_rate;
+        $vatBase = collect($rows)->filter(fn (array $row) => $this->rowHasVat($row))->sum(fn (array $row) => $this->rowAmount($row));
+        $vatAmount = ChevronBill::vatOn($vatRate, $vatBase);
+
+        $totalPayable = round($subTotal + $commAmt + $vatAmount, 2);
         $lessDuty = (float) $request->less_customs_duty_tax;
         $netPayable = round($totalPayable - $lessDuty - $incomeTax, 2);
         $advance = (float) $request->advance_amount;
@@ -1025,6 +1061,8 @@ class BillController extends Controller
             'commission_on'         => $commOn,
             'commission_rate'       => $commRate ?: null,
             'commission_amount'     => $commAmt,
+            'vat_rate'              => $request->filled('vat_rate') ? $vatRate : null,
+            'vat_amount'            => $vatAmount,
             'total_payable'         => $totalPayable,
             'less_customs_duty_tax' => $lessDuty,
             'income_tax_cnf_com'    => $incomeTax,
@@ -1032,7 +1070,7 @@ class BillController extends Controller
             'advance_amount'        => $advance,
             'due_amount'            => $dueAmount,
             'status'                => ($advance > 0 && $dueAmount <= 0) ? 'Approved' : ($advance > 0 ? 'Submitted' : 'Active'),
-            'branch_id'             => session('active_branch_id'),
+            'branch_id'             => $branchId,
         ];
     }
 
@@ -1045,6 +1083,7 @@ class BillController extends Controller
                 'expense_head_id'     => ($row['expense_head_id'] ?? null) ?: null,
                 'note'                => $row['note'] ?? null,
                 'amount'              => $this->rowAmount($row),
+                'apply_vat'           => $this->rowHasVat($row),
             ]);
         }
 
@@ -1138,12 +1177,16 @@ class BillController extends Controller
             $html .= '<a href="'.route('chevron.cnf.bills.print', $bill->id).'" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Print" aria-label="Print bill '.$number.'"><i class="fa fa-print" aria-hidden="true"></i></a> ';
         }
 
-        // The main branch reads another branch's bill. It changes nothing on it (context/plans/055).
-        if (! $bill->belongsToBranch((int) session('active_branch_id'))) {
+        $activeBranchId = (int) session('active_branch_id');
+
+        if (! $bill->isOpenToBranch($activeBranchId)) {
             return $html;
         }
 
-        if ($bill->canBePosted() && $user->hasPermission('cnf.bill.post-voucher')) {
+        // On another branch's bill the main branch edits only: posting and delete stay with that branch.
+        $isOwnBranch = $bill->belongsToBranch($activeBranchId);
+
+        if ($isOwnBranch && $bill->canBePosted() && $user->hasPermission('cnf.bill.post-voucher')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-success py-0 px-1 btn-post-voucher" data-url="'.route('chevron.cnf.bills.voucher.preview', $bill->id).'" title="Post voucher" aria-label="Post voucher for bill '.$number.'"><i class="fa fa-book" aria-hidden="true"></i></button> ';
         }
 
@@ -1157,7 +1200,7 @@ class BillController extends Controller
             $html .= '<a href="'.route('chevron.cnf.bills.edit', $bill->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit" aria-label="Edit bill '.$number.'"><i class="fa fa-edit" aria-hidden="true"></i></a> ';
         }
 
-        if ($user->hasPermission('cnf.bill.delete')) {
+        if ($isOwnBranch && $user->hasPermission('cnf.bill.delete')) {
             $html .= '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete" data-url="'.route('chevron.cnf.bills.destroy', $bill->id).'" data-name="'.$number.'" title="Delete" aria-label="Delete bill '.$number.'"><i class="fa fa-trash" aria-hidden="true"></i></button>';
         }
 

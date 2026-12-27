@@ -222,7 +222,7 @@ final class BillDetailNewBillRules
         if (($number = BillNumber::parseStatement($bill['bill_no'])) !== null) {
             $jobId = $job['job']['id'] ?? 0;
             $seriesBranch = ($existing['job_branches'][$jobId] ?? 0) ?: $branchId;
-            $written = BillNumber::written($number, $existing['job_prefixes'][$jobId] ?? $this->newJobPrefix((string) ($job['register'] ?? ''), $branchId));
+            $written = BillNumber::written($number, $existing['job_prefixes'][$jobId] ?? $this->newJobPrefix((string) ($job['register'] ?? ''), $branchId), $seriesBranch);
             $seriesKey = BillNumber::seriesKey($seriesBranch, $number['year'], (int) $written['serial'], $written['suffix']);
 
             if (isset($existing['series'][$seriesKey])) {

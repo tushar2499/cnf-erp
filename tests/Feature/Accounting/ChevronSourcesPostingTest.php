@@ -26,6 +26,8 @@ class ChevronSourcesPostingTest extends AccountingTestCase
             $table->unsignedBigInteger('customer_id')->nullable();
         });
         Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->decimal('vat_rate', 5, 2)->nullable();
+            $table->decimal('vat_amount', 15, 2)->default(0);
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('job_id')->nullable();
@@ -40,6 +42,7 @@ class ChevronSourcesPostingTest extends AccountingTestCase
             $table->timestamps();
         });
         Schema::create('chevron_bill_items', function (Blueprint $table) {
+            $table->boolean('apply_vat')->default(false);
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_head_id')->nullable();
@@ -191,6 +194,24 @@ class ChevronSourcesPostingTest extends AccountingTestCase
         $entry = $this->entries()['chevron.money_receipt:1'];
 
         $this->assertSame(500.0, $this->amounts($entry)['0102040001']['credit']);
+    }
+
+    public function test_bill_vat_is_its_own_part_and_credits_vat_payable(): void
+    {
+        $this->partyHeads();
+        $customer = $this->chevronCustomer('ABC Traders');
+        $this->mapEverything();
+        $this->rule('chevron.bill', 'vat', $this->group('010204'), $this->acc['vat']->id);
+        $this->bill(['customer_id' => $customer->id, 'vat_rate' => 15, 'vat_amount' => 450]);
+
+        $entry = $this->entries()['chevron.bill:1'];
+
+        $this->assertSame('ready', $entry['status']);
+        $this->assertSame([
+            '0102040001' => ['debit' => 7450.0, 'credit' => 0.0],
+            '0401010001' => ['debit' => 0.0, 'credit' => 7000.0],
+            '0201070001' => ['debit' => 0.0, 'credit' => 450.0],
+        ], $this->amounts($entry));
     }
 
     public function test_bill_applies_advance_against_the_receivable(): void

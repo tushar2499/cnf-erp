@@ -84,6 +84,9 @@ class AccPartyControlHead extends Model
 
     public const ROLE_SALES = 'sales';
 
+    /** Output VAT of a posted bill (context/plans/079). */
+    public const ROLE_VAT_PAYABLE = 'vat_payable';
+
     /**
      * Company ledgers (job cost and billing): one of each for the whole company, not per branch. "label" is the title,
      * "ledger_name" the exact ledger name looked for in the chart and the name a missing ledger is created with,
@@ -107,7 +110,11 @@ class AccPartyControlHead extends Model
         ],
         self::ROLE_SALES => [
             'label' => 'Sales Accounts', 'ledger_name' => 'Sales A/c', 'section' => 'billing',
-            'help'  => 'Credited with the amount of a posted bill.', 'side' => 'Credit', 'type' => 'income', 'suggested_code' => '040101',
+            'help'  => 'Credited with the amount of a posted bill, without its VAT.', 'side' => 'Credit', 'type' => 'income', 'suggested_code' => '040101',
+        ],
+        self::ROLE_VAT_PAYABLE => [
+            'label' => 'VAT Payable', 'ledger_name' => 'Vat Payable Acc', 'section' => 'billing',
+            'help'  => 'Credited with the VAT of a posted bill.', 'side' => 'Credit', 'type' => 'liability', 'suggested_code' => '020107',
         ],
     ];
 

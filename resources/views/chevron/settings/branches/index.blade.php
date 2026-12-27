@@ -161,6 +161,18 @@
                                 <input type="text" id="branchPhone" class="form-control"
                                     placeholder="e.g. +880 31 123456">
                             </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="branchJobPrefix">Transport job prefix</label>
+                                <input type="text" id="branchJobPrefix" name="transport_job_prefix"
+                                    class="form-control js-prefix" inputmode="numeric" maxlength="2"
+                                    placeholder="e.g. 20">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="branchBillPrefix">Transport bill prefix</label>
+                                <input type="text" id="branchBillPrefix" name="transport_bill_prefix"
+                                    class="form-control js-prefix" inputmode="numeric" maxlength="2"
+                                    placeholder="e.g. 20">
+                            </div>
                             <div class="col-12">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" id="branchActive" checked>
@@ -294,6 +306,7 @@
                 $('#branchCode').val('');
                 $('#branchAddress').val('');
                 $('#branchPhone').val('');
+                $('.js-prefix').val('').removeClass('is-invalid').removeAttr('aria-describedby');
                 $('#branchActive').prop('checked', true);
                 $('#branchMain').prop('checked', false);
                 $('.invalid-feedback').remove();
@@ -307,6 +320,9 @@
                 $('#branchCode').val(d.code);
                 $('#branchAddress').val(d.address);
                 $('#branchPhone').val(d.phone);
+                $('.js-prefix').removeClass('is-invalid').removeAttr('aria-describedby').val(function() {
+                    return d[this.name];
+                });
                 $('#branchActive').prop('checked', d.is_active == 1);
                 $('#branchMain').prop('checked', d.is_main == 1);
                 $('.invalid-feedback').remove();
@@ -384,6 +400,8 @@
                             code: $('#branchCode').val(),
                             address: $('#branchAddress').val(),
                             phone: $('#branchPhone').val(),
+                            transport_job_prefix: $('#branchJobPrefix').val(),
+                            transport_bill_prefix: $('#branchBillPrefix').val(),
                             is_active: $('#branchActive').is(':checked') ? 1 : 0,
                             is_main: $('#branchMain').is(':checked') ? 1 : 0,
                         },
@@ -409,6 +427,15 @@
                                 $('#branchCode').addClass('is-invalid').after(
                                     '<div class="invalid-feedback">' + errors.code[0] + '</div>');
                             }
+                            $('.js-prefix').each(function() {
+                                if (errors[this.name]) {
+                                    const errorId = this.id + 'Error';
+                                    $(this).addClass('is-invalid').attr('aria-describedby', errorId).after(
+                                        $('<div class="invalid-feedback"></div>').attr('id', errorId)
+                                        .text(errors[this.name][0]));
+                                }
+                            });
+                            $('#branchForm .is-invalid').first().trigger('focus');
                         } else {
                             Swal.fire({
                                 icon: 'error',
@@ -420,6 +447,10 @@
                         $('#btnSave').prop('disabled', false).html(
                             '<i class="fa fa-save me-1"></i> Save');
                     });
+            });
+
+            $('.js-prefix').on('input', function() {
+                this.value = this.value.replace(/\D/g, '');
             });
 
             $('#branchCode').on('input', function() {

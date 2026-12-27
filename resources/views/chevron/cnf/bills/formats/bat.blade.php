@@ -45,8 +45,13 @@
     $vatLines = $bill->items->filter($isVat)->values();
     $transportLines = $bill->items->reject($isVat)->values();
 
-    $partATotal = $partA->sum('amount') + ($hasCommission ? (float) $bill->commission_amount : 0);
-    $partBTotal = $partB->sum('amount');
+    // The bill's VAT (plan 079) prints in the part of the lines it was ticked on, its percentage under "Quan/Vat".
+    $vatShare = $bill->vatShares([
+        'a' => $partA->where('apply_vat', true)->sum('amount'),
+        'b' => $partB->where('apply_vat', true)->sum('amount'),
+    ]);
+    $partATotal = $partA->sum('amount') + ($hasCommission ? (float) $bill->commission_amount : 0) + $vatShare['a'];
+    $partBTotal = $partB->sum('amount') + $vatShare['b'];
     $transportTotal = $bill->items->isEmpty() ? $bill->sub_total : $transportLines->sum('amount');
 
     $deductions = array_values(array_filter([
@@ -69,7 +74,7 @@
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
 .sheet { width: 598.8pt; zoom: .87; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.15; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .b { font-weight: bold; }
@@ -139,11 +144,11 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr><td colspan="5">A/C No: &nbsp; &nbsp; 1111 00133 6301</td><td colspan="5">PO No: {{ $bill->po_no }}</td></tr>
     <tr><td colspan="10">Vendor Code: 11883081</td></tr>
     <tr>
-        <td colspan="2" class="b" style="padding-left:12pt">BILL NO: {{ $bill->bill_no }}</td>
-        <td colspan="3" class="b right">DATE:</td>
-        <td colspan="2" class="b" style="padding-left:4pt">{{ $bill->bill_date?->format('M d Y') }}</td>
+        <td colspan="3" class="b" style="padding-left:12pt">BILL NO: {{ $bill->bill_no }}</td>
+        <td colspan="2" class="b right">DATE:</td>
+        <td class="b" style="padding-left:4pt">{{ $bill->bill_date?->format('M d Y') }}</td>
         <td class="b right">JOB NO:</td>
-        <td colspan="2" class="b" style="padding-left:4pt">{{ $bill->job_no }}</td>
+        <td colspan="3" class="b" style="padding-left:4pt">{{ $bill->job_no }}</td>
     </tr>
     <tr><td colspan="10" style="height:22.8pt"></td></tr>
 
@@ -173,7 +178,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">L.C. NO.</td>
-        <td colspan="4" class="g right-edge val">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td colspan="4" class="g right-edge val">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">{{ $bill->currency_type ?: 'USD' }}</td>
@@ -183,7 +188,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">Bill of Lading No:</td>
-        <td class="g val">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="g val">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td class="g">DT:</td>
         <td colspan="2" class="g right-edge"></td>
     </tr>
@@ -225,6 +230,14 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td class="cell last">{{ $money($item->amount) }}</td>
     </tr>
     @endforeach
+    @if ($vatShare['a'] > 0)
+    <tr>
+        <td colspan="7" class="cell first name">VAT</td>
+        <td class="cell rate"></td>
+        <td class="cell qty">{{ $bill->vatRateText }}%</td>
+        <td class="cell last">{{ $money($vatShare['a']) }}</td>
+    </tr>
+    @endif
     <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $money($partATotal) }}</td></tr>
     <tr class="gap"><td colspan="10"></td></tr>
     @endif
@@ -239,6 +252,14 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td class="cell last">{{ $money($item->amount) }}</td>
     </tr>
     @endforeach
+    @if ($vatShare['b'] > 0)
+    <tr>
+        <td colspan="7" class="cell first name">VAT</td>
+        <td class="cell rate"></td>
+        <td class="cell qty">{{ $bill->vatRateText }}%</td>
+        <td class="cell last">{{ $money($vatShare['b']) }}</td>
+    </tr>
+    @endif
     <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $money($partBTotal) }}</td></tr>
     <tr class="gap"><td colspan="10"></td></tr>
     @endif
@@ -269,6 +290,12 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td class="cell last">{{ $money($vatLine->amount) }}</td>
     </tr>
     @endforeach
+    @if ((float) $bill->vat_amount > 0)
+    <tr class="vat">
+        <td colspan="9" class="first" style="border-right:.75pt solid #000; border-left:1.5pt solid #000">VAT {{ $bill->vatRateText }}%</td>
+        <td class="cell last">{{ $money($bill->vat_amount) }}</td>
+    </tr>
+    @endif
 </table>
 @endif
 

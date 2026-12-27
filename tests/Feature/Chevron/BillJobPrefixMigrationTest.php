@@ -69,6 +69,20 @@ class BillJobPrefixMigrationTest extends TestCase
         DB::table('acc_voucher_lines')->insert(['id' => 1, 'voucher_id' => 1, 'narration' => '0235_PB/EPL/DK/2026']);
     }
 
+    public function test_the_second_run_renames_what_the_first_one_left(): void
+    {
+        $before = $this->numbers();
+        [$save] = $this->migrations();
+        $again = require database_path('migrations/2026_12_27_135729_renumber_chevron_bills_with_job_type_prefix_again.php');
+
+        $save->up();
+        $again->up();
+        $this->assertSame('100235_PB/EPL/DK/2026', DB::table('chevron_bills')->where('id', 1)->value('bill_no'));
+
+        $again->down();
+        $this->assertSame($before, $this->numbers());
+    }
+
     public function test_each_bill_takes_the_prefix_of_its_job_type_and_comes_back(): void
     {
         $before = $this->numbers();

@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * The 2-digit start of the job and bill serial of a job type in a branch (context/plans/070). A pair without a row has
- * 00. Transport jobs and their bills do not follow these rules: they always start with 20.
+ * 00. Transport jobs and their bills do not follow these rules: their prefix is on the branch, 20 by default
+ * (context/plans/080).
  *
  * A serial is the prefix and a running number of at least 4 digits, so the first two digits are always the prefix:
  * after 109999 comes 1010000.

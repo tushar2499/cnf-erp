@@ -36,6 +36,7 @@ class StoreBillRequest extends FormRequest
             'commission_on'              => ['nullable', Rule::in(ChevronBill::commissionOnOptions())],
             'commission_rate'            => $amount,
             'commission_amount'          => $amount,
+            'vat_rate'                   => ['nullable', 'numeric', 'min:0', 'max:100'],
             'less_customs_duty_tax'      => $amount,
             'income_tax_cnf_com'         => $amount,
             'rows'                       => ['nullable', 'array'],
@@ -46,6 +47,7 @@ class StoreBillRequest extends FormRequest
             // A minus amount is checked in after(): only the Less E-Payment row may have one.
             'rows.*.amount'              => ['nullable', 'numeric'],
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
+            'rows.*.apply_vat'           => ['nullable', 'boolean'],
         ];
     }
 
@@ -68,6 +70,8 @@ class StoreBillRequest extends FormRequest
             'rows.*.expense_head_id'     => 'row expense head',
             'rows.*.amount'              => 'row amount',
             'rows.*.note'                => 'row note',
+            'rows.*.apply_vat'           => 'row VAT',
+            'vat_rate'                   => 'VAT %',
         ];
     }
 
@@ -90,6 +94,19 @@ class StoreBillRequest extends FormRequest
     public function after(): array
     {
         return [
+            function (Validator $validator): void {
+                if ($validator->errors()->has('vat_rate') || filled($this->input('vat_rate'))) {
+                    return;
+                }
+
+                // The VAT is only worked out from the percentage, so a tick without one would add nothing.
+                $ticked = collect((array) $this->input('rows', []))
+                    ->contains(fn ($row) => is_array($row) && filter_var($row['apply_vat'] ?? false, FILTER_VALIDATE_BOOLEAN));
+
+                if ($ticked) {
+                    $validator->errors()->add('vat_rate', 'Enter the VAT %, or untick VAT.');
+                }
+            },
             function (Validator $validator): void {
                 $ePaymentHeadId = null;
 

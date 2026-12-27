@@ -10,7 +10,9 @@ use App\Http\Requests\Chevron\Branch\IndexBranchRequest;
 use App\Http\Requests\Chevron\Branch\StoreBranchRequest;
 use App\Http\Requests\Chevron\Branch\UpdateBranchRequest;
 use App\Models\Chevron\ChevronBranch;
+use App\Models\Chevron\ChevronJobTypeSeries;
 use App\Services\ActivityLogService;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -41,7 +43,9 @@ class BranchController extends Controller
                             data-address="'.e($row->address).'"
                             data-phone="'.e($row->phone).'"
                             data-is_active="'.(int) $row->is_active.'"
-                            data-is_main="'.(int) $row->is_main.'">
+                            data-is_main="'.(int) $row->is_main.'"
+                            data-transport_job_prefix="'.e($row->transport_job_prefix).'"
+                            data-transport_bill_prefix="'.e($row->transport_bill_prefix).'">
                             <i class="fa fa-edit"></i>
                         </button> ';
                     }
@@ -66,7 +70,7 @@ class BranchController extends Controller
     public function store(StoreBranchRequest $request)
     {
         DB::transaction(function () use ($request) {
-            $branch = ChevronBranch::create([
+            $branch = ChevronBranch::create($this->transportPrefixes($request) + [
                 'name'       => $request->name,
                 'code'       => strtoupper($request->code),
                 'address'    => $request->address,
@@ -96,7 +100,7 @@ class BranchController extends Controller
         DB::transaction(function () use ($request, $branch) {
             $original = $branch->getRawOriginal();
 
-            $branch->update([
+            $branch->update($this->transportPrefixes($request) + [
                 'name'       => $request->name,
                 'code'       => strtoupper($request->code),
                 'address'    => $request->address,
@@ -128,6 +132,19 @@ class BranchController extends Controller
         });
 
         return response()->json(['message' => 'Branch deleted.']);
+    }
+
+    /**
+     * The posted transport prefixes. A blank one is 20.
+     *
+     * @return array<string, string>
+     */
+    private function transportPrefixes(FormRequest $request): array
+    {
+        return collect($request->validated())
+            ->only(['transport_job_prefix', 'transport_bill_prefix'])
+            ->map(fn (?string $prefix) => $prefix ?? ChevronJobTypeSeries::TRANSPORT_PREFIX)
+            ->all();
     }
 
     /**

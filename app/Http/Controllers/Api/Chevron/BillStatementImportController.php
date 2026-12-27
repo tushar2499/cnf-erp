@@ -625,7 +625,7 @@ class BillStatementImportController extends Controller
      */
     private function seriesKeyOf(array $number): string
     {
-        $written = BillNumber::written($number, $number['job_prefix']);
+        $written = BillNumber::written($number, $number['job_prefix'], $number['branch_id']);
 
         return BillNumber::seriesKey($number['branch_id'], $number['year'], (int) $written['serial'], $written['suffix']);
     }

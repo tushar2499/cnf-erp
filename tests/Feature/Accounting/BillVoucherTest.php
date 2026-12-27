@@ -147,6 +147,30 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertSame([[$this->receivableCode(), 1250.0, 0.0], [$this->salesCode(), 0.0, 1250.0]], $this->postedLines());
     }
 
+    public function test_vat_of_a_bill_is_credited_to_vat_payable_and_not_to_sales(): void
+    {
+        $bill = $this->bill([1000], ['commission_amount' => 200, 'vat_rate' => 15, 'vat_amount' => 150,
+            'total_payable'                              => 1350, 'net_payable' => 1350, 'due_amount' => 1350]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([
+            [$this->receivableCode(), 1350.0, 0.0],
+            [$this->salesCode(), 0.0, 1200.0],
+            [$this->ledgerCode('job_cost', 'vat_payable'), 0.0, 150.0],
+        ], $this->postedLines());
+    }
+
+    public function test_a_bill_with_vat_needs_the_vat_payable_ledger(): void
+    {
+        AccPartyLedger::where('party_type', 'job_cost')->where('role', 'vat_payable')->delete();
+
+        $with = $this->bill([1000], ['vat_rate' => 15, 'vat_amount' => 150, 'total_payable' => 1150]);
+        $this->assertStringContainsString('The VAT Payable ledger is not set up', implode(' ', $this->previewVoucher($with)->json('problems')));
+
+        $this->previewVoucher($this->bill([500]))->assertOk()->assertJson(['problems' => []]);
+    }
+
     public function test_a_bill_without_rows_is_previewed_and_posted_by_its_sub_total(): void
     {
         $bill = $this->bill([], ['sub_total' => 500, 'total_payable' => 500, 'net_payable' => 500, 'due_amount' => 500]);
@@ -1172,7 +1196,8 @@ class BillVoucherTest extends AccountingTestCase
         $this->asChevron()->get(route('chevron.cnf.bills.show', $bill->id))->assertOk()
             ->assertSeeInOrder(['class="page-hdr"', 'Bill &mdash;', $bill->bill_no, 'Back'], false);
         $this->asChevron()->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()
-            ->assertSeeInOrder(['class="page-hdr"', 'Edit Bill &mdash;', $bill->bill_no, 'Change No', 'Back to List'], false);
+            ->assertSeeInOrder(['class="page-hdr"', 'Edit Bill &mdash;', $bill->bill_no, 'Change No', 'Back to List'], false)
+            ->assertSee('name="number" value="'.$bill->bill_no.'"', false);
     }
 
     /**
@@ -1380,6 +1405,8 @@ class BillVoucherTest extends AccountingTestCase
             $table->boolean('is_less_e_payment')->default(false);
         });
         Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->decimal('vat_rate', 5, 2)->nullable();
+            $table->decimal('vat_amount', 15, 2)->default(0);
             $table->id();
             $table->unsignedInteger('bill_serial')->nullable();
             $table->unsignedBigInteger('serial_branch_id')->nullable();
@@ -1407,6 +1434,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->timestamps();
         });
         Schema::create('chevron_bill_items', function (Blueprint $table) {
+            $table->boolean('apply_vat')->default(false);
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

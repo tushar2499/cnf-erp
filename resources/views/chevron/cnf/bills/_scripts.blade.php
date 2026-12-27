@@ -451,7 +451,7 @@
                 loading: true
             });
 
-            $.getJSON(jobExpensesUrl, { job_id: jobId })
+            $.getJSON(jobExpensesUrl, { job_id: jobId, bill_id: billId || '' })
                 .done(function(data) {
                     if (seq === expenseSeq) renderJobExpenses(data);
                 })
@@ -1056,7 +1056,8 @@
                     dataType: 'json',
                     delay: 300,
                     data: d => ({
-                        q: d.term
+                        q: d.term,
+                        bill_id: billId || ''
                     }),
                     processResults: d => ({
                         results: d
@@ -1199,6 +1200,9 @@
             // Sub total typed on a bill without rows
             $('#subTotal').on('input', recalcAll);
 
+            $('#vatRate').on('input', vatChanged);
+            $(document).on('change', '.row-vat', vatChanged);
+
             // Commission rate / on change
             $('#commissionRate, #commissionOn').on('input change', recalcAll);
             $('#commissionOn').on('change', function() {
@@ -1276,6 +1280,9 @@
                         showSubTotalError('Add a bill item or enter the sub total.');
                         $('#subTotal').trigger('focus');
                     }
+                } else if (!validateVat()) {
+                    e.preventDefault();
+                    $('#vatRate').trigger('focus');
                 } else if (!validateAdvance()) {
                     e.preventDefault();
                     $('#advanceAmount').trigger('focus');
@@ -1486,6 +1493,8 @@
                 $row.find('.head-select').val(data.expense_head_id || '');
                 $row.find('.row-amount').val(data.amount);
                 $row.find('.row-note').val(data.note);
+                // true from a saved bill, "1" from the old input of a failed save
+                $row.find('.row-vat').prop('checked', !!Number(data.apply_vat));
             }
             reindex();
             initRowSelects($row);
@@ -1628,6 +1637,41 @@
             $head.val(keep).trigger('change');
         }
 
+        // Half up to 2 places, as PHP's round() does: 1.005 is 1.01
+        function round2(value) {
+            return Math.round(Number((value * 100).toPrecision(15))) / 100;
+        }
+
+        // VAT already on the bill as its own row would be charged twice
+        function showVatDoubleNote(vatRate) {
+            var hasVatRow = vatRate > 0 && $('#rowsBody .head-select').toArray().some(function(select) {
+                var option = select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
+
+                return !!option && /^(add )?vat\b/i.test($.trim(option.text));
+            });
+
+            $('#vatDoubleNote').toggleClass('d-none', !hasVatRow);
+        }
+
+        // An empty message clears the error
+        function showVatError(message) {
+            $('#vatRateFeedback').text(message).toggleClass('d-none', !message);
+            $('#vatRate').toggleClass('is-invalid', !!message).attr('aria-invalid', message ? 'true' : 'false');
+        }
+
+        // A tick without a percentage would add nothing: the same rule as the server
+        function validateVat() {
+            var missing = $.trim($('#vatRate').val()) === '' && $('#rowsBody .row-vat:checked').length > 0;
+            showVatError(missing ? 'Enter the VAT %, or untick VAT.' : '');
+
+            return !missing;
+        }
+
+        function vatChanged() {
+            if ($('#vatRate').hasClass('is-invalid')) validateVat();
+            recalcAll();
+        }
+
         function recalcAll() {
             var lessDuty = parseFloat($('#lessDutyTax').val()) || 0;
             var incomeTax = parseFloat($('#incomeTax').val()) || 0;
@@ -1666,8 +1710,18 @@
                 $('#commissionAmount').val(commAmt.toFixed(2));
             }
 
+            // VAT of the ticked rows, rounded as the save rounds it. A minus row never has VAT.
+            var vatRate = parseFloat($('#vatRate').val()) || 0;
+            var vatBase = 0;
+            $('#rowsBody .row-vat:checked').each(function() {
+                vatBase += Math.max(parseFloat($(this).closest('tr').find('.row-amount').val()) || 0, 0);
+            });
+            var vatAmount = round2(vatBase * vatRate / 100);
+            $('#vatAmount').val(vatAmount.toFixed(2));
+            showVatDoubleNote(vatRate);
+
             // Total payable
-            var totalPayable = subTotal + commAmt;
+            var totalPayable = subTotal + commAmt + vatAmount;
             $('#totalPayable').val(totalPayable.toFixed(2));
 
             // Net payable. Income Tax C&F that is in the Less E-Payment row is not taken off a second time.

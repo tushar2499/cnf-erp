@@ -278,8 +278,9 @@ class FundLedgerSetupTest extends AccountingTestCase
         $this->fundHeads();
         $this->chevronFund('Cash', 'Petty Cash');
         $this->chevronFund('Mobile Banking', 'bKash Wallet');
-        // The company card suggests the chart's Sales ledger until it is saved; this test is about the fund card.
+        // The company card suggests the chart's Sales and VAT ledgers until saved; this test is about the fund card.
         $this->acc['sales']->delete();
+        $this->acc['vat']->delete();
 
         $this->actingAs($this->superUser())
             ->get(route('admin.accounting.mappings.index'))

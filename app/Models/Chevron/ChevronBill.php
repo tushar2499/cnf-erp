@@ -42,6 +42,7 @@ class ChevronBill extends Model
         'assessable_value', 'invoice_value_bdt', 'invoice_value',
         'currency_type', 'currency_rate', 'remarks',
         'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',
+        'vat_rate', 'vat_amount',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com',
         'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'status',
         'received_ait', 'received_vat', 'settled_amount', 'excess_amount',
@@ -108,6 +109,46 @@ class ChevronBill extends Model
         });
     }
 
+    /**
+     * The VAT of an amount (context/plans/079). The bill's VAT is this of everything it applies to.
+     */
+    public static function vatOn(float $rate, float $base): float
+    {
+        return round($base * $rate / 100, 2);
+    }
+
+    /**
+     * The VAT percentage as it is written: 15, 7.5.
+     */
+    protected function vatRateText(): Attribute
+    {
+        return Attribute::get(fn (): string => rtrim(rtrim(number_format((float) $this->vat_rate, 2, '.', ''), '0'), '.'));
+    }
+
+    /**
+     * The bill's VAT shared between the blocks of a print, by the amount of each block that has VAT. The last such
+     * block takes the rounding remainder, so the blocks always add up to the bill.
+     *
+     * @param  array<int|string, float>  $bases  the amount with VAT of each block
+     * @return array<int|string, float>
+     */
+    public function vatShares(array $bases): array
+    {
+        $shares = array_map(fn () => 0.0, $bases);
+        $taxed = array_keys(array_filter($bases, fn (float|int $base) => round($base, 2) != 0.0));
+        $last = array_pop($taxed) ?? array_key_last($bases);
+
+        foreach ($taxed as $key) {
+            $shares[$key] = self::vatOn((float) $this->vat_rate, (float) $bases[$key]);
+        }
+
+        if ($last !== null) {
+            $shares[$last] = round((float) $this->vat_amount - array_sum($shares), 2);
+        }
+
+        return $shares;
+    }
+
     public static function billTypes(): array
     {
         return ['C&F', 'Transport', self::TYPE_ADVANCE, 'Others'];
@@ -132,7 +173,8 @@ class ChevronBill extends Model
     }
 
     /**
-     * Whether the branch may read the bill: its own, or every bill for the main branch (context/plans/055).
+     * Whether the branch may read the bill, edit it and change its number: its own, or every bill for the main
+     * branch. Delete and voucher posting stay with belongsToBranch().
      */
     public function isOpenToBranch(int $branchId): bool
     {
@@ -248,6 +290,7 @@ class ChevronBill extends Model
     public static function writtenSerials(array $runnings): array
     {
         return ChevronJobTypeSeries::pluck('bill_prefix')
+            ->merge(ChevronBranch::get()->pluck('transport_bill_prefix')->filter())
             ->push(ChevronJobTypeSeries::DEFAULT_PREFIX, ChevronJobTypeSeries::TRANSPORT_PREFIX)
             ->unique()
             ->crossJoin($runnings)

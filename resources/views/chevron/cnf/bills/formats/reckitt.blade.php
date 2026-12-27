@@ -5,7 +5,9 @@
     The lines are in three blocks: A. C & F services, B. Transport (each with its total, its VAT and its total with VAT)
     and C. Reimbursement. The block of a line is decided here by its expense category (plan 035, D16), the VAT lines by
     their head (VAT ON C&F SERVICES, VAT ON TRANSPORT); every other line is in C. A VAT line is a line of the bill: it is
-    printed with the amount it has, never worked out here (plan 035, Q3).
+    printed with the amount it has (plan 035, Q3). The bill's own VAT percentage (plan 079) goes into the same "ADD VAT"
+    rows, by the ticked lines of each block. The sheet has no VAT on C, so a row for it prints only when a reimbursement
+    line was ticked. The commission never has VAT.
     The BIN and TIN of the company and of the customer are written here (plan 035, D15).
     "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
 --}}
@@ -52,9 +54,16 @@
             $reimbursement->push($item);
         }
     }
+    $vatBase = fn ($lines) => $lines->where('apply_vat', true)->sum('amount');
+    $vatShare = $bill->vatShares([
+        'services'  => $vatBase($services) + $vatBase($servicesVat),
+        'transport' => $vatBase($transport) + $vatBase($transportVat),
+        'other'     => $vatBase($reimbursement),
+    ]);
+    $vatPercent = (float) $bill->vat_amount > 0 ? $bill->vatRateText : '15';
     $sections = [
-        ['A. C & F SERVICES', $services, $servicesVat, 'ADD VAT 15%'],
-        ['B. TRANSPORT', $transport, $transportVat, 'ADD VAT-15%'],
+        ['A. C & F SERVICES', $services, $servicesVat, "ADD VAT {$vatPercent}%", $vatShare['services']],
+        ['B. TRANSPORT', $transport, $transportVat, "ADD VAT-{$vatPercent}%", $vatShare['transport']],
     ];
 
     $hasCommission = (float) $bill->commission_amount > 0;
@@ -74,14 +83,14 @@
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
 .sheet { width: 580.8pt; zoom: .9; border-collapse: collapse; table-layout: fixed; }
-.sheet td { padding: 0 2pt; height: 15pt; vertical-align: bottom; line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.sheet td { padding: 0 2pt; height: 15pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
 .b { font-weight: bold; }
 .u { text-decoration: underline; }
 .right { text-align: right; }
 .center { text-align: center; }
-.open { overflow: visible !important; }
+.open { white-space: nowrap; }
 
 .title-cell { font-size: 12pt; font-weight: bold; text-align: center; border: 1.5pt solid #000; overflow: visible !important; }
 
@@ -181,7 +190,7 @@ TIN:861868921167</td>
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">L.C. NO.</td>
-        <td colspan="3" class="v2">{{ $bill->lc_no }}{{ $bill->lc_ref ? ' / '.$bill->lc_ref : '' }}</td>
+        <td colspan="3" class="v2">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
@@ -192,7 +201,7 @@ TIN:861868921167</td>
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ' / '.$bill->bl_ref : '' }}</td>
+        <td class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
         <td colspan="2" class="v2"></td>
     </tr>
     <tr class="f last">
@@ -211,8 +220,8 @@ TIN:861868921167</td>
             <td colspan="6" class="pl">PARTICULAR</td>
             <td class="pa">TAKA</td>
         </tr>
-        @foreach ($sections as [$name, $items, $vat, $vatLabel])
-            @if ($items->isNotEmpty() || $vat->isNotEmpty())
+        @foreach ($sections as [$name, $items, $vat, $vatLabel, $billVat])
+            @if ($items->isNotEmpty() || $vat->isNotEmpty() || $billVat > 0)
             <tr>
                 <td colspan="6" class="pl b u">{{ $name }}</td>
                 <td class="pa"></td>
@@ -235,14 +244,14 @@ TIN:861868921167</td>
                 <td colspan="6" class="pl">TOTAL=</td>
                 <td class="pa">{{ $money($items->sum('amount')) }}</td>
             </tr>
-            @if ($vat->isNotEmpty())
+            @if ($vat->isNotEmpty() || $billVat > 0)
             <tr>
                 <td colspan="6" class="pl">{{ $vatLabel }}</td>
-                <td class="pa">{{ $money($vat->sum('amount')) }}</td>
+                <td class="pa">{{ $money($vat->sum('amount') + $billVat) }}</td>
             </tr>
             <tr class="sum">
                 <td colspan="6" class="pl">TOTAL=</td>
-                <td class="pa">{{ $money($items->sum('amount') + $vat->sum('amount')) }}</td>
+                <td class="pa">{{ $money($items->sum('amount') + $vat->sum('amount') + $billVat) }}</td>
             </tr>
             @endif
             @endif
@@ -266,6 +275,12 @@ TIN:861868921167</td>
             <td class="pa">{{ $money($item->amount) }}</td>
         </tr>
         @endforeach
+        @endif
+        @if ($vatShare['other'] > 0)
+        <tr>
+            <td colspan="6" class="pl">ADD VAT {{ $vatPercent }}% ON REIMBURSEMENT</td>
+            <td class="pa">{{ $money($vatShare['other']) }}</td>
+        </tr>
         @endif
         @if ($hasCommission)
         <tr class="commission">

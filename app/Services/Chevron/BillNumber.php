@@ -3,6 +3,7 @@
 namespace App\Services\Chevron;
 
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronJobTypeSeries;
 
 /**
@@ -30,17 +31,18 @@ class BillNumber
 
     /**
      * The serial and suffix an uploaded bill is numbered with: the 2-digit bill prefix of its job, then the running
-     * number of the paper bill (context/plans/078). A transport paper number is always 20 and needs no _T for it.
+     * number of the paper bill (context/plans/078). A transport paper number takes the transport bill prefix of the branch and
+     * needs no _T for it.
      *
      * @param  array{serial: int, suffix: string}  $number  From parseStatement().
      * @return array{serial: string, suffix: string}
      */
-    public static function written(array $number, string $jobPrefix): array
+    public static function written(array $number, string $jobPrefix, int $branchId): array
     {
         $transport = $number['suffix'] === 'T';
 
         return [
-            'serial' => ChevronJobTypeSeries::serial($transport ? ChevronJobTypeSeries::TRANSPORT_PREFIX : $jobPrefix, $number['serial']),
+            'serial' => ChevronJobTypeSeries::serial($transport ? ChevronBranch::transportPrefix($branchId, 'bill_prefix') : $jobPrefix, $number['serial']),
             'suffix' => $transport ? '' : $number['suffix'],
         ];
     }
@@ -53,7 +55,7 @@ class BillNumber
      */
     public static function columns(array $number, string $jobPrefix, string $customerPrefix, int $branchId, string $branchCode): array
     {
-        $written = self::written($number, $jobPrefix);
+        $written = self::written($number, $jobPrefix, $branchId);
 
         return [
             'bill_no'          => self::format((int) $written['serial'], $customerPrefix, $branchCode, $number['year'], $written['suffix'], strlen($written['serial'])),

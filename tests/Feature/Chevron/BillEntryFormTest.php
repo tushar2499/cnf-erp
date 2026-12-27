@@ -368,7 +368,7 @@ class BillEntryFormTest extends TestCase
         $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
 
         $this->assertSame(
-            ['expense_category_id', 'expense_head_id', 'amount', 'note'],
+            ['expense_category_id', 'expense_head_id', 'amount', 'apply_vat', 'note'],
             array_keys($view->getData()['existingRows'][0])
         );
 
@@ -422,6 +422,77 @@ class BillEntryFormTest extends TestCase
         $this->assertSame(0, $bill->items()->whereNotNull('rate')->count());
         $this->assertSame(0, $bill->items()->whereNotNull('qty')->count());
         $this->assertNull($bill->items()->orderByDesc('id')->firstOrFail()->expense_head_id);
+    }
+
+    // ── VAT (context/plans/079) ──
+
+    public function test_vat_is_worked_out_from_the_ticked_rows_only(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', ['commission_on' => 'FIXED', 'commission_amount' => 200,
+            'vat_rate'                                                                           => '15', 'vat_amount' => 999999] + $this->payload([
+                ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 1000, 'apply_vat' => '1'],
+                ['expense_category_id' => 1, 'amount' => 500, 'note' => 'no VAT'],
+                ['expense_category_id' => 1, 'amount' => -100, 'apply_vat' => '1', 'note' => 'a deduction never has VAT'],
+            ])));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(1400, $bill->sub_total);
+        $this->assertEquals(15, $bill->vat_rate);
+        $this->assertEquals(150, $bill->vat_amount); // 15% of 1000, nothing on the commission 200
+        $this->assertEquals(1750, $bill->total_payable);
+        $this->assertEquals(1750, $bill->due_amount);
+        $this->assertSame([true, false, false], $bill->items()->orderBy('id')->get()->pluck('apply_vat')->all());
+    }
+
+    public function test_the_commission_has_no_vat_and_vat_rounds_half_up(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', ['commission_on' => 'FIXED', 'commission_amount' => 200,
+            'vat_rate'                                                                           => '15'] + $this->payload([['expense_category_id' => 1, 'amount' => 33.37, 'apply_vat' => '1']])));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(5.01, $bill->vat_amount);
+        $this->assertEquals(238.38, $bill->total_payable);
+    }
+
+    public function test_a_bill_without_vat_keeps_its_totals(): void
+    {
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([['expense_category_id' => 1, 'amount' => 250]])));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertNull($bill->vat_rate);
+        $this->assertEquals(0, $bill->vat_amount);
+        $this->assertEquals(250, $bill->total_payable);
+    }
+
+    public function test_a_vat_tick_needs_a_percentage_from_0_to_100(): void
+    {
+        $row = ['expense_category_id' => 1, 'amount' => 100];
+
+        foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
+            $errors = fn (array $extra, array $rows) => $this->validationErrors($class, $extra + ['bill_type' => 'C&F'] + $this->payload($rows));
+
+            $this->assertSame(['vat_rate' => ['Enter the VAT %, or untick VAT.']], $errors([], [$row + ['apply_vat' => '1']]));
+            $this->assertSame(['vat_rate'], array_keys($errors(['vat_rate' => '101'], [$row + ['apply_vat' => '1']])));
+            $this->assertSame(['vat_rate'], array_keys($errors(['vat_rate' => '-1'], [$row])));
+            $this->assertSame([], $errors(['vat_rate' => '15'], [$row + ['apply_vat' => '1']]));
+            $this->assertSame([], $errors([], [$row]));
+        }
+    }
+
+    public function test_the_edit_form_keeps_the_vat_ticks(): void
+    {
+        $bill = ChevronBill::create(['bill_no' => 'BIL000003', 'branch_id' => self::BRANCH, 'job_id' => 10,
+            'vat_rate'                         => 7.5, 'vat_amount' => 7.5]);
+        $bill->items()->create(['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 100, 'apply_vat' => true]);
+
+        $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
+        $this->assertTrue($view->getData()['existingRows'][0]['apply_vat']);
+
+        $html = $this->render($view);
+        $this->assertStringContainsString('name="rows[0][apply_vat]"', $html);
+        $this->assertStringContainsString('"apply_vat":true', $html);
+        $this->assertMatchesRegularExpression('/name="vat_rate" id="vatRate"[^>]*value="7.5/s', $html);
+        $this->assertStringNotContainsString('commissionVat', $html);
     }
 
     public function test_the_bill_form_offers_every_commission_mode_and_tells_the_script_which_ones_are_typed(): void
@@ -1014,6 +1085,8 @@ class BillEntryFormTest extends TestCase
         });
 
         Schema::create('chevron_bills', function (Blueprint $table) {
+            $table->decimal('vat_rate', 5, 2)->nullable();
+            $table->decimal('vat_amount', 15, 2)->default(0);
             $table->id();
             $table->unsignedInteger('bill_serial')->nullable();
             $table->unsignedBigInteger('serial_branch_id')->nullable();
@@ -1040,6 +1113,7 @@ class BillEntryFormTest extends TestCase
         });
 
         Schema::create('chevron_bill_items', function (Blueprint $table) {
+            $table->boolean('apply_vat')->default(false);
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

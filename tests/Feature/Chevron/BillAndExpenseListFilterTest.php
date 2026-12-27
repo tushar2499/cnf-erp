@@ -5,6 +5,7 @@ namespace Tests\Feature\Chevron;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Employee;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +16,8 @@ use Tests\Feature\Audit\AuditTestCase;
 
 /**
  * The C&F bill and job expense lists and pages by branch (plan 055): the main branch starts on its own records and
- * may read every branch's, and no branch can change the record of another.
+ * may read and edit every branch's.
+ * Delete, approve and post voucher stay with the record's own branch.
  */
 class BillAndExpenseListFilterTest extends AuditTestCase
 {
@@ -156,14 +158,15 @@ class BillAndExpenseListFilterTest extends AuditTestCase
 
         $this->assertStringContainsString('title="View"', $actions['CTG-1']);
         $this->assertStringContainsString('title="Print"', $actions['CTG-1']);
+        $this->assertStringContainsString('title="Edit"', $actions['CTG-1']);
 
-        foreach (['Post voucher', 'Edit', 'Delete'] as $button) {
+        foreach (['Post voucher', 'Delete'] as $button) {
             $this->assertStringNotContainsString('title="'.$button.'"', $actions['CTG-1']);
         }
     }
 
     #[Test]
-    public function the_expense_list_offers_only_view_on_another_branchs_expense(): void
+    public function the_expense_list_offers_view_and_edit_on_another_branchs_expense(): void
     {
         foreach ([['DK-1', self::MAIN], ['CTG-1', self::CTG]] as [$number, $branch]) {
             $this->expense($number, $branch)->update(['status' => ChevronJobExpense::STATUS_DRAFT]);
@@ -181,29 +184,39 @@ class BillAndExpenseListFilterTest extends AuditTestCase
 
         foreach (['CTG-1', 'CTG-1-A'] as $other) {
             $this->assertStringContainsString('title="View"', $actions[$other]);
+            $this->assertStringContainsString('title="Edit"', $actions[$other]);
 
-            foreach (['Approve', 'Post voucher', 'Edit', 'Delete'] as $button) {
+            foreach (['Approve', 'Post voucher', 'Delete'] as $button) {
                 $this->assertStringNotContainsString('title="'.$button.'"', $actions[$other]);
             }
         }
     }
 
     #[Test]
-    public function the_main_branch_reads_another_branchs_bill_but_cannot_change_it(): void
+    public function the_main_branch_edits_another_branchs_bill_and_it_stays_in_that_branch(): void
     {
-        $bill = $this->bill('CTG-1', self::CTG);
+        $bill = $this->bill('1/AC/CTG/2026', self::CTG);
 
         $this->onBranch(self::MAIN);
 
         $this->get(route('chevron.cnf.bills.show', $bill))
             ->assertOk()
             ->assertSee(route('chevron.cnf.bills.print', $bill), false)
-            ->assertDontSee(route('chevron.cnf.bills.edit', $bill), false)
+            ->assertSee(route('chevron.cnf.bills.edit', $bill), false)
             ->assertDontSee(route('chevron.cnf.bills.voucher.preview', $bill), false);
         $this->get(route('chevron.cnf.bills.print', $bill))->assertOk();
 
-        $this->get(route('chevron.cnf.bills.edit', $bill))->assertNotFound();
-        $this->put(route('chevron.cnf.bills.update', $bill), $this->billPayload($bill))->assertNotFound();
+        $this->get(route('chevron.cnf.bills.edit', $bill))
+            ->assertOk()
+            ->assertSee('Editing a Chittagong branch bill. It stays in that branch.');
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->billPayload($bill))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('chevron.cnf.bills.index'));
+        $this->assertDatabaseHas('chevron_bills', ['id' => $bill->id, 'branch_id' => self::CTG, 'sub_total' => 500]);
+
+        $this->patchJson(route('chevron.cnf.bills.number.update', $bill), ['number' => '2/AC/CTG/2026'])->assertOk();
+        $this->assertDatabaseHas('chevron_bills', ['id' => $bill->id, 'branch_id' => self::CTG, 'bill_no' => '2/AC/CTG/2026']);
+
         $this->delete(route('chevron.cnf.bills.destroy', $bill))->assertNotFound();
         $this->getJson(route('chevron.cnf.bills.voucher.preview', $bill))->assertNotFound();
         $this->postJson(route('chevron.cnf.bills.voucher.store', $bill))->assertNotFound();
@@ -211,24 +224,83 @@ class BillAndExpenseListFilterTest extends AuditTestCase
     }
 
     #[Test]
-    public function the_main_branch_reads_another_branchs_expense_but_cannot_change_it(): void
+    public function the_main_branch_edits_another_branchs_expense_and_it_stays_in_that_branch(): void
     {
-        $expense = $this->expense('CTG-1', self::CTG);
+        $expense = $this->expense('EXP000001', self::CTG);
+        $payload = $this->expensePayload($expense);
+        $employee = Employee::create(['code' => 'E-CTG', 'name' => 'Ctg Worker', 'is_active' => true]);
+        $employee->branchAccess()->create(['branch_id' => self::CTG]);
+        $payload['employee_id'] = $employee->id;
 
         $this->onBranch(self::MAIN);
 
         $this->get(route('chevron.cnf.job-expenses.show', $expense))
             ->assertOk()
-            ->assertSee('View only: this expense belongs to the Chittagong branch.')
-            ->assertDontSee(route('chevron.cnf.job-expenses.edit', $expense), false);
+            ->assertSee('This expense belongs to the Chittagong branch.')
+            ->assertSee(route('chevron.cnf.job-expenses.edit', $expense), false);
 
-        $this->get(route('chevron.cnf.job-expenses.edit', $expense))->assertNotFound();
-        $this->put(route('chevron.cnf.job-expenses.update', $expense), $this->expensePayload($expense))->assertNotFound();
+        $this->get(route('chevron.cnf.job-expenses.edit', $expense))
+            ->assertOk()
+            ->assertSee('Editing a Chittagong branch expense. It stays in that branch.')
+            ->assertSee('Ctg Worker');
+        $this->put(route('chevron.cnf.job-expenses.update', $expense), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('chevron_job_expenses', [
+            'id' => $expense->id, 'branch_id' => self::CTG, 'employee_id' => $employee->id, 'total_expense_amount' => 500,
+        ]);
+
+        // The saved employee stays selectable after losing the branch, and the expense still saves.
+        $employee->branchAccess()->delete();
+        $this->get(route('chevron.cnf.job-expenses.edit', $expense))->assertOk()->assertSee('Ctg Worker');
+        $this->put(route('chevron.cnf.job-expenses.update', $expense), $payload)->assertSessionHasNoErrors();
+
+        $this->patchJson(route('chevron.cnf.job-expenses.number.update', $expense), ['number' => 'EXP000002'])->assertOk();
+        $this->assertDatabaseHas('chevron_job_expenses', ['id' => $expense->id, 'branch_id' => self::CTG, 'expense_no' => 'EXP000002']);
+
         $this->getJson(route('chevron.cnf.job-expenses.approval.show', $expense))->assertNotFound();
         $this->delete(route('chevron.cnf.job-expenses.destroy', $expense))->assertNotFound();
         $this->getJson(route('chevron.cnf.job-expenses.voucher.preview', $expense))->assertNotFound();
         $this->postJson(route('chevron.cnf.job-expenses.voucher.store', $expense))->assertNotFound();
         $this->assertDatabaseHas('chevron_job_expenses', ['id' => $expense->id, 'branch_id' => self::CTG]);
+    }
+
+    #[Test]
+    public function a_branch_that_is_not_main_cannot_edit_another_branchs_records(): void
+    {
+        $bill = $this->bill('1/AC/DK/2026', self::MAIN);
+        $expense = $this->expense('EXP000001', self::MAIN);
+
+        $this->onBranch(self::CTG);
+
+        $this->get(route('chevron.cnf.bills.edit', $bill))->assertNotFound();
+        $this->put(route('chevron.cnf.bills.update', $bill), $this->billPayload($bill))->assertNotFound();
+        $this->patchJson(route('chevron.cnf.bills.number.update', $bill), ['number' => '2/AC/DK/2026'])->assertNotFound();
+        $this->get(route('chevron.cnf.job-expenses.edit', $expense))->assertNotFound();
+        $this->put(route('chevron.cnf.job-expenses.update', $expense), $this->expensePayload($expense))->assertNotFound();
+        $this->patchJson(route('chevron.cnf.job-expenses.number.update', $expense), ['number' => 'EXP000002'])->assertNotFound();
+    }
+
+    #[Test]
+    public function editing_another_branchs_record_searches_the_jobs_of_that_branch(): void
+    {
+        $bill = $this->bill('CTG-1', self::CTG);
+        $expense = $this->expense('CTG-E', self::CTG);
+        $this->job(self::MAIN);
+        ChevronJob::query()->update(['status' => 'Active']);
+
+        $this->onBranch(self::MAIN);
+
+        foreach ([
+            route('chevron.cnf.bills.search-jobs', ['q' => 'JOB', 'bill_id' => $bill->id]),
+            route('chevron.cnf.job-expenses.search-jobs', ['q' => 'JOB', 'expense_id' => $expense->id]),
+        ] as $url) {
+            $this->assertSame(['JOB-2'], array_map(
+                fn (string $text) => strtok($text, ' '),
+                array_column($this->getJson($url)->assertOk()->json(), 'text'),
+            ));
+        }
+
+        $this->put(route('chevron.cnf.bills.update', $bill), ['job_id' => $this->job(self::MAIN)->id] + $this->billPayload($bill))
+            ->assertSessionHasErrors('job_id');
     }
 
     #[Test]
