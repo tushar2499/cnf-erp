@@ -13,6 +13,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
+use App\Models\NasFreights\NasFreightsSupplierPaymentItem;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceipt;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceiptItem;
 use App\Models\User;
@@ -56,7 +57,9 @@ class DashboardController extends Controller
             $stats['sup_bills_draft'] = NasFreightsSupplierBill::where('status', 'Draft')->count();
             $stats['sup_bills_confirmed'] = NasFreightsSupplierBill::where('status', 'Approved')->count();
             $stats['sup_bills_paid'] = NasFreightsSupplierBill::where('status', 'Paid')->count();
-            $stats['sup_due_amount'] = NasFreightsSupplierBill::where('status', 'Approved')->sum('total_amount');
+            $stats['sup_due_amount'] = (float) NasFreightsSupplierBill::where('status', 'Approved')
+                ->selectRaw('COALESCE(SUM(total_amount - ('.NasFreightsSupplierBill::COVERED_SQL.')), 0) as due')
+                ->value('due');
         }
 
         if ($canSeeMoneyReceipt) {
@@ -67,8 +70,10 @@ class DashboardController extends Controller
         }
 
         if ($canSeeSupplierPayment) {
-            $stats['payments_month'] = NasFreightsSupplierPayment::whereDate('payment_date', '>=', $monthStart)->sum('amount_paid');
-            $stats['payments_total'] = NasFreightsSupplierPayment::sum('amount_paid');
+            // Money paid only: an advance adjustment uses money that was already counted.
+            $paid = NasFreightsSupplierPaymentItem::where('payment_type', '!=', NasFreightsSupplierPayment::ADVANCE_ADJUSTMENT);
+            $stats['payments_month'] = (clone $paid)->whereHas('payment', fn ($payment) => $payment->whereDate('payment_date', '>=', $monthStart))->sum('amount');
+            $stats['payments_total'] = $paid->sum('amount');
         }
 
         if ($canSeeCustomer) {

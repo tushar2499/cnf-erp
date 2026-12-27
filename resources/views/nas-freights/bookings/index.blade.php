@@ -18,22 +18,6 @@
             padding: .3rem .5rem;
         }
 
-        #bookingsTable thead tr:first-child th {
-            background: #1a6b60;
-            color: #fff;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-
-        #bookingsTable thead tr:last-child th {
-            background: #f8f9fa;
-            font-weight: normal;
-            position: sticky;
-            z-index: 2;
-        }
-
         #bookingsTable thead tr:last-child th input.form-control {
             min-width: 72px;
             width: 100%;
@@ -60,10 +44,6 @@
         }
 
         #bookingsTable_wrapper>.row:last-child {
-            position: sticky;
-            bottom: 0;
-            background: #fff;
-            z-index: 3;
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -188,6 +168,8 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'bookingsTable'])
+
     <div class="page-header">
         <h4><i class="fa fa-clipboard-list me-2 text-info"></i> TMS Bookings</h4>
         <a href="{{ route('nas-freights.bookings.create') }}" class="btn btn-sm btn-info text-white">
@@ -234,65 +216,83 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="bookings-table-wrapper">
-                <table id="bookingsTable" class="table table-hover table-striped table-bordered mb-0">
-                    <thead>
-                        {{-- Row 1: titles --}}
-                        <tr>
-                            <th>#</th>
-                            <th>Action</th>
-                            <th>Job No</th>
-                            <th>Job Date</th>
-                            <th>Delivery Date</th>
-                            <th>Entry</th>
-                            <th>Branch</th>
-                            <th>Customer</th>
-                            <th>Cover Van Details</th>
-                            <th>Capacity</th>
-                            <th>Supplier</th>
-                            <th>Location From</th>
-                            <th>Location To</th>
-                            <th>Item Amount</th>
-                            <th>AIT Amt</th>
-                            <th>TDS Amt</th>
-                            <th>VAT Amt</th>
-                            <th>T. Amount</th>
-                            <th>Dis.</th>
-                            <th>F.Feited Amt</th>
-                            <th>Status</th>
-                            <th>Billed</th>
-                            <th>Note</th>
-                        </tr>
-                        {{-- Row 2: search inputs --}}
-                        <tr>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
+            <table id="bookingsTable" class="table table-hover table-striped table-bordered mb-0">
+                <thead>
+                    {{-- Row 1: titles --}}
+                    <tr>
+                        <th>#</th>
+                        <th>Action</th>
+                        <th>Job No</th>
+                        <th>Job Date</th>
+                        <th>Delivery Date</th>
+                        <th>Entry</th>
+                        <th>Branch</th>
+                        <th>Customer</th>
+                        <th>Cover Van Details</th>
+                        <th>Capacity</th>
+                        <th>Supplier</th>
+                        <th>Location From</th>
+                        <th>Location To</th>
+                        <th class="text-end list-total">Item Amount<span class="head-total">Total <span
+                                    data-total="item_amount">0.00</span></span></th>
+                        <th class="text-end list-total">AIT Amt<span class="head-total">Total <span
+                                    data-total="ait_amount">0.00</span></span></th>
+                        <th class="text-end list-total">TDS Amt<span class="head-total">Total <span
+                                    data-total="tds_amount">0.00</span></span></th>
+                        <th class="text-end list-total">VAT Amt<span class="head-total">Total <span
+                                    data-total="vat_amount">0.00</span></span></th>
+                        <th class="text-end list-total">T. Amount<span class="head-total">Total <span
+                                    data-total="total_amount">0.00</span></span></th>
+                        <th class="text-end list-total">Dis.<span class="head-total">Total <span
+                                    data-total="discount">0.00</span></span></th>
+                        <th class="text-end list-total">F.Feited Amt<span class="head-total">Total <span
+                                    data-total="forfeited_amount">0.00</span></span></th>
+                        <th>Status</th>
+                        <th>Billed</th>
+                        <th>Note</th>
+                    </tr>
+                    {{-- Row 2: search inputs --}}
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="13" class="text-end">Total</td>
+                        <td class="text-end"><span data-total="item_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="ait_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="tds_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="vat_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="total_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="discount">0.00</span></td>
+                        <td class="text-end"><span data-total="forfeited_amount">0.00</span></td>
+                        <td colspan="3"></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
     </div>
 @endsection
@@ -432,7 +432,6 @@
                     wrap.style.setProperty('--wrap-w', wrap.clientWidth + 'px');
                 }
             }
-            setPanelWidth();
             $(window).on('resize', setPanelWidth);
 
             /* Reload in place (Confirm, Reject) and keep the panels that are open */
@@ -440,6 +439,8 @@
                 keepOpen = true;
                 table.ajax.reload(null, false);
             }
+
+            bindListTotals('#bookingsTable');
 
             var table = $('#bookingsTable').DataTable({
                 processing: true,
@@ -590,21 +591,9 @@
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 bookings-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv',
-                    exportOptions: exportOptions
-                }, {
-                    extend: 'excel',
-                    exportOptions: exportOptions
-                }, {
-                    extend: 'pdf',
-                    exportOptions: exportOptions
-                }, {
-                    extend: 'print',
-                    exportOptions: exportOptions
-                }],
+                buttons: listExportButtons(exportOptions),
                 drawCallback: function() {
                     var api = this.api();
                     var stillThere = new Set();
@@ -629,6 +618,8 @@
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-clipboard fa-2x mb-2 d-block"></i>No bookings yet.</div>',
                 },
                 initComplete: function() {
+                    setPanelWidth();
+
                     const firstRowH = $('#bookingsTable thead tr:first-child').outerHeight();
                     $('#bookingsTable thead tr:last-child th').css('top', firstRowH + 'px');
 

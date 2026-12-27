@@ -7,6 +7,8 @@ use App\Enums\Activity\BillActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\CustomerBill\ConfirmCustomerBillRequest;
 use App\Http\Requests\NasFreights\CustomerBill\CreateCustomerBillRequest;
 use App\Http\Requests\NasFreights\CustomerBill\DestroyCustomerBillRequest;
@@ -24,6 +26,7 @@ use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -40,29 +43,59 @@ use Yajra\DataTables\Facades\DataTables;
 
 class CustomerBillController extends Controller
 {
+    use SearchesListColumns;
+    use TotalsListColumns;
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     public function index(IndexCustomerBillRequest $request)
     {
+        $tab = $request->input('tab');
+        $tab = is_string($tab) && array_key_exists($tab, NasFreightsCustomerBill::LIST_TABS) ? $tab : 'all';
+
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
 
-            $query = NasFreightsCustomerBill::where('branch_id', session('nas_freights_branch_id'))
+            $base = NasFreightsCustomerBill::where('branch_id', session('nas_freights_branch_id'))
                 ->when($fromDate, fn ($q) => $q->whereDate('bill_date', '>=', $fromDate))
-                ->when($toDate, fn ($q) => $q->whereDate('bill_date', '<=', $toDate))
-                ->latest();
+                ->when($toDate, fn ($q) => $q->whereDate('bill_date', '<=', $toDate));
+
+            $statusCounts = (clone $base)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+            $tabCounts = collect(NasFreightsCustomerBill::LIST_TABS)
+                ->map(fn (?array $statuses) => (int) ($statuses === null ? $statusCounts : $statusCounts->only($statuses))->sum());
+
+            $query = (clone $base)
+                ->with('allocations.receipt:id,receipt_no')
+                ->when(NasFreightsCustomerBill::LIST_TABS[$tab], fn ($q, array $statuses) => $q->whereIn('status', $statuses))
+                // A column sort has to lead, so newest first applies only when no column is sorted.
+                ->when(! $request->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($query)
+                ->with('tabCounts', $tabCounts)
+                ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered, [
+                    'sub_total'       => 'sub_total',
+                    'tds_amount'      => 'tds_amount',
+                    'total_amount'    => 'total_amount',
+                    'received_amount' => 'received_amount',
+                    'settled_amount'  => 'settled_amount',
+                    'balance'         => 'total_amount - ('.NasFreightsCustomerBill::COVERED_SQL.')',
+                ]))
                 ->addIndexColumn()
+                ->filterColumn('bill_date', fn ($q, $k) => $this->whereShownDate($q, 'bill_date', $k))
+                ->filterColumn('from_date', fn ($q, $k) => $this->whereShownDate($q, 'from_date', $k))
+                ->filterColumn('to_date', fn ($q, $k) => $this->whereShownDate($q, 'to_date', $k))
                 ->editColumn('bill_date', fn ($r) => $r->bill_date?->format('d M Y') ?? '—')
                 ->editColumn('from_date', fn ($r) => $r->from_date?->format('d M Y') ?? '—')
                 ->editColumn('to_date', fn ($r) => $r->to_date?->format('d M Y') ?? '—')
                 ->editColumn('sub_total', fn ($r) => number_format($r->sub_total, 2))
                 ->editColumn('tds_amount', fn ($r) => number_format($r->tds_amount, 2))
                 ->editColumn('total_amount', fn ($r) => number_format($r->total_amount, 2))
-                ->addColumn('received_html', fn ($r) => CollectionCell::received($r))
+                ->editColumn('settled_amount', fn ($r) => number_format((float) $r->settled_amount, 2))
+                ->addColumn('received_html', fn ($r) => CollectionCell::received($r, false))
                 ->addColumn('balance_html', fn ($r) => CollectionCell::balance($r))
+                ->addColumn('receipt_html', fn ($r) => view('nas-freights.customer-bills._money-receipts', ['bill' => $r])->render())
+                ->filterColumn('receipt_html', fn ($q, $k) => $q->whereHas('allocations.receipt', fn ($receipt) => $receipt->where('receipt_no', 'like', '%'.trim($k).'%')))
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Approved'  => '<span class="badge bg-success">CONFIRMED</span>',
                     'Paid'      => '<span class="badge bg-primary">PAID</span>',
@@ -87,11 +120,11 @@ class CustomerBillController extends Controller
 
                     return $view.$confirm.$del;
                 })
-                ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
+                ->rawColumns(['received_html', 'balance_html', 'receipt_html', 'status_badge', 'action'])
                 ->make(true);
         }
 
-        return view('nas-freights.customer-bills.index');
+        return view('nas-freights.customer-bills.index', compact('tab'));
     }
 
     /**
@@ -246,7 +279,7 @@ class CustomerBillController extends Controller
 
     public function show(ShowCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
-        $customerBill->load('items.bookingItem');
+        $customerBill->load(['items.bookingItem', 'allocations.receipt']);
 
         return view('nas-freights.customer-bills.show', compact('customerBill'));
     }

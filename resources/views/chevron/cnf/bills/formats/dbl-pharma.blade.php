@@ -123,7 +123,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tr>
     <tr class="ref small">
         <td class="first">BL No:</td>
-        <td class="val" colspan="5">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="val" colspan="5">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td>Gross Weight:</td>
         <td class="last">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
@@ -191,10 +191,14 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         @if ((float) $bill->commission_amount > 0)
         <tr>
             <td colspan="4" class="desc right nowrap" style="border-right:0; font-size:10pt">
-                Agency commission: {{ $bill->commission_rate ? $rate($bill->commission_rate).'%' : '' }}
-                @if ($commissionBase) On {{ $commissionBase[0] }}= @endif
+                @if ($commissionLimit !== '')
+                    Agency commission {{ '@'.strtolower($commissionLimit) }}
+                @else
+                    Agency commission: {{ $bill->commission_rate ? $rate($bill->commission_rate).'%' : '' }}
+                    @if ($commissionBase) On {{ $commissionBase[0] }}= @endif
+                @endif
             </td>
-            <td class="{{ $commissionBase ? 'base' : 'desc' }}" style="{{ $commissionBase ? '' : 'border-left:0' }}">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
+            <td class="{{ $commissionValue !== null ? 'base' : 'desc' }}" style="{{ $commissionValue !== null ? '' : 'border-left:0' }}">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
             <td colspan="2" class="note"></td>
             <td class="amount">{{ $money($bill->commission_amount) }}</td>
         </tr>

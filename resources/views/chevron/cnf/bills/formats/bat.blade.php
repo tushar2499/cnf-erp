@@ -188,7 +188,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">Bill of Lading No:</td>
-        <td class="g val">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="g val">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="g">DT:</td>
         <td colspan="2" class="g right-edge"></td>
     </tr>
@@ -217,7 +217,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     <tr class="part"><td colspan="7" class="first">Non Receiptable Charge (AS per Agreement/Approved quotation) A.</td><td class="cell"></td><td class="cell"></td><td class="last cell" style="text-decoration:none"></td></tr>
     @if ($hasCommission)
     <tr>
-        <td colspan="7" class="cell first name">Agency Commission{{ $commissionRate !== '' ? ' @'.$commissionRate : '' }}</td>
+        <td colspan="7" class="cell first name">Agency Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : ($commissionRate !== '' ? ' @'.$commissionRate : '') }}</td>
         <td class="cell rate"></td><td class="cell qty"></td>
         <td class="cell last">{{ $money($bill->commission_amount) }}</td>
     </tr>

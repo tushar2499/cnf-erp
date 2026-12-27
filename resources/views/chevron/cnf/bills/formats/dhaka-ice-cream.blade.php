@@ -5,7 +5,7 @@
     Complete in itself: nothing here is shared with another format.
     Page: A4, 44 mm on top for the company pad (the five empty rows of the sheet and its 19 mm margin), 19 mm below.
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
-    "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
+    The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -23,9 +23,6 @@
         'INVOICE VALUE' => ['INVOICE VALUE', $bill->invoice_value_bdt],
         default         => null,
     };
-    $commissionIsMinimum = $commissionBase
-        && (float) $bill->commission_rate > 0
-        && (float) $bill->commission_amount > round((float) $commissionBase[1] * (float) $bill->commission_rate / 100, 2);
 
     $blockCategories = [
         'CUSTOMS'          => ['CUSTOMS'],
@@ -187,7 +184,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l2"></td>
         <td class="v2"></td>
     </tr>
@@ -229,9 +226,9 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endforeach
             @if ($name === 'MISCELLENEOUS' && $hasCommission)
             <tr class="commission">
-                <td colspan="4" class="pl" style="text-align:right">AGENCY COMMISSION</td>
-                <td class="{{ $commissionBase ? 'base' : 'gap' }}">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
-                <td colspan="2" class="gap">{{ $commissionIsMinimum ? 'MINIMUM' : '' }}</td>
+                <td colspan="4" class="pl" style="text-align:right">AGENCY COMMISSION{{ $commissionLimit !== '' ? ' @'.$commissionLimit : '' }}</td>
+                <td class="{{ $commissionValue !== null ? 'base' : 'gap' }}">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
+                <td colspan="2" class="gap"></td>
                 <td class="pa">{{ $money($bill->commission_amount) }}</td>
             </tr>
             @endif

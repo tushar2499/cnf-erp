@@ -280,7 +280,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
     <tr>
         <td class="fl"></td>
         <td class="lab">AWB or BL No.</td>
-        <td class="val yellow">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="val yellow">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="lab">B/E Date</td>
         <td class="val yellow last">{{ $date($bill->be_date) }}</td>
         <td class="fr"></td>
@@ -346,7 +346,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
             @if ($name === 'MISCELLANEOUS' && $hasCommission)
             <tr class="line regular">
                 <td class="fl" style="border:0; border-left:1.5pt solid #000"></td>
-                <td colspan="5" class="name" style="border-left:1.5pt solid #000">C&amp;F Commission{{ $commissionBase ? ' on '.$commissionBase : '' }}{{ $bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '' }}</td>
+                <td colspan="5" class="name" style="border-left:1.5pt solid #000">C&amp;F Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : ($commissionBase ? ' on '.$commissionBase : '').($bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '') }}</td>
                 <td class="fill"></td><td class="fill"></td><td class="fill"></td>
                 <td class="fill amt edge b" style="background:#ffff00">{{ $money($bill->commission_amount) }}</td>
                 <td class="fr" style="border:0; border-right:1.5pt solid #000"></td>

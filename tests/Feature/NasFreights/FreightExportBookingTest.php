@@ -3345,7 +3345,7 @@ class FreightExportBookingTest extends TestCase
             ->json('data');
     }
 
-    public function test_index_shows_party_bill_ref_and_bill_total_with_vat_without_invoice_or_carrier(): void
+    public function test_index_shows_party_bill_ref_and_bill_total_with_vat_without_invoice_date_or_carrier(): void
     {
         $this->withSession($this->sessionWithBranch());
 
@@ -3365,7 +3365,7 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame('PB-1', $row['party_bill_ref_no']);
         $this->assertSame('20 Aug 2026', $row['party_bill_date']);
         $this->assertSame('1,650.50', $row['bill_amount']);
-        $this->assertArrayNotHasKey('party_invoice_no', $row);
+        $this->assertSame('ALPHA-1', $row['party_invoice_no']);
         $this->assertArrayNotHasKey('party_invoice_date', $row);
         $this->assertArrayNotHasKey('carrier', $row);
         $this->assertSame(["\u{2014}"], $rows->except($billed->export_booking_no)->pluck('bill_amount')->values()->all());
@@ -3373,8 +3373,7 @@ class FreightExportBookingTest extends TestCase
         $this->flushHeaders();
         $this->get(route('nas-freights.freight-export-bookings.index'))
             ->assertOk()
-            ->assertSeeInOrder(['<th>Party Bill Ref No</th>', '<th>Party Bill Ref Date</th>', '<th>Bill Amt (incl. VAT)</th>', '<th>Transport Amt</th>'], false)
-            ->assertDontSee('<th>Party Invoice No</th>', false)
+            ->assertSeeInOrder(['<th>Party Bill Ref No</th>', '<th>Party Bill Ref Date</th>', '<th>Party Invoice No</th>', '<th>Bill Amt (incl. VAT)</th>', '<th>Transport Amt</th>'], false)
             ->assertDontSee('<th>Carrier</th>', false);
     }
 
@@ -4028,6 +4027,26 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame([], $this->listedExportBlRows('NOT-A-BL'), 'A HAWB/HBL number is not found by the Export B/L search.');
     }
 
+    public function test_index_lists_and_searches_party_invoice_numbers(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $first = $this->createBooking();
+        $this->addPartyInvoice($first, 'PI-ALPHA', '2026-08-22', 1);
+        $this->addPartyInvoice($first, 'PI-BETA', null, 2);
+        $second = $this->createBooking();
+        $this->addPartyInvoice($second, 'PI-GAMMA', null, 1);
+        $this->createBooking();
+
+        $shown = fn (string $keyword = '', string $global = '') => collect($this->searchList('freight-export-bookings', 'party_invoice_no', $keyword, $global))
+            ->pluck('party_invoice_no')
+            ->all();
+
+        $this->assertEqualsCanonicalizing(["\u{2014}", 'PI-ALPHA, PI-BETA', 'PI-GAMMA'], $shown());
+        $this->assertSame(['PI-ALPHA, PI-BETA'], $shown('beta'));
+        $this->assertSame(['PI-GAMMA'], $shown('', 'GAMMA'));
+    }
+
     public function test_bill_print_lists_all_export_bl_and_shipping_bill_numbers_and_dates(): void
     {
         $this->withSession($this->sessionWithBranch());
@@ -4169,7 +4188,7 @@ class FreightExportBookingTest extends TestCase
     private function searchList(string $list, string $column = '', string $keyword = '', string $global = ''): array
     {
         $names = [
-            'freight-export-bookings'      => ['export_booking_no', 'booking_date', 'customer_name', 'party_bill_ref_no', 'party_bill_date', 'export_bl_no', 'service_type', 'route'],
+            'freight-export-bookings'      => ['export_booking_no', 'booking_date', 'customer_name', 'party_bill_ref_no', 'party_bill_date', 'party_invoice_no', 'export_bl_no', 'service_type', 'route'],
             'freight-export-booking-bills' => ['bill_no', 'bill_date', 'booking_no', 'customer_name'],
         ][$list];
 

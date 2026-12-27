@@ -16,12 +16,17 @@ class CollectionCell
         'Excess'  => 'bg-primary',
     ];
 
-    /** Money received, with a line for each of AIT, VAT and Settled that is not zero. */
-    public static function received(Model $bill): string
+    /**
+     * Money received, with a line for each of AIT, VAT and Settled that is not zero.
+     * A list with its own Settled column passes false.
+     */
+    public static function received(Model $bill, bool $withSettled = true): string
     {
         $html = number_format((float) $bill->received_amount, 2);
 
-        foreach (['AIT' => 'received_ait', 'VAT' => 'received_vat', 'Settled' => 'settled_amount'] as $label => $column) {
+        $lines = ['AIT' => 'received_ait', 'VAT' => 'received_vat'] + ($withSettled ? ['Settled' => 'settled_amount'] : []);
+
+        foreach ($lines as $label => $column) {
             if ((float) $bill->{$column} > 0) {
                 $html .= '<div class="small text-muted text-nowrap">'.$label.' '.number_format((float) $bill->{$column}, 2).'</div>';
             }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\PaymentOrderActivityEnum;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\SupplierBill\ConfirmSupplierBillRequest;
 use App\Http\Requests\NasFreights\SupplierBill\CreateSupplierBillRequest;
 use App\Http\Requests\NasFreights\SupplierBill\DestroySupplierBillRequest;
@@ -22,6 +23,8 @@ use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierBillItem;
 use App\Services\ActivityLogService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +32,8 @@ use Yajra\DataTables\Facades\DataTables;
 
 class SupplierBillController extends Controller
 {
+    use TotalsListColumns;
+
     private const PAYMENT_ORDER_VIEW = 'nas_freights_transport_supplier_payment_order_view';
 
     public function __construct(private ActivityLogService $activityLogService) {}
@@ -39,7 +44,10 @@ class SupplierBillController extends Controller
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
 
-            $query = NasFreightsSupplierBill::where('branch_id', session('nas_freights_branch_id'))
+            $canPay = (bool) $request->user()->hasPermission('freight.supplier-payment.create');
+
+            $query = NasFreightsSupplierBill::with('allocations.payment')
+                ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($fromDate, fn ($q) => $q->whereDate('bill_date', '>=', $fromDate))
                 ->when($toDate, fn ($q) => $q->whereDate('bill_date', '<=', $toDate))
                 ->latest();
@@ -55,8 +63,11 @@ class SupplierBillController extends Controller
                     'Paid'      => '<span class="badge bg-primary">PAID</span>',
                     'Submitted' => '<span class="badge bg-warning text-dark">SUBMITTED</span>',
                     default     => '<span class="badge bg-secondary">DRAFT</span>',
-                })
-                ->addColumn('action', function ($r) {
+                }.($r->status === 'Approved' && $r->coveredAmount() > 0 ? '<div class="small text-muted">Partial</div>' : ''))
+                ->addColumn('payments_html', fn ($r) => view('nas-freights.supplier-bills._payment-numbers', ['bill' => $r])->render())
+                ->filterColumn('payments_html', fn ($q, string $keyword) => $q->whereHas('allocations.payment', fn ($payment) => $payment
+                    ->where(fn ($match) => $match->where('payment_no', 'like', "%{$keyword}%")->orWhere('supplier_mr_no', 'like', "%{$keyword}%"))))
+                ->addColumn('action', function ($r) use ($canPay) {
                     $edit = ($r->status === 'Draft' || $r->status === 'Submitted')
                         ? '<a href="'.route('nas-freights.supplier-bills.edit', $r->id).'" class="btn btn-sm btn-outline-primary" title="Edit"><i class="fa fa-edit"></i></a> '
                         : '';
@@ -65,13 +76,18 @@ class SupplierBillController extends Controller
                     $confirm = ($r->status === 'Draft' || $r->status === 'Submitted')
                         ? '<button class="btn btn-sm btn-outline-success btn-confirm" data-url="'.route('nas-freights.supplier-bills.confirm', $r->id).'" data-name="'.e($r->pay_order_no).'" title="Confirm"><i class="fa fa-check"></i></button> '
                         : '';
-                    $del = ($r->status !== 'Paid')
+                    $pay = ($canPay && $r->status === 'Approved' && $r->supplier_id && $r->balance > 0)
+                        ? '<a href="'.route('nas-freights.supplier-payments.create', ['bill_id' => $r->id]).'" class="btn btn-sm btn-outline-success" title="Pay" aria-label="Pay '.e($r->pay_order_no).'"><i class="fa fa-money-bill-wave" aria-hidden="true"></i></a> '
+                        : '';
+                    $del = ($r->status !== 'Paid' && $r->allocations->isEmpty())
                         ? '<button class="btn btn-sm btn-outline-danger btn-delete" data-url="'.route('nas-freights.supplier-bills.destroy', $r->id).'" data-name="'.e($r->pay_order_no).'"><i class="fa fa-trash"></i></button>'
                         : '';
 
-                    return $view.$confirm.$del;
+                    return $view.$confirm.$pay.$del;
                 })
-                ->rawColumns(['status_badge', 'action'])
+                ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered, ['total_amount' => 'total_amount']))
+                ->removeColumn('allocations')
+                ->rawColumns(['status_badge', 'action', 'payments_html'])
                 ->make(true);
         }
 
@@ -188,6 +204,8 @@ class SupplierBillController extends Controller
 
     public function show(ShowSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
+        $supplierBill->load('allocations.payment');
+
         $paymentOrderRows = DB::table(self::PAYMENT_ORDER_VIEW)
             ->where('bill_id', $supplierBill->id)
             ->orderBy('id')
@@ -216,6 +234,9 @@ class SupplierBillController extends Controller
 
     public function update(UpdateSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
+        if (! $this->isUnconfirmed($supplierBill)) {
+            return $this->refuse('A confirmed or paid payment order cannot be edited.');
+        }
 
         DB::transaction(function () use ($request, $supplierBill) {
             $before = $this->activitySnapshot($supplierBill);
@@ -270,6 +291,10 @@ class SupplierBillController extends Controller
 
     public function confirm(ConfirmSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
+        if (! $this->isUnconfirmed($supplierBill)) {
+            return $this->refuse('Only a draft or submitted payment order can be confirmed.');
+        }
+
         $original = $supplierBill->getRawOriginal();
 
         $supplierBill->update(['status' => 'Approved', 'updated_by' => auth()->id()]);
@@ -281,6 +306,10 @@ class SupplierBillController extends Controller
 
     public function destroy(DestroySupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
+        if ($supplierBill->status === 'Paid' || $supplierBill->allocations()->exists()) {
+            return $this->refuse('A payment order with payments cannot be deleted.');
+        }
+
         DB::transaction(function () use ($supplierBill) {
             $this->logActivity($supplierBill, PaymentOrderActivityEnum::DELETE, ['old' => $this->activitySnapshot($supplierBill)]);
 
@@ -302,6 +331,16 @@ class SupplierBillController extends Controller
                 ->limit(15)->get(['id', 'code', 'company_name'])
                 ->map(fn ($s) => ['id' => $s->id, 'text' => $s->code.' | '.$s->company_name, 'name' => $s->company_name])
         );
+    }
+
+    private function isUnconfirmed(NasFreightsSupplierBill $bill): bool
+    {
+        return in_array($bill->status, ['Draft', 'Submitted'], true);
+    }
+
+    private function refuse(string $message): JsonResponse
+    {
+        return response()->json(['message' => $message], 422);
     }
 
     /**

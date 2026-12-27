@@ -997,14 +997,40 @@
 
         function initRowSelects($row) {
             $row.find('.cat-select').select2({ theme: 'bootstrap-5', width: '100%', placeholder: '-- Category --' });
-            $row.find('.head-select').select2({
+            QuickExpenseHead.init($row.find('.head-select'), {
                 theme: 'bootstrap-5',
                 width: '100%',
                 placeholder: '-- Head --',
                 templateResult: function(option) { return headLabel(option, false); },
                 // The mark comes first in the closed box, so a long head name does not cut it off
                 templateSelection: function(option) { return headLabel(option, true); }
+            }, function() { return $row.find('.cat-select').val(); }, addQuickHead);
+        }
+
+        // A head just added: offered in every row of its category and in new rows, and selected where it was added
+        function addQuickHead(head, $select) {
+            var entry = { id: head.id, name: head.name, cat: head.category_id, amount: head.amount };
+            if (!findById(allHeads, head.id)) allHeads.push(entry);
+            if (!findById(allExpenseHeads, head.id)) allExpenseHeads.push(entry);
+
+            var template = document.getElementById('rowTemplate').content.querySelector('.head-select');
+
+            $('#rowsBody .head-select').add(template).each(function() {
+                var cat = parseInt($(this).closest('tr').find('.cat-select').val());
+
+                if ((!cat || cat === head.category_id) && !$(this).children('option[value="' + head.id + '"]').length) {
+                    this.add(new Option(head.name, head.id));
+                }
             });
+
+            var $row = $select.closest('tr');
+            var $category = $row.find('.cat-select');
+
+            if (parseInt($category.val()) !== head.category_id) {
+                $category.val(head.category_id).trigger('change');
+            }
+
+            $select.val(head.id).trigger('change');
         }
 
         // A head's name, with a mark when it is Customs Duty or Less E-Payment
@@ -1611,7 +1637,7 @@
             var $head = $row.find('.head-select');
             var curVal = String($head.val() || '');
             var extraId = String($row.data('extra-head-id') || '');
-            var options = [new Option('-- Head --', '')];
+            var options = [new Option('-- Head --', ''), new Option(QuickExpenseHead.LABEL, QuickExpenseHead.ADD_NEW)];
 
             allHeads.forEach(function(h) {
                 if (!catId || h.cat == catId) {

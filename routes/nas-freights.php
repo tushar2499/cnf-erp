@@ -233,12 +233,18 @@ Route::prefix('transport-money-receipts')->name('transport-money-receipts.')->gr
 
 // Supplier Payments
 Route::prefix('supplier-payments')->name('supplier-payments.')->group(function () {
-    Route::get('/search-suppliers', [SupplierPaymentController::class, 'searchSuppliers'])->name('search-suppliers');
-    Route::get('/get-bills', [SupplierPaymentController::class, 'getBills'])->name('get-bills');
-    Route::get('/', [SupplierPaymentController::class, 'index'])->name('index');
+    Route::get('/search-parties', [SupplierPaymentController::class, 'searchParties'])->name('search-parties');
+    Route::get('/party-bills', [SupplierPaymentController::class, 'partyBills'])->name('party-bills');
+    Route::get('/party-bookings', [SupplierPaymentController::class, 'partyBookings'])->name('party-bookings');
+    Route::get('/party-advance', [SupplierPaymentController::class, 'partyAdvance'])->name('party-advance');
     Route::get('/create', [SupplierPaymentController::class, 'create'])->name('create');
+    Route::get('/', [SupplierPaymentController::class, 'index'])->name('index');
     Route::post('/', [SupplierPaymentController::class, 'store'])->name('store');
+    Route::get('/{supplierPayment}/edit', [SupplierPaymentController::class, 'edit'])->name('edit');
+    Route::get('/{supplierPayment}/print', [SupplierPaymentController::class, 'printView'])->name('print');
     Route::get('/{supplierPayment}', [SupplierPaymentController::class, 'show'])->name('show');
+    Route::put('/{supplierPayment}', [SupplierPaymentController::class, 'update'])->name('update');
+    Route::delete('/{supplierPayment}', [SupplierPaymentController::class, 'destroy'])->name('destroy');
 });
 
 // Vehicles

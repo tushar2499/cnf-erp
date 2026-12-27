@@ -252,6 +252,7 @@ var billsRequest     = 0;
 var jobRowSeq        = 0;
 var advanceRequest   = 0;
 var advanceAvailable = 0;
+var paySeq           = 0;
 
 // Every dropdown is a Select2. Changing its options or value by script needs redraw().
 function select2Box($select, options) {
@@ -404,15 +405,16 @@ function loadAdvance() {
 function addRow(data) {
     data = data || {};
     var idx = $('#itemsBody tr').length;
+    var seq = ++paySeq;
     var row = '<tr>' +
-        '<td><select name="items[' + idx + '][payment_type]" class="form-select form-select-sm row-type" aria-label="Payment type" required>' + typeOptions(data.payment_type) + '</select></td>' +
+        '<td><select id="pay-type-' + seq + '" name="items[' + idx + '][payment_type]" class="form-select form-select-sm row-type" aria-label="Payment type" required>' + typeOptions(data.payment_type) + '</select></td>' +
         '<td>' +
             '<select name="items[' + idx + '][fund_id]" class="form-select form-select-sm row-account" aria-label="Account number">' + accountOptions(data.fund_id, data.payment_type) + '</select>' +
             '<input type="hidden" name="items[' + idx + '][account_no]" class="row-account-no" value="' + esc(data.account_no) + '">' +
         '</td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_holder]" class="form-control form-control-sm row-holder" aria-label="Cheque or card holder" value="' + esc(data.cheque_card_holder) + '" placeholder="Holder name..."></td>' +
         '<td><input type="text" name="items[' + idx + '][cheque_card_no]" class="form-control form-control-sm row-cardno" aria-label="Cheque or card number" value="' + esc(data.cheque_card_no) + '" placeholder="No..."></td>' +
-        '<td><input type="number" name="items[' + idx + '][amount]" class="form-control form-control-sm text-end row-amount" aria-label="Amount" value="' + esc(data.amount) + '" min="0" step="0.01" required placeholder="0.00"></td>' +
+        '<td><input type="number" id="pay-amount-' + seq + '" name="items[' + idx + '][amount]" class="form-control form-control-sm text-end row-amount" aria-label="Amount" value="' + esc(data.amount) + '" min="0" step="0.01" required placeholder="0.00"></td>' +
         '<td><input type="date" name="items[' + idx + '][cheque_date]" class="form-control form-control-sm row-chequedate" aria-label="Cheque date" value="' + esc(data.cheque_date) + '"></td>' +
         '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger btn-remove-row" aria-label="Remove payment row"><i class="fa fa-times"></i></button></td>' +
         '</tr>';
@@ -420,6 +422,8 @@ function addRow(data) {
     reIndexRows();
     var $tr = $('#itemsBody tr').last();
     select2Box($tr.find('select'));
+    // An amount that arrives with the row is saved or typed money: it is never filled over.
+    $tr.find('.row-amount').data('typed', data.amount !== undefined && data.amount !== null && data.amount !== '');
     applyRowState($tr);
 }
 
@@ -493,7 +497,62 @@ function columnTotal(selector) {
     return money(total);
 }
 
+// The money this receipt is for: the ticked bills, or the job-wise advances. Zero when there is no total to follow.
+function paymentTarget() {
+    if (currentType() === 'Bill') { return allocatedTotal(); }
+    if (currentType() === 'Advance' && currentAdvanceMode() === 'job') { return jobAssignedTotal(); }
+    return 0;
+}
+
+// Shares what the typed rows have not covered among the others. Advance Adjustment rows go first, up to the advance balance.
+function splitPayment(target, rows, available) {
+    var left = target;
+    var advance = available;
+    rows.forEach(function (row) {
+        if (!row.typed) { return; }
+        left -= row.amount;
+        if (row.adjustment) { advance -= row.amount; }
+    });
+    left = Math.max(money(left), 0);
+    advance = Math.max(money(advance), 0);
+
+    var amounts = rows.map(function () { return 0; });
+    [true, false].forEach(function (adjustment) {
+        rows.forEach(function (row, i) {
+            if (row.typed || row.adjustment !== adjustment) { return; }
+            amounts[i] = adjustment ? Math.min(left, advance) : left;
+            left = money(left - amounts[i]);
+            if (adjustment) { advance = money(advance - amounts[i]); }
+        });
+    });
+
+    return amounts;
+}
+
+// Fills the rows the user has not typed. No row is added here: what is left goes to a row added with Add Payment.
+function spreadPayment() {
+    var $rows = $('#itemsBody tr');
+    var rows = $rows.map(function () {
+        var $amount = $(this).find('.row-amount');
+        return {
+            amount: money($amount.val()),
+            typed: !!$amount.data('typed'),
+            adjustment: $(this).find('.row-type').val() === adjustmentLabel
+        };
+    }).get();
+    var amounts = splitPayment(paymentTarget(), rows, advanceAvailable);
+
+    $rows.each(function (i) {
+        if (!rows[i].typed) { $(this).find('.row-amount').val(amounts[i] > 0 ? amounts[i] : ''); }
+    });
+}
+
 function recalcAll() {
+    spreadPayment();
+    showTotals();
+}
+
+function showTotals() {
     var collected = collectedTotal();
     $('#totalAmountDisplay').text(number_fmt(collected));
 
@@ -964,7 +1023,7 @@ $(function () {
     });
 
     // Add / remove payment rows
-    $('#btnAddRow').on('click', function () { addRow(); });
+    $('#btnAddRow').on('click', function () { addRow(); recalcAll(); });
 
     $(document).on('click', '.btn-remove-row', function () {
         $(this).closest('tr').remove();
@@ -980,7 +1039,12 @@ $(function () {
         recalcAll();
     });
 
-    $(document).on('input', '.row-amount', recalcAll);
+    // Totals follow each keystroke; the other rows are filled once the amount is entered.
+    $(document).on('input', '.row-amount', function () {
+        $(this).data('typed', this.value !== '');
+        showTotals();
+    });
+    $(document).on('change', '.row-amount', recalcAll);
 
     $(document).on('change', '.row-account', function () {
         var no = $(this).find(':selected').data('no') || '';

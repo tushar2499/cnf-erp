@@ -204,7 +204,7 @@ body {
     </tr>
     <tr>
         <td class="lbl">MAWB. B.L No</td>
-        <td>{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td>{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="lbl">Invoice Date</td>
         <td>{{ $bill->invoice_date?->format('d M Y') }}</td>
     </tr>
@@ -274,10 +274,14 @@ body {
         </tr>
         <tr>
             <td style="padding-left:16px;">
-                @if($bill->commission_on === 'ASSESSABLE')
+                @if($commissionLimit !== '')
+                    @php $commLabel = 'Agency Commission @'.ucfirst(strtolower($commissionLimit)); @endphp
+                @elseif($bill->commission_on === 'ASSESSABLE')
                     @php $commLabel = '@'.number_format($bill->commission_rate,2).'% Commission on Assessable Value'; @endphp
                 @elseif($bill->commission_on === 'INVOICE VALUE')
                     @php $commLabel = '@'.number_format($bill->commission_rate,2).'% Commission on Invoice Value'; @endphp
+                @elseif($bill->commission_on === 'FIXED')
+                    @php $commLabel = 'Agency Commission'; @endphp
                 @else
                     @php $commLabel = $bill->commission_on.' Commission'; @endphp
                 @endif

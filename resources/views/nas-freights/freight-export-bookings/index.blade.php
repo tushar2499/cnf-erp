@@ -137,6 +137,7 @@
                             <th>Customer</th>
                             <th>Party Bill Ref No</th>
                             <th>Party Bill Ref Date</th>
+                            <th>Party Invoice No</th>
                             <th>Export B/L No</th>
                             <th>Service</th>
                             <th>POL → POD</th>
@@ -153,6 +154,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
@@ -230,6 +232,11 @@
                     {
                         data: 'party_bill_date',
                         name: 'party_bill_date'
+                    },
+                    {
+                        data: 'party_invoice_no',
+                        name: 'party_invoice_no',
+                        orderable: false
                     },
                     {
                         data: 'export_bl_no',

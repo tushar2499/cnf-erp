@@ -215,6 +215,55 @@ class ChevronBill extends Model
         return ! $this->postedVoucher && $this->bill_type !== self::TYPE_ADVANCE && (float) $this->total_payable > 0;
     }
 
+    /**
+     * The value printed beside the commission: the value of a percentage commission, else (minimum, maximum, fixed,
+     * slab) the value the customer's rule for the case is based on, else the assessable value, else the invoice
+     * value. Null when the bill has no such value.
+     */
+    public function commissionValue(?string $ruleBase): ?float
+    {
+        $assessable = (float) $this->assessable_value;
+        $invoice = (float) $this->invoice_value_bdt;
+        $base = in_array($this->commission_on, ['ASSESSABLE', 'INVOICE VALUE'], true) ? $this->commission_on : $ruleBase;
+
+        $value = match ($base) {
+            'ASSESSABLE'    => $assessable,
+            'INVOICE VALUE' => $invoice,
+            default         => $assessable ?: $invoice,
+        };
+
+        return $value > 0 ? $value : null;
+    }
+
+    /**
+     * MINIMUM or MAXIMUM when a limit set the commission and not its rate: the mode says so, or the amount is a
+     * taka or more off its rate on its base. Empty when the rate gave the amount, or there is nothing to compare.
+     */
+    public function commissionLimit(): string
+    {
+        if (in_array($this->commission_on, ['MINIMUM', 'MAXIMUM'], true)) {
+            return $this->commission_on;
+        }
+
+        $base = match ($this->commission_on) {
+            'ASSESSABLE'    => (float) $this->assessable_value,
+            'INVOICE VALUE' => (float) $this->invoice_value_bdt,
+            default         => 0.0,
+        };
+
+        if ($base <= 0 || (float) $this->commission_rate <= 0) {
+            return '';
+        }
+
+        $difference = (float) $this->commission_amount - round($base * (float) $this->commission_rate / 100, 2);
+
+        return match (true) {
+            $difference >= 1  => 'MINIMUM',
+            $difference <= -1 => 'MAXIMUM',
+            default           => '',
+        };
+    }
+
     public static function commissionOnOptions(): array
     {
         return ['ASSESSABLE', 'INVOICE VALUE', ...self::typedAmountCommissionModes()];

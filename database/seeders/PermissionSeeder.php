@@ -238,6 +238,9 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.list', 'sorting_order' => 90],
             ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.view', 'sorting_order' => 91],
             ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.create', 'sorting_order' => 92],
+            ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.print', 'sorting_order' => 93],
+            ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.edit', 'sorting_order' => 94],
+            ['company_id' => 2, 'module' => 'Supplier Payments', 'name' => 'freight.supplier-payment.delete', 'sorting_order' => 95],
 
             // Vehicles
             ['company_id' => 2, 'module' => 'Vehicles', 'name' => 'freight.vehicle.list', 'sorting_order' => 100],

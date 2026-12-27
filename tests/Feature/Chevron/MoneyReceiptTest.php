@@ -17,6 +17,7 @@ use App\Http\Requests\Chevron\MoneyReceipt\PrintMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\ShowMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\StoreMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\UpdateMoneyReceiptRequest;
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
@@ -55,7 +56,7 @@ class MoneyReceiptTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['chevron_money_receipt_allocations', 'chevron_money_receipt_items', 'chevron_money_receipts', 'chevron_bill_items', 'chevron_bills', 'chevron_jobs', 'chevron_accounts', 'chevron_branches', 'chevron_customers', 'companies', 'acc_vouchers'] as $table) {
+        foreach (['chevron_money_receipt_allocations', 'chevron_money_receipt_items', 'chevron_money_receipts', 'chevron_bill_items', 'chevron_bills', 'chevron_jobs', 'chevron_accounts', 'chevron_branches', 'chevron_customers', 'acc_funds', 'companies', 'acc_vouchers'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -117,6 +118,27 @@ class MoneyReceiptTest extends TestCase
         $this->assertEquals(200, $second->fresh()->received_amount);
         $this->assertEquals(300, $second->fresh()->balance);
         $this->assertEquals(1500, ChevronMoneyReceipt::firstOrFail()->payable_amount);
+    }
+
+    public function test_a_bill_receipt_paid_into_two_accounts_saves_both_rows(): void
+    {
+        [$cash, $bank] = $this->makeTwoFunds();
+        $first = $this->makeBill(6000, 'BIL000001');
+        $second = $this->makeBill(4000, 'BIL000002');
+
+        $this->storeReceipt($this->billPayload([[$first->id, 6000], [$second->id, 4000]], 10000, [
+            'pay_type' => 'Mixed',
+            'items'    => [
+                ['payment_type' => 'Cash', 'fund_id' => $cash, 'amount' => 7000],
+                ['payment_type' => 'Cash', 'fund_id' => $bank, 'amount' => 3000],
+            ],
+        ]));
+
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $this->assertEquals(10000, $receipt->total_amount);
+        $this->assertSame([$cash, $bank], $receipt->items->pluck('fund_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertEquals(0, $first->fresh()->balance);
+        $this->assertEquals(0, $second->fresh()->balance);
     }
 
     public function test_collected_total_must_equal_the_allocated_total(): void
@@ -233,6 +255,27 @@ class MoneyReceiptTest extends TestCase
         $this->assertEquals(200, $receipt->allocations->firstWhere('job_id', $second->id)->amount);
         $this->assertEquals(500, $receipt->allocations->first(fn ($a) => $a->job_id === null)->amount);
         $this->assertEquals(1000, $receipt->allocations->sum('amount'));
+    }
+
+    public function test_a_job_wise_advance_paid_into_two_accounts_saves_both_rows_and_the_job_split(): void
+    {
+        [$cash, $bank] = $this->makeTwoFunds();
+        $first = $this->makeJob('JOB-001');
+        $second = $this->makeJob('JOB-002');
+
+        $this->storeReceipt($this->advancePayload(1000, $this->jobSplit([[$first->id, 600], [$second->id, 400]]) + [
+            'items' => [
+                ['payment_type' => 'Cash', 'fund_id' => $cash, 'amount' => 700],
+                ['payment_type' => 'Cash', 'fund_id' => $bank, 'amount' => 300],
+            ],
+        ]));
+
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $this->assertEquals(1000, $receipt->total_amount);
+        $this->assertCount(2, $receipt->items);
+        $this->assertCount(2, $receipt->allocations);
+        $this->assertEquals(600, $receipt->allocations->firstWhere('job_id', $first->id)->amount);
+        $this->assertEquals(400, $receipt->allocations->firstWhere('job_id', $second->id)->amount);
     }
 
     public function test_general_advance_mode_keeps_the_whole_amount_without_a_job_even_with_stray_job_rows(): void
@@ -486,6 +529,16 @@ class MoneyReceiptTest extends TestCase
             $headings[1],
         );
         $this->assertStringContainsString('id="payableTotal"', $html);
+    }
+
+    public function test_receipt_form_fills_the_payment_amount_from_the_bills_or_jobs(): void
+    {
+        auth()->setUser($this->userWithAllPermissions());
+        view()->share('errors', new ViewErrorBag);
+        $html = app(MoneyReceiptController::class)->create(CreateMoneyReceiptRequest::create('/', 'GET'))->render();
+
+        $this->assertStringContainsString('function splitPayment(target, rows, available)', $html);
+        $this->assertStringContainsString('function spreadPayment()', $html);
     }
 
     public function test_show_page_lists_bills_with_balance_and_settled_status(): void
@@ -1255,6 +1308,19 @@ class MoneyReceiptTest extends TestCase
     private function rows(ChevronBill $bill, array $values): array
     {
         return ['allocations' => [$bill->id => ['bill_id' => $bill->id] + $values]];
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function makeTwoFunds(): array
+    {
+        $company = Company::firstOrCreate(['slug' => 'chevron-lines'], ['name' => 'Chevron Lines']);
+
+        return array_map(
+            fn (string $name) => AccFund::create(['company_id' => $company->id, 'account_name' => $name])->id,
+            ['Cash in hand', 'Bank account'],
+        );
     }
 
     private function userWithAllPermissions(): User

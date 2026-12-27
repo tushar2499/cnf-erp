@@ -52,6 +52,8 @@ class AuditModelCoverageTest extends TestCase
         NasFreights\NasFreightsImportMoneyReceiptItem::class,
         NasFreights\NasFreightsTransportMoneyReceiptAllocation::class,
         NasFreights\NasFreightsTransportMoneyReceiptItem::class,
+        NasFreights\NasFreightsSupplierPaymentAllocation::class,
+        NasFreights\NasFreightsSupplierPaymentItem::class,
         NasFreights\NasFreightsRfqItem::class,
         NasFreights\NasFreightsSupplierBillItem::class,
         NasTrading\NasTradingCustomerBillItem::class,

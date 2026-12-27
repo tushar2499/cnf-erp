@@ -112,7 +112,7 @@ class TransportMoneyReceiptTest extends TestCase
             });
         }
 
-        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_24_100006_create_nas_freights_transport_money_receipt_tables'] as $migration) {
+        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_24_100006_create_nas_freights_transport_money_receipt_tables', '2026_12_27_200001_add_nas_freights_supplier_payment_row_tables'] as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
@@ -412,6 +412,146 @@ class TransportMoneyReceiptTest extends TestCase
             ->assertViewHas('stats', fn (array $stats) => $stats['cust_due_amount'] === 730.0 && (float) $stats['receipts_total'] === 250.0);
     }
 
+    /**
+     * @param  array<string, mixed>  $params
+     */
+    private function billList(array $params = []): TestResponse
+    {
+        $this->app->forgetInstance('datatables.request');
+
+        return $this->getJson(route('nas-freights.customer-bills.index', $params), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk();
+    }
+
+    public function test_each_bill_list_tab_shows_only_its_statuses(): void
+    {
+        foreach (['Draft', 'Submitted', 'Approved', 'Paid'] as $status) {
+            $this->bill(1000, ['bill_no' => $status, 'status' => $status]);
+        }
+
+        $all = ['Draft', 'Submitted', 'Approved', 'Paid'];
+        $tabs = ['all' => $all, 'pending' => ['Draft', 'Submitted'], 'confirmed' => ['Approved'], 'collected' => ['Paid'], 'bogus' => $all];
+
+        foreach ($tabs as $tab => $expected) {
+            $this->assertEqualsCanonicalizing($expected, $this->billList(['tab' => $tab])->json('data.*.bill_no'), $tab);
+        }
+
+        $this->assertEqualsCanonicalizing($all, $this->billList()->json('data.*.bill_no'));
+    }
+
+    public function test_bill_list_tab_counts_follow_the_branch_and_dates_and_not_the_tab(): void
+    {
+        $this->bill(1000, ['status' => 'Draft']);
+        $this->bill(1000, ['status' => 'Submitted']);
+        $this->bill(1000);
+        $this->bill(1000, ['status' => 'Paid', 'bill_date' => '2026-11-01']);
+        $this->bill(1000, ['branch_id' => self::BRANCH + 1]);
+
+        $counts = ['all' => 4, 'pending' => 2, 'confirmed' => 1, 'collected' => 1];
+        $this->assertSame($counts, $this->billList()->json('tabCounts'));
+        $this->assertSame($counts, $this->billList(['tab' => 'confirmed'])->json('tabCounts'));
+        $this->assertSame(
+            ['all' => 3, 'pending' => 2, 'confirmed' => 1, 'collected' => 0],
+            $this->billList(['from_date' => '2026-12-01'])->json('tabCounts'),
+        );
+    }
+
+    public function test_the_bill_list_page_marks_the_requested_tab(): void
+    {
+        foreach (['pending' => 'pending', 'bogus' => 'all'] as $requested => $active) {
+            $page = $this->get(route('nas-freights.customer-bills.index', ['tab' => $requested]))->assertOk()->assertViewHas('tab', $active);
+
+            $this->assertMatchesRegularExpression('/aria-current="page"\s+data-tab="'.$active.'"/', $page->getContent());
+        }
+    }
+
+    public function test_the_bill_list_totals_every_amount_of_the_filtered_bills(): void
+    {
+        $settled = $this->bill(1000, ['tds_amount' => 20]);
+        $this->bill(500, ['status' => 'Draft', 'tds_amount' => 5]);
+        $this->save($this->form([[$settled, 800, ['ait' => 50, 'vat' => 100, 'settle' => 1]]]));
+
+        $response = $this->billList(['draw' => 1, 'start' => 0, 'length' => 1]);
+        $this->assertSame(
+            ['sub_total' => '1,500.00', 'tds_amount' => '25.00', 'total_amount' => '1,500.00', 'received_amount' => '800.00', 'settled_amount' => '50.00', 'balance' => '500.00'],
+            $response->json('totals'),
+        );
+
+        $row = $this->billList(['tab' => 'collected'])->json('data.0');
+        $this->assertSame('50.00', $row['settled_amount']);
+        $this->assertStringNotContainsString('Settled', $row['received_html']);
+        $this->assertSame('500.00', $this->billList(['tab' => 'pending'])->json('totals.total_amount'));
+    }
+
+    public function test_the_bill_list_search_row_has_a_cell_for_every_column(): void
+    {
+        $head = Str::betweenFirst($this->get(route('nas-freights.customer-bills.index'))->getContent(), 'id="billsTable"', '</thead>');
+        [$titles, $searches] = array_slice(explode('<tr>', $head), 1);
+
+        $this->assertSame(preg_match_all('/<th[\s>]/', $titles), preg_match_all('/<th[\s>]/', $searches));
+        $this->assertSame(6, substr_count($titles, 'class="head-total"'));
+    }
+
+    public function test_a_column_sort_leads_over_newest_first_on_the_bill_list(): void
+    {
+        foreach ([100, 300, 200] as $total) {
+            $this->travel(1)->minutes();
+            $this->bill($total, ['bill_no' => "B{$total}"]);
+        }
+
+        $this->assertSame(['B200', 'B300', 'B100'], $this->billList()->json('data.*.bill_no'));
+        $this->assertSame(['B100', 'B200', 'B300'], $this->billList([
+            'draw'    => 1,
+            'columns' => [['data' => 'total_amount', 'name' => 'total_amount', 'orderable' => 'true']],
+            'order'   => [['column' => 0, 'dir' => 'asc']],
+        ])->json('data.*.bill_no'));
+    }
+
+    public function test_bill_list_dates_are_found_as_shown_and_as_stored(): void
+    {
+        DB::connection()->getPdo()->sqliteCreateFunction('DATE_FORMAT', fn (?string $value, string $format) => $value === null
+            ? null
+            : Carbon::parse($value)->format(str_replace(['%d', '%b', '%Y'], ['d', 'M', 'Y'], $format)), 2);
+
+        $this->bill(1000, ['bill_date' => '2026-12-05', 'from_date' => '2026-12-01', 'to_date' => '2026-12-04']);
+
+        $found = fn (string $column, string $term): int => count($this->billList([
+            'draw'    => 1,
+            'columns' => [['data' => $column, 'name' => $column, 'searchable' => 'true', 'search' => ['value' => $term]]],
+        ])->json('data'));
+
+        $this->assertSame(
+            [1, 1, 1, 1, 0],
+            [$found('bill_date', '05 Dec'), $found('from_date', '01 Dec 2026'), $found('to_date', '04 Dec'), $found('bill_date', '2026-12-05'), $found('bill_date', '06 Dec')],
+        );
+    }
+
+    public function test_collected_bills_show_their_money_receipt_numbers(): void
+    {
+        $paid = $this->bill(1000);
+        $open = $this->bill(500);
+        $paidWithoutReceipt = $this->bill(300, ['status' => 'Paid']);
+        $first = $this->save($this->form([[$paid, 400]]));
+        $second = $this->save($this->form([[$paid, 600]]));
+
+        $cells = $this->billList()->collect('data')->pluck('receipt_html', 'bill_no');
+
+        foreach ([$first, $second] as $receipt) {
+            $this->assertStringContainsString($receipt->receipt_no, $cells[$paid->bill_no]);
+        }
+        $this->assertStringNotContainsString('<a ', $cells[$paid->bill_no]);
+        $this->assertSame('—', trim($cells[$paidWithoutReceipt->bill_no]));
+        $this->assertSame('—', trim($cells[$open->bill_no]));
+
+        $column = fn (string $search) => ['data' => 'receipt_html', 'name' => 'receipt_html', 'searchable' => 'true', 'search' => ['value' => $search]];
+        $byColumn = $this->billList(['draw' => 1, 'columns' => [$column($second->receipt_no)]]);
+        $byAnyBox = $this->billList(['draw' => 1, 'columns' => [$column('')], 'search' => ['value' => $first->receipt_no]]);
+        $this->assertSame([$paid->bill_no], $byColumn->json('data.*.bill_no'));
+        $this->assertSame([$paid->bill_no], $byAnyBox->json('data.*.bill_no'));
+
+        $this->get(route('nas-freights.customer-bills.show', $paid))->assertOk()
+            ->assertSee('PAID')->assertSee($first->receipt_no)->assertSee($second->receipt_no)->assertDontSee('DRAFT');
+    }
+
     public function test_the_due_list_link_opens_the_form_with_the_bill_picked(): void
     {
         $bill = $this->bill(1000);
@@ -544,5 +684,28 @@ class TransportMoneyReceiptTest extends TestCase
             ->assertSessionHas('success', 'Imported 1 customer bill(s) successfully. Skipped 1 bill(s) with money receipts.');
 
         $this->assertSame([1000.0, 'Approved'], [(float) $bill->fresh()->total_amount, $bill->fresh()->status]);
+    }
+
+    public function test_the_create_page_fills_the_payment_amount(): void
+    {
+        $this->get(route(self::ROUTE.'create'))->assertOk()
+            ->assertSee('function splitPayment(target, rows, available)', false)
+            ->assertSee('function spreadPayment()', false);
+    }
+
+    public function test_a_bill_receipt_from_two_accounts_saves_both_rows(): void
+    {
+        [$first, $second] = AccFund::factory()->count(2)
+            ->sequence(['account_name' => 'NAS Current', 'account_no' => '001'], ['account_name' => 'NAS Savings', 'account_no' => '002'])
+            ->create(['account_category' => 'Current', 'bank_name' => 'City Bank']);
+        $bill = $this->bill(1000);
+
+        $receipt = $this->save($this->form([[$bill, 1000]], ['items' => [
+            ['payment_type' => 'Cheque', 'fund_id' => $first->id, 'cheque_card_no' => 'CHQ-1', 'amount' => 600],
+            ['payment_type' => 'Cheque', 'fund_id' => $second->id, 'cheque_card_no' => 'CHQ-2', 'amount' => 400],
+        ]]));
+
+        $this->assertSame([[$first->id, 600.0], [$second->id, 400.0]], $receipt->items->map(fn ($item) => [$item->fund_id, (float) $item->amount])->all());
+        $this->assertSame(0.0, (float) $bill->fresh()->balance);
     }
 }

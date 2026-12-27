@@ -106,7 +106,9 @@
             <div class="col-md-3">
                 <div class="info-label">Status</div>
                 <div class="info-val">
-                    @if($customerBill->status === 'Approved')
+                    @if($customerBill->status === 'Paid')
+                        <span class="badge bg-primary">PAID</span>
+                    @elseif($customerBill->status === 'Approved')
                         <span class="badge bg-success">APPROVED</span>
                     @elseif($customerBill->status === 'Submitted')
                         <span class="badge bg-warning text-dark">SUBMITTED</span>
@@ -115,6 +117,12 @@
                     @endif
                 </div>
             </div>
+            @if($customerBill->allocations->isNotEmpty() || $customerBill->status === 'Paid')
+            <div class="col-md-3">
+                <div class="info-label">Money Receipt No</div>
+                <div class="info-val">@include('nas-freights.customer-bills._money-receipts', ['bill' => $customerBill])</div>
+            </div>
+            @endif
             @if($customerBill->customer_address)
             <div class="col-md-6">
                 <div class="info-label">Bill Address</div>

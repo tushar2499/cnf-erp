@@ -6,6 +6,7 @@ use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\Booking\ConfirmBookingRequest;
 use App\Http\Requests\NasFreights\Booking\CreateBookingRequest;
 use App\Http\Requests\NasFreights\Booking\DestroyBookingRequest;
@@ -28,12 +29,15 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class BookingController extends Controller
 {
+    use TotalsListColumns;
+
     public function __construct(private ActivityLogService $activityLogService) {}
 
     public function index(IndexBookingRequest $request)
@@ -52,6 +56,21 @@ class BookingController extends Controller
                 ->orderBy('job_no', 'desc');
 
             return DataTables::of($query)
+                ->withQuery('totals', fn (Builder $filtered) => $this->listTotals(
+                    (clone $filtered)->leftJoinSub(
+                        NasFreightsBookingItem::selectRaw('booking_id, SUM(amount) as item_amount')->groupBy('booking_id'),
+                        'item_totals', 'item_totals.booking_id', '=', 'nas_freights_bookings.id',
+                    ),
+                    [
+                        'item_amount'      => 'item_totals.item_amount',
+                        'ait_amount'       => 'ait_amount',
+                        'tds_amount'       => 'tds_amount',
+                        'vat_amount'       => 'vat_amount',
+                        'total_amount'     => 'total_amount',
+                        'discount'         => 'discount',
+                        'forfeited_amount' => 'forfeited_amount',
+                    ],
+                ))
                 ->setRowId(fn ($r) => 'booking-'.$r->id)
                 ->addIndexColumn()
                 ->removeColumn('items')

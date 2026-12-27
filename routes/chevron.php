@@ -49,6 +49,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
     Route::prefix('job-expenses')->name('job-expenses.')->group(function () {
         Route::get('/search-jobs', [JobExpenseController::class, 'searchJobs'])->name('search-jobs');
         Route::get('/search-employees', [JobExpenseController::class, 'searchEmployees'])->name('search-employees');
+        Route::post('/quick-expense-head', [JobExpenseController::class, 'quickStoreExpenseHead'])->name('expense-head.quick-store');
         Route::get('/create', [JobExpenseController::class, 'create'])->name('create');
         Route::get('/', [JobExpenseController::class, 'index'])->name('index');
         Route::post('/', [JobExpenseController::class, 'store'])->name('store');
@@ -94,6 +95,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/customer-rules', [BillController::class, 'customerRules'])->name('customer-rules');
         Route::get('/job-header', [BillController::class, 'jobHeader'])->name('job-header');
         Route::get('/billing-suggestion', [BillController::class, 'billingSuggestion'])->name('billing-suggestion');
+        Route::post('/quick-expense-head', [BillController::class, 'quickStoreExpenseHead'])->name('expense-head.quick-store');
         Route::get('/create', [BillController::class, 'create'])->name('create');
         Route::get('/', [BillController::class, 'index'])->name('index');
         Route::post('/', [BillController::class, 'store'])->name('store');

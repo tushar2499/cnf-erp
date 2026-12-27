@@ -9,7 +9,7 @@
     rows, by the ticked lines of each block. The sheet has no VAT on C, so a row for it prints only when a reimbursement
     line was ticked. The commission never has VAT.
     The BIN and TIN of the company and of the customer are written here (plan 035, D15).
-    "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
+    The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -27,9 +27,10 @@
         'INVOICE VALUE' => ['INVOICE VALUE', $bill->invoice_value_bdt],
         default         => null,
     };
-    $commissionIsMinimum = $commissionBase
-        && (float) $bill->commission_rate > 0
-        && (float) $bill->commission_amount > round((float) $commissionBase[1] * (float) $bill->commission_rate / 100, 2);
+    // Under a minimum or maximum the cell shows the invoice value in BDT, not the assessable value
+    if ($commissionLimit !== '') {
+        $commissionValue = (float) $bill->invoice_value_bdt > 0 ? (float) $bill->invoice_value_bdt : null;
+    }
 
     $servicesCategories = ['CUSTOMS', 'CUSTOMS EXPENSE', 'CUSTOMS EXPENSES', 'JETTY EXPENSES', 'JETTY EXPENSE', 'SHIPPING EXPENSES', 'MISCELLENEOUS', 'MISCELLANEOUS'];
     $transportCategories = ['TRANSPORTATION'];
@@ -201,7 +202,7 @@ TIN:861868921167</td>
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td colspan="2" class="v2"></td>
     </tr>
     <tr class="f last">
@@ -284,9 +285,9 @@ TIN:861868921167</td>
         @endif
         @if ($hasCommission)
         <tr class="commission">
-            <td colspan="3" class="pl">AGENCY COMMISSION{{ $bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '' }}{{ $commissionBase ? ' ON '.$commissionBase[0].' =' : '' }}</td>
-            <td class="min">{{ $commissionIsMinimum ? 'MINIMUM' : '' }}</td>
-            <td class="base">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
+            <td colspan="3" class="pl">AGENCY COMMISSION{{ $commissionLimit !== '' ? ' @'.$commissionLimit : ($bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '').($commissionBase ? ' ON '.$commissionBase[0].' =' : '') }}</td>
+            <td class="min"></td>
+            <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
             <td class="gap"></td>
             <td class="pa">{{ $money($bill->commission_amount) }}</td>
         </tr>

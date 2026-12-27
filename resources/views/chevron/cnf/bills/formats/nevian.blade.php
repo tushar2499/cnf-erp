@@ -202,7 +202,7 @@ BIN:000002089-0102</td>
         <td class="l"></td><td class="v end"></td>
     </tr>
     <tr>
-        <td class="l start">AWB/ BL Number</td><td class="v">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="l start">AWB/ BL Number</td><td class="v">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l">Hawb Number</td><td class="v end"></td>
     </tr>
     <tr>
@@ -266,7 +266,7 @@ BIN:000002089-0102</td>
         <tr class="gap"><td colspan="7"></td></tr>
         @if ($blockIndex === 0 && $hasCommission)
         <tr>
-            <td class="name">Agency Commission:{{ $commissionRate !== '' ? ' '.$commissionRate : '' }}</td>
+            <td class="name">Agency Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : ':'.($commissionRate !== '' ? ' '.$commissionRate : '') }}</td>
             <td class="note">(As per agreement)</td>
             <td></td>
             <td class="num">{{ $money($commission) }}</td>

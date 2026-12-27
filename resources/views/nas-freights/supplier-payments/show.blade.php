@@ -1,56 +1,118 @@
 @extends('nas-freights.layouts.app')
 
-@section('title', 'Supplier Payment — ' . $supplierPayment->payment_no)
+@section('title', 'Supplier Payment'.' '.$payment->payment_no)
 
 @section('content')
+@php
+    $extraColumns = collect(['ait_amount' => 'AIT', 'vat_amount' => 'VAT', 'settled_amount' => 'Settled', 'excess_amount' => 'Excess'])
+        ->filter(fn ($label, $column) => (float) $billRows->sum($column) > 0);
+@endphp
+
 <div class="page-header">
-    <h4><i class="fa fa-hand-holding-usd me-2 text-info"></i> Supplier Payment</h4>
-    <div class="d-flex gap-2">
-        <a href="{{ route('nas-freights.supplier-payments.index') }}" class="btn btn-sm btn-outline-secondary">
-            <i class="fa fa-arrow-left me-1"></i> Back
-        </a>
-        <button onclick="window.print()" class="btn btn-sm btn-outline-primary">
-            <i class="fa fa-print me-1"></i> Print
-        </button>
+    <h4><i class="fa fa-hand-holding-usd me-2 text-primary"></i>Supplier Payment <small class="text-muted ms-1">{{ $payment->payment_no }}</small></h4>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{{ route('nas-freights.supplier-payments.index') }}" class="btn btn-sm btn-outline-secondary"><i class="fa fa-arrow-left me-1"></i> Back</a>
+        @if(auth()->user()->hasPermission('freight.supplier-payment.print'))
+            <a href="{{ route('nas-freights.supplier-payments.print', $payment->id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark"><i class="fa fa-print me-1"></i> Print</a>
+        @endif
+        @if($canEdit)
+            <a href="{{ route('nas-freights.supplier-payments.edit', $payment->id) }}" class="btn btn-sm btn-primary"><i class="fa fa-edit me-1"></i> Edit</a>
+        @endif
     </div>
 </div>
 
-<div class="card">
-    <div class="card-header py-2" style="background:#0d6efd;color:#fff;font-weight:600;">
-        <i class="fa fa-money-check me-2"></i> {{ $supplierPayment->payment_no }}
-        <span class="badge bg-light text-primary ms-2">PAID</span>
-    </div>
+<div class="card mb-3">
     <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-4">
-                <table class="table table-sm table-borderless" style="font-size:.82rem">
-                    <tr><th class="text-muted w-50">Payment No</th><td>{{ $supplierPayment->payment_no }}</td></tr>
-                    <tr><th class="text-muted">Hard Copy No</th><td>{{ $supplierPayment->hard_copy_no ?: '—' }}</td></tr>
-                    <tr><th class="text-muted">Payment Date</th><td>{{ $supplierPayment->payment_date?->format('d-M-Y') }}</td></tr>
-                    <tr><th class="text-muted">Supplier</th><td>{{ $supplierPayment->supplier_name }}</td></tr>
-                    <tr><th class="text-muted">Pay Order No</th><td>{{ $supplierPayment->bill_no }}</td></tr>
-                </table>
-            </div>
-            <div class="col-md-4">
-                <table class="table table-sm table-borderless" style="font-size:.82rem">
-                    <tr><th class="text-muted w-50">Bill Amount</th><td>{{ number_format($supplierPayment->bill_amount, 2) }}</td></tr>
-                    <tr><th class="text-muted">Amount Paid</th><td class="fw-bold text-primary">{{ number_format($supplierPayment->amount_paid, 2) }}</td></tr>
-                    <tr><th class="text-muted">Payment Mode</th><td>{{ $supplierPayment->payment_mode }}</td></tr>
-                    <tr><th class="text-muted">Reference No</th><td>{{ $supplierPayment->reference_no ?: '—' }}</td></tr>
-                </table>
-            </div>
-            <div class="col-md-4">
-                <table class="table table-sm table-borderless" style="font-size:.82rem">
-                    <tr><th class="text-muted w-50">Entry By</th><td>{{ $supplierPayment->entry_by }}</td></tr>
-                    <tr><th class="text-muted">Entry Date</th><td>{{ $supplierPayment->created_at?->format('d-M-Y H:i') }}</td></tr>
-                    @if($supplierPayment->note)
-                    <tr><th class="text-muted">Note</th><td>{{ $supplierPayment->note }}</td></tr>
-                    @endif
+        <dl class="row mb-0 small">
+            <dt class="col-sm-2">Date</dt><dd class="col-sm-4">{{ $payment->payment_date->format('d M Y') }}</dd>
+            <dt class="col-sm-2">Payment For</dt><dd class="col-sm-4">{{ $payment->payment_for }}</dd>
+            <dt class="col-sm-2">Hard Copy No</dt><dd class="col-sm-4">{{ $payment->hard_copy_no ?: '—' }}</dd>
+            <dt class="col-sm-2">Supplier MR No</dt><dd class="col-sm-4">{{ $payment->supplier_mr_no ?: '—' }}</dd>
+            <dt class="col-sm-2">Supplier MR Date</dt><dd class="col-sm-4">{{ $payment->supplier_mr_date?->format('d M Y') ?? '—' }}</dd>
+            <dt class="col-sm-2">Supplier</dt><dd class="col-sm-4">{{ $payment->supplier_name }}</dd>
+            <dt class="col-sm-2">Total Paid</dt>
+            <dd class="col-sm-4 fw-bold">BDT {{ number_format((float) $payment->amount_paid, 2) }}</dd>
+            <dt class="col-sm-2">In Words</dt><dd class="col-sm-10">{{ $amountInWords }}</dd>
+            @if($payment->note)
+                <dt class="col-sm-2">Description</dt><dd class="col-sm-10">{{ $payment->note }}</dd>
+            @endif
+        </dl>
+    </div>
+</div>
+
+@if($billRows->isNotEmpty())
+    <div class="card mb-3">
+        <div class="card-header fw-bold">Paid Against Bills</div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Pay Order No</th><th>Booking/Job No</th><th class="text-end">Bill Amount</th><th class="text-end">Paid</th>
+                            @foreach($extraColumns as $label)<th class="text-end">{{ $label }}</th>@endforeach
+                            <th class="text-end">Balance Now</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($billRows as $row)
+                            @php $bill = $row->bill; @endphp
+                            <tr>
+                                <td>{{ $bill->pay_order_no }}</td>
+                                <td>{{ $bill->jobRefNo() ?? '—' }}</td>
+                                <td class="text-end">{{ number_format($bill->collectableAmount(), 2) }}</td>
+                                <td class="text-end fw-semibold">{{ number_format((float) $row->amount, 2) }}</td>
+                                @foreach($extraColumns as $column => $label)<td class="text-end">{{ number_format((float) $row->{$column}, 2) }}</td>@endforeach
+                                <td class="text-end">{{ number_format($bill->balance, 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
                 </table>
             </div>
         </div>
     </div>
-</div>
+@elseif($advanceRows->isNotEmpty())
+    <div class="card mb-3">
+        <div class="card-header fw-bold">Advance Allocation</div>
+        <div class="card-body p-0">
+            <table class="table table-bordered table-sm mb-0">
+                <thead class="table-light"><tr><th>Booking/Job No</th><th class="text-end">Amount</th></tr></thead>
+                <tbody>
+                    @foreach($advanceRows as $row)
+                        <tr>
+                            <td>{{ $row->booking?->job_no ?? 'General advance (no job)' }}</td>
+                            <td class="text-end">{{ number_format((float) $row->amount, 2) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+@endif
 
-@include('shared.audit._info', ['record' => $supplierPayment])
+<div class="card">
+    <div class="card-header fw-bold">Payment Details</div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm mb-0">
+                <thead class="table-light">
+                    <tr><th>Type</th><th>Bank</th><th>Cheque/Card Holder</th><th>Cheque/Card No</th><th>Cheque Date</th><th class="text-end">Amount</th></tr>
+                </thead>
+                <tbody>
+                    @forelse($payment->items as $item)
+                        <tr>
+                            <td>{{ $item->payment_type }}</td>
+                            <td>{{ $item->bank ? $item->bank->account_name.' — '.$item->bank->account_no : '—' }}</td>
+                            <td>{{ $item->cheque_card_holder ?: '—' }}</td>
+                            <td>{{ $item->cheque_card_no ?: '—' }}</td>
+                            <td>{{ $item->cheque_date?->format('d M Y') ?? '—' }}</td>
+                            <td class="text-end">{{ number_format((float) $item->amount, 2) }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="6" class="text-center text-muted">No money paid on this payment.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
 @endsection

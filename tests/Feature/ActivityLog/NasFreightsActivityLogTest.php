@@ -11,6 +11,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsSupplierBill;
+use App\Models\NasFreights\NasFreightsSupplierPayment;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceipt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -66,12 +67,14 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
             });
         }
 
-        // Written by money receipts and the voucher check, so no model lists them as fillable.
-        Schema::table('nas_freights_customer_bills', function (Blueprint $table) {
-            foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {
-                $table->decimal($column, 15, 2)->default(0);
-            }
-        });
+        // Written by money receipts, supplier payments and the voucher check, so no model lists them as fillable.
+        foreach (['nas_freights_customer_bills', 'nas_freights_supplier_bills'] as $bills) {
+            Schema::table($bills, function (Blueprint $table) {
+                foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {
+                    $table->decimal($column, 15, 2)->default(0);
+                }
+            });
+        }
         Schema::create('acc_vouchers', function (Blueprint $table) {
             $table->id();
             $table->string('source_ref')->nullable();
@@ -387,9 +390,11 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
 
     public function test_payment_order_and_supplier_payment(): void
     {
+        $supplierId = DB::table('nas_freights_suppliers')->insertGetId(['company_name' => 'Carrier', 'branch_id' => 7]);
         $payload = fn (int $amount) => [
-            'from_date' => '2026-11-01', 'to_date' => '2026-11-29', 'bill_date' => '2026-11-29',
-            'items'     => [['booking_id' => null, 'booking_item_id' => null, 'booking_date' => null, 'entry_date' => null, 'item_name' => 'Haulage', 'line_amount' => $amount]],
+            'from_date'   => '2026-11-01', 'to_date' => '2026-11-29', 'bill_date' => '2026-11-29',
+            'supplier_id' => $supplierId, 'supplier_name' => 'Carrier',
+            'items'       => [['booking_id' => null, 'booking_item_id' => null, 'booking_date' => null, 'entry_date' => null, 'item_name' => 'Haulage', 'line_amount' => $amount]],
         ];
 
         $this->postJson(route('nas-freights.supplier-bills.store'), $payload(100))->assertOk();
@@ -402,11 +407,22 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
         $this->patchJson(route('nas-freights.supplier-bills.confirm', $bill))->assertOk();
         $this->assertLogged('nas_freights_supplier_bill', 'CONFIRM', "Confirmed payment order: {$bill->pay_order_no}");
 
-        $this->postJson(route('nas-freights.supplier-payments.store'), [
-            'payment_date' => '2026-11-29', 'bill_id' => $bill->id, 'amount_paid' => 180, 'payment_mode' => 'Cash',
-        ])->assertOk();
-        $this->assertSame('nas_freights_supplier_payment', $this->lastActivity()->log_name);
-        $this->assertStringStartsWith('Created supplier payment: ', $this->lastActivity()->description);
+        $payment = fn (int $amount) => [
+            'payment_date' => '2026-11-29', 'payment_for' => 'Bill', 'party_id' => $supplierId,
+            'allocations'  => [['bill_id' => $bill->id, 'amount' => $amount]],
+            'items'        => [['payment_type' => 'Cash', 'amount' => $amount]],
+        ];
+
+        $this->post(route('nas-freights.supplier-payments.store'), $payment(180))->assertSessionHasNoErrors();
+        $saved = NasFreightsSupplierPayment::firstOrFail();
+        $this->assertLogged('nas_freights_supplier_payment', 'CREATE', "Created supplier payment: {$saved->payment_no}");
+
+        $this->put(route('nas-freights.supplier-payments.update', $saved), $payment(100))->assertSessionHasNoErrors();
+        $this->assertLogged('nas_freights_supplier_payment', 'UPDATE', "Updated supplier payment: {$saved->payment_no}");
+
+        // A paid bill is deleted only after its payments are.
+        $this->deleteJson(route('nas-freights.supplier-payments.destroy', $saved))->assertOk();
+        $this->assertLogged('nas_freights_supplier_payment', 'DELETE', "Deleted supplier payment: {$saved->payment_no}");
 
         $this->deleteJson(route('nas-freights.supplier-bills.destroy', $bill))->assertOk();
         $this->assertLogged('nas_freights_supplier_bill', 'DELETE', "Deleted payment order: {$bill->pay_order_no}");

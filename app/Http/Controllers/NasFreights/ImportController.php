@@ -158,18 +158,33 @@ class ImportController extends Controller
         $path = $this->storedImportPath($request);
         $rows = $this->parseSupplierPaymentRows($this->loadRows($path));
         $count = 0;
-        DB::transaction(function () use ($rows, &$count) {
+        $skipped = 0;
+        DB::transaction(function () use ($rows, &$count, &$skipped) {
             foreach ($rows as $row) {
-                NasFreightsSupplierPayment::updateOrCreateWithAudit(['payment_no' => $row['payment_no']], $row);
+                $payment = NasFreightsSupplierPayment::firstOrNew(['payment_no' => $row['payment_no']]);
+
+                // A payment with bill or advance rows was entered in the system: the file does not overwrite it.
+                if ($payment->exists && $payment->allocations()->exists()) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                $payment->saveWithAudit($row);
+
+                $item = $payment->items()->firstOrNew([]);
+                $item->payment_type ??= 'Cash';
+                $item->amount = $row['amount_paid'];
+                $item->save();
                 $count++;
             }
         });
         Storage::delete($path);
 
-        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_SUPPLIER_PAYMENT, 'supplier payments', ['imported' => $count]);
+        $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_SUPPLIER_PAYMENT, 'supplier payments', ['imported' => $count, 'skipped' => $skipped]);
 
         return redirect()->route('nas-freights.import.supplier-payments')
-            ->with('success', "Imported {$count} supplier payment(s) successfully.");
+            ->with('success', "Imported {$count} supplier payment(s) successfully.".($skipped ? " {$skipped} skipped: already entered in the system." : ''));
     }
 
     private function parseSupplierPaymentRows(array $rawRows): array

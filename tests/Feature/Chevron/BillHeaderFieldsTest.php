@@ -104,7 +104,7 @@ class BillHeaderFieldsTest extends TestCase
             $this->assertSame([], array_diff($field['printedBy'], array_keys(BillFormats::options())), $field['key']);
             // The first 21 rows are printed by General; the last 8 only by other formats
             $this->assertSame($index < 21, in_array('general', $field['printedBy'], true), $field['key']);
-            $this->assertSame($field['key'] === 'berthing_date', isset($field['fallback']), $field['key']);
+            $this->assertSame(in_array($field['key'], ['bl_no', 'berthing_date'], true), isset($field['fallback']), $field['key']);
         }
     }
 
@@ -147,7 +147,7 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame('1,200.00 PCS', $rows['quantity']['value']);
         $this->assertSame('55.00 KG', $rows['gross_weight']['value']);
         $this->assertSame('04 Nov 2026', $rows['be_date']['value']);
-        $this->assertSame('BL-3 / MAWB-7', $rows['bl_no']['value']);
+        $this->assertSame('BL-3', $rows['bl_no']['value']);
         $this->assertSame('1,000.00', $rows['invoice_value']['value']);
         $this->assertSame('110.00', $rows['currency_rate']['value']);
         $this->assertSame('12.50', $rows['duty_amount']['value']);

@@ -5,6 +5,8 @@ namespace Tests\Feature\NasFreights;
 use App\Models\NasFreights\NasFreightsBooking;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierBillItem;
+use App\Models\NasFreights\NasFreightsSupplierPayment;
+use App\Models\NasFreights\NasFreightsSupplierPaymentAllocation;
 use App\Models\User;
 use DOMDocument;
 use DOMXPath;
@@ -54,6 +56,9 @@ class SupplierBillShowTest extends TestCase
 
         $this->createTable('nas_freights_supplier_bills', (new NasFreightsSupplierBill)->getFillable());
         $this->createTable('nas_freights_supplier_bill_items', (new NasFreightsSupplierBillItem)->getFillable());
+        // The bill page lists what is paid on the bill.
+        $this->createTable('nas_freights_supplier_payments', (new NasFreightsSupplierPayment)->getFillable());
+        $this->createTable('nas_freights_supplier_payment_allocations', (new NasFreightsSupplierPaymentAllocation)->getFillable());
 
         $this->viewMigration()->up();
     }

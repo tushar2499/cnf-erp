@@ -11,11 +11,13 @@ use App\Http\Requests\Chevron\JobExpense\DestroyJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\EditJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\IndexJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\PreviewJobExpenseApprovalRequest;
+use App\Http\Requests\Chevron\JobExpense\QuickStoreExpenseHeadRequest;
 use App\Http\Requests\Chevron\JobExpense\ShowJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\StoreJobExpenseRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseNumberRequest;
 use App\Http\Requests\Chevron\JobExpense\UpdateJobExpenseRequest;
 use App\Models\Chevron\ChevronBranch;
+use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobExpense;
@@ -23,11 +25,13 @@ use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\ActivityLogService;
+use App\Services\Chevron\QuickExpenseHead;
 use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -128,7 +132,15 @@ class JobExpenseController extends Controller
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
             'noJobText'        => $this->noJobText($this->workingBranch(null)),
+            'headCategories'   => $this->jobCategories(),
         ]);
+    }
+
+    public function quickStoreExpenseHead(QuickStoreExpenseHeadRequest $request, QuickExpenseHead $quickHead): JsonResponse
+    {
+        $head = $quickHead->save($request->validated('name'), (int) $request->validated('expense_category_id'), 'is_job', $request->validated('amount'));
+
+        return response()->json($quickHead->answer($head));
     }
 
     public function store(StoreJobExpenseRequest $request)
@@ -232,6 +244,7 @@ class JobExpenseController extends Controller
             'employees'        => $employees,
             'today'            => now()->format('Y-m-d'),
             'noJobText'        => $this->noJobText($branchId),
+            'headCategories'   => $this->jobCategories(),
         ]);
     }
 
@@ -460,6 +473,16 @@ class JobExpenseController extends Controller
     /**
      * What the job search says when it finds nothing. A branch that is not main searches only its own jobs.
      */
+    /**
+     * The categories a head added from this form can go under.
+     *
+     * @return Collection<int, ChevronExpenseCategory>
+     */
+    private function jobCategories(): Collection
+    {
+        return ChevronExpenseCategory::where('is_active', true)->where('is_job', true)->orderBy('name')->get(['id', 'name']);
+    }
+
     private function noJobText(int $branchId): string
     {
         return ChevronBranch::isMain($branchId) ? 'No job found.' : 'No job found in this branch.';

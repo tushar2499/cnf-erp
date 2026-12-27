@@ -1,6 +1,6 @@
 # 081 — NAS Freights: status tabs on the customer bill list
 
-Status: Planned
+Status: Built and tested 2026-12-27, both list bugs fixed; browser check of date filter and confirm open
 Date: 2026-12-27
 Module: NAS Freights
 Related: `069-nas-freights-transport-money-receipts.md` (only Approved bills are collected; a fully covered bill becomes Paid)
@@ -73,9 +73,9 @@ public const LIST_TABS = [
 
 Tasks:
 
-- [ ] 1.1 Add `LIST_TABS` to the model.
-- [ ] 1.2 Filter the list by `tab` and return `tabCounts`.
-- [ ] 1.3 Pass the active `$tab` to the view.
+- [x] 1.1 Add `LIST_TABS` to the model.
+- [x] 1.2 Filter the list by `tab` and return `tabCounts`.
+- [x] 1.3 Pass the active `$tab` to the view.
 
 ### Phase 2 — View
 
@@ -88,23 +88,58 @@ Tasks:
 
 Tasks:
 
-- [ ] 2.1 Add the tab bar.
-- [ ] 2.2 Send the tab and switch tabs without a page load.
-- [ ] 2.3 Update the badge counts from each table response.
-- [ ] 2.4 Change the empty table text.
+- [x] 2.1 Add the tab bar.
+- [x] 2.2 Send the tab and switch tabs without a page load.
+- [x] 2.3 Update the badge counts from each table response.
+- [x] 2.4 Change the empty table text.
 
 ### Phase 3 — Verify
 
 Add to `tests/Feature/NasFreights/TransportMoneyReceiptTest.php` (it already has the bill and receipt setup).
 
-- [ ] 3.1 Test: each tab returns only its statuses; no tab and an unknown tab return all.
-- [ ] 3.2 Test: counts follow the branch and the date range, and do not change with the selected tab.
-- [ ] 3.3 Test: `?tab=pending` renders that tab as active.
-- [ ] 3.4 Run `php artisan test --compact tests/Feature/NasFreights/TransportMoneyReceiptTest.php`.
-- [ ] 3.5 Run `vendor/bin/pint --dirty --format agent`.
-- [ ] 3.6 Browser check: switch tabs, filter by date, confirm a bill from Pending, reload on `?tab=confirmed`.
+- [x] 3.1 Test: each tab returns only its statuses; no tab and an unknown tab return all.
+- [x] 3.2 Test: counts follow the branch and the date range, and do not change with the selected tab.
+- [x] 3.3 Test: `?tab=pending` renders that tab as active.
+- [x] 3.4 Run `php artisan test --compact tests/Feature/NasFreights/TransportMoneyReceiptTest.php`.
+- [x] 3.5 Run `vendor/bin/pint --dirty --format agent`.
+- [ ] 3.6 Browser check: switch tabs, filter by date, confirm a bill from Pending, reload on `?tab=confirmed`. Tab switching and counts checked in headless Chrome; date filter and confirm not clicked.
 
-## 6. Review of the current list (found, not part of this plan)
+### Phase 4 — List bugs from section 6 (added to the scope 2026-12-27)
+
+- [x] 4.1 `latest()` applies only when no column is sorted.
+- [x] 4.2 The three date columns search by the shown date too (`SearchesListColumns::whereShownDate`).
+- [x] 4.3 Tests for both; also run once against the local MySQL database.
+
+### Phase 5 — Money receipt numbers (added to the scope 2026-12-27)
+
+A collected bill shows its money receipt numbers, as plain text with no link. A bill with none shows "—".
+
+- [x] 5.1 List column **Money Receipt No**, numbers only, searchable.
+- [x] 5.2 Bill view page: the same numbers, and a PAID badge (a Paid bill showed DRAFT).
+- [x] 5.3 Tests, and a headless check of the list.
+
+The customer bill import can still save a bill as Paid without a receipt. It is unchanged.
+
+### Phase 6 — Settled column and amount totals (added to the scope 2026-12-27)
+
+Same format as the Chevron job expense list (plan 042): a total under each amount header and a sticky Total row.
+
+- [x] 6.1 **Settled** has its own column; the Received cell keeps only the AIT and VAT lines.
+- [x] 6.2 Totals for Sub Total, TDS, Total, Received, Settled and Balance, over every row the tab, date filter and searches match.
+- [x] 6.3 Exports keep the plain column titles and have no Total row.
+- [x] 6.4 Tests; totals checked on the local MySQL database; headless screenshot.
+
+### Phase 7 — Same header and totals on two more lists (added to the scope 2026-12-27)
+
+Transport booking list and supplier bill list. Style and script are shared by the three lists:
+`nas-freights/_list-totals.blade.php` and `NasFreights/Concerns/TotalsListColumns.php`.
+
+- [x] 7.1 Booking list: totals for Item Amount, AIT, TDS, VAT, T. Amount, Dis. and F.Feited.
+- [x] 7.2 Supplier bill list: total for Total Amount.
+- [x] 7.3 Exports: one header row, plain titles, no Total row.
+- [x] 7.4 `tests/Feature/NasFreights/ListTotalsTest.php`; headless check of the three lists on local data.
+
+## 6. Review of the current list (L54 and L58-60 fixed in phase 4; the rest is open)
 
 `app/Http/Controllers/NasFreights/CustomerBillController.php`
 

@@ -12,6 +12,7 @@ use App\Http\Requests\Chevron\Bill\DestroyBillRequest;
 use App\Http\Requests\Chevron\Bill\EditBillRequest;
 use App\Http\Requests\Chevron\Bill\IndexBillRequest;
 use App\Http\Requests\Chevron\Bill\PrintBillRequest;
+use App\Http\Requests\Chevron\Bill\QuickStoreExpenseHeadRequest;
 use App\Http\Requests\Chevron\Bill\ShowBillRequest;
 use App\Http\Requests\Chevron\Bill\StoreBillRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillNumberRequest;
@@ -33,6 +34,7 @@ use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use App\Services\Chevron\LessEPayment;
+use App\Services\Chevron\QuickExpenseHead;
 use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -166,6 +168,13 @@ class BillController extends Controller
             'assessableValue' => null,
             'existingRows'    => [],
         ]));
+    }
+
+    public function quickStoreExpenseHead(QuickStoreExpenseHeadRequest $request, QuickExpenseHead $quickHead): JsonResponse
+    {
+        $head = $quickHead->save($request->validated('name'), (int) $request->validated('expense_category_id'), 'is_bill', $request->validated('amount'));
+
+        return response()->json($quickHead->answer($head));
     }
 
     public function store(StoreBillRequest $request)
@@ -359,19 +368,24 @@ class BillController extends Controller
 
         $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
-        $inWords = NumberHelper::amountInWords((float) $bill->due_amount);
+        $inWords = str_replace('BDT ', 'BDT. ', NumberHelper::amountInWords((float) $bill->due_amount));
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
 
         $customerFormat = BillFormats::printedCode($bill->customer?->bill_format);
         $activeFormat = $this->printFormat($request, $bill);
         $formatChosen = $request->query->has('format');
+        $commissionLimit = $bill->commissionLimit();
+        $ruleBase = $bill->customer
+            ? $this->billingRules->commission($bill->customer->commissionRules()->get(), $bill->billing_case, null, null)['base']
+            : null;
+        $commissionValue = $bill->commissionValue($ruleBase);
 
         // General, and some fields of a format, print the job's value where the job has it (context/plans/053).
         $bill = BillHeaderFields::withJobValues($bill, $bill->job, $activeFormat);
 
         return view(
             BillFormats::viewFor($activeFormat),
-            compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen')
+            compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen', 'commissionLimit', 'commissionValue')
         );
     }
 

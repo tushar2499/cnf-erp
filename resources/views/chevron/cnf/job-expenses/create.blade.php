@@ -259,6 +259,10 @@
         <td><input type="text" name="" class="form-control form-control-sm" maxlength="255" placeholder="Note"></td>
     </tr>
 </template>
+    @include('chevron.cnf._quick-expense-head', [
+        'categories' => $headCategories,
+        'storeUrl'   => route('chevron.cnf.job-expenses.expense-head.quick-store'),
+    ])
     @if ($expense)
         @include('chevron.cnf.job-expenses._change-number')
     @endif
@@ -270,7 +274,24 @@ var SEARCH_JOBS = @json(route('chevron.cnf.job-expenses.search-jobs', $expense ?
 var TODAY       = '{{ $today }}';
 
 function initExpenseHeadSelect($sel) {
-    $sel.select2({ theme: 'bootstrap-5', width: '100%', placeholder: '-- Select --' });
+    QuickExpenseHead.init($sel, { theme: 'bootstrap-5', width: '100%', placeholder: '-- Select --' }, function () {
+        return null; // a row has no category: the popup starts on General
+    }, addQuickHead);
+}
+
+// A head just added: offered in every row and in new rows, and selected where it was added
+function addQuickHead(head, $select) {
+    var template = document.getElementById('rowTemplate').content.querySelector('.expense-head-select');
+
+    $('.expense-head-select').add(template).each(function () {
+        if ($(this).children('option[value="' + head.id + '"]').length) return;
+
+        var option = new Option(head.name, head.id);
+        option.dataset.amount = head.amount || '';
+        this.add(option);
+    });
+
+    $select.val(head.id).trigger('change');
 }
 
 $(function () {

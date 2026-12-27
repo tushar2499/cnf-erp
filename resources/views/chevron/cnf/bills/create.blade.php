@@ -163,6 +163,10 @@
         </div>
     </form>
 
+    @include('chevron.cnf._quick-expense-head', [
+        'categories' => $expenseCategories,
+        'storeUrl'   => route('chevron.cnf.bills.expense-head.quick-store'),
+    ])
     @include('chevron.cnf.bills._scripts')
     @if ($bill)
         @include('chevron.cnf.bills._change-number')

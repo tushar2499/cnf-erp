@@ -11,22 +11,6 @@
             padding: .3rem .5rem;
         }
 
-        #billsTable thead tr:first-child th {
-            background: #1a6b60;
-            color: #fff;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-
-        #billsTable thead tr:last-child th {
-            background: #f8f9fa;
-            font-weight: normal;
-            position: sticky;
-            z-index: 2;
-        }
-
         #billsTable thead tr:last-child th input.form-control {
             min-width: 72px;
             width: 100%;
@@ -53,10 +37,6 @@
         }
 
         #billsTable_wrapper>.row:last-child {
-            position: sticky;
-            bottom: 0;
-            background: #fff;
-            z-index: 3;
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -65,6 +45,8 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'billsTable'])
+
     <div class="page-header">
         <h4><i class="fa fa-file-invoice me-2 text-info"></i> Supplier Bills</h4>
         <a href="{{ route('nas-freights.supplier-bills.create') }}" class="btn btn-sm btn-info text-white">
@@ -111,37 +93,45 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="bills-table-wrapper">
-                <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Action</th>
-                            <th>Pay Order No</th>
-                            <th>Bill Date</th>
-                            <th>From Date</th>
-                            <th>To Date</th>
-                            <th>Supplier</th>
-                            <th>Bill By</th>
-                            <th>Total Amount</th>
-                            <th>Status</th>
-                        </tr>
-                        <tr>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
+            <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Action</th>
+                        <th>Pay Order No</th>
+                        <th>Bill Date</th>
+                        <th>From Date</th>
+                        <th>To Date</th>
+                        <th>Supplier</th>
+                        <th>Bill By</th>
+                        <th class="text-end list-total">Total Amount<span class="head-total">Total <span
+                                    data-total="total_amount">0.00</span></span></th>
+                        <th>Status</th>
+                        <th>Payment No</th>
+                    </tr>
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Payment / MR no..." aria-label="Search Payment No"></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="8" class="text-end">Total</td>
+                        <td class="text-end"><span data-total="total_amount">0.00</span></td>
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
     </div>
 @endsection
@@ -149,6 +139,8 @@
 @push('scripts')
     <script>
         $(function() {
+            bindListTotals('#billsTable');
+
             var table = $('#billsTable').DataTable({
                 processing: true,
                 serverSide: true,
@@ -219,19 +211,16 @@
                         searchable: false,
                         className: 'text-center'
                     },
+                    {
+                        data: 'payments_html',
+                        name: 'payments_html',
+                        orderable: false
+                    },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 bills-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: listExportButtons(),
                 language: {
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-file-invoice fa-2x mb-2 d-block"></i>No payment orders yet.</div>'
                 },
@@ -330,9 +319,9 @@
                                     });
                                     table.ajax.reload();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail(x => Swal.fire({
                                     icon: 'error',
-                                    title: 'Action failed.'
+                                    title: x.responseJSON?.message || 'Action failed.'
                                 }));
                         }
                     });
@@ -366,9 +355,9 @@
                                     });
                                     table.ajax.reload();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail(x => Swal.fire({
                                     icon: 'error',
-                                    title: 'Delete failed.'
+                                    title: x.responseJSON?.message || 'Delete failed.'
                                 }));
                         }
                     });

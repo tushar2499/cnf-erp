@@ -66,6 +66,7 @@ class AccFund extends Model
         'nas_freights_export_money_receipt_items'    => 'fund_id',
         'nas_freights_import_money_receipt_items'    => 'fund_id',
         'nas_freights_transport_money_receipt_items' => 'fund_id',
+        'nas_freights_supplier_payment_items'        => 'fund_id',
         'nas_trading_lcs'                            => 'opening_fund_id',
     ];
 

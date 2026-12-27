@@ -368,7 +368,7 @@
                             <td class="fw-bold">{{ $bill->pay_order_no }}</td>
                             <td>{{ $bill->bill_date?->format('d-M-Y') }}</td>
                             <td>{{ $bill->supplier_name }}</td>
-                            <td class="text-end fw-bold">৳{{ number_format($bill->total_amount, 2) }}</td>
+                            <td class="text-end fw-bold">৳{{ number_format($bill->balance, 2) }}</td>
                             <td class="text-center">
                                 @php $days = now()->startOfDay()->diffInDays($bill->bill_date->copy()->startOfDay()); @endphp
                                 @if($days > 0) <span class="badge bg-danger" style="font-size:.62rem">{{ $days }}d</span>
@@ -389,7 +389,7 @@
                     <tfoot>
                         <tr style="background:#f5f3ff;font-weight:700;font-size:.75rem">
                             <td colspan="4" class="text-end">Total:</td>
-                            <td class="text-end" style="color:#5b21b6">৳{{ number_format($supplierDueBills->sum('total_amount'), 2) }}</td>
+                            <td class="text-end" style="color:#5b21b6">৳{{ number_format($supplierDueBills->sum('balance'), 2) }}</td>
                             <td colspan="2"></td>
                         </tr>
                     </tfoot>

@@ -584,4 +584,27 @@ class ExportMoneyReceiptTest extends TestCase
         $this->delete(route(self::ROUTE.'destroy', $receipt))->assertForbidden();
         $this->assertSame(1, Receipt::count());
     }
+
+    public function test_the_create_page_fills_the_payment_amount(): void
+    {
+        $this->get(route(self::ROUTE.'create'))->assertOk()
+            ->assertSee('function splitPayment(target, rows, available)', false)
+            ->assertSee('function spreadPayment()', false);
+    }
+
+    public function test_a_bill_receipt_from_two_accounts_saves_both_rows(): void
+    {
+        [$first, $second] = AccFund::factory()->count(2)
+            ->sequence(['account_name' => 'NAS Current', 'account_no' => '001'], ['account_name' => 'NAS Savings', 'account_no' => '002'])
+            ->create(['account_category' => 'Current', 'bank_name' => 'City Bank']);
+        $bill = $this->bill(1000);
+
+        $receipt = $this->save($this->form([[$bill, 1000]], ['items' => [
+            ['payment_type' => 'Cheque', 'fund_id' => $first->id, 'cheque_card_no' => 'CHQ-1', 'amount' => 600],
+            ['payment_type' => 'Cheque', 'fund_id' => $second->id, 'cheque_card_no' => 'CHQ-2', 'amount' => 400],
+        ]]));
+
+        $this->assertSame([[$first->id, 600.0], [$second->id, 400.0]], $receipt->items->map(fn ($item) => [$item->fund_id, (float) $item->amount])->all());
+        $this->assertSame(0.0, (float) $bill->fresh()->balance);
+    }
 }

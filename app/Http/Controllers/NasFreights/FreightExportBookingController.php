@@ -65,7 +65,7 @@ class FreightExportBookingController extends Controller
             $canManageExpense = $request->user()->hasPermission('freight.export-booking.expense-manage');
             $canManageTransport = $request->user()->hasPermission('freight.export-booking.transport-manage');
 
-            $query = NasFreightsFreightExportBooking::with(['customer', 'documents', 'bills:id,export_booking_id,total_bdt_amount,vat_amount_bdt'])
+            $query = NasFreightsFreightExportBooking::with(['customer', 'partyInvoices', 'documents', 'bills:id,export_booking_id,total_bdt_amount,vat_amount_bdt'])
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($request->status_filter, fn ($q, $s) => $q->where('status', $s))
                 ->when($fromDate, fn ($q) => $q->whereDate('booking_date', '>=', $fromDate))
@@ -78,6 +78,7 @@ class FreightExportBookingController extends Controller
                 ->addColumn('customer_name', fn ($r) => $r->customer?->name ?? '—')
                 ->addColumn('party_bill_ref_no', fn ($r) => $r->party_bill_ref_no ?? '—')
                 ->editColumn('party_bill_date', fn ($r) => $r->party_bill_date?->format('d M Y') ?? '—')
+                ->addColumn('party_invoice_no', fn ($r) => $r->partyInvoices->pluck('invoice_no')->filter()->unique()->implode(', ') ?: '—')
                 ->addColumn('export_bl_no', fn ($r) => $r->documentNumbers(NasFreightsFreightExportBookingDocument::EXPORT_BL) ?: '—')
                 ->addColumn('route', fn ($r) => ($r->pol ?? '—').' → '.($r->pod ?? '—'))
                 ->addColumn('bill_amount', function ($r) {
@@ -139,6 +140,7 @@ class FreightExportBookingController extends Controller
                     $q->where(fn ($s) => $s->where('pol', 'like', "%{$k}%")->orWhere('pod', 'like', "%{$k}%"));
                 })
                 ->filterColumn('party_bill_ref_no', fn ($q, $k) => $q->where('party_bill_ref_no', 'like', "%{$k}%"))
+                ->filterColumn('party_invoice_no', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_no', 'like', "%{$k}%")))
                 ->filterColumn('export_bl_no', fn ($q, $k) => $q->whereHas('documents', fn ($s) => $s->where('doc_type', NasFreightsFreightExportBookingDocument::EXPORT_BL)->where('doc_no', 'like', "%{$k}%")))
                 ->rawColumns(['status_badge', 'action'])
                 ->make(true);

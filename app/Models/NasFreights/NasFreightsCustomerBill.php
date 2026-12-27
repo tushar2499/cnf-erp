@@ -7,6 +7,7 @@ use App\Models\Concerns\HasBillCollections;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class NasFreightsCustomerBill extends Model
@@ -17,6 +18,14 @@ class NasFreightsCustomerBill extends Model
     }
 
     protected $table = 'nas_freights_customer_bills';
+
+    /** Bill list tabs: URL value => stored statuses (null = every status). */
+    public const LIST_TABS = [
+        'all'       => null,
+        'pending'   => ['Draft', 'Submitted'],
+        'confirmed' => ['Approved'],
+        'collected' => ['Paid'],
+    ];
 
     protected $fillable = [
         'bill_no', 'from_date', 'to_date',
@@ -44,6 +53,16 @@ class NasFreightsCustomerBill extends Model
     public function allocations(): HasMany
     {
         return $this->hasMany(NasFreightsTransportMoneyReceiptAllocation::class, 'bill_id');
+    }
+
+    /**
+     * The money receipts that collected on this bill, oldest first
+     *
+     * @return Collection<int, NasFreightsTransportMoneyReceipt>
+     */
+    public function moneyReceipts(): Collection
+    {
+        return $this->allocations->pluck('receipt')->filter()->unique('id')->sortBy('id')->values();
     }
 
     public function collectableAmount(): float

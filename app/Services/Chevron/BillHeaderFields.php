@@ -60,7 +60,7 @@ final class BillHeaderFields
             ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'padma', 'radiant', 'reckitt', 'renata', 'smc'])],
             ['key' => 'gross_weight', 'label' => 'Weight', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Gross Weight', 'printedBy' => self::except(['smc']), 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
             ['key' => 'invoice_no', 'label' => 'Invoice No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Invoice No', 'printedBy' => self::every()],
-            ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/L No', 'printedBy' => self::every(), 'extra' => 'bl_ref'],
+            ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/L No', 'printedBy' => self::every(), 'fallback' => 'bl_ref'],
             ['key' => 'invoice_date', 'label' => 'Invoice Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Invoice Date', 'printedBy' => self::except(['beximco', 'nuvista'])],
             ['key' => 'be_no', 'label' => 'B.E No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/E No', 'printedBy' => self::every()],
             ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'padma', 'radiant', 'reckitt'])],
@@ -126,7 +126,7 @@ final class BillHeaderFields
         $shown = clone $bill;
 
         if (! $job) {
-            return $shown;
+            return self::mawbFirst($shown, $format);
         }
 
         $jobCopy = self::copyFromJob($job);
@@ -144,6 +144,18 @@ final class BillHeaderFields
             if ($column === 'gross_weight') {
                 $shown->gross_weight_unit = $jobCopy['gross_weight_unit'];
             }
+        }
+
+        return self::mawbFirst($shown, $format);
+    }
+
+    /**
+     * A print shows one number: the B/L No, else the MBL/MAWB No. Renata's M.A.W. row takes the MBL/MAWB No first.
+     */
+    private static function mawbFirst(ChevronBill $shown, string $format): ChevronBill
+    {
+        if ($format === 'renata' && filled($shown->bl_ref)) {
+            $shown->bl_no = $shown->bl_ref;
         }
 
         return $shown;
@@ -166,10 +178,15 @@ final class BillHeaderFields
     {
         $jobCopy = self::copyFromJob($job);
         $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
+        $format = BillFormats::printedCode($customer?->bill_format);
+
+        if ($format === 'renata' && filled($jobCopy['bl_ref'])) {
+            $jobCopy['bl_no'] = $jobCopy['bl_ref'];
+        }
 
         // A print reads some of these from the job first (context/plans/053), so its check does too.
         if ($billCopy) {
-            $billCopy = self::withJobValues($billCopy, $job, BillFormats::printedCode($customer?->bill_format));
+            $billCopy = self::withJobValues($billCopy, $job, $format);
         }
 
         $party = $billCopy ?? (new ChevronBill)->forceFill(['job_id' => $job->id, 'customer_id' => $customer?->id])
@@ -227,7 +244,7 @@ final class BillHeaderFields
     {
         $raw = self::raw($field, $field['key'], $job, $jobCopy, $bill);
 
-        // Berthing Date prints the ETB Date when it has no value of its own.
+        // A field with no value of its own prints its fallback: the ETB Date for Berthing Date, the MBL/MAWB No for B/L No.
         if (isset($field['fallback']) && self::isBlank($field['kind'], $raw)) {
             $raw = self::raw($field, $field['fallback'], $job, $jobCopy, $bill);
         }

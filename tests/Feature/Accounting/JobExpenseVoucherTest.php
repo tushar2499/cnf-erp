@@ -911,6 +911,13 @@ class JobExpenseVoucherTest extends AccountingTestCase
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
+        Schema::create('chevron_expense_categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->boolean('is_job')->default(true);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
         Schema::create('employees', function (Blueprint $table) {
             $table->id();
             $table->string('code')->nullable();

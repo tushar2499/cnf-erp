@@ -11,22 +11,6 @@
             padding: .3rem .5rem;
         }
 
-        #billsTable thead tr:first-child th {
-            background: #1a6b60;
-            color: #fff;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-
-        #billsTable thead tr:last-child th {
-            background: #f8f9fa;
-            font-weight: normal;
-            position: sticky;
-            z-index: 2;
-        }
-
         #billsTable thead tr:last-child th input.form-control {
             min-width: 72px;
             width: 100%;
@@ -53,10 +37,6 @@
         }
 
         #billsTable_wrapper>.row:last-child {
-            position: sticky;
-            bottom: 0;
-            background: #fff;
-            z-index: 3;
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -65,12 +45,26 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'billsTable'])
+
     <div class="page-header">
         <h4><i class="fa fa-file-invoice-dollar me-2 text-info"></i> Customer Bills</h4>
         <a href="{{ route('nas-freights.customer-bills.create') }}" class="btn btn-sm btn-info text-white">
             <i class="fa fa-plus me-1"></i> New Bill
         </a>
     </div>
+
+    <nav aria-label="Bill status">
+        <ul class="nav nav-tabs flex-wrap mb-2" id="billTabs">
+            @foreach (['all' => 'All Bills', 'pending' => 'Pending', 'confirmed' => 'Confirmed', 'collected' => 'Payment Collected'] as $key => $label)
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === $key ? 'active' : '' }}" @if ($tab === $key) aria-current="page" @endif
+                        data-tab="{{ $key }}" href="{{ route('nas-freights.customer-bills.index', ['tab' => $key]) }}">{{ $label }}
+                        <span class="badge bg-secondary ms-1" data-count="{{ $key }}"></span></a>
+                </li>
+            @endforeach
+        </ul>
+    </nav>
 
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2"
@@ -111,8 +105,7 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="bills-table-wrapper">
-                <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
+            <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
                     <thead>
                         <tr>
                             <th>#</th>
@@ -124,11 +117,19 @@
                             <th>Customer</th>
                             <th>Delivery Type</th>
                             <th>Bill Type</th>
-                            <th>Sub Total</th>
-                            <th>TDS Amt</th>
-                            <th>Total</th>
-                            <th>Received</th>
-                            <th>Balance</th>
+                            <th class="text-end list-total">Sub Total<span class="head-total">Total <span
+                                        data-total="sub_total">0.00</span></span></th>
+                            <th class="text-end list-total">TDS Amt<span class="head-total">Total <span
+                                        data-total="tds_amount">0.00</span></span></th>
+                            <th class="text-end list-total">Total<span class="head-total">Total <span
+                                        data-total="total_amount">0.00</span></span></th>
+                            <th class="text-end list-total">Received<span class="head-total">Total <span
+                                        data-total="received_amount">0.00</span></span></th>
+                            <th class="text-end list-total">Settled<span class="head-total">Total <span
+                                        data-total="settled_amount">0.00</span></span></th>
+                            <th class="text-end list-total">Balance<span class="head-total">Total <span
+                                        data-total="balance">0.00</span></span></th>
+                            <th>Money Receipt No</th>
                             <th>Status</th>
                         </tr>
                         <tr>
@@ -147,11 +148,24 @@
                             <th></th>
                             <th></th>
                             <th></th>
+                            <th><input type="text" class="form-control form-control-sm" placeholder="Search MR no..."></th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody></tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="9" class="text-end">Total</td>
+                            <td class="text-end"><span data-total="sub_total">0.00</span></td>
+                            <td class="text-end"><span data-total="tds_amount">0.00</span></td>
+                            <td class="text-end"><span data-total="total_amount">0.00</span></td>
+                            <td class="text-end"><span data-total="received_amount">0.00</span></td>
+                            <td class="text-end"><span data-total="settled_amount">0.00</span></td>
+                            <td class="text-end"><span data-total="balance">0.00</span></td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
                 </table>
-            </div>
         </div>
     </div>
 @endsection
@@ -159,6 +173,15 @@
 @push('scripts')
     <script>
         $(function() {
+            let tab = @json($tab);
+
+            // Every table response carries the tab counts, so they follow the filters, confirm and delete.
+            $('#billsTable').on('xhr.dt', function(e, settings, json) {
+                $.each(json?.tabCounts, (key, count) => $('#billTabs [data-count="' + key + '"]').text(count));
+            });
+
+            bindListTotals('#billsTable');
+
             var table = $('#billsTable').DataTable({
                 processing: true,
                 serverSide: true,
@@ -175,6 +198,7 @@
                     data: function(d) {
                         d.from_date = $('#fromDate').val();
                         d.to_date = $('#toDate').val();
+                        d.tab = tab;
                     }
                 },
                 columns: [{
@@ -237,7 +261,9 @@
                         className: 'text-end fw-bold'
                     },
                     { data: 'received_html', orderable: false, searchable: false, className: 'text-end' },
+                    { data: 'settled_amount', name: 'settled_amount', searchable: false, className: 'text-end' },
                     { data: 'balance_html', orderable: false, searchable: false, className: 'text-end' },
+                    { data: 'receipt_html', name: 'receipt_html', orderable: false },
                     {
                         data: 'status_badge',
                         name: 'status',
@@ -247,19 +273,11 @@
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 bills-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: listExportButtons(),
                 language: {
-                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-file-invoice fa-2x mb-2 d-block"></i>No bills yet.</div>'
+                    emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-file-invoice fa-2x mb-2 d-block"></i>No bills found.</div>'
                 },
                 initComplete: function() {
                     const firstRowH = $('#billsTable thead tr:first-child').outerHeight();
@@ -283,6 +301,18 @@
                         }
                     });
                 },
+            });
+
+            $('#billTabs a').on('click', function(e) {
+                if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                    return;
+                }
+                e.preventDefault();
+                tab = $(this).data('tab');
+                $('#billTabs a').removeClass('active').removeAttr('aria-current');
+                $(this).addClass('active').attr('aria-current', 'page');
+                history.replaceState(null, '', this.href);
+                table.ajax.reload();
             });
 
             $('#fromDate').on('change', function() {

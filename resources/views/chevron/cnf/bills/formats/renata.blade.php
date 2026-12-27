@@ -8,7 +8,7 @@
     A transport bill is the exception: the sheet has the one block TRANSPORTATION, and the imported bills hold its
     lines under other categories, so every line goes there. It totals them before the VAT line, as the sheet does.
     VAT is never calculated: it is the bill's own line whose head starts with "VAT" or "ADD VAT".
-    "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
+    The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -26,10 +26,10 @@
         'INVOICE VALUE' => ['INVOICE VALUE', $bill->invoice_value_bdt],
         default         => null,
     };
-    $commissionIsMinimum = $commissionBase
-        && (float) $commissionBase[1] > 0
-        && (float) $bill->commission_rate > 0
-        && (float) $bill->commission_amount > round((float) $commissionBase[1] * (float) $bill->commission_rate / 100, 2);
+    // Under a minimum or maximum the cell shows the invoice value in BDT, not the assessable value
+    if ($commissionLimit !== '') {
+        $commissionValue = (float) $bill->invoice_value_bdt > 0 ? (float) $bill->invoice_value_bdt : null;
+    }
 
     $blockCategories = [
         'CUSTOMS'          => ['CUSTOMS'],
@@ -200,7 +200,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td colspan="2" class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td colspan="2" class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l2">IN BDT:</td>
         <td class="v2 right">{{ $bill->invoice_value_bdt ? $money($bill->invoice_value_bdt) : '' }}</td>
     </tr>
@@ -256,9 +256,9 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endif
             @if ($name === 'MISCELLENEOUS' && $hasCommission)
             <tr class="commission">
-                <td colspan="4" class="pl">AGENCY COMMISSION{{ (float) $bill->commission_rate > 0 ? ' @ '.$money($bill->commission_rate).'%' : '' }}@if ($commissionBase) ON {{ $commissionBase[0] }}@endif</td>
-                <td class="base">{{ $commissionBase && (float) $commissionBase[1] > 0 ? $money($commissionBase[1]) : '' }}</td>
-                <td colspan="2" class="min">{{ $commissionIsMinimum ? 'MINIMUM' : '' }}</td>
+                <td colspan="4" class="pl">AGENCY COMMISSION{{ $commissionLimit !== '' ? ' @'.$commissionLimit : ((float) $bill->commission_rate > 0 ? ' @ '.$money($bill->commission_rate).'%' : '').($commissionBase ? ' ON '.$commissionBase[0] : '') }}</td>
+                <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
+                <td colspan="2" class="min"></td>
                 <td class="pa">{{ $money($bill->commission_amount) }}</td>
             </tr>
             @endif

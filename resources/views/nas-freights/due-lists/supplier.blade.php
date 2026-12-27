@@ -148,6 +148,7 @@
                             <th>Supplier</th>
                             <th>Bill By</th>
                             <th>Total Amount</th>
+                            <th>Balance</th>
                             <th>Overdue Days</th>
                         </tr>
                         <tr>
@@ -161,6 +162,7 @@
                             <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                             <th></th>
                             <th></th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -168,6 +170,7 @@
                         <tr>
                             <td colspan="9" class="text-end">Total Due Amount:</td>
                             <td class="text-end text-success" id="totalAmt">—</td>
+                            <td></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -264,6 +267,13 @@
                     className: 'text-end fw-bold'
                 },
                 {
+                    data: 'balance',
+                    name: 'balance',
+                    orderable: false,
+                    searchable: false,
+                    className: 'text-end fw-bold'
+                },
+                {
                     data: 'overdue_days',
                     name: 'overdue_days',
                     orderable: false,
@@ -316,7 +326,7 @@
                 this.api().rows({
                     search: 'applied'
                 }).data().each(function(r) {
-                    total += parseFloat((r.total_amount + '').replace(/,/g, '')) || 0;
+                    total += parseFloat((r.balance + '').replace(/,/g, '')) || 0;
                 });
                 var fmt = total.toLocaleString('en-BD', {
                     minimumFractionDigits: 2

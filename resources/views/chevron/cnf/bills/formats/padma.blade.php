@@ -4,7 +4,7 @@
     Page: A4, 44 mm on top for the company pad, 19 mm below.
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
     A block with no line is not printed. VAT is the bill's own line or the bill's saved VAT, never calculated here.
-    MINIMUM or MAXIMUM is printed beside the commission when it is a taka or more away from its rate on its base,
+    The commission line says MINIMUM or MAXIMUM when it is a taka or more away from its rate on its base,
     and the label then drops the rate, as the sheet does.
 --}}
 @extends('chevron.cnf.bills.formats._base')
@@ -23,13 +23,10 @@
         'INVOICE VALUE' => ['INVOICE VALUE', (float) $bill->invoice_value_bdt],
         default         => null,
     };
-    $commissionLimit = '';
-    if ($commissionBase && $commissionBase[1] > 0 && (float) $bill->commission_rate > 0) {
-        $difference = (float) $bill->commission_amount - round($commissionBase[1] * (float) $bill->commission_rate / 100, 2);
-        $commissionLimit = $difference >= 1 ? 'MINIMUM' : ($difference <= -1 ? 'MAXIMUM' : '');
-    }
     $commissionLabel = 'AGENCY COMMISSION';
-    if ($commissionLimit === '' && (float) $bill->commission_rate > 0) {
+    if ($commissionLimit !== '') {
+        $commissionLabel .= ' @'.$commissionLimit;
+    } elseif ((float) $bill->commission_rate > 0) {
         $commissionLabel .= ' @ '.$money($bill->commission_rate).'%'.($commissionBase ? ' ON '.$commissionBase[0] : '');
     }
 
@@ -167,7 +164,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
         </tr>
         <tr>
             <td class="label">MAWB. B.L No :</td>
-            <td>{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+            <td>{{ $bill->bl_no ?: $bill->bl_ref }}</td>
             <td class="label">Invoice Date :</td>
             <td colspan="2">{{ $date($bill->invoice_date) }}</td>
         </tr>
@@ -216,8 +213,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
         @if ($hasCommission)
         <tr>
             <td colspan="2" class="right">{{ $commissionLabel }}</td>
-            <td class="base">{{ $commissionBase && $commissionBase[1] > 0 ? $money($commissionBase[1]) : '' }}</td>
-            <td class="center">{{ $commissionLimit }}</td>
+            <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
+            <td class="center"></td>
             <td class="amount">{{ $money($bill->commission_amount) }}</td>
         </tr>
         @endif

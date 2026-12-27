@@ -60,7 +60,9 @@
             <div class="col-md-3">
                 <div class="info-label">Status</div>
                 <div class="info-val">
-                    @if($supplierBill->status === 'Approved')
+                    @if($supplierBill->status === 'Paid')
+                        <span class="badge bg-primary">PAID</span>
+                    @elseif($supplierBill->status === 'Approved')
                         <span class="badge bg-success">APPROVED</span>
                     @elseif($supplierBill->status === 'Submitted')
                         <span class="badge bg-warning text-dark">SUBMITTED</span>
@@ -91,6 +93,8 @@
         </div>
     </div>
 </div>
+
+@include('nas-freights.supplier-bills._payments')
 
 <div class="card">
     <div class="card-header" style="background:#0c2340;color:#fff;">

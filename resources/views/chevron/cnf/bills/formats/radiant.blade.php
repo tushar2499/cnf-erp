@@ -5,7 +5,7 @@
     The lines are in two blocks. The block of a line is decided here by its expense category (plan 035, D16): the
     customs expenses and the customs duty go with the agency commission in "Commission & customs expenses (as per
     agreement)", every other line is in "Other's expenses". The note of a line prints in the column of the notes.
-    "MINIMUM" beside the commission is printed only when the commission is more than its rate on its base.
+    The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -23,9 +23,6 @@
         'INVOICE VALUE' => ['INVOICE VALUE', $bill->invoice_value_bdt],
         default         => null,
     };
-    $commissionIsMinimum = $commissionBase
-        && (float) $bill->commission_rate > 0
-        && (float) $bill->commission_amount > round((float) $commissionBase[1] * (float) $bill->commission_rate / 100, 2);
 
     $agreementCategories = ['CUSTOMS EXPENSE', 'CUSTOMS EXPENSES'];
 
@@ -91,7 +88,6 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines .rq { font-size: 9pt; }
 .lines td.base { border-left: .75pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: .75pt solid #000; text-align: right; white-space: nowrap; }
 .lines td.min { border: .75pt solid #000; text-align: center; font-size: 10pt; }
-.lines td.min.on { background: #c5d9f1; }
 
 /* Totals and words */
 .totals td.label { border-left: 1.5pt solid #000; border-top: 1.5pt solid #000; border-right: 1.5pt solid #000; font-weight: bold; }
@@ -173,7 +169,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">M.A.W. &amp; B/L NO:</td>
-        <td class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l2"></td>
         <td class="v2"></td>
     </tr>
@@ -213,9 +209,9 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endforeach
             @if ($loop->first && $hasCommission)
             <tr>
-                <td colspan="4" class="pl">{{ $bill->commission_rate ? '@'.$money($bill->commission_rate).'% ' : '' }}AGENCY COMMISSION{{ $commissionBase ? ' ON '.$commissionBase[0].'=' : '' }}</td>
-                <td class="base">{{ $commissionBase ? $money($commissionBase[1]) : '' }}</td>
-                <td class="min {{ $commissionIsMinimum ? 'on' : '' }}">{{ $commissionIsMinimum ? 'MINIMUM' : '' }}</td>
+                <td colspan="4" class="pl">{{ $commissionLimit !== '' ? 'AGENCY COMMISSION @'.$commissionLimit : ($bill->commission_rate ? '@'.$money($bill->commission_rate).'% ' : '').'AGENCY COMMISSION'.($commissionBase ? ' ON '.$commissionBase[0].'=' : '') }}</td>
+                <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
+                <td class="min"></td>
                 <td class="pa">{{ $money($bill->commission_amount) }}</td>
             </tr>
             @endif

@@ -377,7 +377,10 @@ class BillPrintFormatTest extends AuditTestCase
 
         $html = $this->print($lone, ['format' => $code])->assertOk()->getContent();
 
-        $this->assertStringContainsString('MBL-1122 / HBL-7788', $html);
+        // One number only: the B/L No, but Renata's M.A.W. row takes the MBL/MAWB No
+        [$shown, $hidden] = $code === 'renata' ? ['HBL-7788', 'MBL-1122'] : ['MBL-1122', 'HBL-7788'];
+        $this->assertStringContainsString($shown, $html);
+        $this->assertStringNotContainsString($hidden, $html);
         $this->assertStringContainsString('LC-3344 / LCAF-9911', $html);
     }
 
@@ -431,13 +434,67 @@ class BillPrintFormatTest extends AuditTestCase
             $bill->update(['commission_amount' => $commission]);
 
             $this->print($bill)->assertOk()->assertSee('MATE-5566')->assertSee('URGENT DELIVERY')
-                ->assertSee($limit)->assertDontSee('@ 0.50%');
+                ->assertSee('AGENCY COMMISSION @'.$limit)->assertDontSee('@ 0.50%');
         }
 
         $bill->update(['commission_amount' => 500]);
 
         $this->print($bill)->assertOk()->assertSee('AGENCY COMMISSION @ 0.50% ON INVOICE VALUE')
             ->assertDontSee('MINIMUM')->assertDontSee('MAXIMUM');
+    }
+
+    #[DataProvider('prints')]
+    public function test_every_print_names_the_commission_limit(string $code): void
+    {
+        $bill = $this->bill($code === BillFormats::GENERAL ? null : $code, items: true, bill: ['invoice_value_bdt' => 100000]);
+
+        // 0.5% of 100,000 is 500.00
+        foreach ([777.77 => 'minimum', 300 => 'maximum'] as $commission => $limit) {
+            $bill->update(['commission_amount' => $commission]);
+
+            $html = $this->print($bill)->assertOk()->getContent();
+
+            $this->assertMatchesRegularExpression("/commission @{$limit}/i", $html);
+            $this->assertDoesNotMatchRegularExpression('/0\.50?\s*%/', $html);
+        }
+
+        $bill->update(['commission_amount' => 500]);
+
+        $this->assertDoesNotMatchRegularExpression('/commission @?(minimum|maximum)/i', $this->print($bill)->assertOk()->getContent());
+    }
+
+    #[DataProvider('commissionValueFormats')]
+    public function test_the_commission_line_shows_its_value_for_every_commission(string $code): void
+    {
+        $bill = $this->bill($code, items: true, bill: ['assessable_value' => 654321, 'invoice_value_bdt' => 123456]);
+        $row = function () use ($bill): string {
+            preg_match('#<tr[^>]*>(?:(?!</tr>).)*?agency commission(?:(?!</tr>).)*</tr>#is', $this->print($bill)->assertOk()->getContent(), $found);
+
+            return $found[0] ?? '';
+        };
+
+        foreach (['FIXED', 'MINIMUM', 'MAXIMUM', 'SLAB'] as $mode) {
+            $bill->update(['commission_on' => $mode, 'commission_rate' => 0]);
+            // Renata and Reckitt show the invoice value in BDT under a minimum or maximum
+            $invoice = in_array($code, ['renata', 'reckitt'], true) && in_array($mode, ['MINIMUM', 'MAXIMUM'], true);
+            $this->assertStringContainsString($invoice ? '123,456.00' : '654,321.00', $row(), $mode);
+        }
+
+        // The customer's rule says which value a commission is based on
+        $bill->customer->commissionRules()->create(['base' => 'INVOICE VALUE', 'fixed_amount' => 5000, 'sort_order' => 1]);
+        $this->assertStringContainsString('123,456.00', $row());
+    }
+
+    /**
+     * The formats whose commission line has a cell for the value.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function commissionValueFormats(): array
+    {
+        $codes = ['aristopharma', 'dbl-pharma', 'dhaka-ice-cream', 'healthcare-group', 'padma', 'radiant', 'reckitt', 'renata', 'smc'];
+
+        return array_combine($codes, array_map(fn (string $code) => [$code], $codes));
     }
 
     /**
@@ -538,6 +595,14 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertTrue($request->authorize());
     }
 
+    #[DataProvider('prints')]
+    public function test_every_print_writes_the_amount_in_words_after_bdt_with_a_full_stop(string $code): void
+    {
+        $bill = $this->bill(null, customer: true, items: true);
+
+        $this->print($bill, ['format' => $code])->assertOk()->assertSee('BDT. TWO THOUSAND')->assertDontSee('BDT TWO THOUSAND');
+    }
+
     public function test_a_bill_of_another_branch_is_not_found_in_any_format(): void
     {
         $bill = $this->bill(array_key_first(BillFormats::assignable()), bill: ['branch_id' => 9]);
@@ -548,6 +613,13 @@ class BillPrintFormatTest extends AuditTestCase
     /**
      * @param  array<string, mixed>  $query
      */
+    public function test_general_print_names_a_fixed_commission_agency_commission(): void
+    {
+        $bill = $this->bill(null, items: true, bill: ['commission_on' => 'FIXED', 'commission_rate' => null]);
+
+        $this->print($bill)->assertOk()->assertSee('Agency Commission')->assertDontSee('FIXED Commission');
+    }
+
     private function print(ChevronBill $bill, array $query = []): TestResponse
     {
         return $this->get(route('chevron.cnf.bills.print', ['bill' => $bill->id] + $query));

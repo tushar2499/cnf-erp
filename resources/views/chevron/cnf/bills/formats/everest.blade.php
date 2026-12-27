@@ -154,7 +154,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">Bill of Lading No:</td>
-        <td class="v1">{{ $bill->bl_no }}{{ $bill->bl_ref ? ($bill->bl_no ? ' / ' : '').$bill->bl_ref : '' }}</td>
+        <td class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l2">Currency Rate</td>
         <td class="v2 right">{{ $bill->currency_rate ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
     </tr>
@@ -196,7 +196,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             @endforeach
             @if ($name === 'Non Receiptable Charge.' && $hasCommission)
             <tr>
-                <td colspan="6" class="pl">Agency Commission</td>
+                <td colspan="6" class="pl">Agency Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : '' }}</td>
                 <td class="pa">{{ $money($bill->commission_amount) }}</td>
             </tr>
             @endif
