@@ -21,7 +21,7 @@ trait LogsImportBookingBill
         $document = $document->fresh();
 
         return $this->activityLogService->values($document) + [
-            'rows' => $this->activityLogService->lines($document->items()->get(), ['name' => '', 'amount' => 'amount', 'amount_bdt' => 'bdt', 'note' => 'note']),
+            'rows' => $this->activityLogService->lines($document->items()->get(), ['name' => '', 'quantity' => 'qty', 'rate' => 'rate', 'amount' => 'amount', 'amount_bdt' => 'bdt', 'note' => 'note']),
         ];
     }
 

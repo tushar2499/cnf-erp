@@ -77,6 +77,11 @@ class NasFreightsFreightImportBookingBill extends Model
         return $this->belongsTo(AccFund::class, 'fund_id');
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(NasFreightsBranch::class, 'branch_id');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(NasFreightsFreightImportBookingBillItem::class, 'bill_id')->orderBy('sort_order');

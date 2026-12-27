@@ -11,21 +11,6 @@
             padding: .3rem .5rem;
         }
 
-        #freightBookingsTable thead tr:first-child th {
-            background: #e9ecef;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-
-        #freightBookingsTable thead tr:last-child th {
-            background: #f8f9fa;
-            font-weight: normal;
-            position: sticky;
-            z-index: 2;
-        }
-
         #freightBookingsTable thead tr:last-child th input.form-control {
             min-width: 72px;
             width: 100%;
@@ -52,10 +37,6 @@
         }
 
         #freightBookingsTable_wrapper>.row:last-child {
-            position: sticky;
-            bottom: 0;
-            background: #fff;
-            z-index: 3;
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -72,6 +53,8 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'freightBookingsTable'])
+
     <div class="page-header">
         <h4><i class="fa fa-ship me-2 text-primary"></i> Freight Import Booking/Jobs</h4>
         <a href="{{ route('nas-freights.freight-import-bookings.create') }}" class="btn btn-sm btn-primary">
@@ -126,41 +109,47 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="freight-table-wrapper">
-                <table id="freightBookingsTable" class="table table-hover table-striped table-bordered mb-0">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Action</th>
-                            <th>Booking/Job No</th>
-                            <th>Date</th>
-                            <th>Customer</th>
-                            <th>RFQ / Job Type</th>
-                            <th>Service</th>
-                            <th>POL → POD</th>
-                            <th>Carrier</th>
-                            <th>Bill Amt (BDT)</th>
-                            <th>Expense Amt</th>
-                            <th>Status</th>
-                        </tr>
-                        <tr>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
+            <table id="freightBookingsTable" class="table table-hover table-striped table-bordered mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Action</th>
+                        <th>Booking/Job No</th>
+                        <th>Date</th>
+                        <th>Customer</th>
+                        <th>RFQ / Job Type</th>
+                        <th>Service</th>
+                        <th>POL → POD</th>
+                        <th>Carrier</th>
+                        <th class="text-end list-total">Bill Amt (BDT)<span class="head-total">Total <span data-total="bill_amount">0.00</span></span></th>
+                        <th class="text-end list-total">Expense Amt<span class="head-total">Total <span data-total="expense_amount">0.00</span></span></th>
+                        <th>Status</th>
+                    </tr>
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="9" class="text-end">Total</td>
+                        <td class="text-end"><span data-total="bill_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="expense_amount">0.00</span></td>
+                        <td colspan="1"></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
     </div>
 @endsection
@@ -169,6 +158,8 @@
     <script>
         $(function() {
             var currentStatus = '';
+
+            bindListTotals('#freightBookingsTable');
 
             var table = $('#freightBookingsTable').DataTable({
                 processing: true,
@@ -259,17 +250,9 @@
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 freight-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: listExportButtons(),
                 language: {
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No import booking/jobs yet.</div>'
                 },

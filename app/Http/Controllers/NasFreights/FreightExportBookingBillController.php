@@ -7,6 +7,7 @@ use App\Enums\Activity\BillActivityEnum;
 use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\CreateFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\DestroyFreightExportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightExportBookingBill\EditFreightExportBookingBillRequest;
@@ -21,6 +22,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBillItem;
 use App\Services\ActivityLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +32,7 @@ use Yajra\DataTables\Facades\DataTables;
 class FreightExportBookingBillController extends Controller
 {
     use SearchesListColumns;
+    use TotalsListColumns;
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
@@ -95,6 +98,7 @@ class FreightExportBookingBillController extends Controller
                 })
                 ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('exportBooking.customer', fn ($s) => $this->whereName($s, 'name', $k)))
                 ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
+                ->withQuery('totals', fn (Builder $filtered) => $this->billTotals($filtered))
                 ->make(true);
         }
 
@@ -339,6 +343,27 @@ class FreightExportBookingBillController extends Controller
         });
 
         return response()->json(['message' => 'Bill deleted.']);
+    }
+
+    /**
+     * One total a column, in BDT. The bill's stored BDT amounts are used where it has them, so the columns agree to the
+     * paisa. What is collected, or left after a part collection, counts at the bill's own exchange rate.
+     *
+     * @return array<string, string>
+     */
+    private function billTotals(Builder $filtered): array
+    {
+        $rate = "(CASE WHEN currency = 'BDT' THEN 1 ELSE exchange_rate END)";
+
+        $covered = '('.NasFreightsFreightExportBookingBill::COVERED_SQL.')';
+
+        return $this->listTotals($filtered, [
+            'total_amount'     => 'total_bdt_amount',
+            'total_bdt_amount' => 'total_bdt_amount',
+            'received_amount'  => "ROUND(received_amount * {$rate}, 2)",
+            'balance'          => "CASE WHEN {$covered} = 0 THEN total_bdt_amount + vat_amount_bdt "
+                ."ELSE ROUND((total_amount + vat_amount - {$covered}) * {$rate}, 2) END",
+        ]);
     }
 
     /**

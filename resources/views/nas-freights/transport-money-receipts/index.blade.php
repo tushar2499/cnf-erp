@@ -5,18 +5,18 @@
 @push('styles')
 <style>
     #mrTable th, #mrTable td { white-space: nowrap; font-size: .73rem; padding: .3rem .5rem; }
-    #mrTable thead th { background: #e9ecef; font-weight: 600; position: sticky; z-index: 2; top: 0; }
-    #mrTable thead tr:last-child th { background: #f8f9fa; }
     #mrTable thead tr:last-child th input.form-control { min-width: 72px; width: 100%; box-sizing: border-box; }
     .mr-table-wrapper { max-height: 65vh; overflow: auto; }
     .mr-table-wrapper::-webkit-scrollbar { width: 6px; height: 6px; }
     .mr-table-wrapper::-webkit-scrollbar-track { background: #f1f1f1; }
     .mr-table-wrapper::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 3px; }
-    #mrTable_wrapper>.row:last-child { position: sticky; bottom: 0; background: #fff; z-index: 3; border-top: 1px solid #dee2e6; margin: 0; padding: 6px 12px; }
+    #mrTable_wrapper>.row:last-child { border-top: 1px solid #dee2e6; margin: 0; padding: 6px 12px; }
 </style>
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'mrTable'])
+
 <div class="page-header">
     <h4><i class="fa fa-money-bill-wave me-2 text-primary"></i>Transport Money Receipts</h4>
     @if(auth()->user()->hasPermission('freight.money-receipt.create'))
@@ -55,37 +55,42 @@
         </div>
     </div>
     <div class="card-body p-0">
-        <div class="mr-table-wrapper">
-            <table id="mrTable" class="table table-hover table-striped table-bordered mb-0">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Action</th>
-                        <th>Receipt No</th>
-                        <th>Hard Copy No</th>
-                        <th>Date</th>
-                        <th>Type</th>
-                        <th>Customer</th>
-                        <th>Bill / Job</th>
-                        <th class="text-end">Amount</th>
-                        <th>Payment</th>
-                    </tr>
-                    <tr>
-                        <th></th>
-                        <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Receipt No"></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Hard Copy No"></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="YYYY-MM-DD" aria-label="Search Date"></th>
-                        <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Customer"></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Bill / Job no..." aria-label="Search Bill / Job"></th>
-                        <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Payment"></th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
+        <table id="mrTable" class="table table-hover table-striped table-bordered mb-0">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Action</th>
+                    <th>Receipt No</th>
+                    <th>Hard Copy No</th>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Customer</th>
+                    <th>Bill / Job</th>
+                    <th class="text-end list-total">Amount<span class="head-total">Total <span data-total="total_amount">0.00</span></span></th>
+                    <th>Payment</th>
+                </tr>
+                <tr>
+                    <th></th>
+                    <th></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Receipt No"></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Hard Copy No"></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="YYYY-MM-DD" aria-label="Search Date"></th>
+                    <th></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Customer"></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Bill / Job no..." aria-label="Search Bill / Job"></th>
+                    <th></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..." aria-label="Search Payment"></th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="8" class="text-end">Total</td>
+                    <td class="text-end"><span data-total="total_amount">0.00</span></td>
+                    <td colspan="1"></td>
+                </tr>
+            </tfoot>
+        </table>
     </div>
 </div>
 @endsection
@@ -93,6 +98,8 @@
 @push('scripts')
 <script>
 $(function () {
+    bindListTotals('#mrTable');
+
     var table = $('#mrTable').DataTable({
         processing: true,
         serverSide: true,
@@ -121,17 +128,10 @@ $(function () {
             { data: 'total_amount', name: 'total_amount', searchable: false, className: 'text-end' },
             { data: 'pay_types', name: 'pay_types', orderable: false }
         ],
-        dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>><'row'<'col-12'tr>><'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-        // Exports leave out the Action column and the row of search boxes.
-        buttons: ['csv', 'excel', 'pdf', 'print'].map(function (type) {
-            return $.extend({
-                extend: type,
-                exportOptions: {
-                    columns: function (index) { return index !== 1; },
-                    customizeData: function (data) { data.headerStructure.splice(1); }
-                }
-            }, type === 'pdf' ? { orientation: 'landscape', pageSize: 'A3' } : {});
-        }),
+        dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>><'row g-0'<'col-12 mr-table-wrapper'tr>><'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
+        // Exports leave out the Action column, the search boxes and the totals.
+        buttons: listExportButtons({ columns: (index) => index !== 1 })
+            .map((button) => button.extend === 'pdf' ? { ...button, orientation: 'landscape', pageSize: 'A3' } : button),
         language: {
             emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No money receipts found.</div>'
         },

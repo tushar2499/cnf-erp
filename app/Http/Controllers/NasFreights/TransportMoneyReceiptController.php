@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\TransportMoneyReceipt\CreateTransportMoneyReceiptRequest;
 use App\Http\Requests\NasFreights\TransportMoneyReceipt\DestroyTransportMoneyReceiptRequest;
 use App\Http\Requests\NasFreights\TransportMoneyReceipt\EditTransportMoneyReceiptRequest;
@@ -16,6 +17,7 @@ use App\Models\Company;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceipt as Receipt;
 use App\Models\User;
 use App\Services\NasFreights\TransportMoneyReceiptService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -25,6 +27,8 @@ use Yajra\DataTables\Facades\DataTables;
  */
 class TransportMoneyReceiptController extends Controller
 {
+    use TotalsListColumns;
+
     public function __construct(private TransportMoneyReceiptService $receipts) {}
 
     public function index(IndexTransportMoneyReceiptRequest $request)
@@ -47,6 +51,7 @@ class TransportMoneyReceiptController extends Controller
             ->addColumn('action', fn (Receipt $r) => $this->actionButtons($r, $request->user()))
             ->removeColumn('items', 'allocations')
             ->rawColumns(['action', 'type_badge'])
+            ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered, ['total_amount' => 'total_amount']))
             ->make(true);
     }
 

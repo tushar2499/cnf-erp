@@ -85,6 +85,12 @@ class NasFreightsFreightBooking extends Model
         return $this->hasMany(NasFreightsFreightBookingItem::class, 'freight_booking_id');
     }
 
+    /** What a new import bill row starts its quantity with: the cargo rows' quantities added up, 1 when there are none. */
+    public function billQuantity(): int
+    {
+        return max(1, (int) $this->items->sum('quantity'));
+    }
+
     /**
      * A job can have several bills; all but one of them carry a partial bill prefix.
      */

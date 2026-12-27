@@ -28,14 +28,15 @@ trait ValidatesFreightImportBookingBill
             'fund_id'            => ['nullable', 'integer', AccFund::existsRule('nas-freights')->where(
                 fn ($query) => $query->where('is_active', true)->when($currentBankId, fn ($q) => $q->orWhere('id', $currentBankId))
             )],
-            'currency'       => ['required', 'string', 'max:10'],
-            'exchange_rate'  => ['exclude_if:currency,BDT', 'required', 'numeric', 'min:0.0001'],
-            'items'          => ['required', 'array', 'min:1'],
-            'items.*.name'   => ['required', 'string', 'max:255', 'distinct:ignore_case'],
-            'items.*.amount' => ['required', 'numeric', 'min:0'],
-            'items.*.note'   => ['nullable', 'string', 'max:500'],
-            'vat_title'      => ['nullable', 'string', 'max:255'],
-            'vat_amount'     => ['nullable', 'numeric', 'min:0'],
+            'currency'         => ['required', 'string', 'max:10'],
+            'exchange_rate'    => ['exclude_if:currency,BDT', 'required', 'numeric', 'min:0.0001'],
+            'items'            => ['required', 'array', 'min:1'],
+            'items.*.name'     => ['required', 'string', 'max:255', 'distinct:ignore_case'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0'],
+            'items.*.rate'     => ['required', 'numeric', 'min:0'],
+            'items.*.note'     => ['nullable', 'string', 'max:500'],
+            'vat_title'        => ['nullable', 'string', 'max:255'],
+            'vat_amount'       => ['nullable', 'numeric', 'min:0'],
         ];
     }
 
@@ -75,6 +76,11 @@ trait ValidatesFreightImportBookingBill
             'fund_id.exists'              => 'The selected bank is not available. Choose an active bank or leave it blank.',
             'items.*.name.distinct'       => 'The bill item description ":input" is used more than once. Each description can be used only once in a bill.',
         ];
+    }
+
+    public function attributes(): array
+    {
+        return ['items.*.quantity' => 'quantity', 'items.*.rate' => 'rate'];
     }
 
     private function currentBill(): ?NasFreightsFreightImportBookingBill

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\ExportMoneyReceipt\CreateExportMoneyReceiptRequest;
 use App\Http\Requests\NasFreights\ExportMoneyReceipt\DestroyExportMoneyReceiptRequest;
 use App\Http\Requests\NasFreights\ExportMoneyReceipt\EditExportMoneyReceiptRequest;
@@ -16,6 +17,7 @@ use App\Models\Company;
 use App\Models\NasFreights\NasFreightsExportMoneyReceipt as Receipt;
 use App\Models\User;
 use App\Services\NasFreights\ExportMoneyReceiptService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -25,6 +27,8 @@ use Yajra\DataTables\Facades\DataTables;
  */
 class ExportMoneyReceiptController extends Controller
 {
+    use TotalsListColumns;
+
     public function __construct(private ExportMoneyReceiptService $receipts) {}
 
     public function index(IndexExportMoneyReceiptRequest $request)
@@ -47,6 +51,7 @@ class ExportMoneyReceiptController extends Controller
             ->addColumn('action', fn (Receipt $r) => $this->actionButtons($r, $request->user()))
             ->removeColumn('items', 'allocations')
             ->rawColumns(['action', 'type_badge'])
+            ->withQuery('totals', fn (Builder $filtered) => $this->listCurrencyTotals($filtered, ['total_amount' => 'total_amount']))
             ->make(true);
     }
 

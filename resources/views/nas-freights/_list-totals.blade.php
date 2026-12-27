@@ -34,6 +34,11 @@
             color: #12405f;
         }
 
+        /* A total of more than one currency has a line for each. */
+        #{{ $table }} [data-total] {
+            white-space: pre;
+        }
+
         /* Room for the sort arrows beside the right aligned total. */
         #{{ $table }}>thead>tr>th.list-total {
             padding-right: 1.6rem;
@@ -65,6 +70,11 @@
         function bindListTotals(table) {
             $(table).on('xhr.dt', function(e, settings, json) {
                 $.each(json?.totals, (key, total) => $(table + ' [data-total="' + key + '"]').text(total));
+            });
+
+            // The title row grows with the lines of a total, so the search row sticks right below it.
+            $(table).on('draw.dt', function() {
+                $(table + ' thead tr:last-child th').css('top', $(table + ' thead tr:first-child').outerHeight() + 'px');
             });
         }
     </script>

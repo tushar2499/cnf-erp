@@ -102,8 +102,9 @@
     </div>
     @endif
 
-    {{-- Read by the bill form JS: decides whether the partial bill prefix inputs show and are required --}}
+    {{-- Read by the bill form JS: the partial bill prefix inputs, and the quantity a new row starts with --}}
     <span id="bookingPrefixData" class="d-none"
+        data-job-qty="{{ $booking->billQuantity() }}"
         data-job-bills="{{ $existingBills->count() }}"
         data-job-plain-bills="{{ $existingBills->filter->isPlain()->count() }}"></span>
 </div>

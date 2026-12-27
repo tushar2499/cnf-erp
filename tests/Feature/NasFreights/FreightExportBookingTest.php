@@ -383,6 +383,9 @@ class FreightExportBookingTest extends TestCase
             $table->string('vat_title')->nullable();
             $table->decimal('vat_amount', 15, 2)->default(0);
             $table->decimal('vat_amount_bdt', 15, 2)->default(0);
+            foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {
+                $table->decimal($column, 15, 2)->default(0);
+            }
             $table->string('status')->default('Draft');
             $table->text('remarks')->nullable();
             $table->timestamps();
@@ -3373,7 +3376,7 @@ class FreightExportBookingTest extends TestCase
         $this->flushHeaders();
         $this->get(route('nas-freights.freight-export-bookings.index'))
             ->assertOk()
-            ->assertSeeInOrder(['<th>Party Bill Ref No</th>', '<th>Party Bill Ref Date</th>', '<th>Party Invoice No</th>', '<th>Bill Amt (incl. VAT)</th>', '<th>Transport Amt</th>'], false)
+            ->assertSeeInOrder(['<th>Party Bill Ref No</th>', '<th>Party Bill Ref Date</th>', '<th>Party Invoice No</th>', 'Bill Amt (incl. VAT)<span class="head-total">', 'Transport Amt<span class="head-total">'], false)
             ->assertDontSee('<th>Carrier</th>', false);
     }
 

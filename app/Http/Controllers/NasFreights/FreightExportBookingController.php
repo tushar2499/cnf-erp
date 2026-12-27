@@ -10,6 +10,7 @@ use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\FreightExportBooking\CreateFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\DestroyFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\EditFreightExportBookingRequest;
@@ -24,12 +25,14 @@ use App\Models\NasFreights\NasFreightsContainerType;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsExportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +41,7 @@ use Yajra\DataTables\Facades\DataTables;
 class FreightExportBookingController extends Controller
 {
     use SearchesListColumns;
+    use TotalsListColumns;
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
@@ -89,6 +93,7 @@ class FreightExportBookingController extends Controller
                 ->addColumn('transport_amount', fn ($r) => $r->transport_amount > 0 ? number_format($r->transport_amount, 2) : '—')
                 ->addColumn('expense_amount', function ($r) {
                     $total = NasFreightsFreightExportBookingExpense::where('booking_id', $r->id)
+                        ->orderBy('id')
                         ->value('total_expense_amount');
 
                     return $total > 0 ? number_format($total, 2) : '—';
@@ -143,6 +148,7 @@ class FreightExportBookingController extends Controller
                 ->filterColumn('party_invoice_no', fn ($q, $k) => $q->whereHas('partyInvoices', fn ($s) => $s->where('invoice_no', 'like', "%{$k}%")))
                 ->filterColumn('export_bl_no', fn ($q, $k) => $q->whereHas('documents', fn ($s) => $s->where('doc_type', NasFreightsFreightExportBookingDocument::EXPORT_BL)->where('doc_no', 'like', "%{$k}%")))
                 ->rawColumns(['status_badge', 'action'])
+                ->withQuery('totals', fn (Builder $filtered) => $this->amountTotals($filtered))
                 ->make(true);
         }
 
@@ -389,6 +395,26 @@ class FreightExportBookingController extends Controller
                 ->get(['id', 'carrier_code', 'name', 'scac_code'])
                 ->map(fn ($c) => ['id' => $c->id, 'text' => $c->carrier_code.' — '.$c->name.($c->scac_code ? ' ('.$c->scac_code.')' : '')])
         );
+    }
+
+    /**
+     * Billed, transport and expense totals of the bookings the list matches, counted as the cells count them.
+     *
+     * @return array<string, string>
+     */
+    private function amountTotals(Builder $filtered): array
+    {
+        $ids = fn () => $this->unpagedQuery($filtered)->select('nas_freights_freight_export_bookings.id');
+
+        $billed = NasFreightsFreightExportBookingBill::whereIn('export_booking_id', $ids())->sum(DB::raw('total_bdt_amount + vat_amount_bdt'));
+        // The cell shows one expense row of a booking, the first.
+        $shown = NasFreightsFreightExportBookingExpense::selectRaw('MIN(id)')->whereIn('booking_id', $ids())->groupBy('booking_id');
+        $spent = NasFreightsFreightExportBookingExpense::whereIn('id', $shown)->sum('total_expense_amount');
+
+        return $this->listTotals($filtered, ['transport_amount' => 'transport_amount']) + [
+            'bill_amount'    => number_format((float) $billed, 2),
+            'expense_amount' => number_format((float) $spent, 2),
+        ];
     }
 
     private function prepareData(Request $request): array

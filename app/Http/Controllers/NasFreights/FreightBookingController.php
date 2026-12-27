@@ -13,6 +13,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\HandlesShipmentForm;
 use App\Http\Controllers\NasFreights\Concerns\LogsImportBookingBill;
 use App\Http\Controllers\NasFreights\Concerns\LogsImportExpense;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\FreightImportBooking\CreateFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\DestroyFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\EditFreightImportBookingRequest;
@@ -23,11 +24,14 @@ use App\Http\Requests\NasFreights\FreightImportBooking\UpdateFreightImportBookin
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
+use App\Models\NasFreights\NasFreightsFreightBookingExpense;
+use App\Models\NasFreights\NasFreightsFreightImportBookingBill;
 use App\Models\NasFreights\NasFreightsImportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +42,7 @@ class FreightBookingController extends Controller
     use HandlesShipmentForm;
     use LogsImportBookingBill;
     use LogsImportExpense;
+    use TotalsListColumns;
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
@@ -112,6 +117,7 @@ class FreightBookingController extends Controller
                 ->filterColumn('source', fn ($q, $k) => $q->where(fn ($s) => $s->where('rfq_no', 'like', "%{$k}%")
                     ->when(str_contains('cfr', strtolower(trim($k))), fn ($cfr) => $cfr->orWhereNull('rfq_id'))))
                 ->rawColumns(['source', 'status_badge', 'action'])
+                ->withQuery('totals', fn (Builder $filtered) => $this->amountTotals($filtered))
                 ->make(true);
         }
 
@@ -241,6 +247,24 @@ class FreightBookingController extends Controller
         });
 
         return response()->json(['message' => 'Freight Import Booking/Job '.$freightBooking->freight_booking_no.' deleted.']);
+    }
+
+    /**
+     * Billed and expense totals of the bookings the list matches, counted as the cells count them.
+     *
+     * @return array<string, string>
+     */
+    private function amountTotals(Builder $filtered): array
+    {
+        $ids = fn () => $this->unpagedQuery($filtered)->select('nas_freights_freight_bookings.id');
+
+        $billed = NasFreightsFreightImportBookingBill::whereIn('freight_booking_id', $ids())->sum(DB::raw('total_bdt_amount + vat_amount_bdt'));
+        $spent = NasFreightsFreightBookingExpense::where('booking_type', 'import')->whereIn('booking_id', $ids())->sum('total_expense_amount');
+
+        return [
+            'bill_amount'    => number_format((float) $billed, 2),
+            'expense_amount' => number_format((float) $spent, 2),
+        ];
     }
 
     /**

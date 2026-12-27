@@ -156,6 +156,18 @@
                             <label class="form-label">Phone</label>
                             <input type="text" id="branchPhone" class="form-control" placeholder="Phone number">
                         </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="branchSeaLicense">Sea License No</label>
+                            <input type="text" id="branchSeaLicense" class="form-control" placeholder="e.g. 0683/2026" maxlength="50">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="branchAirLicense">Air License No</label>
+                            <input type="text" id="branchAirLicense" class="form-control" placeholder="e.g. 0683/2026" maxlength="50">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="branchRoadLicense">Road License No</label>
+                            <input type="text" id="branchRoadLicense" class="form-control" placeholder="e.g. 0683/2026" maxlength="50">
+                        </div>
                         <div class="col-12">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="branchActive" checked>
@@ -235,6 +247,7 @@ $(function () {
     $('#btnAdd').on('click', function () {
         $('#modalTitle').html('<i class="fa fa-plus me-2"></i>Add Branch');
         $('#branchId, #branchName, #branchCode, #branchAddress, #branchPhone').val('');
+        $('#branchSeaLicense, #branchAirLicense, #branchRoadLicense').val('');
         $('#branchActive').prop('checked', true);
     });
 
@@ -243,6 +256,10 @@ $(function () {
         $('#modalTitle').html('<i class="fa fa-edit me-2"></i>Edit Branch');
         $('#branchId').val(d.id); $('#branchName').val(d.name); $('#branchCode').val(d.code);
         $('#branchAddress').val(d.address); $('#branchPhone').val(d.phone);
+        // attr(), not data(): data() would turn a license number such as 0683 into 683
+        $('#branchSeaLicense').val($(this).attr('data-sea_license_no'));
+        $('#branchAirLicense').val($(this).attr('data-air_license_no'));
+        $('#branchRoadLicense').val($(this).attr('data-road_license_no'));
         $('#branchActive').prop('checked', d.is_active == 1);
         $('#branchModal').modal('show');
     });
@@ -269,6 +286,9 @@ $(function () {
             _token: $('meta[name="csrf-token"]').attr('content'),
             name: $('#branchName').val(), code: $('#branchCode').val(),
             address: $('#branchAddress').val(), phone: $('#branchPhone').val(),
+            sea_license_no: $('#branchSeaLicense').val(),
+            air_license_no: $('#branchAirLicense').val(),
+            road_license_no: $('#branchRoadLicense').val(),
             is_active: $('#branchActive').is(':checked') ? 1 : 0,
         }})
         .done(r => { $('#branchModal').modal('hide'); Swal.fire({ icon: 'success', title: r.message, timer: 1500, showConfirmButton: false }); table.ajax.reload(); })

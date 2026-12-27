@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\NasFreights;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\SupplierPayment\CreateSupplierPaymentRequest;
 use App\Http\Requests\NasFreights\SupplierPayment\DestroySupplierPaymentRequest;
 use App\Http\Requests\NasFreights\SupplierPayment\EditSupplierPaymentRequest;
@@ -16,6 +17,7 @@ use App\Models\Company;
 use App\Models\NasFreights\NasFreightsSupplierPayment as Payment;
 use App\Models\User;
 use App\Services\NasFreights\SupplierPaymentService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -25,6 +27,8 @@ use Yajra\DataTables\Facades\DataTables;
  */
 class SupplierPaymentController extends Controller
 {
+    use TotalsListColumns;
+
     public function __construct(private SupplierPaymentService $payments) {}
 
     public function index(IndexSupplierPaymentRequest $request)
@@ -50,6 +54,7 @@ class SupplierPaymentController extends Controller
             ->addColumn('action', fn (Payment $p) => $this->actionButtons($p, $request->user()))
             ->removeColumn('items', 'allocations')
             ->rawColumns(['action', 'type_badge'])
+            ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered, ['amount_paid' => 'amount_paid']))
             ->make(true);
     }
 

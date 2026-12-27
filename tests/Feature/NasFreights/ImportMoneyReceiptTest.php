@@ -48,6 +48,7 @@ class ImportMoneyReceiptTest extends TestCase
         '2026_11_12_113329_add_bank_id_to_nas_freights_freight_export_booking_bills_table',
         '2026_12_23_134306_add_note_to_nas_freights_freight_export_booking_bill_items_table',
         '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table',
+        '2026_12_27_221336_add_quantity_and_rate_to_nas_freights_freight_import_booking_bill_items_table',
         '2026_12_24_000002_create_nas_freights_freight_receipts_tables',
         '2026_12_24_100001_create_nas_freights_export_money_receipt_tables',
         '2026_12_24_100003_create_nas_freights_import_money_receipt_tables',
@@ -475,7 +476,7 @@ class ImportMoneyReceiptTest extends TestCase
         [$billRoute, $bookingRoute, $data] = ['freight-import-booking-bills', 'freight-import-bookings', ['freight_booking_id' => $booking->id]];
         $update = fn (float $amount, string $currency = 'BDT') => $this->put(route("nas-freights.{$billRoute}.update", $bill), $data + [
             'bill_date' => '2026-12-05', 'currency' => $currency, 'exchange_rate' => $currency === 'BDT' ? 1 : 120,
-            'items'     => [['name' => 'Ocean freight', 'amount' => $amount]],
+            'items'     => [['name' => 'Ocean freight', 'quantity' => 1, 'rate' => $amount]],
         ]);
 
         $update(500)->assertSessionHasErrors('items');

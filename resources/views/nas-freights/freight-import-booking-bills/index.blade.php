@@ -11,22 +11,6 @@
     padding: .3rem .5rem;
 }
 
-#billsTable thead tr:first-child th {
-    background: #0a4f3c;
-    color: #fff;
-    font-weight: 600;
-    position: sticky;
-    top: 0;
-    z-index: 2;
-}
-
-#billsTable thead tr:last-child th {
-    background: #f8f9fa;
-    font-weight: normal;
-    position: sticky;
-    z-index: 2;
-}
-
 #billsTable thead tr:last-child th input.form-control {
     min-width: 72px;
     width: 100%;
@@ -43,10 +27,6 @@
 .bills-table-wrapper::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 3px; }
 
 #billsTable_wrapper > .row:last-child {
-    position: sticky;
-    bottom: 0;
-    background: #fff;
-    z-index: 3;
     border-top: 1px solid #dee2e6;
     margin: 0;
     padding: 6px 12px;
@@ -55,6 +35,8 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'billsTable'])
+
 <div class="page-header">
     <h4><i class="fa fa-file-invoice-dollar me-2 text-success"></i> Import Booking/Job Bills</h4>
     <a href="{{ route('nas-freights.freight-import-booking-bills.create') }}" class="btn btn-sm btn-success">
@@ -81,41 +63,49 @@
         </div>
     </div>
     <div class="card-body p-0">
-        <div class="bills-table-wrapper">
-            <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Action</th>
-                        <th>Bill No</th>
-                        <th>Bill Date</th>
-                        <th>Booking/Job No</th>
-                        <th>Customer</th>
-                        <th>Currency</th>
-                        <th>Total Amount</th>
-                        <th>Total (BDT)</th>
-                        <th class="text-end">Received</th>
-                        <th class="text-end">Balance</th>
-                        <th>Status</th>
-                    </tr>
-                    <tr>
-                        <th></th>
-                        <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                        <th></th>
-                        <th></th>
-                        <th></th>
-                        <th></th>
-                        <th></th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
+        <table id="billsTable" class="table table-hover table-striped table-bordered mb-0">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Action</th>
+                    <th>Bill No</th>
+                    <th>Bill Date</th>
+                    <th>Booking/Job No</th>
+                    <th>Customer</th>
+                    <th>Currency</th>
+                    <th class="text-end list-total">Total Amount<span class="head-total">Total <span data-total="total_amount">0.00</span></span></th>
+                    <th class="text-end list-total">Total (BDT)<span class="head-total">Total <span data-total="total_bdt_amount">0.00</span></span></th>
+                    <th class="text-end list-total">Received<span class="head-total">Total <span data-total="received_amount">0.00</span></span></th>
+                    <th class="text-end list-total">Balance<span class="head-total">Total <span data-total="balance">0.00</span></span></th>
+                    <th>Status</th>
+                </tr>
+                <tr>
+                    <th></th>
+                    <th></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                    <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                    <th></th>
+                    <th></th>
+                    <th></th>
+                    <th></th>
+                    <th></th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="7" class="text-end">Total</td>
+                    <td class="text-end"><span data-total="total_amount">0.00</span></td>
+                    <td class="text-end"><span data-total="total_bdt_amount">0.00</span></td>
+                    <td class="text-end"><span data-total="received_amount">0.00</span></td>
+                    <td class="text-end"><span data-total="balance">0.00</span></td>
+                    <td colspan="1"></td>
+                </tr>
+            </tfoot>
+        </table>
     </div>
 </div>
 @endsection
@@ -123,6 +113,8 @@
 @push('scripts')
 <script>
 $(function () {
+    bindListTotals('#billsTable');
+
     var table = $('#billsTable').DataTable({
         processing: true,
         serverSide: true,
@@ -153,7 +145,7 @@ $(function () {
             { data: 'status_badge',     name: 'status',           orderable: false, searchable: false, className: 'text-center' },
         ],
         dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-             "<'row'<'col-12'tr>>" +
+             "<'row g-0'<'col-12 bills-table-wrapper'tr>>" +
              "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
         language: {
             emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-file-invoice fa-2x mb-2 d-block"></i>No bills yet.</div>'

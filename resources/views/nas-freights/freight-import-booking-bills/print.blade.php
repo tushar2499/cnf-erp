@@ -36,7 +36,7 @@
         .box { border: 1px solid #000; }
 
         /* Shipment on the left, charge columns on the right. The last row takes the free height, so the column lines run to the totals. */
-        .note { display: grid; grid-template-columns: 43fr 21fr 11fr 10fr 15fr; min-height: 66mm; }
+        .note { display: grid; grid-template-columns: 43fr 21fr minmax(max-content, 11fr) 10fr minmax(max-content, 15fr); min-height: 66mm; }
         .note > div { padding: 2px 6px; min-width: 0; overflow-wrap: break-word; }
         .note > .head { font-weight: 700; text-align: center; white-space: nowrap; padding: 2px; border-bottom: 1px solid #000; }
         .line { border-right: 1px solid #000; }
@@ -129,8 +129,6 @@
             'HAWB/HBL No' => $booking->hbl_hawb_no,
             'HAWB/HBL Date' => $booking->hbl_hawb_date?->format('d.m.Y'),
             'LC/TT/CAD No' => $booking->lc_tt_cad_no,
-            'Invoice No' => $booking->customer_invoice_no,
-            'Invoice Date' => $booking->customer_invoice_date?->format('d.m.Y'),
             'No. of Packages' => $packages,
             'Container' => $containers,
             'Port of Loading' => $booking->pol,
@@ -152,6 +150,13 @@
             ->filter()
             ->implode('<br>');
 
+        /* Whole quantities with two digits ("01"), fractions trimmed ("1209.5") */
+        $quantity = function (float|string $value): string {
+            $trimmed = \App\Helpers\NumberHelper::trimDecimals($value, 3);
+
+            return str_contains($trimmed, '.') ? $trimmed : str_pad($trimmed, 2, '0', STR_PAD_LEFT);
+        };
+
         $isForeign = $bill->currency !== 'BDT';
         $symbol = ['USD' => '$ ', 'EUR' => '€ ', 'GBP' => '£ '][$bill->currency] ?? ($isForeign ? $bill->currency.' ' : '');
         $money = fn ($value): string => $symbol.number_format((float) $value, 2);
@@ -172,6 +177,14 @@
             \App\Helpers\NumberHelper::amountInWords($bill->totalWithVatBdt())
         ).'.';
 
+        $licenseNo = $bill->branch?->licenseNoFor($booking->service_type);
+
+        /* The debit note is numbered and dated as the customer's invoice; the bill's own when the job has none */
+        $printedBillNo = filled($booking->customer_invoice_no)
+            ? $booking->customer_invoice_no.$bill->bill_prefix_ref
+            : $bill->billRefNo();
+        $printedDate = $booking->customer_invoice_date ?? $bill->bill_date;
+
         $bank = $bill->bank;
         $bankBranch = trim((string) $bank?->branch_name);
         if ($bankBranch !== '' && ! str_contains(strtoupper($bankBranch), 'BRANCH')) {
@@ -184,8 +197,8 @@
         <h1 class="title">DEBIT NOTE</h1>
 
         <div class="meta">
-            <div><strong>BILL NO: {{ $bill->billRefNo() }}</strong></div>
-            <div>Date: {{ $bill->bill_date?->format('d/m/Y') }}</div>
+            <div><strong>BILL NO: {{ $printedBillNo }}</strong></div>
+            <div>Date: {{ $printedDate?->format('d/m/Y') }}</div>
             <div>SHIPMENT REF. NO: {{ $bill->jobRefNo() }}</div>
         </div>
 
@@ -218,11 +231,11 @@
                 <div class="head line">Qty/Unit</div>
                 <div class="head">Total Freight</div>
 
-                {{-- A bill line holds only its amount: the rate is that amount, the quantity one --}}
+                {{-- A bill line's amount is its quantity × rate --}}
                 @foreach($items as $item)
                     <div class="line">{{ $item->name }}@if($item->note) – {{ $item->note }}@endif</div>
-                    <div class="line money">{{ $money($item->amount) }}</div>
-                    <div class="line qty">01</div>
+                    <div class="line money">{{ $money($item->rate) }}</div>
+                    <div class="line qty">{{ $quantity($item->quantity) }}</div>
                     <div class="money">{{ $money($item->amount) }}</div>
                 @endforeach
 
@@ -250,7 +263,7 @@
 
         <ol class="terms">
             <li>Payment for this Invoice must be effected immediately upon receipt of the Invoice and payment is strictly by cash or pay order unless otherwise arranged.</li>
-            <li>All cheques and Pay Order must be payable in favor of NAS FREIGHTS AND LOGISTICS LTD (<strong>F/F LICENSE NO: 0683/2026</strong>).</li>
+            <li>All cheques and Pay Order must be payable in favor of NAS FREIGHTS AND LOGISTICS LTD<span>@if(filled($licenseNo)) (<strong>F/F LICENSE NO: {{ $licenseNo }}</strong>)@endif</span>.</li>
             <li>All transactions are subject to NAS FREIGHTS AND LOGISTICS LTD. Standard terms and conditions, copies available upon request.</li>
         </ol>
 

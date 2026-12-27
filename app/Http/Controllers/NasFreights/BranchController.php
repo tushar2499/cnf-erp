@@ -32,6 +32,9 @@ class BranchController extends Controller
                         data-code="'.e($r->code).'"
                         data-address="'.e($r->address).'"
                         data-phone="'.e($r->phone).'"
+                        data-sea_license_no="'.e($r->sea_license_no).'"
+                        data-air_license_no="'.e($r->air_license_no).'"
+                        data-road_license_no="'.e($r->road_license_no).'"
                         data-is_active="'.(int) $r->is_active.'">
                         <i class="fa fa-edit"></i>
                     </button>
@@ -50,13 +53,16 @@ class BranchController extends Controller
     public function store(StoreBranchRequest $request)
     {
         $branch = NasFreightsBranch::create([
-            'name'       => $request->name,
-            'code'       => $request->code ? strtoupper($request->code) : null,
-            'address'    => $request->address,
-            'phone'      => $request->phone,
-            'is_active'  => $request->boolean('is_active', true),
-            'created_by' => auth()->id(),
-            'updated_by' => auth()->id(),
+            'name'            => $request->name,
+            'code'            => $request->code ? strtoupper($request->code) : null,
+            'address'         => $request->address,
+            'phone'           => $request->phone,
+            'sea_license_no'  => $request->sea_license_no,
+            'air_license_no'  => $request->air_license_no,
+            'road_license_no' => $request->road_license_no,
+            'is_active'       => $request->boolean('is_active', true),
+            'created_by'      => auth()->id(),
+            'updated_by'      => auth()->id(),
         ]);
 
         $this->activityLogService->log(
@@ -75,12 +81,15 @@ class BranchController extends Controller
         $original = $branch->getRawOriginal();
 
         $branch->update([
-            'name'       => $request->name,
-            'code'       => $request->code ? strtoupper($request->code) : null,
-            'address'    => $request->address,
-            'phone'      => $request->phone,
-            'is_active'  => $request->boolean('is_active', true),
-            'updated_by' => auth()->id(),
+            'name'            => $request->name,
+            'code'            => $request->code ? strtoupper($request->code) : null,
+            'address'         => $request->address,
+            'phone'           => $request->phone,
+            'sea_license_no'  => $request->sea_license_no,
+            'air_license_no'  => $request->air_license_no,
+            'road_license_no' => $request->road_license_no,
+            'is_active'       => $request->boolean('is_active', true),
+            'updated_by'      => auth()->id(),
         ]);
 
         $this->activityLogService->log(

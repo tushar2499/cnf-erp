@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureBranchSelected;
 use App\Http\Middleware\EnsureCompanyAccess;
 use App\Models\Accounting\AccFund;
 use App\Models\NasFreights\NasFreightsBank;
+use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill as Bill;
@@ -30,6 +31,7 @@ class FreightImportBookingBillTest extends TestCase
     private const MIGRATIONS = [
         '2026_11_12_111641_create_nas_freights_banks_table',
         '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table',
+        '2026_12_27_221336_add_quantity_and_rate_to_nas_freights_freight_import_booking_bill_items_table',
     ];
 
     private User $user;
@@ -100,6 +102,13 @@ class FreightImportBookingBillTest extends TestCase
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
+        // The money receipt migration adds these, and the list totals read them.
+        Schema::table((new Bill)->getTable(), function (Blueprint $table) {
+            foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {
+                $table->decimal($column, 15, 2)->default(0);
+            }
+        });
+
         $this->createFundsTable();
     }
 
@@ -134,7 +143,7 @@ class FreightImportBookingBillTest extends TestCase
             'freight_booking_id' => $job->id,
             'bill_date'          => '2026-12-23',
             'currency'           => 'BDT',
-            'items'              => [['name' => 'Ocean freight', 'amount' => 1000], ['name' => 'D/O charge', 'amount' => 250.5, 'note' => '1 x 40HC']],
+            'items'              => [['name' => 'Ocean freight', 'quantity' => 1, 'rate' => 1000], ['name' => 'D/O charge', 'quantity' => 1, 'rate' => 250.5, 'note' => '1 x 40HC']],
         ];
     }
 
@@ -195,7 +204,7 @@ class FreightImportBookingBillTest extends TestCase
             ->assertSessionHasErrors('bill_prefix');
         $this->assertSame('_PB', $partial->fresh()->bill_prefix_ref);
 
-        $this->put(route('nas-freights.freight-import-booking-bills.update', $first), $this->form($job, ['save_action' => 'stay', 'items' => [['name' => 'Ocean freight', 'amount' => 5]]]))
+        $this->put(route('nas-freights.freight-import-booking-bills.update', $first), $this->form($job, ['save_action' => 'stay', 'items' => [['name' => 'Ocean freight', 'quantity' => 1, 'rate' => 5]]]))
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('nas-freights.freight-import-booking-bills.edit', $first));
         $this->assertSame('5.00', $first->fresh()->total_amount);
@@ -287,9 +296,12 @@ class FreightImportBookingBillTest extends TestCase
         $this->get(route('nas-freights.freight-import-booking-bills.print', $partial))
             ->assertOk()
             ->assertSee('DEBIT NOTE')
-            ->assertSee('BILL NO: '.$partial->bill_no.'_PB')
+            ->assertSee('BILL NO: INV-5_PB')
+            ->assertSee('Date: 30/11/2026')
             ->assertSee('SHIPMENT REF. NO: FIB-0001_PJ')
-            ->assertSeeInOrder(['Acme Imports', 'MBL-77', 'HBL-88', 'LC-99', 'INV-5', '30.11.2026', 'Shanghai'])
+            ->assertSeeInOrder(['Acme Imports', 'MBL-77', 'HBL-88', 'LC-99', 'Shanghai'])
+            ->assertDontSee('Invoice No')
+            ->assertDontSee('Invoice Date')
             ->assertSeeInOrder(['Sub Total in USD', '$ 1,250.50', 'Total Amount in USD', '$ 1,255.50'], false)
             ->assertSee('125,550.00')
             ->assertSee('555000111')
@@ -303,11 +315,13 @@ class FreightImportBookingBillTest extends TestCase
         $job->items()->create(['package_type' => 'Pallet', 'quantity' => 3, 'net_weight' => 1209.54, 'gross_weight' => 1389.6, 'weight_unit' => 'KG']);
         $bill = $this->makeBill($job, [
             'currency' => 'USD', 'exchange_rate' => 125.5,
-            'items'    => [['name' => 'EXW Charges', 'amount' => 660], ['name' => 'Agency Commission', 'amount' => 15]],
+            'items'    => [['name' => 'EXW Charges', 'quantity' => 1, 'rate' => 660], ['name' => 'Agency Commission', 'quantity' => 1, 'rate' => 15]],
         ]);
 
         $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
             ->assertOk()
+            ->assertSee('BILL NO: '.$bill->bill_no)
+            ->assertSee('Date: '.$bill->bill_date->format('d/m/Y'))
             ->assertSeeInOrder(['213301', '03 PALLETS', 'EXW / Road Shipment', '1209.54 KGS.', '1389.60 KGS.'])
             ->assertSeeInOrder(['EXW Charges', '$ 660.00', '01', '$ 660.00', 'Agency Commission', '$ 15.00'])
             ->assertSee('$ 675.00')
@@ -316,6 +330,46 @@ class FreightImportBookingBillTest extends TestCase
             ->assertSee('BDT EIGHTY-FOUR THOUSAND SEVEN HUNDRED TWELVE TAKA FIFTY PAISA ONLY.')
             ->assertDontSee('Sub Total')
             ->assertDontSee('Bank Details');
+    }
+
+    public function test_print_shows_the_branch_license_number_of_the_shipment_mode(): void
+    {
+        NasFreightsBranch::create([
+            'id'             => self::BRANCH, 'name' => 'Corporate',
+            'sea_license_no' => 'SEA-11', 'air_license_no' => 'AIR-22', 'road_license_no' => 'ROAD-33',
+        ]);
+
+        foreach (['Sea' => 'SEA-11', 'Air' => 'AIR-22', 'Road' => 'ROAD-33'] as $mode => $licenseNo) {
+            $bill = $this->makeBill($this->job(['freight_booking_no' => "FIB-{$mode}", 'service_type' => $mode]));
+
+            $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
+                ->assertOk()
+                ->assertSee("F/F LICENSE NO: {$licenseNo}");
+        }
+    }
+
+    public function test_print_without_a_license_number_drops_the_bracket(): void
+    {
+        NasFreightsBranch::create(['id' => self::BRANCH, 'name' => 'Corporate']);
+        $bill = $this->makeBill($this->job());
+
+        $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
+            ->assertOk()
+            ->assertSeeText('payable in favor of NAS FREIGHTS AND LOGISTICS LTD.')
+            ->assertDontSee('F/F LICENSE NO');
+    }
+
+    public function test_branch_form_saves_license_numbers_as_typed(): void
+    {
+        $this->postJson(route('nas-freights.settings.branches.store'), ['name' => 'Dhaka', 'sea_license_no' => '0683'])->assertOk();
+        $branch = NasFreightsBranch::where('name', 'Dhaka')->firstOrFail();
+        $this->assertSame(['0683', null], [$branch->sea_license_no, $branch->air_license_no]);
+
+        $this->putJson(route('nas-freights.settings.branches.update', $branch), ['name' => 'Dhaka', 'air_license_no' => '0007/2027'])->assertOk();
+        $this->assertSame([null, '0007/2027'], [$branch->fresh()->sea_license_no, $branch->fresh()->air_license_no]);
+
+        $this->putJson(route('nas-freights.settings.branches.update', $branch), ['name' => 'Dhaka', 'road_license_no' => str_repeat('9', 51)])
+            ->assertJsonValidationErrors('road_license_no');
     }
 
     public function test_print_of_a_bdt_bill_has_no_foreign_total_or_rate(): void
@@ -350,6 +404,84 @@ class FreightImportBookingBillTest extends TestCase
         $this->assertSame(0, Bill::count());
         $this->assertSame(0, DB::table('nas_freights_freight_import_booking_bill_items')->count());
         $this->assertSame(2, Activity::where('log_name', 'nas_freights_import_booking_bill')->where('event', 'DELETE')->count());
+    }
+
+    public function test_amount_is_quantity_times_rate_and_a_posted_amount_is_ignored(): void
+    {
+        $bill = $this->makeBill($this->job(), [
+            'currency' => 'USD', 'exchange_rate' => 100,
+            'items'    => [
+                ['name' => 'Ocean freight', 'quantity' => 3, 'rate' => 250, 'amount' => 1],
+                ['name' => 'Handling', 'quantity' => 0.5, 'rate' => 2.01],
+            ],
+        ]);
+
+        $this->assertSame(['3.000', '0.500'], $bill->items->pluck('quantity')->all());
+        $this->assertSame(['250.00', '2.01'], $bill->items->pluck('rate')->all());
+        $this->assertSame(['750.00', '1.01'], $bill->items->pluck('amount')->all());
+        $this->assertSame(['75000.00', '101.00'], $bill->items->pluck('amount_bdt')->all());
+        $this->assertSame(['751.01', '75101.00'], [$bill->total_amount, $bill->total_bdt_amount]);
+        $this->assertStringContainsString('qty 3.000, rate 250.00', Activity::where('log_name', 'nas_freights_import_booking_bill')->sole()->properties['attributes']['rows']);
+    }
+
+    public function test_a_new_row_starts_with_the_cargo_quantity_of_the_job(): void
+    {
+        $job = $this->job();
+
+        $this->get(route('nas-freights.freight-import-booking-bills.create', ['booking_id' => $job->id]))
+            ->assertOk()->assertSee('data-job-qty="1"', false);
+
+        $job->items()->create(['item_type' => 'container', 'quantity' => 2, 'package_qty' => 500]);
+        $job->items()->create(['item_type' => 'package', 'quantity' => 3]);
+
+        $this->get(route('nas-freights.freight-import-booking-bills.create', ['booking_id' => $job->id]))
+            ->assertOk()->assertSee('data-job-qty="5"', false);
+    }
+
+    public function test_update_keeps_a_typed_quantity_and_needs_quantity_and_rate(): void
+    {
+        $job = $this->job();
+        $job->items()->create(['item_type' => 'container', 'quantity' => 2]);
+        $bill = $this->makeBill($job);
+
+        $this->put(route('nas-freights.freight-import-booking-bills.update', $bill), $this->form($job, ['items' => [['name' => 'Ocean freight', 'quantity' => 7, 'rate' => 5]]]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['7.000', '35.00'], [$bill->items()->sole()->quantity, $bill->fresh()->total_amount]);
+        $this->get(route('nas-freights.freight-import-booking-bills.edit', $bill))->assertOk()->assertSee('"quantity":7', false);
+
+        $this->put(route('nas-freights.freight-import-booking-bills.update', $bill), $this->form($job, ['items' => [['name' => 'Ocean freight', 'amount' => 5]]]))
+            ->assertSessionHasErrors(['items.0.quantity', 'items.0.rate']);
+    }
+
+    public function test_print_shows_rate_quantity_and_amount(): void
+    {
+        $bill = $this->makeBill($this->job(), ['items' => [
+            ['name' => 'Container charge', 'quantity' => 3, 'rate' => 125],
+            ['name' => 'Weight charge', 'quantity' => 1209.5, 'rate' => 2],
+        ]]);
+
+        $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Container charge', '125.00', '<div class="line qty">03</div>', '375.00',
+                'Weight charge', '2.00', '<div class="line qty">1209.5</div>', '2,419.00',
+            ], false);
+    }
+
+    public function test_an_old_row_is_backfilled_as_one_unit_at_its_amount(): void
+    {
+        $bill = $this->makeBill($this->job());
+        $items = DB::table('nas_freights_freight_import_booking_bill_items');
+        $items->where('bill_id', $bill->id)->update(['rate' => 0]);
+        DB::table('nas_freights_freight_import_booking_bill_items')->where('name', 'D/O charge')->update(['quantity' => 2, 'rate' => 9]);
+
+        (require database_path('migrations/2026_12_27_221337_backfill_quantity_and_rate_on_nas_freights_freight_import_booking_bill_items.php'))->up();
+
+        $rows = $bill->items()->get()->keyBy('name');
+
+        $this->assertSame(['1.000', '1000.00'], [$rows['Ocean freight']->quantity, $rows['Ocean freight']->rate]);
+        $this->assertSame(['2.000', '9.00'], [$rows['D/O charge']->quantity, $rows['D/O charge']->rate]);
     }
 
     public function test_bills_are_accounting_entries(): void

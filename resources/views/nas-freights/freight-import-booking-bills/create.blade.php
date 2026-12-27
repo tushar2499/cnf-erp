@@ -59,7 +59,7 @@
 #itemsTable td { padding: .22rem .4rem; vertical-align: middle; }
 #itemsTable tbody tr:nth-child(even) { background: #f8fafc; }
 #itemsTable input { font-size: .78rem; padding: .2rem .35rem; height: auto; }
-#itemsTable .select2-container { min-width: 220px; }
+#itemsTable .select2-container { min-width: 150px; }
 #itemsTable .select2-container .select2-selection { font-size: .78rem; min-height: calc(1.5em + .5rem + 2px); }
 #itemsTable .select2-container .select2-selection__rendered { padding-top: .1rem; padding-bottom: .1rem; }
 #itemsTable .desc-field { min-width: 0; }
@@ -340,12 +340,13 @@
                     <table class="table table-bordered mb-0" id="itemsTable">
                         <thead>
                             <tr>
-                                <th style="width:40px">#</th>
-                                <th>Description / Name</th>
-                                <th style="min-width:180px">Note <span class="fw-normal">(optional)</span></th>
-                                <th style="width:140px">Amount <span id="currencyLabel" class="currency-badge {{ $initCurrency === 'BDT' ? 'bdt' : '' }}">{{ $initCurrency }}</span></th>
-                                <th style="width:140px">Amount (BDT)</th>
-                                <th style="width:40px"></th>
+                                <th style="width:28px">#</th>
+                                <th>Description / Name <span class="fw-normal d-block">Note (optional)</span></th>
+                                <th style="width:90px; min-width:90px">Qty</th>
+                                <th style="width:100px; min-width:100px">Rate <span id="currencyLabel" class="currency-badge {{ $initCurrency === 'BDT' ? 'bdt' : '' }}">{{ $initCurrency }}</span></th>
+                                <th style="width:95px; min-width:95px">Amount</th>
+                                <th style="width:95px; min-width:95px">Amount (BDT)</th>
+                                <th style="width:32px"></th>
                             </tr>
                         </thead>
                         <tbody id="itemsBody">
@@ -354,7 +355,7 @@
                         <tfoot>
                             {{-- Items subtotal --}}
                             <tr class="subtotal-row">
-                                <td colspan="3" class="text-end total-label">Items Subtotal</td>
+                                <td colspan="4" class="text-end total-label">Items Subtotal</td>
                                 <td class="text-end"><span id="totalAmount">0.00</span></td>
                                 <td class="text-end"><span id="totalBdt">0.00</span></td>
                                 <td></td>
@@ -362,7 +363,7 @@
                             {{-- VAT row --}}
                             <tr class="vat-row">
                                 <td class="text-center vat-label">VAT</td>
-                                <td colspan="2">
+                                <td colspan="3">
                                     <input type="text" name="vat_title" id="vatTitle" aria-label="VAT title"
                                         class="form-control form-control-sm"
                                         placeholder="e.g. VAT 15%, AIT…"
@@ -381,7 +382,7 @@
                             </tr>
                             {{-- Grand total --}}
                             <tr class="grand-total-row">
-                                <td colspan="3" class="text-end total-label">Grand Total</td>
+                                <td colspan="4" class="text-end total-label">Grand Total</td>
                                 <td class="text-end"><span id="grandTotalAmt">0.00</span></td>
                                 <td class="text-end"><span id="grandTotalBdt">0.00</span></td>
                                 <td></td>
@@ -420,6 +421,12 @@
 @endsection
 
 @push('scripts')
+@php
+    // Built here: @json splits its argument on commas, so a longer array written inside it would be cut.
+    $existingItems = isset($bill)
+        ? $bill->items->map(fn ($item) => ['name' => $item->name, 'quantity' => (float) $item->quantity, 'rate' => $item->rate, 'note' => $item->note])
+        : [];
+@endphp
 <script>
 $(function () {
 
@@ -435,11 +442,11 @@ $(function () {
     $('#billForm').on('input change', function () { formDirty = true; });
 
     // ── Prefill items from server (edit mode) ──
-    var existingItems = @json(isset($bill) ? $bill->items->map(fn($i) => ['name' => $i->name, 'amount' => $i->amount, 'note' => $i->note]) : []);
+    var existingItems = @json($existingItems);
     if (existingItems.length) {
-        existingItems.forEach(function (item) { addRow(item.name, item.amount, item.note); });
+        existingItems.forEach(function (item) { addRow(item.name, item.quantity, item.rate, item.note); });
     } else {
-        addRow('', '', ''); // one empty row on create
+        addRow('', '', '', ''); // one empty row on create
     }
 
     // ── Bank (optional, clearable) ──
@@ -563,11 +570,38 @@ $(function () {
     selectCurrencyMode(isBdt() ? 'BDT' : 'foreign');
 
     // ── Add row ──
-    $('#btnAddRow').on('click', function () { addRow('', '', ''); });
+    $('#btnAddRow').on('click', function () { addRow('', '', '', ''); });
 
-    function addRow(name, amount, note) {
+    // The selected job's cargo quantity; 1 while no job is loaded.
+    function jobQuantity() {
+        return parseFloat($('#bookingPrefixData').attr('data-job-qty')) || 1;
+    }
+
+    // Rows whose quantity the user never typed follow the selected job.
+    function applyJobQuantity() {
+        $('.item-qty').each(function () {
+            if ($(this).data('auto')) $(this).val(jobQuantity());
+        });
+        recalc();
+    }
+
+    // Money is rounded half up, the same as the server does it.
+    function money(value) {
+        return Math.round(value * 100 * (1 + Number.EPSILON)) / 100;
+    }
+
+    // An empty quantity means "take the job's".
+    function addRow(name, quantity, rate, note) {
         var idx = $('#itemsBody tr').length;
         var $tr = $('<tr>');
+        var isAuto = quantity === '';
+
+        var $note = $('<input type="text" class="form-control form-control-sm item-note mt-1" maxlength="500" placeholder="Note, e.g. 1 x 40HC" aria-label="Item note">')
+            .attr('name', 'items[' + idx + '][note]').val(note);
+        var $quantity = $('<input type="number" class="form-control form-control-sm item-qty text-end" placeholder="e.g. 2" min="0" step="0.001" required aria-label="Quantity">')
+            .attr('name', 'items[' + idx + '][quantity]').val(isAuto ? jobQuantity() : quantity).data('auto', isAuto);
+        var $rate = $('<input type="number" class="form-control form-control-sm item-rate text-end" placeholder="e.g. 450.00" min="0" step="0.01" required aria-label="Rate">')
+            .attr('name', 'items[' + idx + '][rate]').val(rate);
 
         $tr.append(
             $('<td class="text-center text-muted" style="font-size:.75rem">').text(idx + 1),
@@ -576,18 +610,16 @@ $(function () {
                     $('<div class="desc-field flex-grow-1">'),
                     $('<button type="button" class="btn btn-sm btn-outline-secondary btn-desc-mode px-2 py-1">')
                 ),
-                $('<div class="desc-error d-none" role="alert"></div>')
+                $('<div class="desc-error d-none" role="alert"></div>'),
+                $note
+            ),
+            $('<td>').append($quantity),
+            $('<td>').append($rate),
+            $('<td>').append(
+                $('<input type="text" class="form-control form-control-sm ro-field text-end item-amount" placeholder="0.00" aria-label="Amount" tabindex="-1" readonly>').val('0.00')
             ),
             $('<td>').append(
-                $('<input type="text" class="form-control form-control-sm item-note" maxlength="500" placeholder="e.g. 120 KG @ 4.50" aria-label="Item note">')
-                    .attr('name', 'items[' + idx + '][note]').val(note)
-            ),
-            $('<td>').append(
-                $('<input type="number" class="form-control form-control-sm item-amount text-end" placeholder="0.00" min="0" step="0.01">')
-                    .attr('name', 'items[' + idx + '][amount]').val(amount)
-            ),
-            $('<td>').append(
-                $('<input type="text" class="form-control form-control-sm ro-field text-end item-bdt" readonly>').val('0.00')
+                $('<input type="text" class="form-control form-control-sm ro-field text-end item-bdt" placeholder="0.00" aria-label="Amount in BDT" tabindex="-1" readonly>').val('0.00')
             ),
             $('<td class="text-center">').append(
                 $('<button type="button" class="btn btn-sm btn-outline-danger btn-remove-row py-0 px-1" title="Remove row" aria-label="Remove row"><i class="fa fa-times" aria-hidden="true"></i></button>')
@@ -805,8 +837,9 @@ $(function () {
         validateDuplicateDescriptions();
     });
 
-    // ── Recalc on amount change ──
-    $(document).on('input', '.item-amount', function () { recalc(); });
+    // ── Recalc on quantity or rate change ──
+    $(document).on('input', '.item-qty', function () { $(this).data('auto', false); });
+    $(document).on('input', '.item-qty, .item-rate', function () { recalc(); });
     $('#vatAmount').on('input', recalc);
 
     function recalc() {
@@ -815,8 +848,11 @@ $(function () {
         var subtotalBdt = 0;
 
         $('#itemsBody tr').each(function () {
-            var amt    = parseFloat($(this).find('.item-amount').val()) || 0;
-            var amtBdt = Math.round(amt * rate * 100) / 100;
+            var quantity = parseFloat($(this).find('.item-qty').val()) || 0;
+            var unitRate = parseFloat($(this).find('.item-rate').val()) || 0;
+            var amt      = money(quantity * unitRate);
+            var amtBdt   = money(amt * rate);
+            $(this).find('.item-amount').val(amt.toFixed(2));
             $(this).find('.item-bdt').val(amtBdt.toFixed(2));
             subtotalAmt += amt;
             subtotalBdt += amtBdt;
@@ -839,7 +875,8 @@ $(function () {
         $('#itemsBody tr').each(function (i) {
             $(this).find('td:first').text(i + 1);
             $(this).find('.item-name').attr('name',   'items[' + i + '][name]');
-            $(this).find('.item-amount').attr('name', 'items[' + i + '][amount]');
+            $(this).find('.item-qty').attr('name',    'items[' + i + '][quantity]');
+            $(this).find('.item-rate').attr('name',   'items[' + i + '][rate]');
             $(this).find('.item-note').attr('name',   'items[' + i + '][note]');
         });
     }
@@ -877,6 +914,7 @@ $(function () {
         $('#bookingInfoBody, #bookingExpenseWrap').empty();
         lockSaveButtons(false);
         resetPrefix();
+        applyJobQuantity();
     }
 
     function loadBookingInfo(bookingId) {
@@ -897,6 +935,7 @@ $(function () {
                 $('#bookingExpenseWrap').html($doc.find('#bookingExpenseWrap').html());
                 lockSaveButtons(false);
                 resetPrefix();
+                applyJobQuantity();
             })
             .fail(function () {
                 if (isStale()) return;

@@ -11,21 +11,6 @@
             padding: .3rem .5rem;
         }
 
-        #exportBookingsTable thead tr:first-child th {
-            background: #e9ecef;
-            font-weight: 600;
-            position: sticky;
-            top: 0;
-            z-index: 2;
-        }
-
-        #exportBookingsTable thead tr:last-child th {
-            background: #f8f9fa;
-            font-weight: normal;
-            position: sticky;
-            z-index: 2;
-        }
-
         #exportBookingsTable thead tr:last-child th input.form-control {
             min-width: 72px;
             width: 100%;
@@ -52,10 +37,6 @@
         }
 
         #exportBookingsTable_wrapper>.row:last-child {
-            position: sticky;
-            bottom: 0;
-            background: #fff;
-            z-index: 3;
             border-top: 1px solid #dee2e6;
             margin: 0;
             padding: 6px 12px;
@@ -72,6 +53,8 @@
 @endpush
 
 @section('content')
+    @include('nas-freights._list-totals', ['table' => 'exportBookingsTable'])
+
     <div class="page-header">
         <h4><i class="fa fa-ship me-2 text-primary"></i> Freight Export Booking/Jobs</h4>
         <a href="{{ route('nas-freights.freight-export-bookings.create') }}" class="btn btn-sm btn-primary">
@@ -126,47 +109,54 @@
             </div>
         </div>
         <div class="card-body p-0">
-            <div class="export-table-wrapper">
-                <table id="exportBookingsTable" class="table table-hover table-striped table-bordered mb-0">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Action</th>
-                            <th>Booking/Job No</th>
-                            <th>Date</th>
-                            <th>Customer</th>
-                            <th>Party Bill Ref No</th>
-                            <th>Party Bill Ref Date</th>
-                            <th>Party Invoice No</th>
-                            <th>Export B/L No</th>
-                            <th>Service</th>
-                            <th>POL → POD</th>
-                            <th>Bill Amt (incl. VAT)</th>
-                            <th>Transport Amt</th>
-                            <th>Expense Amt</th>
-                            <th>Status</th>
-                        </tr>
-                        <tr>
-                            <th></th>
-                            <th></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
+            <table id="exportBookingsTable" class="table table-hover table-striped table-bordered mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Action</th>
+                        <th>Booking/Job No</th>
+                        <th>Date</th>
+                        <th>Customer</th>
+                        <th>Party Bill Ref No</th>
+                        <th>Party Bill Ref Date</th>
+                        <th>Party Invoice No</th>
+                        <th>Export B/L No</th>
+                        <th>Service</th>
+                        <th>POL → POD</th>
+                        <th class="text-end list-total">Bill Amt (incl. VAT)<span class="head-total">Total <span data-total="bill_amount">0.00</span></span></th>
+                        <th class="text-end list-total">Transport Amt<span class="head-total">Total <span data-total="transport_amount">0.00</span></span></th>
+                        <th class="text-end list-total">Expense Amt<span class="head-total">Total <span data-total="expense_amount">0.00</span></span></th>
+                        <th>Status</th>
+                    </tr>
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="20 Aug 2026"></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
+                        <th></th>
+                        <th></th>
+                        <th></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="11" class="text-end">Total</td>
+                        <td class="text-end"><span data-total="bill_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="transport_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="expense_amount">0.00</span></td>
+                        <td colspan="1"></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
     </div>
 @endsection
@@ -175,6 +165,8 @@
     <script>
         $(function() {
             var currentStatus = '';
+
+            bindListTotals('#exportBookingsTable');
 
             var table = $('#exportBookingsTable').DataTable({
                 processing: true,
@@ -280,17 +272,9 @@
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +
-                    "<'row'<'col-12'tr>>" +
+                    "<'row g-0'<'col-12 export-table-wrapper'tr>>" +
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
-                buttons: [{
-                    extend: 'csv'
-                }, {
-                    extend: 'excel'
-                }, {
-                    extend: 'pdf'
-                }, {
-                    extend: 'print'
-                }],
+                buttons: listExportButtons(),
                 language: {
                     emptyTable: '<div class="text-center py-3 text-muted"><i class="fa fa-inbox fa-2x mb-2 d-block"></i>No export booking/jobs yet.</div>'
                 },

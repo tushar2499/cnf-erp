@@ -7,6 +7,7 @@ use App\Helpers\CollectionCell;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\LogsImportBookingBill;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
+use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\FreightImportBookingBill\CreateFreightImportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightImportBookingBill\DestroyFreightImportBookingBillRequest;
 use App\Http\Requests\NasFreights\FreightImportBookingBill\EditFreightImportBookingBillRequest;
@@ -20,6 +21,7 @@ use App\Models\NasFreights\NasFreightsBillItemDescription;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill;
 use App\Services\ActivityLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +32,7 @@ class FreightImportBookingBillController extends Controller
 {
     use LogsImportBookingBill;
     use SearchesListColumns;
+    use TotalsListColumns;
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
@@ -98,6 +101,7 @@ class FreightImportBookingBillController extends Controller
             })
             ->filterColumn('customer_name', fn ($q, $k) => $q->whereHas('freightBooking.customer', fn ($s) => $this->whereName($s, 'name', $k)))
             ->rawColumns(['received_html', 'balance_html', 'status_badge', 'action'])
+            ->withQuery('totals', fn (Builder $filtered) => $this->billTotals($filtered))
             ->make(true);
     }
 
@@ -193,7 +197,7 @@ class FreightImportBookingBillController extends Controller
     {
         $this->ensureInActiveBranch($freightImportBookingBill);
 
-        $bill = $freightImportBookingBill->load(['freightBooking.customer', 'freightBooking.items', 'items', 'bank']);
+        $bill = $freightImportBookingBill->load(['freightBooking.customer', 'freightBooking.items', 'items', 'bank', 'branch']);
 
         return view('nas-freights.freight-import-booking-bills.print', compact('bill'));
     }
@@ -237,9 +241,30 @@ class FreightImportBookingBillController extends Controller
         );
     }
 
+    /**
+     * One total a column, in BDT. The bill's stored BDT amounts are used where it has them, so the columns agree to the
+     * paisa. What is collected, or left after a part collection, counts at the bill's own exchange rate.
+     *
+     * @return array<string, string>
+     */
+    private function billTotals(Builder $filtered): array
+    {
+        $rate = "(CASE WHEN currency = 'BDT' THEN 1 ELSE exchange_rate END)";
+
+        $covered = '('.NasFreightsFreightImportBookingBill::COVERED_SQL.')';
+
+        return $this->listTotals($filtered, [
+            'total_amount'     => 'total_bdt_amount',
+            'total_bdt_amount' => 'total_bdt_amount',
+            'received_amount'  => "ROUND(received_amount * {$rate}, 2)",
+            'balance'          => "CASE WHEN {$covered} = 0 THEN total_bdt_amount + vat_amount_bdt "
+                ."ELSE ROUND((total_amount + vat_amount - {$covered}) * {$rate}, 2) END",
+        ]);
+    }
+
     private function branchBooking(int $id): NasFreightsFreightBooking
     {
-        return NasFreightsFreightBooking::with(['customer', 'overseasAgent', 'shippingCarrier', 'bills', 'expenses.items.expenseHead'])
+        return NasFreightsFreightBooking::with(['customer', 'overseasAgent', 'shippingCarrier', 'items', 'bills', 'expenses.items.expenseHead'])
             ->where('branch_id', session('nas_freights_branch_id'))
             ->findOrFail($id);
     }
@@ -294,19 +319,28 @@ class FreightImportBookingBillController extends Controller
 
     /**
      * @param  array<string, mixed>  $input
-     * @return list<array{name: string, note: ?string, amount: float, amount_bdt: float, sort_order: int}>
+     * @return list<array{name: string, note: ?string, quantity: float, rate: float, amount: float, amount_bdt: float, sort_order: int}>
      */
     private function itemRows(array $input): array
     {
-        $rate = $this->exchangeRate($input);
+        $exchangeRate = $this->exchangeRate($input);
 
-        return collect($input['items'])->values()->map(fn (array $item, int $i) => [
-            'name'       => $item['name'],
-            'note'       => $item['note'] ?? null,
-            'amount'     => (float) $item['amount'],
-            'amount_bdt' => round((float) $item['amount'] * $rate, 2),
-            'sort_order' => $i,
-        ])->all();
+        return collect($input['items'])->values()->map(function (array $item, int $i) use ($exchangeRate) {
+            // Rounded as the columns store them, so the saved amount is always saved quantity × saved rate.
+            $quantity = round((float) $item['quantity'], 3);
+            $rate = round((float) $item['rate'], 2);
+            $amount = round($quantity * $rate, 2);
+
+            return [
+                'name'       => $item['name'],
+                'note'       => $item['note'] ?? null,
+                'quantity'   => $quantity,
+                'rate'       => $rate,
+                'amount'     => $amount,
+                'amount_bdt' => round($amount * $exchangeRate, 2),
+                'sort_order' => $i,
+            ];
+        })->all();
     }
 
     /**
