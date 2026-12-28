@@ -1,13 +1,13 @@
 {{-- The filters of the job, job expense, bill and money receipt lists. $branches is set for the main branch only,
     and $withReceiptType by the money receipt list. --}}
 @if ($branches)
-    {{-- Starts on the main branch, which is the active one here: another branch's records show only when picked.
+    {{-- Starts on All Branches: the main branch sees every branch's records first and picks one to narrow.
         autocomplete is off so that a reload also starts there. --}}
     <select id="branchFilter" class="form-select form-select-sm" style="width:170px" aria-label="Filter by branch"
         autocomplete="off">
-        <option value="">All Branches</option>
+        <option value="" selected>All Branches</option>
         @foreach ($branches as $branch)
-            <option value="{{ $branch->id }}" @selected($branch->id === (int) session('active_branch_id'))>{{ $branch->name }}</option>
+            <option value="{{ $branch->id }}">{{ $branch->name }}</option>
         @endforeach
     </select>
 @endif

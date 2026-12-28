@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Chevron\Customer;
 
 use App\Models\Chevron\ChevronCustomer;
+use App\Models\Chevron\ChevronCustomerHeadAmount;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\Chevron\CustomerBillingRules;
 use Closure;
@@ -56,9 +57,14 @@ trait ValidatesBillingRules
                     'expense_head_id' => $text($row['expense_head_id'] ?? null),
                     'case_label'      => $text($row['case_label'] ?? null),
                     'amount'          => $text($row['amount'] ?? null),
+                    'charge_basis'    => $text($row['charge_basis'] ?? null),
+                    'free_containers' => $text($row['free_containers'] ?? null),
+                    'vat_rate'        => $text($row['vat_rate'] ?? null),
                     'note'            => $text($row['note'] ?? null),
                 ])
-                ->reject(fn (array $row) => $row['expense_head_id'] === null && $row['case_label'] === null && $row['amount'] === null && $row['note'] === null)
+                // "Per" always has a value, so it does not make a row count as typed
+                ->reject(fn (array $row) => $row['expense_head_id'] === null && $row['case_label'] === null && $row['amount'] === null
+                    && $row['free_containers'] === null && $row['vat_rate'] === null && $row['note'] === null)
                 ->values()
                 ->all();
 
@@ -91,6 +97,9 @@ trait ValidatesBillingRules
             'head_amounts.*.expense_head_id'      => ['required', 'integer', $this->billHeadRule()],
             'head_amounts.*.case_label'           => ['nullable', 'string', 'max:100'],
             'head_amounts.*.amount'               => [...$amount, 'decimal:0,2'],
+            'head_amounts.*.charge_basis'         => ['nullable', Rule::in(array_keys(ChevronCustomerHeadAmount::BASES))],
+            'head_amounts.*.free_containers'      => ['nullable', 'integer', 'min:0', 'max:999'],
+            'head_amounts.*.vat_rate'             => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
             'head_amounts.*.note'                 => ['nullable', 'string', 'max:255'],
         ];
     }
@@ -115,6 +124,13 @@ trait ValidatesBillingRules
             'head_amounts.*.expense_head_id.required' => 'Choose the expense head.',
             'head_amounts.*.amount.min'               => 'The amount cannot be negative.',
             'head_amounts.*.amount.decimal'           => 'The amount can have 2 decimals at most.',
+            'head_amounts.*.charge_basis.in'          => 'Choose Consignment or Container.',
+            'head_amounts.*.free_containers.integer'  => 'Free containers must be a whole number.',
+            'head_amounts.*.free_containers.min'      => 'Free containers cannot be negative.',
+            'head_amounts.*.free_containers.max'      => 'Free containers can be 999 at most.',
+            'head_amounts.*.vat_rate.min'             => 'VAT % cannot be negative.',
+            'head_amounts.*.vat_rate.max'             => 'VAT % cannot be above 100.',
+            'head_amounts.*.vat_rate.decimal'         => 'VAT % can have 2 decimals at most.',
             'head_amounts.*.case_label.max'           => 'The case of a fixed charge can be 100 characters at most.',
             'head_amounts.*.note.max'                 => 'The note of a fixed charge can be 255 characters at most.',
         ];

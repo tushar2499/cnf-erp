@@ -109,7 +109,7 @@
         </td>
         <td>
             <input type="text" name="rows[0][note]" class="form-control form-control-sm row-note" aria-label="Note"
-                maxlength="255" style="font-size:.72rem;">
+                placeholder="e.g. 01 x 2000" maxlength="255" style="font-size:.72rem;">
         </td>
     </tr>
 </template>

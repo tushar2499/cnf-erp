@@ -575,6 +575,36 @@ class BillEntryFormTest extends TestCase
         $this->assertMatchesRegularExpression('/<option value="LCL" selected>LCL<\/option>/', $html);
     }
 
+    public function test_the_container_charges_box_sits_above_the_bill_items_and_adds_by_its_own_button(): void
+    {
+        $html = $this->renderCreate();
+
+        foreach (['containerCharges', 'containerJobText', 'containerJobWrap', 'containerJobLink', 'containerRefresh', 'containerNote', 'containerRows', 'containerTotal', 'addContainerCharges'] as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $html, "The bill form has no #{$id}.");
+        }
+
+        $this->assertLessThan(strpos($html, 'id="rowsTable"'), strpos($html, 'id="containerCharges"'));
+        // It is on every bill, with Open job and Refresh off until the script has a job for them
+        $this->assertStringContainsString('<section class="section-card" id="containerCharges"', $html);
+        $this->assertMatchesRegularExpression('/<a class="[^"]*\bdisabled\b[^"]*" id="containerJobLink"/', $html);
+        $this->assertStringContainsString('id="containerRefresh" disabled>', $html);
+
+        // One line says why the box has nothing to list
+        foreach (['An advance bill has no charges.', 'Select a job to see its container charges.',
+            'Could not load the charges. Press Refresh.', 'This customer has no charge per container.'] as $text) {
+            $this->assertStringContainsString("'".$text."'", $html);
+        }
+
+        $bill = ChevronBill::create(['bill_no' => 'BIL000004', 'branch_id' => self::BRANCH, 'job_id' => 10]);
+        $edit = $this->render(app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill));
+
+        $this->assertStringContainsString('<section class="section-card" id="containerCharges"', $edit);
+        $this->assertStringContainsString('id="containerRefresh"', $edit);
+        $this->assertStringContainsString("\$('#addContainerCharges').on('click', addCustomerCharges);", $html);
+        // The bill type goes with the question, so FCL or LCL is picked for a C&F bill only
+        $this->assertStringContainsString("bill_type: \$('#billType').val() || '',", $html);
+    }
+
     public function test_only_the_commission_is_filled_in_by_the_rule_and_a_head_choice_never_takes_the_customers_amount(): void
     {
         $html = $this->renderCreate();
@@ -787,6 +817,29 @@ class BillEntryFormTest extends TestCase
         $this->assertEquals(144356.51, $bill->net_payable);
         $this->assertEquals(144356.51, $bill->due_amount);
         $this->assertSame(0, $bill->items()->count());
+    }
+
+    public function test_a_row_with_a_head_and_no_amount_is_saved_and_stays_after_an_edit(): void
+    {
+        $rows = [
+            ['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 250],
+            ['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => null],
+        ];
+
+        $payload = ['bill_type' => ChevronBill::TYPE_CNF] + $this->payload($rows);
+
+        foreach ([StoreBillRequest::class, UpdateBillRequest::class] as $class) {
+            $this->assertSame([], $this->validationErrors($class, $payload));
+        }
+
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload));
+        $bill = ChevronBill::firstOrFail();
+
+        app(BillController::class)->update(UpdateBillRequest::create('/', 'PUT', $payload), $bill);
+
+        $bill->refresh();
+        $this->assertEquals(250, $bill->sub_total);
+        $this->assertEquals([1 => 250, 2 => 0], $bill->items()->pluck('amount', 'expense_head_id')->all());
     }
 
     public function test_an_edit_can_remove_every_row_and_add_rows_again(): void

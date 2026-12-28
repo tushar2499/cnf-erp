@@ -17,11 +17,11 @@ and parent link, so its bill prints blank. So does a copy made before the parent
 
 ## Phase 1: fix
 
-- [ ] `BillHeaderFields`: the job as a bill reads it, with the parent's values in its blank details.
-- [ ] Bill job search and header check card read it.
-- [ ] Bill print: fill the blank details of a saved part job bill.
+- [x] `BillHeaderFields`: the job as a bill reads it, with the parent's values in its blank details.
+- [x] Bill job search and header check card read it.
+- [x] Bill print: fill the blank details of a saved part job bill.
 
 ## Phase 2: verify
 
-- [ ] Tests: blank part job, filled part job, normal job.
-- [ ] Run the bill tests and Pint.
+- [x] Tests: blank part job, filled part job, normal job.
+- [x] Run the bill tests and Pint.

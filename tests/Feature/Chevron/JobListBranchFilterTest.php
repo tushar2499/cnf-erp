@@ -11,8 +11,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * The C&F job list and job pages by branch (plan 055): the main branch starts on its own jobs and may see every
- * branch's, may edit it and its number (not delete it), and no other branch can touch the job of another.
+ * The C&F job list and job pages by branch (plans 055 and 100): the main branch sees every branch's jobs and may
+ * narrow to one, may edit a job and its number (not delete it), and no other branch can touch the job of another.
  */
 class JobListBranchFilterTest extends AuditTestCase
 {
@@ -55,7 +55,7 @@ class JobListBranchFilterTest extends AuditTestCase
     }
 
     #[Test]
-    public function the_main_branch_lists_its_own_jobs_first_and_other_branches_when_picked(): void
+    public function the_main_branch_lists_every_branchs_jobs_first_and_one_branch_when_picked(): void
     {
         $this->job('DK-1', self::MAIN, ['job_date' => '2026-12-01']);
         $this->job('CTG-1', self::CTG, ['job_date' => '2026-12-01']);
@@ -63,8 +63,8 @@ class JobListBranchFilterTest extends AuditTestCase
 
         $this->onBranch(self::MAIN);
 
-        // First load, with no branch picked: the main branch's own only.
-        $this->assertSame(['DK-1'], $this->jobNos($this->jobList()));
+        // First load, with no branch picked: every branch.
+        $this->assertSame(['CTG-1', 'CTG-2', 'DK-1'], $this->jobNos($this->jobList()));
         $this->assertSame(['DK-1'], $this->jobNos($this->jobList(['branch_id' => self::MAIN])));
 
         $all = $this->jobList(['branch_id' => '']);
@@ -86,7 +86,8 @@ class JobListBranchFilterTest extends AuditTestCase
             ->assertOk()
             ->assertSee('id="branchFilter"', false)
             ->assertSee('All Branches')
-            ->assertSee('<option value="1" selected>Head Office</option>', false)
+            ->assertSee('<option value="" selected>All Branches</option>', false)
+            ->assertSee('<option value="1">Head Office</option>', false)
             ->assertSee('Chittagong')
             ->assertSee('<th>Branch</th>', false)
             ->assertSee("data: 'branch_name'", false);

@@ -4,6 +4,7 @@ namespace Tests\Feature\Chevron;
 
 use App\Http\Controllers\Chevron\BillController;
 use App\Http\Requests\Chevron\Bill\IndexBillRequest;
+use App\Models\Chevron\ChevronCargoType;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronCustomerCommissionRule;
 use App\Models\Chevron\ChevronCustomerHeadAmount;
@@ -13,6 +14,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesChevronCargoTables;
 use Tests\TestCase;
 
 /**
@@ -22,9 +24,11 @@ use Tests\TestCase;
  */
 class BillBillingSuggestionTest extends TestCase
 {
+    use CreatesChevronCargoTables;
+
     private const TABLES = [
-        'chevron_customer_head_amounts', 'chevron_customer_commission_rules', 'chevron_jobs', 'chevron_expense_heads',
-        'chevron_customers',
+        'chevron_job_cargo_lines', 'chevron_cargo_types', 'chevron_customer_head_amounts', 'chevron_customer_commission_rules',
+        'chevron_jobs', 'chevron_expense_heads', 'chevron_customers', 'chevron_branches', 'users',
     ];
 
     protected function setUp(): void
@@ -310,6 +314,190 @@ class BillBillingSuggestionTest extends TestCase
         return app(BillController::class)->billingSuggestion(IndexBillRequest::create('/', 'GET', $query))->getData(true);
     }
 
+    public function test_a_charge_per_container_counts_the_containers_after_the_free_ones(): void
+    {
+        $customer = $this->containerCustomer();
+        $job = $this->loadedJob($customer, [['container', '40HC', 3], ['container', '40GP', 2], ['lcl', 'Carton', 9]]);
+
+        $answer = $this->suggest(['job_id' => $job->id, 'case' => 'FCL']);
+
+        $this->assertTrue($answer['container_pricing']);
+        $this->assertSame(5, $answer['containers']);
+        $this->assertSame('5 x 40 Feet DRY', $answer['container_text']);
+        $this->assertNull($answer['job_url'], 'No user, no link.');
+
+        $heads = collect($answer['heads'])->keyBy('expense_head_id');
+        // The amounts of the customer's sheet for 5 containers, without VAT
+        $this->assertEquals([10000, 13217.4, 5956.52, 6956.52, 5700, 880], array_column($answer['heads'], 'amount'));
+        $this->assertSame([1, 4, 1, 2, 1, 1], array_column($answer['heads'], 'quantity'));
+        $this->assertEquals(42710.44, round(array_sum(array_column($answer['heads'], 'amount')), 2));
+        $this->assertEquals(array_fill(0, 6, 15), array_column($answer['heads'], 'vat_rate'));
+        $this->assertSame('x 4', $heads[12]['note']);
+        $this->assertSame('per container after 1', $heads[12]['basis_text']);
+        $this->assertEquals(3304.35, $heads[12]['rate']);
+        $this->assertSame('110 x 8', $heads[16]['note'], 'A charge of the consignment keeps its note.');
+        $this->assertNull($heads[11]['basis_text']);
+    }
+
+    public function test_a_charge_with_nothing_left_after_the_free_containers_is_not_listed(): void
+    {
+        $customer = $this->containerCustomer();
+
+        $three = $this->suggest(['job_id' => $this->loadedJob($customer, [['container', '20GP', 3]])->id, 'case' => 'FCL']);
+        $this->assertSame([11, 12, 13, 15, 16], array_column($three['heads'], 'expense_head_id'), 'The charge after 3 containers is gone.');
+        $this->assertEquals(6608.7, $three['heads'][1]['amount']);
+
+        $one = $this->suggest(['job_id' => $this->loadedJob($customer, [['container', '20GP', 1]])->id, 'case' => 'FCL']);
+        $this->assertSame([11, 13, 15, 16], array_column($one['heads'], 'expense_head_id'));
+    }
+
+    public function test_a_transport_case_charges_each_container_and_names_the_count_after_the_place(): void
+    {
+        $customer = $this->containerCustomer();
+        $job = $this->loadedJob($customer, [['container', '40HC', 5]]);
+
+        $heads = $this->suggest(['job_id' => $job->id, 'case' => '40 ft: gazipur'])['heads'];
+
+        $this->assertCount(1, $heads);
+        $this->assertSame(5, $heads[0]['quantity']);
+        $this->assertEquals(203043.5, $heads[0]['amount']);
+        $this->assertSame('GAZIPUR, TRAILER x 5', $heads[0]['note']);
+    }
+
+    public function test_without_a_container_count_the_per_container_charges_have_no_amount(): void
+    {
+        $customer = $this->containerCustomer();
+        $lclOnly = $this->loadedJob($customer, [['lcl', 'Carton', 40]]);
+        $untyped = $this->loadedJob($customer, []);
+
+        foreach ([$lclOnly, $untyped] as $job) {
+            $answer = $this->suggest(['job_id' => $job->id, 'case' => 'FCL']);
+
+            $this->assertNull($answer['containers']);
+            $this->assertNull($answer['container_text']);
+            $this->assertSame([11, 12, 13, 14, 15, 16], array_column($answer['heads'], 'expense_head_id'));
+            $perContainer = collect($answer['heads'])->firstWhere('expense_head_id', 12);
+            $this->assertNull($perContainer['quantity']);
+            $this->assertNull($perContainer['amount']);
+            $this->assertNull($perContainer['note'], 'No count, so none in the note.');
+        }
+    }
+
+    public function test_the_container_count_column_is_used_when_the_job_has_no_lines(): void
+    {
+        $customer = $this->containerCustomer();
+        $job = $this->job($customer);
+        $job->forceFill(['no_of_container' => '2'])->save();
+
+        $answer = $this->suggest(['job_id' => $job->id, 'case' => 'FCL']);
+
+        $this->assertSame(2, $answer['containers']);
+        $this->assertSame('2 containers', $answer['container_text']);
+    }
+
+    public function test_reefers_and_two_sizes_are_named_from_the_cargo_types(): void
+    {
+        $customer = $this->containerCustomer();
+        $job = $this->loadedJob($customer, [['container', "20'RF", 2], ['container', '40\'HQ', 1], ['container', '40\'HR', 3], ['container', '20HC', null]]);
+
+        $answer = $this->suggest(['job_id' => $job->id]);
+
+        $this->assertSame('2 x 20 Feet REEFER + 1 x 40 Feet DRY + 3 x 40 Feet REEFER', $answer['container_text']);
+        $this->assertSame(6, $answer['containers']);
+    }
+
+    public function test_a_new_cnf_bill_of_a_container_priced_customer_opens_on_the_jobs_load(): void
+    {
+        $customer = $this->containerCustomer();
+        $fcl = $this->loadedJob($customer, [['container', '20GP', 2]]);
+        $lcl = $this->loadedJob($customer, [['lcl', 'Carton', 10]]);
+        $blank = $this->loadedJob($customer, []);
+        $new = ['auto_case' => 1, 'bill_type' => 'C&F'];
+
+        $this->assertSame('FCL', $this->suggest($new + ['job_id' => $fcl->id])['case']);
+        $this->assertSame('LCL', $this->suggest($new + ['job_id' => $lcl->id])['case']);
+        $this->assertNull($this->suggest($new + ['job_id' => $blank->id])['case']);
+        // A Transport bill's case is a place, and a saved bill or a case the user chose is left alone
+        $this->assertNull($this->suggest(['auto_case' => 1, 'bill_type' => 'Transport', 'job_id' => $fcl->id])['case']);
+        $this->assertNull($this->suggest(['bill_type' => 'C&F', 'job_id' => $fcl->id])['case']);
+        $this->assertSame('LCL', $this->suggest($new + ['job_id' => $fcl->id, 'case' => 'LCL'])['case']);
+
+        $plain = $this->makeCustomer('Plain');
+        $this->charge($plain, 11, 100, 'FCL');
+        $this->charge($plain, 11, 80, 'LCL');
+        $answer = $this->suggest($new + ['job_id' => $this->loadedJob($plain, [['container', '20GP', 2]])->id]);
+        $this->assertFalse($answer['container_pricing']);
+        $this->assertNull($answer['case'], 'A customer not priced by container picks the case, as before.');
+    }
+
+    public function test_the_job_edit_link_is_for_a_user_who_may_open_the_job(): void
+    {
+        $customer = $this->containerCustomer();
+        $job = $this->loadedJob($customer, [['container', '20GP', 2]]);
+        session(['active_branch_id' => 5]);
+
+        $link = function (array $permissions, ?ChevronJob $of = null) use ($job) {
+            $request = IndexBillRequest::create('/', 'GET', ['job_id' => ($of ?? $job)->id]);
+            $request->setUserResolver(fn () => $this->userWith($permissions));
+            $answer = app(BillController::class)->billingSuggestion($request)->getData(true);
+
+            return [$answer['job_url'], $answer['job_locked']];
+        };
+
+        $this->assertSame([route('chevron.cnf.jobs.edit', $job->id), null], $link(['cnf.job.edit']));
+        $this->assertSame([null, 'You have no permission to edit jobs.'], $link(['cnf.bill.list']));
+
+        // A job whose customer is not known can still be opened
+        $nameless = ChevronJob::create(['job_no' => 'JOB-NAMELESS', 'branch_id' => 5]);
+        $this->assertSame([route('chevron.cnf.jobs.edit', $nameless->id), null], $link(['cnf.job.edit'], $nameless));
+
+        session(['active_branch_id' => 99]);
+        $this->assertSame([null, 'This job belongs to another branch.'], $link(['cnf.job.edit']));
+    }
+
+    /**
+     * A customer priced like the British American Tobacco sheet (context/plans/093), with rates without VAT.
+     */
+    private function containerCustomer(): ChevronCustomer
+    {
+        if (! DB::table('chevron_expense_heads')->where('id', 11)->exists()) {
+            DB::table('chevron_expense_heads')->insert(array_map(
+                fn (int $id) => ['id' => $id, 'name' => "Charge $id", 'is_active' => true],
+                range(11, 17),
+            ));
+        }
+
+        $customer = $this->makeCustomer('Tobacco '.(ChevronCustomer::count() + 1));
+        $this->charge($customer, 11, 10000, 'FCL', null, ['vat_rate' => 15]);
+        $this->charge($customer, 12, 3304.35, 'FCL', null, ['charge_basis' => 'container', 'free_containers' => 1, 'vat_rate' => 15]);
+        $this->charge($customer, 13, 5956.52, 'FCL', null, ['vat_rate' => 15]);
+        $this->charge($customer, 14, 3478.26, 'FCL', null, ['charge_basis' => 'container', 'free_containers' => 3, 'vat_rate' => 15]);
+        $this->charge($customer, 11, 8695.65, 'LCL', null, ['vat_rate' => 15]);
+        $this->charge($customer, 15, 5700, 'FCL', null, ['vat_rate' => 15]);
+        $this->charge($customer, 16, 880, 'FCL', '110 x 8', ['vat_rate' => 15]);
+        $this->charge($customer, 17, 40608.7, '40 ft: Gazipur', 'GAZIPUR, TRAILER', ['charge_basis' => 'container', 'vat_rate' => 15]);
+
+        return $customer;
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string, 2: ?int}>  $lines  load type, cargo type name, quantity
+     */
+    private function loadedJob(ChevronCustomer $customer, array $lines): ChevronJob
+    {
+        $job = $this->job($customer);
+
+        foreach ($lines as [$load, $type, $quantity]) {
+            $job->cargoLines()->create([
+                'load_type'     => $load,
+                'cargo_type_id' => ChevronCargoType::firstOrCreate(['load_type' => $load, 'name' => $type])->id,
+                'quantity'      => $quantity,
+            ]);
+        }
+
+        return $job;
+    }
+
     /**
      * The head, amount, note and case flag of each charge, as plain values.
      *
@@ -371,9 +559,12 @@ class BillBillingSuggestionTest extends TestCase
         }
     }
 
-    private function charge(ChevronCustomer $customer, int $headId, float $amount, ?string $case = null, ?string $note = null): void
+    /**
+     * @param  array<string, mixed>  $pricing  charge_basis, free_containers, vat_rate
+     */
+    private function charge(ChevronCustomer $customer, int $headId, float $amount, ?string $case = null, ?string $note = null, array $pricing = []): void
     {
-        ChevronCustomerHeadAmount::create([
+        ChevronCustomerHeadAmount::create($pricing + [
             'customer_id' => $customer->id, 'sort_order' => $customer->headAmounts()->count(), 'expense_head_id' => $headId,
             'case_label'  => $case, 'amount' => $amount, 'note' => $note,
         ]);
@@ -418,7 +609,17 @@ class BillBillingSuggestionTest extends TestCase
             $table->string('party_name')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('parent_job_id')->nullable();
+            $table->string('no_of_container')->nullable();
             $table->timestamps();
+        });
+
+        $this->createCargoTables();
+
+        // A job of another branch asks whether the active branch is the main one
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
         });
 
         Schema::create('chevron_expense_heads', function (Blueprint $table) {
@@ -453,6 +654,9 @@ class BillBillingSuggestionTest extends TestCase
             $table->unsignedBigInteger('expense_head_id');
             $table->string('case_label', 100)->nullable();
             $table->decimal('amount', 15, 2);
+            $table->string('charge_basis', 12)->default('consignment');
+            $table->unsignedSmallInteger('free_containers')->default(0);
+            $table->decimal('vat_rate', 5, 2)->nullable();
             $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

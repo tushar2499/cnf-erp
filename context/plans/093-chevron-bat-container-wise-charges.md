@@ -1,6 +1,6 @@
 # BAT bills priced by container count
 
-Status: Planned, not started. Open questions are in section 3
+Status: Built 2026-12-28 with the defaults of section 3. The three migrations have run on the local database; browser checks 5.2 and 5.3 are open. Phases 6 and 7 (the box on every bill) built and checked 2026-12-28
 Date: 2026-12-28
 Module: Chevron
 Related: `024` to `026` customer billing rules, `035` print formats, `079` bill VAT, `091` job container and LCL lines
@@ -22,6 +22,8 @@ Bill for a job with 5 containers, case FCL: the first row gives (5 - 1) x 3,304.
 
 The same job lines drive both bills. The C & F bill uses case `FCL` or `LCL`. The Transport bill uses a case such as `40 ft: Gazipur`.
 
+Bill page: a **Container charges** box above Bill items, on every bill (phase 6). For a customer with a per-container charge it shows each charge of the chosen case with rate, quantity, amount and VAT before anything is added, and one button adds them. Any other bill gets one line of text there. Other customers keep the "Add customer charges" button.
+
 No new table and no BAT-only calculation code. Saved bills are not changed.
 
 ## 2. Review of the current code
@@ -39,13 +41,13 @@ No new table and no BAT-only calculation code. Saved bills are not changed.
 
 ## 3. Decisions (defaults, change before the build if wrong)
 
-**Confirm D1, D2 and D3 before phase 3 and phase 4. They change money or the printed bill.**
+The build was started with these defaults (2026-12-28). D1, D2 and D3 change money or the printed bill.
 
 | # | Question | Default |
 |---|---|---|
 | D1 | Rate per container after 3 | **3,478.26 + 15% = 4,000** (sheet formula and old bills). The cell note says 6,500 |
 | D2 | Transport rates | **Sheet formulas** (20 ft Gazipur 39,826.09 + 15% = 45,800, used on old bills). The cell notes say 43,000 and are treated as old |
-| D3 | How VAT prints | **Rate without VAT and 15% on each line**, as on the sheet. The bill total can differ from the sheet by 0.01 |
+| D3 | How VAT prints | **Rate without VAT and 15% on each line**, as on the sheet. The bill can differ from the sheet by a few paisa, as rates are kept to 2 decimals: 5 x 40 ft to Gazipur is 233,500.03, the sheet 233,500.00 |
 | D4 | Manik rates (only in a cell note) | The two Manik charges stay as they are: no VAT %, per consignment |
 | D5 | Dhaka rate (no formula in the sheet) | No Dhaka charge. The user picks Savar or Gazipur |
 | D6 | On-chassis delivery permission | 5,700 + 15% per consignment for FCL and LCL, as the sheet formula does |
@@ -55,6 +57,7 @@ No new table and no BAT-only calculation code. Saved bills are not changed.
 | D10 | Heads for "after 1" and "after 3" | Two new heads. The old head stays for old bills |
 | D11 | BAT commission rule | Removed. Agency commission is a charge row, as on the sheet |
 | D12 | BAT billing notes "per additional container" (3,800 and 6,500) | Removed, the charge rows replace them. The other four notes stay |
+| D13 | Billing case on a new C & F bill | `FCL` or `LCL` preselected from the job's container lines, only for a customer with per-container charges. Transport case is picked by the user |
 
 VAT % is one more setting than the two proposed first (Per, Free containers). Without it the button cannot tick VAT, and D3 cannot work.
 
@@ -72,7 +75,7 @@ Existing charges of other customers keep working as before with the defaults. `a
 
 ### 4.2 Calculation (only in `CustomerBillingRules`)
 
-- Container count: the sum of the quantity of the job's container lines. With no lines, the job's `no_of_container` when it is a whole number. Else unknown.
+- Container count: the sum of the quantity of the job's container lines. With no lines, the job's `no_of_container` when it is a whole number. Else unknown. A part job is counted from its own lines or count, never the parent's: a part shipment may hold fewer containers.
 - `consignment`: amount = rate.
 - `container`: quantity = count - free containers. Amount = quantity x rate, 2 decimals. The note gets `x quantity`. Quantity 0 or less: the charge is not offered. Count unknown: not added, with the message of D8.
 - VAT %: the button ticks VAT on the row. It fills the bill's VAT % only when that field is blank.
@@ -119,43 +122,56 @@ Setting the BAT format also prints BAT's old bills in the BAT layout. Their save
 
 ### Phase 1: the three charge settings
 
-- [ ] 1.1 Migration: add `charge_basis`, `free_containers` and `vat_rate` to `chevron_customer_head_amounts`
-- [ ] 1.2 `ChevronCustomerHeadAmount` fillable and casts, `ChevronCustomer::syncHeadAmounts`
-- [ ] 1.3 Validation and messages in `ValidatesBillingRules`
-- [ ] 1.4 Customer form: Per, Free containers and VAT % in each charge row (visible column label, placeholder, error under the field). Free containers is disabled for Consignment
-- [ ] 1.5 Customer view and activity log line show the three settings
-- [ ] 1.6 Tests: save, edit, validation, old rows keep the defaults
+- [x] 1.1 Migration: add `charge_basis`, `free_containers` and `vat_rate` to `chevron_customer_head_amounts`
+- [x] 1.2 `ChevronCustomerHeadAmount` fillable and casts, `ChevronCustomer::syncHeadAmounts`
+- [x] 1.3 Validation and messages in `ValidatesBillingRules`
+- [x] 1.4 Customer form: Per, Free containers and VAT % in each charge row (visible column label, placeholder, error under the field). Free containers is disabled for Consignment
+- [x] 1.5 Copy rules from another customer and the activity log line carry the three settings
+- [x] 1.6 Tests: save, edit, validation, old rows keep the defaults
 
 ### Phase 2: calculation on the bill
 
-- [ ] 2.1 `ChevronJob` method for the container count (4.2)
-- [ ] 2.2 `CustomerBillingRules::heads` returns rate, quantity, amount, note and VAT %
-- [ ] 2.3 `BillController` `billingSuggestion` and `customerRules` pass the count and the new fields
-- [ ] 2.4 Bill form: the button fills amount and note, ticks VAT, fills a blank VAT %, shows the message of D8. The rules card says "per container after 1"
-- [ ] 2.5 Tests: 1, 3 and 5 containers, LCL job, no container lines, other customers unchanged
+- [x] 2.1 `ChevronJob` method for the container count (4.2)
+- [x] 2.2 `CustomerBillingRules::heads` returns rate, quantity, amount, note and VAT %
+- [x] 2.3 `BillController` `billingSuggestion` and `customerRules` pass the count and the new fields
+- [x] 2.4 Bill form: Container charges box (rows, totals, Add to bill, Open job, Refresh, message of D8). Adding fills amount and note, ticks VAT, fills a blank VAT %. The rules card says "per container after 1"
+- [x] 2.5 Tests: 1, 3 and 5 containers, LCL job, no container lines, other customers unchanged
 
 ### Phase 3: BAT print
 
-- [ ] 3.1 Part A rate, VAT % and amount per line
-- [ ] 3.2 Subject with size and count
-- [ ] 3.3 Tests in `BillPrintFormatTest`: line values, part A total equals the saved bill, subject with and without lines
+- [x] 3.1 Part A rate, VAT % and amount per line
+- [x] 3.2 Subject with size and count
+- [x] 3.3 Tests in `BillPrintFormatTest`: line values, part A total equals the saved bill, subject with and without lines
 
 ### Phase 4: BAT data, by migration
 
-The migration finds the customer and heads by name, does nothing when they are missing, and is safe to run again.
+The migration finds the customer and heads by name, does nothing when they are missing, and is safe to run again. It is two files: one makes the table `chevron_fix_093`, the other changes the data and keeps what it replaced there for the rollback.
 
-- [ ] 4.1 Add the two new heads in the category of the old "after container" head
-- [ ] 4.2 Set BAT's bill format to British American Tobacco and remove the `LCL` commission rule
-- [ ] 4.3 Replace BAT's fixed charges with 4.3, keeping the two Manik rows (D4)
-- [ ] 4.4 Remove the two "per additional container" notes (D12)
-- [ ] 4.5 `down()` puts the old charges, rule and notes back
-- [ ] 4.6 Test: run, run again, roll back
+- [x] 4.1 Add the two new heads in the category of the old "after container" head
+- [x] 4.2 Set BAT's bill format to British American Tobacco and remove the `LCL` commission rule
+- [x] 4.3 Replace BAT's fixed charges with 4.3, keeping the two Manik rows (D4)
+- [x] 4.4 Remove the two "per additional container" notes (D12)
+- [x] 4.5 `down()` puts the old charges, rule and notes back
+- [x] 4.6 Test: run, run again, roll back
 
 ### Phase 5: verify
 
-- [ ] 5.1 Pint and the affected tests pass
+- [x] 5.1 Pint and the affected tests pass (16 Chevron tests fail the same way without this change)
 - [ ] 5.2 Browser check, after a yes to run the migrations locally: 5 x 40 ft FCL C & F bill totals 49,117.01 before receiptable lines
 - [ ] 5.3 Browser check: 1 x 20 ft Gazipur Transport bill totals 45,800.00
+
+### Phase 6: the box on every bill
+
+Asked 2026-12-28. What the box lists does not change: only customers with a per-container charge.
+
+- [x] 6.1 Show the box on every bill create and edit page, advance bills too
+- [x] 6.2 Nothing to list: one line of text in place of the table. "Select a job to see its container charges.", "This customer has no charge per container.", "An advance bill has no charges." or "Could not load the charges. Press Refresh."
+- [x] 6.3 "Open job" and "Refresh" always visible, greyed out until a job is picked. For a user who may not edit the job, "Open job" stays greyed out, with the reason on hover
+
+### Phase 7: check the box
+
+- [x] 7.1 Tests for the form and the suggestion answer
+- [x] 7.2 Screenshots of the create and edit pages, for a BAT job and another customer's job
 
 ## 6. Not in this plan
 

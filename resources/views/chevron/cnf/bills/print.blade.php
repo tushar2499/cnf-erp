@@ -144,7 +144,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
         <td class="lbl">P/O No</td>
         <td>{{ $bill->po_no }}</td>
         <td class="lbl">Origin. Doc. Rec Date</td>
-        <td>{{ $bill->job?->copy_doc_received_date?->format('d M Y') }}</td>
+        <td>{{ $bill->job?->original_doc_received_date?->format('d M Y') }}</td>
     </tr>
     <tr>
         <td class="lbl">Mate Code</td>
@@ -154,7 +154,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
     </tr>
     <tr>
         <td class="lbl">Quantity</td>
-        <td>{{ $bill->quantity ? number_format($bill->quantity, 2).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td>{{ (float) $bill->quantity > 0 ? number_format($bill->quantity, 2).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
         <td class="lbl">Delivery Date</td>
         <td>{{ $bill->delivery_date?->format('d M Y') }}</td>
     </tr>
@@ -174,7 +174,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
         <td class="lbl">B.E No</td>
         <td>{{ $bill->be_no }}</td>
         <td class="lbl">Invoice Value</td>
-        <td>{{ $bill->invoice_value ? number_format($bill->invoice_value, 2) : '' }}</td>
+        <td>{{ (float) $bill->invoice_value > 0 ? number_format($bill->invoice_value, 2) : '' }}</td>
     </tr>
     @php
         $currencyName = $bill->job?->currency_type;
@@ -182,7 +182,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
     @endphp
     <tr>
         <td class="lbl">B.E Date</td>
-        @if($currencyRate)
+        @if((float) $currencyRate > 0)
         <td>{{ $bill->be_date?->format('d M Y') }}</td>
         <td class="lbl">{{ $currencyName ? $currencyName.' Rate' : 'Currency Rate' }}</td>
         <td>{{ number_format($currencyRate, 2) }}</td>
@@ -192,9 +192,9 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
     </tr>
     <tr>
         <td class="lbl">Assessable Value</td>
-        <td>{{ $bill->assessable_value ? number_format($bill->assessable_value, 2) : '' }}</td>
+        <td>{{ (float) $bill->assessable_value > 0 ? number_format($bill->assessable_value, 2) : '' }}</td>
         <td class="lbl">Invoice Value BDT</td>
-        <td>{{ $bill->invoice_value_bdt ? number_format($bill->invoice_value_bdt, 2) : '' }}</td>
+        <td>{{ (float) $bill->invoice_value_bdt > 0 ? number_format($bill->invoice_value_bdt, 2) : '' }}</td>
     </tr>
     <tr>
         <td class="lbl">Remarks</td>
@@ -219,12 +219,12 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
         <tr>
             <td style="padding-left:16px;">
                 {{ $item->expenseHead?->name ?? '—' }}
-                @if($item->note)<span style="color:#555;"> &mdash; {{ $item->note }}</span>@endif
-                @if($item->rate && $item->qty)
-                    <span style="color:#555;font-size:9.5px;"> ({{ number_format($item->rate,2) }} × {{ rtrim(rtrim(number_format($item->qty,3),'0'),'.') }})</span>
+                {{ $item->printNote() }}
+                @if((float) $item->rate != 0 && (float) $item->qty != 0)
+                    ({{ number_format($item->rate,2) }} × {{ rtrim(rtrim(number_format($item->qty,3),'0'),'.') }})
                 @endif
             </td>
-            <td class="amount">{{ number_format($item->amount, 2) }}</td>
+            <td class="amount">{{ (float) $item->amount != 0 ? number_format($item->amount, 2) : '' }}</td>
         </tr>
         @endforeach
         @endforeach

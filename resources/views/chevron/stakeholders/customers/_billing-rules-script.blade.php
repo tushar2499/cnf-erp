@@ -235,7 +235,7 @@
                 allowClear: true,
                 selectionCssClass: 'select2--small',
                 dropdownCssClass: 'select2--small',
-                dropdownParent: $('#customerModal')
+                dropdownParent: $('#customerModal .modal-dialog')
             };
 
             $row.find('.ha-category').select2($.extend({}, common, {
@@ -303,6 +303,10 @@
             $head.val(headId);
             $row.find('.ha-case').val(row.case_label || '');
             $row.find('.ha-amount').val(row.amount !== undefined && row.amount !== null ? row.amount : '');
+            $row.find('.ha-basis').val(row.charge_basis === 'container' ? 'container' : 'consignment');
+            $row.find('.ha-free').val(row.free_containers !== undefined && row.free_containers !== null ? row.free_containers : '');
+            $row.find('.ha-vat').val(row.vat_rate !== undefined && row.vat_rate !== null ? row.vat_rate : '');
+            syncBasis($row);
             $row.find('.ha-note').val(row.note || '');
             $('#headAmountsBody').append($row);
 
@@ -310,6 +314,16 @@
             initChargeSelects($row);
 
             return $row;
+        }
+
+        // Free containers are only counted for a charge per container
+        function syncBasis($row) {
+            var perContainer = $row.find('.ha-basis').val() === 'container';
+            var $free = $row.find('.ha-free').prop('disabled', !perContainer);
+
+            if (!perContainer) {
+                $free.val('');
+            }
         }
 
         function reindexCharges() {
@@ -324,6 +338,9 @@
                 nameSelect($row.find('.ha-head'), 'Expense head' + suffix);
                 $row.find('.ha-case').attr('aria-label', 'Case' + suffix);
                 $row.find('.ha-amount').attr('aria-label', 'Amount' + suffix);
+                $row.find('.ha-basis').attr('aria-label', 'Per' + suffix);
+                $row.find('.ha-free').attr('aria-label', 'Free containers' + suffix);
+                $row.find('.ha-vat').attr('aria-label', 'VAT %' + suffix);
                 $row.find('.ha-note').attr('aria-label', 'Note' + suffix);
                 $row.find('.ha-up').attr({
                     'aria-label': 'Move fixed charge ' + n + ' up',
@@ -345,7 +362,7 @@
         }
 
         function chargeIsBlank($row) {
-            return ['.ha-head', '.ha-case', '.ha-amount', '.ha-note'].every(function(selector) {
+            return ['.ha-head', '.ha-case', '.ha-amount', '.ha-free', '.ha-vat', '.ha-note'].every(function(selector) {
                 return text($row.find(selector).val()) === '';
             });
         }
@@ -387,6 +404,9 @@
             expense_head_id: ['.ha-head', 'Expense head'],
             case_label: ['.ha-case', 'Case'],
             amount: ['.ha-amount', 'Amount'],
+            charge_basis: ['.ha-basis', 'Per'],
+            free_containers: ['.ha-free', 'Free containers'],
+            vat_rate: ['.ha-vat', 'VAT %'],
             note: ['.ha-note', 'Note']
         };
 
@@ -496,6 +516,10 @@
 
             reindexCharges();
             $row.find('.ha-category').trigger('focus');
+            // The rows have their own scroll box, so the whole new row is brought into it
+            $row[0].scrollIntoView({
+                block: 'nearest'
+            });
         });
 
         $(document).on('click', '.ha-remove', function() {
@@ -541,6 +565,10 @@
             reindexCharges();
             var $same = $row.find(movesUp ? '.ha-up' : '.ha-down');
             ($same.prop('disabled') ? $row.find(movesUp ? '.ha-down' : '.ha-up') : $same).trigger('focus');
+        });
+
+        $(document).on('change', '.head-amount-row .ha-basis', function() {
+            syncBasis($(this).closest('.head-amount-row'));
         });
 
         $(document).on('input change', '.head-amount-row .ha-case', refreshCases);
@@ -684,6 +712,9 @@
                     expense_head_id: $row.find('.ha-head').val(),
                     case_label: $row.find('.ha-case').val(),
                     amount: $row.find('.ha-amount').val(),
+                    charge_basis: $row.find('.ha-basis').val(),
+                    free_containers: $row.find('.ha-free').val(),
+                    vat_rate: $row.find('.ha-vat').val(),
                     note: $row.find('.ha-note').val()
                 };
             });

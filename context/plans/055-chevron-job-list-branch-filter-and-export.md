@@ -229,6 +229,8 @@ Results on 2026-12-21:
 
 ## 10. Changed 2026-12-21: the main branch starts on its own records
 
+Replaced 2026-12-28 by `100-chevron-main-branch-lists-all-branches.md`: the lists open on All Branches again.
+
 Request: all four lists (jobs, job expenses, bills, money receipts) show the main branch's own data first. Other branches' data on the first screen could confuse the user.
 
 - The Branch dropdown opens on the main branch. Another branch, or **All Branches**, shows only after picking it and pressing Filter.

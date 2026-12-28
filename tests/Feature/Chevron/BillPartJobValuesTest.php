@@ -33,6 +33,8 @@ class BillPartJobValuesTest extends AuditTestCase
         'currency_type'   => 'USD',
         'currency_rate'   => 123.55,
         'etb_date'        => '2026-11-12',
+
+        'original_doc_received_date' => '2026-11-03',
     ];
 
     protected function setUp(): void
@@ -141,6 +143,7 @@ class BillPartJobValuesTest extends AuditTestCase
 
             $this->assertSame('C-1329985', $fields['be_no']['value']);
             $this->assertSame('12 Nov 2026', $fields['etb_date']['value']);
+            $this->assertSame('03 Nov 2026', $fields['original_doc_received_date']['value']);
         }
     }
 

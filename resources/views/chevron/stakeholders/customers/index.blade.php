@@ -145,6 +145,12 @@
             width: 7.5rem;
         }
 
+        /* The dropdown lists hang on the dialog, not the scrolling modal, or select2 draws them too high.
+           Bootstrap lets no click through the dialog itself, so the lists take clicks again. */
+        #customerModal .modal-dialog > .select2-container {
+            pointer-events: auto;
+        }
+
         .bill-rules-table textarea {
             resize: vertical;
             min-height: 2.1rem;
@@ -695,7 +701,7 @@
                     placeholder: '-- Select Branch --',
                     allowClear: true,
                     width: '100%',
-                    dropdownParent: $('#customerModal'),
+                    dropdownParent: $('#customerModal .modal-dialog'),
                 });
             }
 
@@ -875,7 +881,7 @@
                     placeholder: 'Search a customer that has rules',
                     allowClear: true,
                     width: '100%',
-                    dropdownParent: $('#customerModal'),
+                    dropdownParent: $('#customerModal .modal-dialog'),
                     ajax: {
                         url: '{{ route('chevron.stakeholders.customers.bill-rules.search') }}',
                         dataType: 'json',
@@ -910,7 +916,7 @@
                 $format.select2({
                     theme: 'bootstrap-5',
                     width: '100%',
-                    dropdownParent: $('#customerModal'),
+                    dropdownParent: $('#customerModal .modal-dialog'),
                     language: {
                         noResults: function() {
                             return 'No bill format found';

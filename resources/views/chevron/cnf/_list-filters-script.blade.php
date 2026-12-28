@@ -70,7 +70,7 @@
             $('#btnReset').on('click', function() {
                 $('#fromDate, #toDate').val('').removeAttr('min max');
                 $('#typeFilter').val('');
-                // Back to the branch the list opened with: the main branch's own.
+                // Back to the branch choice the list opened with.
                 $('#branchFilter option').prop('selected', function() {
                     return this.defaultSelected;
                 });

@@ -55,8 +55,51 @@
             width: 6.5rem;
         }
 
+        /* Fixed columns: a long head name is cut with "…" and does not squeeze the boxes beside it (plan 093) */
         #headAmountsTable {
-            min-width: 900px;
+            table-layout: fixed;
+            min-width: 1245px;
+        }
+
+        #headAmountsTable .ha-col-case {
+            width: 130px;
+        }
+
+        #headAmountsTable .ha-col-note {
+            width: 165px;
+        }
+
+        /* The rows scroll under a header that stays. A field that takes the focus is not left under it. */
+        #paneCharges .table-responsive {
+            max-height: 60vh;
+            overflow: auto;
+            scroll-padding-top: 3.5rem;
+        }
+
+        #headAmountsTable thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            white-space: normal;
+            background: #fff;
+            box-shadow: inset 0 -1px 0 #dee2e6;
+        }
+
+        /* The × sits over the end of a chosen name */
+        #headAmountsTable .select2-selection__rendered {
+            padding-right: 0.625rem;
+        }
+
+        /* The arrows of a number box would take the room of the number */
+        #headAmountsTable input[type="number"] {
+            -moz-appearance: textfield;
+            appearance: textfield;
+        }
+
+        #headAmountsTable input[type="number"]::-webkit-inner-spin-button,
+        #headAmountsTable input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
         }
 
         /* The select2 box stands in for the hidden select, so the error colour must reach it. */
@@ -105,11 +148,14 @@
         <table class="table table-sm align-middle bill-rules-table mb-2" id="headAmountsTable">
             <thead>
                 <tr>
-                    <th scope="col" style="width:20%">Expense category</th>
-                    <th scope="col" style="width:22%">Expense head</th>
-                    <th scope="col" style="width:14%">Case</th>
-                    <th scope="col" style="width:12%">Amount</th>
-                    <th scope="col">Note</th>
+                    <th scope="col" style="width:200px">Expense category</th>
+                    <th scope="col">Expense head</th>
+                    <th scope="col" class="ha-col-case">Case</th>
+                    <th scope="col" style="width:110px">Amount</th>
+                    <th scope="col" style="width:140px">Per</th>
+                    <th scope="col" style="width:80px">Free containers</th>
+                    <th scope="col" style="width:70px">VAT %</th>
+                    <th scope="col" class="ha-col-note">Note</th>
                     <th scope="col" class="rule-col-actions"><span class="visually-hidden">Move or remove</span></th>
                 </tr>
             </thead>
@@ -178,6 +224,14 @@
         </td>
         <td><input type="text" class="form-control form-control-sm ha-case" list="billingCaseList" maxlength="100" autocomplete="off" placeholder="All bills"></td>
         <td><input type="number" class="form-control form-control-sm ha-amount text-end" step="any" inputmode="decimal" placeholder="e.g. 1500.00"></td>
+        <td>
+            <select class="form-select form-select-sm ha-basis">
+                <option value="consignment">Consignment</option>
+                <option value="container">Container</option>
+            </select>
+        </td>
+        <td><input type="number" class="form-control form-control-sm ha-free text-end" step="any" inputmode="numeric" placeholder="e.g. 1" disabled></td>
+        <td><input type="number" class="form-control form-control-sm ha-vat text-end" step="any" inputmode="decimal" placeholder="e.g. 15"></td>
         <td>
             <input type="text" class="form-control form-control-sm ha-note" maxlength="255" autocomplete="off" placeholder="e.g. Per consignment">
             <div class="rule-error d-none" role="alert"></div>

@@ -21,7 +21,9 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C&F BILL',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
+    $totalMoney = fn ($value) => number_format((float) $value, 2);
     $moneyOrDash = fn ($value) => (float) $value != 0.0 ? number_format((float) $value, 2) : '-';
     $date = fn ($value) => $value?->format('d-M-Y');
 
@@ -195,7 +197,7 @@ BIN:000002089-0102</td>
     <tr><td colspan="4" style="height:9.6pt"></td></tr>
     <tr class="first">
         <td class="l start">Supplier</td><td class="v"></td>
-        <td class="l">Quantity</td><td class="v end">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="l">Quantity</td><td class="v end">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
     </tr>
     <tr>
         <td class="l start">Name of the Item</td><td class="v">{{ $bill->goods_description }}</td>
@@ -206,7 +208,7 @@ BIN:000002089-0102</td>
         <td class="l">Hawb Number</td><td class="v end"></td>
     </tr>
     <tr>
-        <td class="l start">Gross Weight</td><td class="v">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="l start">Gross Weight</td><td class="v">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
         <td class="l">Chargable Weight</td><td class="v end"></td>
     </tr>
     <tr>
@@ -222,15 +224,15 @@ BIN:000002089-0102</td>
         <td class="l">Date</td><td class="v end"></td>
     </tr>
     <tr>
-        <td class="l start">Invoice Value</td><td class="v"><span class="grey" style="display:inline-block; min-width:120pt; padding:0 2pt">{{ $bill->invoice_value ? ($bill->currency_type ?: '').' '.$money($bill->invoice_value) : '' }}</span></td>
-        <td class="l">Assessment Value (BDT)</td><td class="v end grey">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td class="l start">Invoice Value</td><td class="v"><span class="grey" style="display:inline-block; min-width:120pt; padding:0 2pt">{{ (float) $bill->invoice_value > 0 ? ($bill->currency_type ?: '').' '.$money($bill->invoice_value) : '' }}</span></td>
+        <td class="l">Assessment Value (BDT)</td><td class="v end grey">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
     </tr>
     <tr>
-        <td class="l start">Exchange Rate</td><td class="v">{{ $bill->currency_rate ? number_format((float) $bill->currency_rate, 4) : '' }}</td>
+        <td class="l start">Exchange Rate</td><td class="v">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 4) : '' }}</td>
         <td class="l">Assessment Date</td><td class="v end"></td>
     </tr>
     <tr>
-        <td class="l start">Invoice value In BDT</td><td class="v"><span class="grey" style="display:inline-block; min-width:120pt; padding:0 2pt">{{ $bill->invoice_value_bdt ? $money($bill->invoice_value_bdt) : '' }}</span></td>
+        <td class="l start">Invoice value In BDT</td><td class="v"><span class="grey" style="display:inline-block; min-width:120pt; padding:0 2pt">{{ (float) $bill->invoice_value_bdt > 0 ? $money($bill->invoice_value_bdt) : '' }}</span></td>
         <td class="l">Pay Order Received Date</td><td class="v end"></td>
     </tr>
     <tr>
@@ -277,8 +279,8 @@ BIN:000002089-0102</td>
         @endif
         @foreach ($items as $item)
         <tr>
-            <td class="name wrap">{{ $item->expenseHead?->name ?? '—' }}@if ($item->rate && $item->qty) ({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})@endif</td>
-            <td class="note">{{ filled($item->note) ? '('.trim($item->note, '() ').')' : '' }}</td>
+            <td class="name wrap">{{ $item->expenseHead?->name ?? '—' }}@if ((float) $item->rate != 0 && (float) $item->qty != 0) ({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})@endif {{ $item->printNote(true) }}</td>
+            <td class="note">{{ $item->asPerText('nevian') }}</td>
             <td class="num">{{ $lineVat[$item->id] > 0 ? $money($item->amount) : '' }}</td>
             <td class="num">{{ $isVat($item) ? '' : $money($item->amount) }}</td>
             <td class="rate">{{ $isVat($item) ? $vatRate($item) : ($lineVat[$item->id] > 0 ? $bill->vatRateText.'%' : '') }}</td>
@@ -323,7 +325,7 @@ BIN:000002089-0102</td>
                     <td class="first">Particulars</td><td>Amount</td><td class="lastc">Amount</td>
                 </tr>
                 <tr>
-                    <td class="first">Total Amount (A+B+C)</td><td></td><td class="amt lastc">{{ $money($bill->total_payable) }}</td>
+                    <td class="first">Total Amount (A+B+C)</td><td></td><td class="amt lastc">{{ $totalMoney($bill->total_payable) }}</td>
                 </tr>
                 @if ((float) $bill->less_customs_duty_tax > 0)
                 <tr>
@@ -341,7 +343,7 @@ BIN:000002089-0102</td>
                 </tr>
                 @endif
                 <tr class="pay">
-                    <td class="first">Total Payable</td><td></td><td class="amt lastc">{{ $money($bill->net_payable) }}</td>
+                    <td class="first">Total Payable</td><td></td><td class="amt lastc">{{ $totalMoney($bill->net_payable) }}</td>
                 </tr>
                 @if ((float) $bill->advance_amount > 0)
                 <tr>
@@ -349,7 +351,7 @@ BIN:000002089-0102</td>
                 </tr>
                 @endif
                 <tr class="net">
-                    <td class="first">Net Payable</td><td></td><td class="amt lastc">{{ $money($bill->due_amount) }}</td>
+                    <td class="first">Net Payable</td><td></td><td class="amt lastc">{{ $totalMoney($bill->due_amount) }}</td>
                 </tr>
             </table>
         </td>
@@ -373,7 +375,7 @@ BIN:000002089-0102</td>
                 </tr>
                 @endif
                 <tr class="vtotal">
-                    <td class="first">Total</td><td class="amt lastc">{{ $money($vatLines->sum('amount') + (float) $bill->vat_amount) }}</td>
+                    <td class="first">Total</td><td class="amt lastc">{{ $totalMoney($vatLines->sum('amount') + (float) $bill->vat_amount) }}</td>
                 </tr>
             </table>
             @endif

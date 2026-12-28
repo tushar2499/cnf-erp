@@ -4,7 +4,7 @@
     they differ only in the party name and address, which come from the bill.
     Complete in itself: only the page setup in _base is shared with another format.
     Page: paper, margins and printed width are set in _base (plan 089).
-    The column "(As per receipt)" of the sheet shows the note of each bill line.
+    The "as per" column comes from the Receipt value of each line, and the line's note prints beside its head (plan 097).
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -15,7 +15,9 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C & F BILL',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
+    $totalMoney = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d M Y');
     $rate = fn ($value) => rtrim(rtrim(number_format((float) $value, 2), '0'), '.');
     $commissionBase = match ($bill->commission_on) {
@@ -67,7 +69,6 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines td.note { border-right: .75pt solid #000; border-bottom: .75pt solid #000; text-align: right; }
 .lines td.amount { border-right: 1.5pt solid #000; border-bottom: .75pt solid #000; text-align: right; white-space: nowrap; }
 .lines td.base { border: 1.5pt solid #000; text-align: right; white-space: nowrap; }
-.lines .rq { font-size: 9pt; }
 
 /* Totals */
 .totals td { border-bottom: .75pt solid #000; }
@@ -121,13 +122,13 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td class="first">Name of Item:</td>
         <td class="val" colspan="5">{{ $bill->goods_description }}</td>
         <td>Quantity:</td>
-        <td class="last">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="last">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">BL No:</td>
         <td class="val" colspan="5">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td>Gross Weight:</td>
-        <td class="last">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="last">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">Bill of entry Num</td>
@@ -150,11 +151,11 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="ref small">
         <td class="first">Invoice value:</td>
         <td class="usd-box">{{ $bill->currency_type ?: 'USD' }}=</td>
-        <td class="right">{{ $bill->invoice_value ? $money($bill->invoice_value) : '' }}</td>
+        <td class="right">{{ (float) $bill->invoice_value > 0 ? $money($bill->invoice_value) : '' }}</td>
         <td class="right">RATE:</td>
-        <td class="rate-box right">{{ $bill->currency_rate ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
+        <td class="rate-box right">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
         <td colspan="2" class="right">Assessable value in BDT:</td>
-        <td class="last right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td class="last right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">Shpt arrived:</td>
@@ -182,11 +183,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <tr>
             <td colspan="5" class="desc">
                 {{ $item->expenseHead?->name ?? '—' }}
-                @if ($item->rate && $item->qty)
+                @if ((float) $item->rate != 0 && (float) $item->qty != 0)
                     <span class="rq">({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})</span>
                 @endif
+                {{ $item->printNote(true) }}
             </td>
-            <td colspan="2" class="note">{{ filled($item->note) ? '('.trim($item->note, '() ').')' : '' }}</td>
+            <td colspan="2" class="note">{{ $item->asPerText('healthcare-group') }}</td>
             <td class="amount">{{ $money($item->amount) }}</td>
         </tr>
         @endforeach
@@ -196,12 +198,12 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
                 @if ($commissionLimit !== '')
                     Agency commission {{ '@'.strtolower($commissionLimit) }}
                 @else
-                    Agency commission: {{ $bill->commission_rate ? $rate($bill->commission_rate).'%' : '' }}
+                    Agency commission: {{ (float) $bill->commission_rate > 0 ? $rate($bill->commission_rate).'%' : '' }}
                     @if ($commissionBase) On {{ $commissionBase[0] }}= @endif
                 @endif
             </td>
             <td class="{{ $commissionValue !== null ? 'base' : 'desc' }}" style="{{ $commissionValue !== null ? '' : 'border-left:0' }}">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
-            <td colspan="2" class="note"></td>
+            <td colspan="2" class="note">(As per agreement)</td>
             <td class="amount">{{ $money($bill->commission_amount) }}</td>
         </tr>
         @endif
@@ -217,7 +219,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tbody class="totals">
         <tr class="first strong">
             <td colspan="7" class="l">Total :</td>
-            <td class="v">{{ $money($bill->total_payable) }}</td>
+            <td class="v">{{ $totalMoney($bill->total_payable) }}</td>
         </tr>
         @if ((float) $bill->less_customs_duty_tax > 0)
         <tr>
@@ -237,7 +239,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         </tr>
         <tr class="last strong">
             <td colspan="7" class="l">Total Payble:</td>
-            <td class="v">{{ $money($bill->due_amount) }}</td>
+            <td class="v">{{ $totalMoney($bill->due_amount) }}</td>
         </tr>
     </tbody>
 

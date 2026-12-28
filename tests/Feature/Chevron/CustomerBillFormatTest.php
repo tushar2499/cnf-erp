@@ -109,7 +109,7 @@ class CustomerBillFormatTest extends AuditTestCase
             ->getContent();
 
         $this->assertStringContainsString("const \$format = \$('#cusBillFormat');", $html);
-        $this->assertStringContainsString("dropdownParent: \$('#customerModal')", $html);
+        $this->assertStringContainsString("dropdownParent: \$('#customerModal .modal-dialog')", $html);
 
         foreach (BillFormats::assignable() as $code => $name) {
             $this->assertStringContainsString('<option value="'.$code.'">'.e($name).'</option>', $html);

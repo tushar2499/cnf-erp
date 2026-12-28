@@ -4,12 +4,14 @@ namespace Tests\Feature\Chevron;
 
 use App\Http\Requests\Chevron\Bill\PrintBillRequest;
 use App\Models\Chevron\ChevronBill;
+use App\Models\Chevron\ChevronCargoType;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\User;
 use App\Services\Chevron\BillFormats;
+use App\Services\Chevron\BillHeaderFields;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -34,6 +36,8 @@ class BillPrintFormatTest extends AuditTestCase
         $this->createModelTables('', 'Accounting', 'Chevron');
         $this->addAuditColumns();
         Schema::table('chevron_customers', fn (Blueprint $table) => $table->decimal('advance_balance', 15, 2)->default(0));
+        // The app sets the parent link itself, so the model does not list it as fillable.
+        Schema::table('chevron_jobs', fn (Blueprint $table) => $table->unsignedBigInteger('parent_job_id')->nullable());
 
         DB::table('companies')->insert(['id' => 1, 'name' => 'Chevron Lines', 'slug' => 'chevron-lines', 'type' => 'cnf']);
         DB::table('chevron_branches')->insert(['id' => self::BRANCH, 'name' => 'Chittagong', 'code' => 'CTG']);
@@ -458,6 +462,41 @@ class BillPrintFormatTest extends AuditTestCase
         ])->assertDontSee('>OTHER<', false);
     }
 
+    public function test_smc_prints_its_blocks_in_order_with_transport_last(): void
+    {
+        $bill = $this->bill('smc', bill: ['commission_amount' => 777.77]);
+
+        // Saved in the reverse order. Imported bills hold trips and trailer charges under "General".
+        foreach ([
+            ['General', 'DETENTION CHARGE FOR TRAILER'],
+            ['General', 'CTG PORT  TO VALUKA BY COVERVAN'],
+            ['TRANSPORTATION', 'COVERVAN FARE'],
+            ['MISCELLENEOUS', 'SURVEY CHARGE'],
+            ['General', 'B L CHARGE'],
+            ['JETTY EXPENSES', 'STAMP CHARGE'],
+            ['PORT & JETTY', 'WHARFRENT CHARGE'],
+            ['CUSTOMS EXPENSE', 'ASSESSMENT EXPENSE'],
+            ['CUSTOMS', 'WELFARE FUND (IMPORT)'],
+        ] as [$categoryName, $headName]) {
+            $category = ChevronExpenseCategory::firstOrCreate(['name' => $categoryName])->id;
+            $head = ChevronExpenseHead::firstOrCreate(['name' => $headName], ['expense_category_id' => $category])->id;
+            $bill->items()->create(['expense_category_id' => $category, 'expense_head_id' => $head, 'amount' => 100]);
+        }
+
+        $block = fn (string $name) => 'class="pl b u">'.e($name).'<';
+
+        $this->print($bill)->assertOk()->assertSeeInOrder([
+            $block('CUSTOMS'), 'WELFARE FUND (IMPORT)',
+            $block('CUSTOMS EXPENSES'), 'ASSESSMENT EXPENSE',
+            $block('PORT & JETTY'), 'WHARFRENT CHARGE',
+            $block('JETTY EXPENSES'), 'STAMP CHARGE',
+            $block('OTHER'), 'B L CHARGE',
+            $block('MISCELLENEOUS'), 'SURVEY CHARGE', 'AGENCY COMMISSION',
+            $block('TRANSPORTATION'), 'DETENTION CHARGE FOR TRAILER', 'CTG PORT  TO VALUKA BY COVERVAN', 'COVERVAN FARE',
+            'TOTAL TK.',
+        ], false);
+    }
+
     public function test_renata_prints_no_minimum_when_the_commission_has_no_base(): void
     {
         $bill = $this->bill('renata', items: true);
@@ -601,6 +640,87 @@ class BillPrintFormatTest extends AuditTestCase
         }
     }
 
+    // ── BAT: VAT on each line, containers in the subject (context/plans/093) ──
+
+    public function test_bat_prints_each_agreement_line_with_its_rate_vat_percentage_and_amount_with_vat(): void
+    {
+        // The C & F bill of 5 x 40 ft FCL on the sheet.
+        $bill = $this->batBill([
+            ['AGENCY', 10000.00], ['AFTER ONE', 13217.40], ['EXAMINATION', 5956.52],
+            ['AFTER THREE', 6956.52], ['CHASSIS PERMISSION', 5700.00], ['STAMP', 880.00],
+        ], vat: 6406.57);
+
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        foreach ([
+            ['10,000.00', '11,500.00'], ['13,217.40', '15,200.01'], ['5,956.52', '6,850.00'],
+            ['6,956.52', '8,000.00'], ['5,700.00', '6,555.00'], ['880.00', '1,012.00'],
+        ] as [$rate, $taka]) {
+            $this->assertMatchesRegularExpression($this->batRow($rate, '15%', $taka), $html);
+        }
+        // Part A adds up to the saved bill, with no VAT line of its own.
+        $this->assertStringContainsString('TOTAL TK=</td><td class="last">49,117.01</td>', $html);
+        $this->assertStringNotContainsString('>VAT</td>', $html);
+    }
+
+    public function test_bat_gives_the_rounding_difference_to_the_last_line_with_vat(): void
+    {
+        // 15% of 100.03 is 15.00, of both together 30.01.
+        $html = $this->print($this->batBill([['FIRST', 100.03], ['SECOND', 100.03]], vat: 30.01, plain: [['PLAIN', 50.00]]))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression($this->batRow('100.03', '15%', '115.03'), $html);
+        $this->assertMatchesRegularExpression($this->batRow('100.03', '15%', '115.04'), $html);
+        $this->assertMatchesRegularExpression($this->batRow('', '', '50.00'), $html);
+        $this->assertStringContainsString('TOTAL TK=</td><td class="last">280.07</td>', $html);
+    }
+
+    public function test_bat_subject_says_the_containers_of_the_job_by_size(): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-BOX', 'branch_id' => self::BRANCH, 'no_of_container' => '7']);
+        $bill = $this->bill('bat', bill: ['job_id' => $job->id]);
+
+        // No container lines: the count typed on the job.
+        $this->print($bill)->assertOk()->assertSee('Sub: Bill for Import Clearance of (7 Container)');
+
+        foreach ([['40HC', 3], ['40GP', 2], ['20GP', 1]] as [$type, $quantity]) {
+            $typeId = ChevronCargoType::create(['load_type' => 'container', 'name' => $type])->id;
+            $job->cargoLines()->create(['load_type' => 'container', 'cargo_type_id' => $typeId, 'quantity' => $quantity]);
+        }
+
+        $this->print($bill)->assertOk()->assertSee('Sub: Bill for Import Clearance of (5X40 Feet DRY + 1X20 Feet DRY) Container');
+    }
+
+    /**
+     * A BAT bill with VAT on the `$taxed` lines only.
+     *
+     * @param  list<array{0: string, 1: float}>  $taxed
+     * @param  list<array{0: string, 1: float}>  $plain
+     */
+    private function batBill(array $taxed, float $vat, array $plain = []): ChevronBill
+    {
+        $subTotal = round(array_sum(array_column([...$taxed, ...$plain], 1)), 2);
+        $total = round($subTotal + $vat, 2);
+        $bill = $this->bill('bat', bill: [
+            'sub_total'     => $subTotal, 'vat_rate' => 15, 'vat_amount' => $vat,
+            'total_payable' => $total, 'net_payable' => $total, 'due_amount' => $total,
+        ]);
+
+        foreach ([...array_map(fn (array $line) => [...$line, true], $taxed), ...array_map(fn (array $line) => [...$line, false], $plain)] as [$head, $amount, $hasVat]) {
+            $bill->items()->create([
+                'expense_head_id' => ChevronExpenseHead::firstOrCreate(['name' => $head])->id, 'amount' => $amount, 'apply_vat' => $hasVat,
+            ]);
+        }
+
+        return $bill;
+    }
+
+    private function batRow(string $rate, string $quantity, string $taka): string
+    {
+        $cell = fn (string $class, string $value) => '<td class="cell '.$class.'">'.preg_quote($value, '/').'<\/td>';
+
+        return '/'.$cell('rate', $rate).'\s*'.$cell('qty', $quantity).'\s*'.$cell('last', $taka).'/';
+    }
+
     public function test_the_bill_page_shows_the_vat_and_marks_the_lines_with_it(): void
     {
         $bill = $this->vatBill(BillFormats::GENERAL);
@@ -624,6 +744,114 @@ class BillPrintFormatTest extends AuditTestCase
         $bill->items()->whereIn('amount', [111.11, 333.33])->update(['apply_vat' => true]);
 
         return $bill;
+    }
+
+    #[DataProvider('prints')]
+    public function test_every_print_writes_the_note_and_the_rate_of_a_line_like_its_head(string $code): void
+    {
+        $html = $this->print($this->bill($code === BillFormats::GENERAL ? null : $code, items: true))->assertOk()->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('/\.rq\b[^{}]*\{/', $html, "{$code}: the rate has a style of its own.");
+        $this->assertDoesNotMatchRegularExpression('/<span style="[^"]*">[^<]*(As per receipt|55\.55)/', $html, "{$code}: the note or the rate has a style of its own.");
+    }
+
+    /**
+     * @return array<string, array{0: ?string, 1: ?string, 2: list<array{0: string, 1: ?int}>, 3: string}>
+     */
+    public static function beximcoContainers(): array
+    {
+        return [
+            'a count over LCL quantity'          => ['CASES-LCL.', '2', [], '2'],
+            'container lines over LCL quantity'  => ['CASES-LCL.', null, [['container', 2]], '2'],
+            'container lines over LCL lines'     => ['CASES', null, [['container', 2], ['lcl', 5]], '2'],
+            'LCL quantity without containers'    => ['CASES-LCL.', null, [], 'LCL'],
+            'LCL cargo lines only'               => ['CASES', null, [['lcl', 5]], 'LCL'],
+            'container lines'                    => ['PLTS', null, [['container', 2], ['container', 1]], '3'],
+            'count typed on the job'             => ['PLTS', '4', [], '4'],
+            'count typed as text'                => ['PLTS', '2x40', [], '2x40'],
+            'neither'                            => ['PLTS', null, [], ''],
+        ];
+    }
+
+    /**
+     * @param  list<array{0: string, 1: ?int}>  $lines
+     */
+    #[DataProvider('beximcoContainers')]
+    public function test_beximco_no_of_cont_says_the_containers_of_the_job_else_lcl(?string $unit, ?string $count, array $lines, string $expected): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-BOX', 'branch_id' => self::BRANCH, 'no_of_container' => $count]);
+        foreach ($lines as [$loadType, $quantity]) {
+            $job->cargoLines()->create(['load_type' => $loadType, 'quantity' => $quantity]);
+        }
+
+        $html = $this->print($this->bill('beximco', bill: ['job_id' => $job->id, 'quantity' => 5, 'quantity_unit' => $unit]))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/No\. of Cont\.<\/td>\s*<td class="v2">'.$expected.'<\/td>/', $html);
+    }
+
+    /**
+     * @return array<string, array{0: ?string, 1: string}>
+     */
+    public static function beximcoPackUnits(): array
+    {
+        return [
+            'the LCL note is cut'    => ['PLT-LCL.', '4.00 PLT'],
+            'the FCL note is cut'    => ['PLTS-1X40,FCL.', '4.00 PLTS'],
+            'a plain unit'           => ['BAGS', '4.00 BAGS'],
+            'the job without a unit' => [null, '4.00 KG'],
+        ];
+    }
+
+    #[DataProvider('beximcoPackUnits')]
+    public function test_beximco_quantity_says_the_pack_unit_of_the_job(?string $packUnit, string $expected): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-QTY', 'branch_id' => self::BRANCH, 'pack_unit' => $packUnit]);
+        $bill = $this->bill('beximco', bill: ['job_id' => $job->id, 'quantity' => 4, 'quantity_unit' => 'KG', 'quantity_remark' => 'OLD-REMARK']);
+
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        $this->assertStringContainsString('<td class="v1">'.$expected.'</td>', $html);
+        $this->assertStringNotContainsString('OLD-REMARK', $html);
+    }
+
+    /**
+     * The job's HBL/HAWB No, the parent job's (null: not a part job, empty: a parent without one), and what prints.
+     *
+     * @return array<string, array{0: ?string, 1: ?string, 2: string}>
+     */
+    public static function beximcoHouseNumbers(): array
+    {
+        return [
+            'the job HBL'                        => ['HBL-1', null, 'HBL-1'],
+            'no HBL keeps the saved B/L'         => [null, null, 'SAVED-BL'],
+            'a _PJ number shows the parent HBL'  => ['HBL-2_PJ', 'HBL-9', 'HBL-9'],
+            'a parent without HBL cuts the _PJ'  => ['HBL-2_PJ1', '', 'HBL-2'],
+            'a part job without its own HBL'     => [null, 'HBL-9', 'HBL-9'],
+            'a _PJ number without a parent link' => ['HBL-3_PJ', null, 'HBL-3'],
+        ];
+    }
+
+    #[DataProvider('beximcoHouseNumbers')]
+    public function test_beximco_bill_of_lading_no_is_the_hbl_hawb_no_of_the_job(?string $own, ?string $parent, string $expected): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-HBL', 'branch_id' => self::BRANCH, 'hbi_hawb_no' => $own, 'bl_no' => 'JOB-BL']);
+        if ($parent !== null) {
+            $parentJob = ChevronJob::create(['job_no' => 'JOB-MAIN', 'branch_id' => self::BRANCH, 'hbi_hawb_no' => $parent ?: null]);
+            $job->forceFill(['parent_job_id' => $parentJob->id])->save();
+        }
+        $bill = $this->bill('beximco', bill: ['job_id' => $job->id, 'bl_no' => 'SAVED-BL']);
+
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/Bill of Lading No:<\/td>\s*<td class="v1">'.$expected.'<\/td>/', $html);
+        $this->assertStringContainsString('SAVED-BL', $this->print($bill, ['format' => 'nuvista'])->getContent(), 'Only Beximco takes the HBL.');
+
+        // The header check of the bill form says the same number, for the saved bill and for a new one.
+        $saved = collect(BillHeaderFields::check($job->fresh(), $bill, $bill->customer))->keyBy('key');
+        $new = collect(BillHeaderFields::check($job->fresh(), null, $bill->customer))->keyBy('key');
+
+        $this->assertSame($expected, $saved['bl_no']['value']);
+        $this->assertSame($expected === 'SAVED-BL' ? 'JOB-BL' : $expected, $new['bl_no']['value']);
     }
 
     public function test_printing_needs_the_print_permission(): void

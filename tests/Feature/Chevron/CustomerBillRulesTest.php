@@ -367,8 +367,8 @@ class CustomerBillRulesTest extends TestCase
         ], $data['commission_rules']);
         $expenseHead = ['id' => $head, 'name' => 'LABOUR CHARGE', 'expense_category_id' => 1, 'expense_category' => ['id' => 1, 'name' => 'Labour']];
         $this->assertEquals([
-            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'LCL', 'amount' => 500, 'note' => 'per consignment'],
-            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'FCL', 'amount' => 1500, 'note' => null],
+            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'LCL', 'amount' => 500, 'charge_basis' => 'consignment', 'free_containers' => 0, 'vat_rate' => null, 'note' => 'per consignment'],
+            ['expense_head_id' => $head, 'expense_head' => $expenseHead, 'case_label' => 'FCL', 'amount' => 1500, 'charge_basis' => 'consignment', 'free_containers' => 0, 'vat_rate' => null, 'note' => null],
         ], $data['head_amounts']);
     }
 
@@ -697,6 +697,9 @@ class CustomerBillRulesTest extends TestCase
             $table->foreignId('expense_head_id')->constrained('chevron_expense_heads')->cascadeOnDelete();
             $table->string('case_label', 100)->nullable();
             $table->decimal('amount', 15, 2);
+            $table->string('charge_basis', 12)->default('consignment');
+            $table->unsignedSmallInteger('free_containers')->default(0);
+            $table->decimal('vat_rate', 5, 2)->nullable();
             $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

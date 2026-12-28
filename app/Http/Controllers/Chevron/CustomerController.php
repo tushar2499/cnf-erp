@@ -166,6 +166,9 @@ class CustomerController extends Controller
                 ] : null,
                 'case_label'      => $charge->case_label,
                 'amount'          => $charge->amount,
+                'charge_basis'    => $charge->charge_basis,
+                'free_containers' => $charge->free_containers,
+                'vat_rate'        => $charge->vat_rate,
                 'note'            => $charge->note,
             ])->all(),
         ]);
@@ -395,6 +398,8 @@ class CustomerController extends Controller
                 $row->expenseHead?->name,
                 filled($row->case_label) ? 'case '.$row->case_label : null,
                 'amount '.number_format((float) $row->amount, 2),
+                $row->basisText(),
+                $row->vat_rate !== null ? 'VAT '.(float) $row->vat_rate.'%' : null,
                 filled($row->note) ? 'note '.$row->note : null,
             ])->filter()->implode(', '))
             ->implode('; ');

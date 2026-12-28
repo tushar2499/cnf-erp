@@ -42,9 +42,9 @@ class MoneyReceiptController extends Controller
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
             $receiptType = $request->input('receipt_type');
-            // The main branch starts on its own receipts and may pick another branch, or all of them (an empty
-            // branch_id). Any other branch lists its own, whatever it sends.
-            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+            // The main branch sees every branch's receipts and may pick one (no or an empty branch_id means all).
+            // Any other branch lists its own, whatever it sends.
+            $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
 
             $query = ChevronMoneyReceipt::with([
                 'allocations.bill:id,bill_no',
@@ -298,17 +298,21 @@ class MoneyReceiptController extends Controller
                 : collect();
         }
 
+        $activeBranchId = (int) session('active_branch_id');
+
         $bills = $this->partyBillsQuery($request->integer('party_id') ?: null, (string) $request->party_name)
-            ->with('job:id,job_no')
+            ->with(['job:id,job_no', 'branch:id,name'])
             ->orderBy('bill_date')
             ->orderBy('id')
             ->get()
-            ->map(function (ChevronBill $bill) use ($own) {
+            ->map(function (ChevronBill $bill) use ($own, $activeBranchId) {
                 $ownAmount = (float) ($own[$bill->id] ?? 0);
 
                 return [
                     'id'              => $bill->id,
                     'bill_no'         => $bill->bill_no,
+                    // Named only on another branch's bill, which only the main branch is offered.
+                    'branch'          => $bill->belongsToBranch($activeBranchId) ? null : $bill->branch?->name,
                     'bill_date'       => $bill->bill_date?->format('d-M-Y'),
                     'job_no'          => $bill->job_no,
                     'due_amount'      => (float) $bill->due_amount,
@@ -355,15 +359,21 @@ class MoneyReceiptController extends Controller
         $page = max(1, $request->integer('page', 1));
         $perPage = 30;
 
+        $activeBranchId = (int) session('active_branch_id');
+
         $jobs = $this->partyJobsQuery($partyId, $partyName)
+            ->with('branch:id,name')
             ->when($term !== '', fn (Builder $q) => $q->where('job_no', 'like', "%{$term}%"))
             ->orderByDesc('id')
             ->offset(($page - 1) * $perPage)
             ->limit($perPage + 1)
-            ->get(['id', 'job_no']);
+            ->get(['id', 'job_no', 'branch_id']);
 
         return response()->json([
-            'results'    => $jobs->take($perPage)->map(fn ($j) => ['id' => $j->id, 'text' => $j->job_no])->values(),
+            'results' => $jobs->take($perPage)->map(fn (ChevronJob $j) => [
+                'id'   => $j->id,
+                'text' => $j->belongsToBranch($activeBranchId) ? $j->job_no : $j->job_no.' — '.$j->branch?->name,
+            ])->values(),
             'pagination' => ['more' => $jobs->count() > $perPage],
         ]);
     }
@@ -588,15 +598,18 @@ class MoneyReceiptController extends Controller
     }
 
     /**
-     * Bills of the active branch that belong to the party: linked to one of its jobs, or billed under its name (the
-     * customer's name, or the job's party name on a bill with no customer).
+     * Bills the active branch may collect that belong to the party: linked to one of its jobs, or billed under its
+     * name (the customer's name, or the job's party name on a bill with no customer). The main branch collects every
+     * branch's bills, any other branch only its own.
      *
      * @return Builder<ChevronBill>
      */
     private function partyBillsQuery(?int $partyId, string $partyName): Builder
     {
+        $activeBranchId = (int) session('active_branch_id');
+
         return ChevronBill::query()
-            ->where('branch_id', session('active_branch_id'))
+            ->when(! ChevronBranch::isMain($activeBranchId), fn (Builder $q) => $q->where('branch_id', $activeBranchId))
             ->where(function (Builder $q) use ($partyId, $partyName) {
                 $q->whereHas('customer', fn (Builder $customer) => $customer->where('name', $partyName))
                     ->orWhere(fn (Builder $noCustomer) => $noCustomer->whereNull('customer_id')
@@ -609,12 +622,14 @@ class MoneyReceiptController extends Controller
     }
 
     /**
+     * Jobs of the party an advance may be taken against: every branch's for the main branch, else the branch's own.
+     *
      * @return Builder<ChevronJob>
      */
     private function partyJobsQuery(?int $partyId, string $partyName): Builder
     {
         return ChevronJob::query()
-            ->where('branch_id', session('active_branch_id'))
+            ->openToBranch((int) session('active_branch_id'))
             ->where(function (Builder $q) use ($partyId, $partyName) {
                 $q->where('party_name', $partyName);
 

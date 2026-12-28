@@ -136,6 +136,7 @@
                 </div>
 
                 @include('chevron.cnf.bills._summary')
+                @include('chevron.cnf.bills._container-charges')
                 @include('chevron.cnf.bills._items')
             </div>
         </div>

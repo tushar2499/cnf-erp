@@ -555,6 +555,69 @@
             font-weight: 600;
         }
 
+        /* Container charges (context/plans/093) */
+        .container-job {
+            padding: .4rem .75rem 0;
+            font-size: .72rem;
+            font-weight: 600;
+        }
+
+        .container-job:empty {
+            padding: 0;
+        }
+
+        .container-note {
+            padding: .35rem .75rem;
+            color: #495057;
+            font-size: .72rem;
+        }
+
+        .container-note:empty {
+            padding: 0;
+        }
+
+        .container-note.is-warning {
+            background: #fff8e6;
+            color: #7a4b00;
+            font-weight: 600;
+        }
+
+        #containerTable {
+            font-size: .72rem;
+        }
+
+        #containerTable th {
+            background: #f1f3f5;
+            font-size: .68rem;
+            font-weight: 700;
+        }
+
+        #containerTable .num {
+            width: 1%;
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        #containerTable .container-basis {
+            display: block;
+            color: #6c757d;
+            font-size: .66rem;
+        }
+
+        .container-foot {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem;
+            padding: .45rem .75rem;
+        }
+
+        .container-total {
+            font-size: .75rem;
+            font-weight: 700;
+        }
+
         .expense-add-message.is-error {
             background: #fff1f0;
             color: #b42318;

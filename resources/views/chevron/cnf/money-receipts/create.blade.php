@@ -817,7 +817,7 @@ function renderBills(bills) {
         var $tr = $(
             '<tr data-bill-id="' + id + '" data-balance="' + b.balance + '" data-search="' + esc(((b.bill_no || '') + ' ' + (b.job_no || '')).toLowerCase()) + '">' +
             '<td class="text-center"><input type="checkbox" class="form-check-input bill-check" id="bill-check-' + id + '" aria-label="Select bill ' + esc(b.bill_no) + '"></td>' +
-            '<td><label for="bill-check-' + id + '" class="mb-0 fw-semibold">' + esc(b.bill_no) + '</label><div class="text-muted">' + esc(b.bill_date || '—') + '</div></td>' +
+            '<td><label for="bill-check-' + id + '" class="mb-0 fw-semibold">' + esc(b.bill_no) + '</label><div class="text-muted">' + esc(b.bill_date || '—') + (b.branch ? ' · ' + esc(b.branch) : '') + '</div></td>' +
             '<td>' + esc(b.job_no || '—') + '</td>' +
             '<td class="text-end">' + number_fmt(b.due_amount) + '</td>' +
             '<td class="text-end">' + number_fmt(b.received_amount) + '</td>' +

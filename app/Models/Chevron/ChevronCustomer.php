@@ -138,7 +138,7 @@ class ChevronCustomer extends Model
     /**
      * Make the saved fixed head amounts match the posted list, in its order, the way syncBillRules does for notes.
      *
-     * @param  list<array{id?: int|string|null, expense_head_id?: int|string|null, case_label?: ?string, amount?: mixed, note?: ?string}>  $rows
+     * @param  list<array{id?: int|string|null, expense_head_id?: int|string|null, case_label?: ?string, amount?: mixed, charge_basis?: ?string, free_containers?: mixed, vat_rate?: mixed, note?: ?string}>  $rows
      * @return bool Whether any amount was added, changed, moved or deleted.
      */
     public function syncHeadAmounts(array $rows): bool
@@ -146,13 +146,21 @@ class ChevronCustomer extends Model
         return $this->syncRowsById(
             $this->headAmounts(),
             $rows,
-            fn (array $row, int $position): array => [
-                'sort_order'      => $position,
-                'expense_head_id' => (int) ($row['expense_head_id'] ?? 0),
-                'case_label'      => $this->textOrNull($row['case_label'] ?? null),
-                'amount'          => $this->amountOrNull($row['amount'] ?? null) ?? 0,
-                'note'            => $this->textOrNull($row['note'] ?? null),
-            ],
+            function (array $row, int $position): array {
+                $perContainer = ($row['charge_basis'] ?? null) === ChevronCustomerHeadAmount::BASIS_CONTAINER;
+
+                return [
+                    'sort_order'      => $position,
+                    'expense_head_id' => (int) ($row['expense_head_id'] ?? 0),
+                    'case_label'      => $this->textOrNull($row['case_label'] ?? null),
+                    'amount'          => $this->amountOrNull($row['amount'] ?? null) ?? 0,
+                    'charge_basis'    => $perContainer ? ChevronCustomerHeadAmount::BASIS_CONTAINER : ChevronCustomerHeadAmount::BASIS_CONSIGNMENT,
+                    // Free containers only mean something for a charge counted by container
+                    'free_containers' => $perContainer ? (int) ($row['free_containers'] ?? 0) : 0,
+                    'vat_rate'        => $this->amountOrNull($row['vat_rate'] ?? null) ?: null,
+                    'note'            => $this->textOrNull($row['note'] ?? null),
+                ];
+            },
         );
     }
 

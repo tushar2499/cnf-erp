@@ -15,7 +15,9 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C & F BILL',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
+    $totalMoney = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d/m/Y');
     $commissionBase = match ($bill->commission_on) {
         'ASSESSABLE'    => ['ASSESSABLE VALUE', $bill->assessable_value],
@@ -98,7 +100,6 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines td.pl { border-left: 1.5pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: .75pt solid #000; white-space: normal; }
 .lines td.pa { border-left: .75pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: 1.5pt solid #000; text-align: right; white-space: nowrap; }
 .lines tr.head td.pl, .lines tr.head td.pa { border-top: 1.5pt solid #000; font-weight: bold; text-align: center; }
-.lines .rq { font-size: 9pt; }
 .commission td { border-top: .75pt solid #000; border-bottom: 1.5pt solid #000; }
 .commission td.pl { border-right: 0; border-left: 1.5pt solid #000; text-align: center; }
 .commission td.base { border: 1.5pt solid #000; text-align: right; }
@@ -156,9 +157,9 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td rowspan="6" class="addr text" style="border-top:0">{{ $bill->party_address }}</td>
         <td style="border:0"></td>
         <td colspan="2" class="l1">QUANTITY:</td>
-        <td colspan="2" class="v1">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td colspan="2" class="v1">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
         <td class="l2">WEIGHT:</td>
-        <td class="v2">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="v2">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
@@ -177,7 +178,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">ASSESSABLE VALUE:</td>
-        <td colspan="2" class="v1 grey right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td colspan="2" class="v1 grey right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
         <td class="l2">ETA DT:</td>
         <td class="v2">{{ $date($bill->job?->etb_date) }}</td>
     </tr>
@@ -217,19 +218,17 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             <tr>
                 <td colspan="7" class="pl">
                     {{ $item->expenseHead?->name ?? '—' }}
-                    @if ($item->rate && $item->qty)
+                    @if ((float) $item->rate != 0 && (float) $item->qty != 0)
                         <span class="rq">({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})</span>
                     @endif
-                    @if (filled($item->note))
-                        ({{ trim($item->note, '() ') }})
-                    @endif
+                    {{ $item->printNote() }}
                 </td>
                 <td class="pa">{{ $money($item->amount) }}</td>
             </tr>
             @endforeach
             @if ($name === 'MISCELLENEOUS' && $hasCommission)
             <tr class="commission">
-                <td colspan="4" class="pl">AGENCY COMMISSION{{ $commissionLimit !== '' ? ' @'.$commissionLimit : ($bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '').($commissionBase ? ' ON '.$commissionBase[0] : '') }}</td>
+                <td colspan="4" class="pl">AGENCY COMMISSION{{ $commissionLimit !== '' ? ' @'.$commissionLimit : ((float) $bill->commission_rate > 0 ? ' @ '.$money($bill->commission_rate).'%' : '').($commissionBase ? ' ON '.$commissionBase[0] : '') }}</td>
                 <td class="{{ $commissionValue !== null ? 'base' : 'gap' }}">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
                 <td colspan="2" class="gap"></td>
                 <td class="pa">{{ $money($bill->commission_amount) }}</td>
@@ -250,7 +249,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <tr class="first">
             <td colspan="5" class="words first">TAKA IN WORD:</td>
             <td colspan="2" class="tl">TOTAL TK.</td>
-            <td class="tv">{{ $money($bill->total_payable) }}</td>
+            <td class="tv">{{ $totalMoney($bill->total_payable) }}</td>
         </tr>
         @if ((float) $bill->less_customs_duty_tax > 0)
         <tr>
@@ -277,7 +276,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         </tr>
         <tr class="last">
             <td colspan="2" class="tl">BALANCE TK.</td>
-            <td class="tv">{{ $money($bill->due_amount) }}</td>
+            <td class="tv">{{ $totalMoney($bill->due_amount) }}</td>
         </tr>
     </tbody>
 

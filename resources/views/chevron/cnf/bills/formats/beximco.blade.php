@@ -17,7 +17,9 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C & F BILL',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
+    $totalMoney = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d/m/Y');
 
     [$receiptable, $nonReceiptable] = $bill->items->partition(fn ($item) => $item->isReceiptable('beximco'));
@@ -26,6 +28,13 @@
     // The header box shows the bill's Customs Duty rows. A bill without one shows the duty of its job.
     $dutyItems = $bill->items->filter(fn ($item) => (bool) $item->expenseHead?->is_customs_duty);
     $customsDuty = (float) ($dutyItems->isNotEmpty() ? $dutyItems->sum('amount') : $bill->job?->duty_amount);
+
+    // QUANTITY: the job's Pack Unit without its load note ("PLT-LCL." prints as PLT), else the bill's unit.
+    $packUnit = trim(Str::before((string) $bill->job?->pack_unit, '-')) ?: $bill->quantity_unit;
+
+    // No. of Cont.: the job's containers, else "LCL" for LCL cargo, else blank.
+    $isLcl = str_contains(strtoupper($bill->quantity_unit.' '.$bill->quantity_remark), 'LCL') || $bill->job?->loadCase() === 'LCL';
+    $containers = $bill->job?->containerCount() ?? $bill->job?->textContainerCount() ?? ($isLcl ? 'LCL' : null);
 
     $hasCommission = (float) $bill->commission_amount > 0;
     $extraTotals = ((float) $bill->less_customs_duty_tax > 0 ? 1 : 0) + ((float) $bill->income_tax_cnf_com > 0 ? 1 : 0);
@@ -68,7 +77,6 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines td.pa { border-left: .75pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: 1.5pt solid #000; text-align: right; white-space: nowrap; }
 .lines tr.head td.pl, .lines tr.head td.pa { border-top: 1.5pt solid #000; border-bottom: 1.5pt solid #000; font-weight: bold; text-align: center; }
 .lines tr.last td { border-bottom: 1.5pt solid #000; }
-.lines .rq { font-size: 9pt; }
 
 /* Totals and words */
 .totals td.label { border-left: 1.5pt solid #000; border-top: 1.5pt solid #000; font-weight: bold; }
@@ -113,16 +121,16 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td rowspan="8" class="addr text" style="border-top:0">{{ $bill->party_address }}</td>
         <td style="border:0"></td>
         <td colspan="2" class="l1">QUANTITY:</td>
-        <td class="v1">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="v1">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.$packUnit : '' }}</td>
         <td class="l2">Gross Weight.</td>
-        <td class="v2">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="v2">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">L.C. NO:</td>
         <td class="v1">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
         <td class="l2">Net Weight.</td>
-        <td class="v2">{{ $bill->job?->net_weight ? $money($bill->job->net_weight).' '.($bill->job->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="v2">{{ (float) $bill->job?->net_weight > 0 ? $money($bill->job->net_weight).' '.($bill->job->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
@@ -148,14 +156,14 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">Invoice Value</td>
-        <td class="v1 grey right">{{ $bill->invoice_value ? ($bill->currency_type ?: 'USD').' '.$money($bill->invoice_value) : '' }}</td>
+        <td class="v1 grey right">{{ (float) $bill->invoice_value > 0 ? ($bill->currency_type ?: 'USD').' '.$money($bill->invoice_value) : '' }}</td>
         <td class="l2">No. of Cont.</td>
-        <td class="v2">{{ $bill->job?->no_of_container }}</td>
+        <td class="v2">{{ $containers }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>
         <td colspan="2" class="l1">Assessable V. In BDT=</td>
-        <td class="v1 grey right">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td class="v1 grey right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
         <td class="l2">HS CODE:</td>
         <td class="v2">{{ $bill->hs_code }}</td>
     </tr>
@@ -185,12 +193,10 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
             <tr>
                 <td colspan="6" class="pl">
                     {{ $item->expenseHead?->name ?? '—' }}
-                    @if ($item->rate && $item->qty)
+                    @if ((float) $item->rate != 0 && (float) $item->qty != 0)
                         <span class="rq">({{ $money($item->rate) }} × {{ rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') }})</span>
                     @endif
-                    @if (filled($item->note))
-                        ({{ trim($item->note, '() ') }})
-                    @endif
+                    {{ $item->printNote() }}
                 </td>
                 <td class="pa">{{ $money($item->amount) }}</td>
             </tr>
@@ -217,7 +223,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <tr class="first">
             <td colspan="4" class="label" style="border-right:0">TAKA IN WORD:</td>
             <td colspan="2" class="tl">GRAND TOTAL TK.</td>
-            <td class="tv">{{ $money($bill->total_payable) }}</td>
+            <td class="tv">{{ $totalMoney($bill->total_payable) }}</td>
         </tr>
         <tr>
             <td colspan="4" rowspan="{{ 2 + $extraTotals }}" class="words" style="border-top:0">{{ $inWords }}</td>
@@ -238,7 +244,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         @endif
         <tr class="last">
             <td colspan="2" class="tl">BALANCE TK.</td>
-            <td class="tv">{{ $money($bill->due_amount) }}</td>
+            <td class="tv">{{ $totalMoney($bill->due_amount) }}</td>
         </tr>
     </tbody>
 

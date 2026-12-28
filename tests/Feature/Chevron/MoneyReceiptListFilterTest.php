@@ -13,8 +13,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * The C&F money receipt list and pages by branch and receipt type (plan 055): the main branch starts on its own
- * receipts and may read every branch's, and no branch can change the receipt of another.
+ * The C&F money receipt list and pages by branch and receipt type (plans 055 and 100): the main branch sees every
+ * branch's receipts and collects every branch's bills, and no branch can change the receipt of another.
  */
 class MoneyReceiptListFilterTest extends AuditTestCase
 {
@@ -55,7 +55,7 @@ class MoneyReceiptListFilterTest extends AuditTestCase
     }
 
     #[Test]
-    public function the_main_branch_lists_its_own_receipts_first_and_other_branches_when_picked(): void
+    public function the_main_branch_lists_every_branchs_receipts_first_and_one_branch_when_picked(): void
     {
         $this->receipt('MR-1', self::MAIN, ChevronMoneyReceipt::TYPE_BILL, '2026-12-01');
         $this->receipt('MR-2', self::CTG, ChevronMoneyReceipt::TYPE_ADVANCE, '2026-12-01');
@@ -63,8 +63,9 @@ class MoneyReceiptListFilterTest extends AuditTestCase
 
         $this->onBranch(self::MAIN);
 
-        // First load, with no branch picked: the main branch's own only.
-        $this->assertSame(['MR-1'], $this->numbers());
+        // First load, with no branch picked: every branch.
+        $this->assertSame(['MR-1', 'MR-2', 'MR-3'], $this->numbers());
+        $this->assertSame(['MR-1'], $this->numbers(['branch_id' => self::MAIN]));
 
         $this->assertSame(['MR-1', 'MR-2', 'MR-3'], $this->numbers(['branch_id' => '']));
         $this->assertEqualsCanonicalizing(
@@ -102,7 +103,8 @@ class MoneyReceiptListFilterTest extends AuditTestCase
             ->assertSee('id="typeFilter"', false)
             ->assertSee('Bill Payment')
             ->assertSee('id="branchFilter"', false)
-            ->assertSee('<option value="1" selected>Head Office</option>', false)
+            ->assertSee('<option value="" selected>All Branches</option>', false)
+            ->assertSee('<option value="1">Head Office</option>', false)
             ->assertSee('id="fromDate"', false)
             ->assertSee('id="btnReset"', false)
             ->assertSee('<th>Branch</th>', false)
@@ -219,6 +221,98 @@ class MoneyReceiptListFilterTest extends AuditTestCase
         $this->get(route('chevron.cnf.bills.show', $bill))
             ->assertOk()
             ->assertSee(route('chevron.cnf.money-receipts.show', $receipt->id), false);
+    }
+
+    #[Test]
+    public function the_main_branch_collects_another_branchs_bill_and_keeps_the_receipt(): void
+    {
+        $bill = $this->dueBill('CTG-1', self::CTG);
+
+        $this->onBranch(self::MAIN);
+
+        $this->assertSame([['CTG-1', 'Chittagong']], $this->partyBills());
+
+        $this->post(route('chevron.cnf.money-receipts.store'), $this->collection($bill))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('chevron.cnf.money-receipts.index'));
+
+        $this->assertDatabaseHas('chevron_money_receipts', ['branch_id' => self::MAIN, 'total_amount' => 500]);
+        $this->assertDatabaseHas('chevron_bills', ['id' => $bill->id, 'branch_id' => self::CTG, 'received_amount' => 500]);
+
+        // The bill's branch sees the receipt on its bill, with no link it could not open.
+        $receipt = ChevronMoneyReceipt::firstOrFail();
+        $this->onBranch(self::CTG);
+        $this->get(route('chevron.cnf.bills.show', $bill))
+            ->assertOk()
+            ->assertSee($receipt->receipt_no)
+            ->assertDontSee(route('chevron.cnf.money-receipts.show', $receipt->id), false);
+    }
+
+    #[Test]
+    public function a_normal_branch_collects_only_its_own_bills(): void
+    {
+        $own = $this->dueBill('CTG-1', self::CTG);
+        $other = $this->dueBill('DK-1', self::MAIN);
+
+        $this->onBranch(self::CTG);
+
+        $this->assertSame([['CTG-1', null]], $this->partyBills());
+
+        $this->post(route('chevron.cnf.money-receipts.store'), $this->collection($other))
+            ->assertSessionHasErrors('allocations.0.bill_id');
+        $this->assertDatabaseCount('chevron_money_receipts', 0);
+
+        $this->post(route('chevron.cnf.money-receipts.store'), $this->collection($own))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('chevron_money_receipts', ['branch_id' => self::CTG]);
+    }
+
+    #[Test]
+    public function only_the_main_branch_takes_an_advance_on_another_branchs_job(): void
+    {
+        $this->dueBill('CTG-1', self::CTG);
+        $this->dueBill('DK-1', self::MAIN);
+
+        $jobs = fn (): array => array_column(
+            $this->getJson(route('chevron.cnf.money-receipts.party-jobs', ['party_name' => 'Acme']))->assertOk()->json('results'),
+            'text',
+        );
+
+        $this->onBranch(self::MAIN);
+        $this->assertEqualsCanonicalizing(['JOB-CTG-1 — Chittagong', 'JOB-DK-1'], $jobs());
+
+        $this->onBranch(self::CTG);
+        $this->assertSame(['JOB-CTG-1'], $jobs());
+    }
+
+    /**
+     * An unpaid bill of 500 for the party "Acme", on a job of its own branch.
+     */
+    private function dueBill(string $billNo, int $branchId): ChevronBill
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-'.$billNo, 'branch_id' => $branchId, 'party_name' => 'Acme', 'status' => 'Active']);
+
+        return ChevronBill::create([
+            'bill_no'   => $billNo, 'branch_id' => $branchId, 'job_id' => $job->id, 'bill_type' => 'C&F',
+            'bill_date' => '2026-12-10', 'sub_total' => 500, 'total_payable' => 500, 'due_amount' => 500, 'status' => 'Active',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function collection(ChevronBill $bill): array
+    {
+        return ['allocations' => [['bill_id' => $bill->id, 'amount' => 500]]] + $this->payload();
+    }
+
+    /**
+     * @return list<array{string, ?string}>
+     */
+    private function partyBills(): array
+    {
+        $bills = $this->getJson(route('chevron.cnf.money-receipts.party-bills', ['party_name' => 'Acme']))->assertOk()->json('bills');
+
+        return array_map(fn (array $bill) => [$bill['bill_no'], $bill['branch']], $bills);
     }
 
     private function onBranch(int $branchId): void

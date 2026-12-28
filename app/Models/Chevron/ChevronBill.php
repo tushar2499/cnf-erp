@@ -22,6 +22,8 @@ class ChevronBill extends Model
     /** Billing money that is not earned yet, so it has no revenue voucher. */
     public const TYPE_ADVANCE = 'Advance';
 
+    public const TYPE_CNF = 'C&F';
+
     /** Key of this document in accounting. The bill list and the Posting screen use the same one. */
     public const ACCOUNTING_SOURCE = 'chevron.bill';
 
@@ -151,7 +153,7 @@ class ChevronBill extends Model
 
     public static function billTypes(): array
     {
-        return ['C&F', 'Transport', self::TYPE_ADVANCE, 'Others'];
+        return [self::TYPE_CNF, 'Transport', self::TYPE_ADVANCE, 'Others'];
     }
 
     /**
@@ -462,17 +464,18 @@ class ChevronBill extends Model
     /**
      * Money receipts collected against this bill, one entry per receipt, oldest first.
      *
-     * @return Collection<int, array{receipt_id: int, receipt_no: string, receipt_date: ?Carbon, pay_type: ?string, amount: float}>
+     * @return Collection<int, array{receipt_id: int, branch_id: int, receipt_no: string, receipt_date: ?Carbon, pay_type: ?string, amount: float}>
      */
     public function receiptCollections(): Collection
     {
         return $this->allocations()
-            ->with('receipt:id,receipt_no,receipt_date,pay_type')
+            ->with('receipt:id,branch_id,receipt_no,receipt_date,pay_type')
             ->get()
             ->filter(fn (ChevronMoneyReceiptAllocation $allocation) => $allocation->receipt !== null)
             ->groupBy('receipt_id')
             ->map(fn (Collection $rows) => [
                 'receipt_id'   => (int) $rows->first()->receipt_id,
+                'branch_id'    => (int) $rows->first()->receipt->branch_id,
                 'receipt_no'   => (string) $rows->first()->receipt->receipt_no,
                 'receipt_date' => $rows->first()->receipt->receipt_date,
                 'pay_type'     => $rows->first()->receipt->pay_type,

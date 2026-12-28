@@ -179,6 +179,20 @@ class BillGeneralPrintJobValuesTest extends AuditTestCase
         $this->assertEquals(self::PRINTED_FROM_JOB, array_intersect_key($cells, self::PRINTED_FROM_JOB));
     }
 
+    public function test_general_prints_the_original_doc_received_date_and_never_the_copy_date(): void
+    {
+        $job = $this->job(['copy_doc_received_date' => '2026-11-02', 'original_doc_received_date' => '2026-11-05']);
+        $bill = $this->bill($job);
+
+        $this->assertSame('05 Nov 2026', $this->cells($this->printed($bill))['Origin. Doc. Rec Date']);
+        $this->assertSame('05 Nov 2026', $this->headerFields($job, $bill)['original_doc_received_date']['value']);
+
+        $job->update(['original_doc_received_date' => null]);
+
+        $this->assertSame('', $this->cells($this->printed($bill))['Origin. Doc. Rec Date']);
+        $this->assertFalse($this->headerFields($job, $bill)['original_doc_received_date']['filled']);
+    }
+
     public function test_printing_changes_nothing_on_the_saved_bill(): void
     {
         $bill = $this->bill($this->job(self::JOB_VALUES), self::BILL_VALUES);

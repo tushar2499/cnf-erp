@@ -9,8 +9,9 @@
     value says (plan 092). A line without one is in B when its category is a customs, port, jetty, shipping or depot
     category or its head is one of the receipt heads (welfare fund, survey, on chassis container, wharf rent, shipping,
     freight, NOC, empty container, DF VAT); every other line is in A (plan 035, D16, the lists are in BillReceiptable).
-    The 15% of the sheet is inside its rates, so no VAT is worked out here: a line whose head starts with "VAT ON" is a plain
-    line (plan 035, Q3). The rate and quantity columns print only what the bill line holds.
+    A line whose head starts with "VAT ON" is a plain line (plan 035, Q3). The bill's own VAT (plan 079) prints in part A
+    on each line that has it, as on the sheet: the rate without VAT, the percentage and the amount with VAT (plan 093).
+    Else the rate and quantity columns print only what the bill line holds.
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -22,7 +23,9 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C & F BILL',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
+    $totalMoney = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d-M-Y');
     $quantity = fn ($value) => rtrim(rtrim(number_format((float) $value, 3), '0'), '.');
 
@@ -41,6 +44,16 @@
         'b' => $partB->where('apply_vat', true)->sum('amount'),
     ]);
     $partATotal = $partA->sum('amount') + ($hasCommission ? (float) $bill->commission_amount : 0) + $vatShare['a'];
+
+    // The VAT of each part A line that has it, keyed as in $partA. The last one takes the rounding difference.
+    $lineVat = [];
+    if ($vatShare['a'] > 0) {
+        foreach ($partA->where('apply_vat', true) as $key => $item) {
+            $lineVat[$key] = $bill::vatOn((float) $bill->vat_rate, (float) $item->amount);
+        }
+        $lastKey = array_key_last($lineVat);
+        $lineVat[$lastKey] = round($vatShare['a'] - array_sum($lineVat) + $lineVat[$lastKey], 2);
+    }
     $partBTotal = $partB->sum('amount') + $vatShare['b'];
     $transportTotal = $bill->items->isEmpty() ? $bill->sub_total : $transportLines->sum('amount');
 
@@ -52,7 +65,11 @@
     $wordsRows = 2 + max(count($deductions), 1);
 
     $commissionRate = (float) $bill->commission_rate > 0 ? rtrim(rtrim(number_format((float) $bill->commission_rate, 4), '0'), '.').'%' : '';
+    // The subject says the containers by size from the job's container lines, else the count typed on the job.
     $containers = (int) ($bill->job?->no_of_container ?? 0);
+    $containerSubject = $containerSizes !== []
+        ? ' ('.collect($containerSizes)->map(fn (int $count, string $size) => $count.'X'.$size)->implode(' + ').') Container'
+        : ($containers > 0 ? ' ('.$containers.' Container)' : '');
 @endphp
 
 @section('title', $title.' — '.$bill->bill_no)
@@ -156,9 +173,9 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     <tr style="height:14.4pt"></tr>
     <tr>
         <td colspan="2" class="g left">QUANTITY:</td>
-        <td class="g val">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="g val">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
         <td class="g">WEIGHT:</td>
-        <td colspan="2" class="g right-edge val">{{ $bill->gross_weight ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td colspan="2" class="g right-edge val">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">B/E NO:</td>
@@ -172,7 +189,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     </tr>
     <tr>
         <td colspan="2" class="g left">{{ $bill->currency_type ?: 'USD' }}</td>
-        <td class="g amount">{{ $bill->invoice_value ? $money($bill->invoice_value) : '' }}</td>
+        <td class="g amount">{{ (float) $bill->invoice_value > 0 ? $money($bill->invoice_value) : '' }}</td>
         <td class="g">Vat Reg. No:</td>
         <td colspan="2" class="g right-edge">000323122-0503</td>
     </tr>
@@ -189,7 +206,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td colspan="2" class="g bottom right-edge">{{ $date($bill->invoice_date) }}</td>
     </tr>
     <tr><td colspan="10" style="height:14.4pt"></td></tr>
-    <tr><td colspan="10" class="sub">Sub: Bill for Import Clearance of{{ $containers > 0 ? ' ('.$containers.' Container)' : '' }}</td></tr>
+    <tr><td colspan="10" class="sub">Sub: Bill for Import Clearance of{{ $containerSubject }}</td></tr>
 </table>
 
 @if (! $isTransportBill)
@@ -212,23 +229,21 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td class="cell last">{{ $money($bill->commission_amount) }}</td>
     </tr>
     @endif
-    @foreach ($partA as $item)
+    @foreach ($partA as $key => $item)
     <tr>
-        <td colspan="7" class="cell first name">{{ $item->expenseHead?->name ?? '—' }}{{ filled($item->note) ? ' ('.trim($item->note, '() ').')' : '' }}</td>
-        <td class="cell rate">{{ $item->rate && $item->qty ? $money($item->rate) : '' }}</td>
-        <td class="cell qty">{{ $item->rate && $item->qty ? $quantity($item->qty) : '' }}</td>
+        <td colspan="7" class="cell first name">{{ trim(($item->expenseHead?->name ?? '—').' '.$item->printNote()) }}</td>
+        @isset($lineVat[$key])
+        <td class="cell rate">{{ $money($item->amount) }}</td>
+        <td class="cell qty">{{ $bill->vatRateText }}%</td>
+        <td class="cell last">{{ $money($item->amount + $lineVat[$key]) }}</td>
+        @else
+        <td class="cell rate">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $money($item->rate) : '' }}</td>
+        <td class="cell qty">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $quantity($item->qty) : '' }}</td>
         <td class="cell last">{{ $money($item->amount) }}</td>
+        @endisset
     </tr>
     @endforeach
-    @if ($vatShare['a'] > 0)
-    <tr>
-        <td colspan="7" class="cell first name">VAT</td>
-        <td class="cell rate"></td>
-        <td class="cell qty">{{ $bill->vatRateText }}%</td>
-        <td class="cell last">{{ $money($vatShare['a']) }}</td>
-    </tr>
-    @endif
-    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $money($partATotal) }}</td></tr>
+    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $totalMoney($partATotal) }}</td></tr>
     <tr class="gap"><td colspan="10"></td></tr>
     @endif
 
@@ -236,9 +251,9 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     <tr class="part"><td colspan="7" class="first">Receiptable Charge B.</td><td class="cell"></td><td class="cell"></td><td class="last cell" style="text-decoration:none"></td></tr>
     @foreach ($partB as $item)
     <tr>
-        <td colspan="7" class="cell first name">{{ $item->expenseHead?->name ?? '—' }}{{ filled($item->note) ? ' ('.trim($item->note, '() ').')' : '' }}</td>
-        <td class="cell rate">{{ $item->rate && $item->qty ? $money($item->rate) : '' }}</td>
-        <td class="cell qty">{{ $item->rate && $item->qty ? $quantity($item->qty) : '' }}</td>
+        <td colspan="7" class="cell first name">{{ trim(($item->expenseHead?->name ?? '—').' '.$item->printNote()) }}</td>
+        <td class="cell rate">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $money($item->rate) : '' }}</td>
+        <td class="cell qty">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $quantity($item->qty) : '' }}</td>
         <td class="cell last">{{ $money($item->amount) }}</td>
     </tr>
     @endforeach
@@ -250,7 +265,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
         <td class="cell last">{{ $money($vatShare['b']) }}</td>
     </tr>
     @endif
-    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $money($partBTotal) }}</td></tr>
+    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $totalMoney($partBTotal) }}</td></tr>
     <tr class="gap"><td colspan="10"></td></tr>
     @endif
 </table>
@@ -267,13 +282,13 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     <tr class="part"><td colspan="9" class="first" style="border-right:.75pt solid #000">TRANSPORT: AS Per Agreement</td><td class="cell last" style="text-decoration:none"></td></tr>
     @foreach ($transportLines as $item)
     <tr>
-        <td colspan="6" class="cell first name">{{ $item->expenseHead?->name ?? '—' }}{{ filled($item->note) ? ' ('.trim($item->note, '() ').')' : '' }}</td>
-        <td class="cell rate">{{ $item->rate && $item->qty ? $money($item->rate) : '' }}</td>
-        <td colspan="2" class="cell qty">{{ $item->rate && $item->qty ? $quantity($item->qty) : '' }}</td>
+        <td colspan="6" class="cell first name">{{ trim(($item->expenseHead?->name ?? '—').' '.$item->printNote()) }}</td>
+        <td class="cell rate">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $money($item->rate) : '' }}</td>
+        <td colspan="2" class="cell qty">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $quantity($item->qty) : '' }}</td>
         <td class="cell last">{{ $money($item->amount) }}</td>
     </tr>
     @endforeach
-    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $money($transportTotal) }}</td></tr>
+    <tr class="total"><td colspan="9" class="first">TOTAL TK=</td><td class="last">{{ $totalMoney($transportTotal) }}</td></tr>
     @foreach ($vatLines as $vatLine)
     <tr class="vat">
         <td colspan="9" class="first" style="border-right:.75pt solid #000; border-left:1.5pt solid #000">{{ $vatLine->expenseHead?->name }}</td>
@@ -298,7 +313,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     <tr class="first">
         <td colspan="7" rowspan="{{ $wordsRows }}" class="words">TAKA IN WORD:<span class="text">{{ $inWords }}</span></td>
         <td colspan="2" class="label">GRAND TOTAL TK.</td>
-        <td class="value">{{ $money($bill->total_payable) }}</td>
+        <td class="value">{{ $totalMoney($bill->total_payable) }}</td>
     </tr>
     @foreach ($deductions as [$deductionLabel, $deductionAmount])
     <tr>
@@ -314,7 +329,7 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     @endif
     <tr class="last">
         <td colspan="2" class="label">BALANCE TK.</td>
-        <td class="value">{{ $money($bill->due_amount) }}</td>
+        <td class="value">{{ $totalMoney($bill->due_amount) }}</td>
     </tr>
 </table>
 

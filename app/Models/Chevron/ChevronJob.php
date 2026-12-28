@@ -177,9 +177,67 @@ class ChevronJob extends Model
 
         return $saved->isNotEmpty() ? $saved->toBase() : collect([$this->cargoLines()->make([
             'load_type'    => ChevronJobCargoLine::CONTAINER,
-            'quantity'     => preg_match('/^[1-9]\d{0,8}$/', (string) $this->no_of_container) ? (int) $this->no_of_container : null,
+            'quantity'     => $this->wholeContainerCount(),
             'container_no' => $this->container_no,
         ])]);
+    }
+
+    /**
+     * The containers that a charge per container counts (context/plans/093): the quantities of the job's container
+     * lines, else the container count column when it is a whole number. Null when the job does not say. A partial job
+     * is read from its own lines and count only: a part shipment may hold fewer containers than its parent.
+     */
+    public function containerCount(): ?int
+    {
+        $quantities = $this->cargoLines->where('load_type', ChevronJobCargoLine::CONTAINER)->pluck('quantity')->filter();
+
+        return $quantities->isNotEmpty() ? (int) $quantities->sum() : $this->wholeContainerCount();
+    }
+
+    /**
+     * The job's containers by size and kind, such as ['40 Feet DRY' => 5], from its container lines. The size is the
+     * number the type name starts with, and RF or HR in the name is a reefer. Empty when a line with a quantity has
+     * no type that says the size, so a part of the containers is never shown as all of them.
+     *
+     * @return array<string, int>
+     */
+    public function containerSizes(): array
+    {
+        $sizes = [];
+
+        foreach ($this->cargoLines->where('load_type', ChevronJobCargoLine::CONTAINER) as $line) {
+            if (! $line->quantity) {
+                continue;
+            }
+
+            $type = (string) $line->cargoType?->name;
+
+            if (preg_match('/^\s*(\d+)/', $type, $size) !== 1) {
+                return [];
+            }
+
+            $label = $size[1].' Feet '.(preg_match('/RF|HR/i', $type) ? 'REEFER' : 'DRY');
+            $sizes[$label] = ($sizes[$label] ?? 0) + $line->quantity;
+        }
+
+        return $sizes;
+    }
+
+    /**
+     * The billing case the job's cargo points to (context/plans/093): FCL for containers, LCL for LCL lines only.
+     */
+    public function loadCase(): ?string
+    {
+        if ($this->containerCount() !== null) {
+            return 'FCL';
+        }
+
+        return $this->cargoLines->contains('load_type', ChevronJobCargoLine::LCL) ? 'LCL' : null;
+    }
+
+    private function wholeContainerCount(): ?int
+    {
+        return preg_match('/^[1-9]\d{0,8}$/', (string) $this->no_of_container) ? (int) $this->no_of_container : null;
     }
 
     /**

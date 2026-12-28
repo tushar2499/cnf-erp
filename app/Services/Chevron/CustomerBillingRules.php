@@ -38,35 +38,46 @@ class CustomerBillingRules
     public const STATUS_NONE = 'none';
 
     /**
+     * `$containers` is the job's container count, for the charges per container. `$loadCase` is FCL or LCL as the job's
+     * cargo says, given only for a C&F bill.
+     *
      * @return array{
      *     customer_id: int,
      *     cases: list<string>,
      *     commission_cases: list<string>,
      *     case: ?string,
+     *     container_pricing: bool,
      *     commission: array{status: string, rule_id: ?int, case: ?string, text: ?string, base: ?string, base_value: ?float, commission_on: ?string, commission_rate: ?float, commission_amount: ?float},
-     *     heads: list<array{expense_head_id: int, amount: float, note: ?string, from_case: bool}>
+     *     heads: list<array{expense_head_id: int, rate: float, quantity: ?int, amount: ?float, note: ?string, basis_text: ?string, vat_rate: ?float, from_case: bool}>
      * }
      */
-    public function suggest(ChevronCustomer $customer, ?string $case, ?float $invoiceValue, ?float $assessableValue, bool $pickOnlyCase = false): array
+    public function suggest(ChevronCustomer $customer, ?string $case, ?float $invoiceValue, ?float $assessableValue, bool $pickOnlyCase = false, ?int $containers = null, ?string $loadCase = null): array
     {
         $rules = $customer->commissionRules()->get();
         $headAmounts = $customer->headAmounts()->get();
         $cases = $this->cases($rules, $headAmounts);
         $commissionCases = $this->commissionCases($rules, $cases);
         $chosen = $this->canonicalCase($case, $cases);
+        $pricesByContainer = $headAmounts->contains(fn (ChevronCustomerHeadAmount $row) => $row->isPerContainer());
 
-        // No case chosen and no General line: when the customer has one commission case only, that is the case to use
         if ($pickOnlyCase && blank($case)) {
-            $chosen = $this->onlyCommissionCase($rules, $commissionCases);
+            // A customer priced by container opens on the job's load, when it has that case
+            if ($pricesByContainer) {
+                $chosen = $this->canonicalCase($loadCase, $cases);
+            }
+
+            // Else, with no General line: when the customer has one commission case only, that is the case to use
+            $chosen ??= $this->onlyCommissionCase($rules, $commissionCases);
         }
 
         return [
-            'customer_id'      => $customer->id,
-            'cases'            => $cases,
-            'commission_cases' => $commissionCases,
-            'case'             => $chosen,
-            'commission'       => $this->commission($rules, $chosen, $invoiceValue, $assessableValue),
-            'heads'            => $this->heads($headAmounts, $chosen),
+            'customer_id'       => $customer->id,
+            'cases'             => $cases,
+            'commission_cases'  => $commissionCases,
+            'case'              => $chosen,
+            'container_pricing' => $pricesByContainer,
+            'commission'        => $this->commission($rules, $chosen, $invoiceValue, $assessableValue),
+            'heads'             => $this->heads($headAmounts, $chosen, $containers),
         ];
     }
 
@@ -189,10 +200,14 @@ class CustomerBillingRules
     /**
      * The fixed head amounts that apply to the case: for each head the case's amount, else the General one.
      *
+     * A charge per container is the rate times the containers after the free ones, and its note says how many
+     * (context/plans/093). With nothing left to charge the head is not listed. With the container count unknown it is
+     * listed with no quantity and no amount, so the bill page can say what is missing.
+     *
      * @param  Collection<int, ChevronCustomerHeadAmount>  $headAmounts
-     * @return list<array{expense_head_id: int, amount: float, note: ?string, from_case: bool}>
+     * @return list<array{expense_head_id: int, rate: float, quantity: ?int, amount: ?float, note: ?string, basis_text: ?string, vat_rate: ?float, from_case: bool}>
      */
-    public function heads(Collection $headAmounts, ?string $case): array
+    public function heads(Collection $headAmounts, ?string $case, ?int $containers = null): array
     {
         $caseKey = $case === null ? null : $this->key($case);
         $isCaseRow = fn (ChevronCustomerHeadAmount $row): bool => filled($row->case_label) && $caseKey !== null && $this->key($row->case_label) === $caseKey;
@@ -200,18 +215,54 @@ class CustomerBillingRules
         return $headAmounts
             ->filter(fn (ChevronCustomerHeadAmount $row) => blank($row->case_label) || $isCaseRow($row))
             ->groupBy('expense_head_id')
-            ->map(function (Collection $group) use ($isCaseRow) {
+            ->map(function (Collection $group) use ($isCaseRow, $containers) {
                 $row = $group->first($isCaseRow) ?? $group->first();
 
-                return [
-                    'expense_head_id' => (int) $row->expense_head_id,
-                    'amount'          => round((float) $row->amount, 2),
-                    'note'            => $row->note,
-                    'from_case'       => $isCaseRow($row),
-                ];
+                return $this->charge($row, $isCaseRow($row), $containers);
             })
+            ->filter()
             ->values()
             ->all();
+    }
+
+    /**
+     * One charge worked out for the job's containers, or null when they leave nothing to charge.
+     *
+     * @return array{expense_head_id: int, rate: float, quantity: ?int, amount: ?float, note: ?string, basis_text: ?string, vat_rate: ?float, from_case: bool}|null
+     */
+    private function charge(ChevronCustomerHeadAmount $row, bool $fromCase, ?int $containers): ?array
+    {
+        $rate = round((float) $row->amount, 2);
+        $quantity = 1;
+
+        if ($row->isPerContainer()) {
+            $quantity = $containers === null ? null : $containers - $row->free_containers;
+
+            if ($quantity !== null && $quantity <= 0) {
+                return null;
+            }
+        }
+
+        return [
+            'expense_head_id' => (int) $row->expense_head_id,
+            'rate'            => $rate,
+            'quantity'        => $quantity,
+            'amount'          => $quantity === null ? null : round($rate * $quantity, 2),
+            'note'            => $row->isPerContainer() && $quantity !== null ? $this->countedNote($row->note, $quantity) : $row->note,
+            'basis_text'      => $row->basisText(),
+            'vat_rate'        => $row->vat_rate === null ? null : (float) $row->vat_rate,
+            'from_case'       => $fromCase,
+        ];
+    }
+
+    /**
+     * The charge's note with the count after it, "GAZIPUR, TRAILER x 2", cut to what a bill row's note can hold.
+     */
+    private function countedNote(?string $note, int $quantity): string
+    {
+        $count = 'x '.$quantity;
+
+        return filled($note) ? mb_substr($note, 0, 254 - mb_strlen($count)).' '.$count : $count;
     }
 
     /**

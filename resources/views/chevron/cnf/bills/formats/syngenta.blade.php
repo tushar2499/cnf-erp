@@ -18,7 +18,8 @@
         'Others'    => 'Others Bill',
         default     => 'C & F Bill',
     };
-    $money = fn ($value) => number_format((float) $value, 2);
+    // A zero amount stays blank (context/plans/096).
+    $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
     $moneyOrDash = fn ($value) => (float) $value != 0.0 ? number_format((float) $value, 2) : '-';
     $date = fn ($value) => $value?->format('d-M-y');
 
@@ -248,25 +249,25 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
     <tr>
         <td class="fl"></td>
         <td class="lab">Invoice Qty.</td>
-        <td class="val yellow">{{ $bill->quantity ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="val yellow">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
         <td class="lab">G. Weight (KG/L)</td>
-        <td class="val yellow last">{{ $bill->gross_weight ? $money($bill->gross_weight) : '' }}</td>
+        <td class="val yellow last">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight) : '' }}</td>
         <td class="fr"></td>
     </tr>
     <tr>
         <td class="fl"></td>
         <td class="lab">Invoice value in FC</td>
-        <td class="val yellow b">{{ $bill->invoice_value ? ($bill->currency_type ?: '').' '.$money($bill->invoice_value) : '' }}</td>
+        <td class="val yellow b">{{ (float) $bill->invoice_value > 0 ? ($bill->currency_type ?: '').' '.$money($bill->invoice_value) : '' }}</td>
         <td class="lab">Assessed ROE</td>
-        <td class="val yellow last">{{ $bill->currency_rate ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
+        <td class="val yellow last">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
         <td class="fr"></td>
     </tr>
     <tr>
         <td class="fl"></td>
         <td class="lab">Invoice value in BDT</td>
-        <td class="val yellow b">{{ $bill->invoice_value_bdt ? $money($bill->invoice_value_bdt) : '' }}</td>
+        <td class="val yellow b">{{ (float) $bill->invoice_value_bdt > 0 ? $money($bill->invoice_value_bdt) : '' }}</td>
         <td class="lab">Assessable value in BDT</td>
-        <td class="val yellow last">{{ $bill->assessable_value ? $money($bill->assessable_value) : '' }}</td>
+        <td class="val yellow last">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
         <td class="fr"></td>
     </tr>
     <tr>
@@ -334,10 +335,10 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
             <tr class="line {{ $isIrregular($item) ? 'irregular' : 'regular' }}">
                 <td class="fl" style="border:0; border-left:1.5pt solid #000"></td>
                 <td colspan="5" class="name" style="border-left:1.5pt solid #000">
-                    @if ($name !== 'CUSTOMS'){{ ++$number }}. @endif{{ $item->expenseHead?->name ?? '—' }}@if (filled($item->note)) ({{ trim($item->note, '() ') }})@endif
+                    @if ($name !== 'CUSTOMS'){{ ++$number }}. @endif{{ trim(($item->expenseHead?->name ?? '—').' '.$item->printNote()) }}
                 </td>
-                <td class="fill num">{{ $item->rate && $item->qty ? $money($item->rate) : '' }}</td>
-                <td class="fill num">{{ $item->rate && $item->qty ? rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') : '' }}</td>
+                <td class="fill num">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? $money($item->rate) : '' }}</td>
+                <td class="fill num">{{ (float) $item->rate != 0 && (float) $item->qty != 0 ? rtrim(rtrim(number_format((float) $item->qty, 3), '0'), '.') : '' }}</td>
                 <td class="fill"></td>
                 <td class="fill amt edge">{{ $money($item->amount) }}</td>
                 <td class="fr" style="border:0; border-right:1.5pt solid #000"></td>
@@ -346,7 +347,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
             @if ($name === 'MISCELLANEOUS' && $hasCommission)
             <tr class="line regular">
                 <td class="fl" style="border:0; border-left:1.5pt solid #000"></td>
-                <td colspan="5" class="name" style="border-left:1.5pt solid #000">C&amp;F Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : ($commissionBase ? ' on '.$commissionBase : '').($bill->commission_rate ? ' @ '.$money($bill->commission_rate).'%' : '') }}</td>
+                <td colspan="5" class="name" style="border-left:1.5pt solid #000">C&amp;F Commission{{ $commissionLimit !== '' ? ' @'.ucfirst(strtolower($commissionLimit)) : ($commissionBase ? ' on '.$commissionBase : '').((float) $bill->commission_rate > 0 ? ' @ '.$money($bill->commission_rate).'%' : '') }}</td>
                 <td class="fill"></td><td class="fill"></td><td class="fill"></td>
                 <td class="fill amt edge b" style="background:#ffff00">{{ $money($bill->commission_amount) }}</td>
                 <td class="fr" style="border:0; border-right:1.5pt solid #000"></td>

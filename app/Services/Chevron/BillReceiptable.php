@@ -40,6 +40,23 @@ class BillReceiptable
             'words'      => ['WELFARE', 'SURVEY', 'CHASIS CONTAINER', 'CHASSIS CONTAINER', 'WHARF', 'SHIPPING', 'FREIGHT', 'NOC', 'EMPTY CONTAINER', 'DF VAT'],
             'except'     => 'VAT ON',
         ],
+        // The four formats with an "as per" column (context/plans/097): NO prints "As per agreement".
+        'healthcare-group' => [
+            'default' => self::YES,
+            'words'   => ['ASSESSMENT', 'EXAMINE', 'LABOUR CHARGE', 'LABOR CHARGE', 'CHASSIS PERMISSION', 'RED WAIVE', 'AGENCY COMMISSION'],
+        ],
+        'dbl-pharma' => [
+            'default' => self::YES,
+            'words'   => ['ASSESSMENT', 'EXAMINE', 'LABOUR CHARGE', 'LABOR CHARGE', 'CHASSIS PERMISSION', 'RED WAIVE', 'AGENCY COMMISSION'],
+        ],
+        'nevian' => [
+            'default' => self::YES,
+            'words'   => ['AGENCY COMMISSION', 'LABOR', 'LABOUR', 'PRIOR PERMISSION', 'DRUGS CLEARANCE', 'IGM AMENDMENT', 'IP COLLECT'],
+        ],
+        'radiant' => [
+            'default' => self::YES,
+            'words'   => ['CUSTOMS HANDLING', 'HYSTER', 'AGENCY COMMISSION'],
+        ],
     ];
 
     public static function fromRule(?string $format, ?string $head, ?string $category): string

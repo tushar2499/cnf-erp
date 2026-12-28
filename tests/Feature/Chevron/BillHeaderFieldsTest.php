@@ -39,8 +39,8 @@ class BillHeaderFieldsTest extends TestCase
      * or a reference printed beside a field of the list, or the money part of the bill.
      */
     private const NOT_HEADER = [
-        'bill_no', 'bill_date', 'bill_type', 'job_no', 'remarks', 'quantity_remark', 'quantity_unit', 'gross_weight_unit',
-        'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'vat_amount', 'vatRateText', 'vatShares', 'sub_total',
+        'bill_no', 'bill_date', 'bill_type', 'job_no', 'remarks', 'quantity_remark', 'quantity_unit', 'pack_unit', 'gross_weight_unit',
+        'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'vat_rate', 'vat_amount', 'vatRateText', 'vatShares', 'sub_total',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount',
         'items', 'customer',
     ];
@@ -85,16 +85,17 @@ class BillHeaderFieldsTest extends TestCase
         }
     }
 
-    public function test_the_field_list_has_the_29_fields_in_print_order(): void
+    public function test_the_field_list_has_the_30_fields_in_print_order(): void
     {
         $fields = BillHeaderFields::fields();
         $keys = array_column($fields, 'key');
 
         $this->assertSame([
-            'party_name', 'party_address', 'lc_no', 'goods_description', 'po_no', 'copy_doc_received_date', 'mate_code',
+            'party_name', 'party_address', 'lc_no', 'goods_description', 'po_no', 'original_doc_received_date', 'mate_code',
             'etb_date', 'quantity', 'delivery_date', 'gross_weight', 'invoice_no', 'bl_no', 'invoice_date', 'be_no',
             'invoice_value', 'be_date', 'currency_type', 'currency_rate', 'assessable_value', 'invoice_value_bdt',
-            'net_weight', 'no_of_container', 'opc_iv_bc_ic', 'hs_code', 'lca_no', 'duty_amount', 'arrived_date', 'berthing_date',
+            'net_weight', 'no_of_container', 'opc_iv_bc_ic', 'hs_code', 'lca_no', 'duty_amount', 'copy_doc_received_date',
+            'arrived_date', 'berthing_date',
         ], $keys);
         $this->assertSame($keys, array_values(array_unique($keys)));
 
@@ -102,7 +103,7 @@ class BillHeaderFieldsTest extends TestCase
             $this->assertContains($field['source'], ['bill', 'job', 'party']);
             $this->assertContains($field['kind'], ['text', 'date', 'number']);
             $this->assertSame([], array_diff($field['printedBy'], array_keys(BillFormats::options())), $field['key']);
-            // The first 21 rows are printed by General; the last 8 only by other formats
+            // The first 21 rows are printed by General; the last 9 only by other formats
             $this->assertSame($index < 21, in_array('general', $field['printedBy'], true), $field['key']);
             $this->assertSame(in_array($field['key'], ['bl_no', 'berthing_date'], true), isset($field['fallback']), $field['key']);
         }
@@ -418,7 +419,10 @@ class BillHeaderFieldsTest extends TestCase
         preg_match_all('/\$bill->job\??->(\w+)/', $source, $fromJob);
         preg_match_all('/\$bill->(?!job\b)(\w+)/', $source, $fromBill);
 
-        return array_values(array_unique([...$fromJob[1], ...$fromBill[1]]));
+        // Beximco prints No. of Cont. through these job methods (LCL, else the count).
+        $methods = array_fill_keys(['loadCase', 'containerCount', 'textContainerCount'], 'no_of_container');
+
+        return array_values(array_unique(array_map(fn (string $name) => $methods[$name] ?? $name, [...$fromJob[1], ...$fromBill[1]])));
     }
 
     /**
@@ -555,7 +559,7 @@ class BillHeaderFieldsTest extends TestCase
             }
 
             foreach ([
-                'be_date', 'invoice_date', 'bl_date', 'delivery_date', 'copy_doc_received_date', 'etb_date', 'arrived_date', 'berthing_date',
+                'be_date', 'invoice_date', 'bl_date', 'delivery_date', 'copy_doc_received_date', 'original_doc_received_date', 'etb_date', 'arrived_date', 'berthing_date',
             ] as $column) {
                 $table->date($column)->nullable();
             }

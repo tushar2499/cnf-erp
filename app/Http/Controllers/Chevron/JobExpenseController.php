@@ -50,9 +50,9 @@ class JobExpenseController extends Controller
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
-            // The main branch starts on its own expenses and may pick another branch, or all of them (an empty
-            // branch_id). Any other branch lists its own, whatever it sends.
-            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+            // The main branch sees every branch's expenses and may pick one (no or an empty branch_id means all).
+            // Any other branch lists its own, whatever it sends.
+            $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
 
             $query = ChevronJobExpense::with(['employee', 'branch:id,name', 'job:id,job_no,party_name', 'postedVouchers:id,source_id,source_type,voucher_no'])
                 ->when(! $isMainBranch || $branchId, fn ($q) => $q->where('branch_id', $branchId))

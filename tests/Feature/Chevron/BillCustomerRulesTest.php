@@ -167,8 +167,8 @@ class BillCustomerRulesTest extends TestCase
         $data = $this->customerRules(['job_id' => $this->makeJob($acme->id, 'Acme')->id]);
 
         $this->assertEquals([
-            ['expense_head_id' => 1, 'head' => 'Customs Bill', 'case' => null, 'amount' => 5000.0, 'note' => null],
-            ['expense_head_id' => 2, 'head' => 'Labour charge', 'case' => 'LCL', 'amount' => 500.0, 'note' => 'per container'],
+            ['expense_head_id' => 1, 'head' => 'Customs Bill', 'case' => null, 'amount' => 5000.0, 'basis_text' => null, 'vat_rate' => null, 'note' => null],
+            ['expense_head_id' => 2, 'head' => 'Labour charge', 'case' => 'LCL', 'amount' => 500.0, 'basis_text' => null, 'vat_rate' => null, 'note' => 'per container'],
         ], $data['charges']);
     }
 
@@ -203,6 +203,21 @@ class BillCustomerRulesTest extends TestCase
             'customer_id'  => $customer->id, 'sort_order' => $order, 'case_label' => $case, 'base' => 'INVOICE VALUE',
             'rate'         => $rate, 'fixed_amount' => $fixed, 'min_amount' => $minimum, 'is_sliced' => false,
         ]);
+    }
+
+    public function test_a_charge_per_container_says_its_rate_how_it_is_counted_and_its_vat(): void
+    {
+        $customer = $this->makeCustomer('Acme');
+        ChevronCustomerHeadAmount::create([
+            'customer_id'  => $customer->id, 'sort_order' => 0, 'expense_head_id' => 1, 'case_label' => 'FCL', 'amount' => 3304.35,
+            'charge_basis' => 'container', 'free_containers' => 1, 'vat_rate' => 15,
+        ]);
+
+        $charge = $this->customerRules(['job_id' => $this->makeJob($customer->id, 'Acme')->id])['charges'][0];
+
+        $this->assertEquals(3304.35, $charge['amount']);
+        $this->assertSame('per container after 1', $charge['basis_text']);
+        $this->assertEquals(15, $charge['vat_rate']);
     }
 
     private function makeCharge(ChevronCustomer $customer, int $order, int $headId, float $amount, ?string $case = null, ?string $note = null): void
@@ -280,6 +295,9 @@ class BillCustomerRulesTest extends TestCase
             $table->unsignedBigInteger('expense_head_id');
             $table->string('case_label', 100)->nullable();
             $table->decimal('amount', 15, 2);
+            $table->string('charge_basis', 12)->default('consignment');
+            $table->unsignedSmallInteger('free_containers')->default(0);
+            $table->decimal('vat_rate', 5, 2)->nullable();
             $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

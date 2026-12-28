@@ -418,6 +418,9 @@ class CustomerBillingRulesCalculatorTest extends TestCase
             $table->unsignedBigInteger('expense_head_id');
             $table->string('case_label', 100)->nullable();
             $table->decimal('amount', 15, 2);
+            $table->string('charge_basis', 12)->default('consignment');
+            $table->unsignedSmallInteger('free_containers')->default(0);
+            $table->decimal('vat_rate', 5, 2)->nullable();
             $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

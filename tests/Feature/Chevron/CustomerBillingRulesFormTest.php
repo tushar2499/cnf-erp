@@ -257,7 +257,7 @@ class CustomerBillingRulesFormTest extends TestCase
         $this->assertSame('Labour charge', $data['head_amounts'][0]['expense_head']['name']);
         $this->assertSame(2, $data['head_amounts'][0]['expense_head']['expense_category_id']);
         $this->assertSame(['id' => 2, 'name' => 'Labour'], $data['head_amounts'][0]['expense_head']['expense_category']);
-        $this->assertSame(['id', 'expense_head_id', 'case_label', 'amount', 'note', 'expense_head'], array_keys($data['head_amounts'][0]));
+        $this->assertSame(['id', 'expense_head_id', 'case_label', 'amount', 'charge_basis', 'free_containers', 'vat_rate', 'note', 'expense_head'], array_keys($data['head_amounts'][0]));
     }
 
     public function test_an_id_of_another_customers_row_never_changes_that_row(): void
@@ -351,6 +351,13 @@ class CustomerBillingRulesFormTest extends TestCase
             'the same head twice'            => [[$row(), $row()], 'head_amounts.1.expense_head_id'],
             'the same head and case twice'   => [[$row(['case_label' => 'LCL']), $row(['case_label' => ' lcl '])], 'head_amounts.1.expense_head_id'],
             'a long note'                    => [[$row(['note' => str_repeat('x', 256)])], 'head_amounts.0.note'],
+            'an unknown basis'               => [[$row(['charge_basis' => 'truck'])], 'head_amounts.0.charge_basis'],
+            'half a free container'          => [[$row(['charge_basis' => 'container', 'free_containers' => '1.5'])], 'head_amounts.0.free_containers'],
+            'negative free containers'       => [[$row(['charge_basis' => 'container', 'free_containers' => '-1'])], 'head_amounts.0.free_containers'],
+            'VAT above 100'                  => [[$row(['vat_rate' => '101'])], 'head_amounts.0.vat_rate'],
+            'negative VAT'                   => [[$row(['vat_rate' => '-5'])], 'head_amounts.0.vat_rate'],
+            'VAT with three decimals'        => [[$row(['vat_rate' => '15.005'])], 'head_amounts.0.vat_rate'],
+            'only a VAT on a row'            => [[$row(['expense_head_id' => '', 'amount' => '', 'vat_rate' => '15'])], 'head_amounts.0.expense_head_id'],
             'more than 100 rows'             => [array_map(fn ($i) => $row(['case_label' => "Case $i"]), range(0, 100)), 'head_amounts'],
         ];
     }
@@ -365,6 +372,30 @@ class CustomerBillingRulesFormTest extends TestCase
 
         $this->assertArrayHasKey($errorKey, $errors);
         $this->assertSame(0, ChevronCustomerHeadAmount::count());
+    }
+
+    public function test_a_charge_keeps_its_basis_free_containers_and_vat(): void
+    {
+        $customer = $this->makeCustomer('Acme');
+
+        $this->saveRules($customer, [], [
+            ['expense_head_id' => 1, 'case_label' => 'FCL', 'amount' => '3304.35', 'charge_basis' => 'container', 'free_containers' => '1', 'vat_rate' => '15'],
+            // Free containers mean nothing for the whole consignment, and a VAT of 0 is no VAT
+            ['expense_head_id' => 2, 'case_label' => 'FCL', 'amount' => '5700', 'charge_basis' => 'consignment', 'free_containers' => '3', 'vat_rate' => '0'],
+            // A row saved without the three fields is for the whole consignment
+            ['expense_head_id' => 1, 'case_label' => 'LCL', 'amount' => '100'],
+        ]);
+
+        $charges = $customer->headAmounts()->get();
+        $this->assertSame(['container', 'consignment', 'consignment'], $charges->pluck('charge_basis')->all());
+        $this->assertSame([1, 0, 0], $charges->pluck('free_containers')->all());
+        $this->assertSame(['15.00', null, null], $charges->pluck('vat_rate')->all());
+        $this->assertSame(['per container after 1', null, null], $charges->map->basisText()->all());
+
+        $this->assertStringContainsString(
+            'Customs Bill, case FCL, amount 3,304.35, per container after 1, VAT 15%',
+            Activity::where('event', 'HEAD_AMOUNTS')->firstOrFail()->properties['attributes']['head_amounts'],
+        );
     }
 
     public function test_the_same_head_may_have_an_amount_for_each_case(): void
@@ -441,6 +472,9 @@ class CustomerBillingRulesFormTest extends TestCase
             'placeholder="No limit"',
             'class="form-control form-control-sm ha-case" list="billingCaseList" maxlength="100" autocomplete="off" placeholder="All bills"',
             'placeholder="e.g. 1500.00"',
+            'placeholder="e.g. 1" disabled',
+            'placeholder="e.g. 15"',
+            '<option value="container">Container</option>',
             'placeholder="e.g. Per consignment"',
             'placeholder="e.g. Labour charge"',
             'placeholder="e.g. 300 per consignment"',
@@ -495,6 +529,24 @@ class CustomerBillingRulesFormTest extends TestCase
         $this->assertStringContainsString('window.billingRulesForm.hasRows()', $html);
         $this->assertStringContainsString('has no rules to copy.', $html);
         $this->assertMatchesRegularExpression('/return \{\s+reset: reset,\s+fill: fill,\s+hasRows: hasRows,\s+copyFrom: copyFrom,/', $html);
+    }
+
+    public function test_the_customer_popup_keeps_the_standard_extra_large_width(): void
+    {
+        $html = app(CustomerController::class)->index($this->resolved(IndexCustomerRequest::class, 'GET', []))->render();
+
+        $this->assertMatchesRegularExpression('/id="customerModal"[^>]*>\s*<div class="modal-dialog modal-xl">/', $html);
+        $this->assertStringNotContainsString('--bs-modal-width: min(', $html);
+    }
+
+    public function test_the_dropdown_lists_of_the_customer_form_hang_on_the_dialog_and_take_clicks(): void
+    {
+        $html = app(CustomerController::class)->index($this->resolved(IndexCustomerRequest::class, 'GET', []))->render();
+
+        // Branch, bill print format, copy from and the fixed charge boxes. On the scrolling modal a list is drawn too high.
+        $this->assertSame(4, substr_count($html, "dropdownParent: \$('#customerModal .modal-dialog')"));
+        $this->assertStringNotContainsString("dropdownParent: \$('#customerModal')", $html);
+        $this->assertMatchesRegularExpression('/#customerModal \.modal-dialog > \.select2-container \{\s+pointer-events: auto;/', $html);
     }
 
     /**
@@ -692,6 +744,9 @@ class CustomerBillingRulesFormTest extends TestCase
             $table->foreignId('expense_head_id')->constrained('chevron_expense_heads')->cascadeOnDelete();
             $table->string('case_label', 100)->nullable();
             $table->decimal('amount', 15, 2);
+            $table->string('charge_basis', 12)->default('consignment');
+            $table->unsignedSmallInteger('free_containers')->default(0);
+            $table->decimal('vat_rate', 5, 2)->nullable();
             $table->string('note', 255)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

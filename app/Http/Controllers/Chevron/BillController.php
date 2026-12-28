@@ -100,9 +100,9 @@ class BillController extends Controller
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
-            // The main branch starts on its own bills and may pick another branch, or all of them (an empty branch_id).
+            // The main branch sees every branch's bills and may pick one (no or an empty branch_id means all).
             // Any other branch lists its own, whatever it sends.
-            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+            $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
 
             $query = ChevronBill::with([
                 'postedVoucher:id,source_id,source_type,voucher_no',
@@ -357,16 +357,21 @@ class BillController extends Controller
             'postedVoucher.lines.account', 'postedVoucher.creator',
         ]);
         $user = $request->user();
+        $canOpenReceipts = (bool) $user?->hasPermission('cnf.money-receipt.list');
+        // The main branch also collects other branches' bills, and such a receipt opens only for the main branch.
+        $opensAllReceipts = ChevronBranch::isMain($branchId);
 
         return view('chevron.cnf.bills.show', [
             'bill'               => $bill,
             'grouped'            => $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER'),
             'inWords'            => NumberHelper::amountInWords((float) $bill->due_amount),
             'advanceCollections' => $bill->advanceCollections(),
-            'receiptCollections' => $bill->receiptCollections(),
+            'receiptCollections' => $bill->receiptCollections()->map(fn (array $row) => $row + [
+                'can_open' => $canOpenReceipts && ($opensAllReceipts || $row['branch_id'] === $branchId),
+            ]),
             'canEdit'            => $bill->isEditable() && (bool) $user?->hasPermission('cnf.bill.edit'),
             'canPrint'           => (bool) $user?->hasPermission('cnf.bill.print'),
-            'canOpenReceipts'    => (bool) $user?->hasPermission('cnf.money-receipt.list'),
+            'canOpenReceipts'    => $canOpenReceipts,
             'canPostVoucher'     => $isOwnBranch && $bill->canBePosted() && (bool) $user?->hasPermission('cnf.bill.post-voucher'),
             'canViewVoucher'     => (bool) $user?->hasPermission('admin.accounting.voucher.view'),
         ]);
@@ -393,9 +398,14 @@ class BillController extends Controller
         // General, and some fields of a format, print the job's value where the job has it (context/plans/053).
         $bill = BillHeaderFields::withJobValues($bill, $bill->job, $activeFormat);
 
+        // The BAT subject says the containers by size, from the job's container lines (context/plans/093).
+        $containerSizes = $activeFormat === 'bat'
+            ? ($bill->job?->loadMissing('cargoLines.cargoType')->containerSizes() ?? [])
+            : [];
+
         return view(
             BillFormats::viewFor($activeFormat),
-            compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen', 'commissionLimit', 'commissionValue')
+            compact('bill', 'grouped', 'inWords', 'advanceCollections', 'activeFormat', 'customerFormat', 'formatChosen', 'commissionLimit', 'commissionValue', 'containerSizes')
         );
     }
 
@@ -474,6 +484,8 @@ class BillController extends Controller
                 'head'            => $charge->expenseHead?->name,
                 'case'            => filled($charge->case_label) ? trim($charge->case_label) : null,
                 'amount'          => round((float) $charge->amount, 2),
+                'basis_text'      => $charge->basisText(),
+                'vat_rate'        => $charge->vat_rate === null ? null : (float) $charge->vat_rate,
                 'note'            => $charge->note,
             ])->all()
             : [],
@@ -483,24 +495,26 @@ class BillController extends Controller
     /**
      * The commission the selected job's customer rule gives for the chosen billing case and the bill's values, the
      * cases the customer has, and the fixed charges of that case. The browser fills only the commission by itself.
-     * The fixed charges are added by the "Add customer charges" button, and the bill save takes what is on the form.
+     * The fixed charges are added by a button, and the bill save takes what is on the form. A charge per container is
+     * worked out here from the job's containers (context/plans/093), which the answer also names.
      *
-     * Query: `job_id`, `case`, `invoice_value` (BDT) and `assessable_value`.
+     * Query: `job_id`, `bill_type`, `case`, `auto_case`, `invoice_value` (BDT) and `assessable_value`.
      */
     public function billingSuggestion(IndexBillRequest $request): JsonResponse
     {
-        $job = $request->filled('job_id') ? ChevronJob::find($request->integer('job_id')) : null;
+        $job = $request->filled('job_id') ? ChevronJob::with('cargoLines.cargoType')->find($request->integer('job_id')) : null;
         $customer = $this->resolveCustomer($job);
 
         if (! $customer) {
             return response()->json([
-                'customer_id'      => null,
-                'cases'            => [],
-                'commission_cases' => [],
-                'case'             => null,
-                'commission'       => $this->billingRules->commission(collect(), null, null, null),
-                'heads'            => [],
-            ]);
+                'customer_id'       => null,
+                'cases'             => [],
+                'commission_cases'  => [],
+                'case'              => null,
+                'container_pricing' => false,
+                'commission'        => $this->billingRules->commission(collect(), null, null, null),
+                'heads'             => [],
+            ] + ($job ? $this->jobContainers($request, $job) : ['containers' => null, 'container_text' => null, 'job_url' => null, 'job_locked' => null]));
         }
 
         $answer = $this->billingRules->suggest(
@@ -509,6 +523,9 @@ class BillController extends Controller
             $this->numberOrNull($request->input('invoice_value')),
             $this->numberOrNull($request->input('assessable_value')),
             $request->boolean('auto_case'),
+            $job->containerCount(),
+            // FCL and LCL are cases of the C&F bill. A Transport bill's case is a place the user picks.
+            $request->input('bill_type') === ChevronBill::TYPE_CNF ? $job->loadCase() : null,
         );
 
         // A head turned off since the charge was saved cannot be a bill row any more
@@ -516,7 +533,31 @@ class BillController extends Controller
             ->where('is_active', true)->where('is_bill', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
         $answer['heads'] = array_values(array_filter($answer['heads'], fn (array $head) => in_array($head['expense_head_id'], $billHeadIds, true)));
 
-        return response()->json($answer);
+        return response()->json($answer + $this->jobContainers($request, $job));
+    }
+
+    /**
+     * What the job says about its containers, for the Container Charges box, and the job's edit page. A user who may
+     * not open it there gets no link but the reason, which the box shows on hover.
+     *
+     * @return array{containers: ?int, container_text: ?string, job_url: ?string, job_locked: ?string}
+     */
+    private function jobContainers(IndexBillRequest $request, ChevronJob $job): array
+    {
+        $count = $job->containerCount();
+        $sizes = collect($job->containerSizes())->map(fn (int $quantity, string $size) => $quantity.' x '.$size)->implode(' + ');
+        $locked = match (true) {
+            ! $request->user()?->hasPermission('cnf.job.edit')        => 'You have no permission to edit jobs.',
+            ! $job->isOpenToBranch((int) session('active_branch_id')) => 'This job belongs to another branch.',
+            default                                                   => null,
+        };
+
+        return [
+            'containers'     => $count,
+            'container_text' => $sizes !== '' ? $sizes : ($count === null ? null : $count.' '.Str::plural('container', $count)),
+            'job_url'        => $locked === null ? route('chevron.cnf.jobs.edit', $job) : null,
+            'job_locked'     => $locked,
+        ];
     }
 
     private function numberOrNull(mixed $value): ?float

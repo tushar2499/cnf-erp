@@ -40,41 +40,58 @@ final class BillHeaderFields
         'invoice_value_bdt' => 'number',
     ];
 
-    /** The columns of FROM_JOB a format also takes from the job. Renata's M.A.W. number is the job's MBL/MAWB No. */
+    /**
+     * The columns a format also takes from the job. Renata's M.A.W. number is the job's MBL/MAWB No. PADMA takes its
+     * whole shipment box (context/plans/098).
+     */
     private const FORMAT_FROM_JOB = [
+        'padma' => [
+            'po_no', 'mate_code', 'quantity', 'gross_weight', 'bl_no', 'bl_ref', 'be_no', 'be_date',
+            'invoice_no', 'invoice_date',
+        ],
         'renata' => ['bl_ref'],
     ];
 
+    /** The kinds of the columns only a format takes from the job: General prints these from the bill. */
+    private const FORMAT_ONLY_KINDS = [
+        'quantity' => 'number',
+        'be_date'  => 'date',
+    ];
+
+    /** The end of a part job's number, which an HBL/HAWB No copied from the parent job can carry. */
+    private const PART_SUFFIX = '/_PJ\d*$/i';
+
     /** The job columns a bill reads, which a partial job takes from its parent when its own is blank (context/plans/094). */
     private const JOB_FROM_PARENT = [
-        'goods_name'             => 'text',
-        'mate_code'              => 'text',
-        'po_no'                  => 'text',
-        'pack_quantity'          => 'number',
-        'gross_weight'           => 'number',
-        'net_weight'             => 'number',
-        'lc_no'                  => 'text',
-        'lca_no'                 => 'text',
-        'be_no'                  => 'text',
-        'be_date'                => 'date',
-        'hbi_hawb_no'            => 'text',
-        'invoice_no'             => 'text',
-        'invoice_date'           => 'date',
-        'bl_no'                  => 'text',
-        'mbl_mawb_no'            => 'text',
-        'bl_date'                => 'date',
-        'delivery_date'          => 'date',
-        'assessable_value'       => 'number',
-        'invoice_value_1'        => 'number',
-        'invoice_value_2'        => 'number',
-        'currency_type'          => 'text',
-        'currency_rate'          => 'number',
-        'copy_doc_received_date' => 'date',
-        'etb_date'               => 'date',
-        'arrived_date'           => 'date',
-        'berthing_date'          => 'date',
-        'no_of_container'        => 'text',
-        'duty_amount'            => 'number',
+        'goods_name'                 => 'text',
+        'mate_code'                  => 'text',
+        'po_no'                      => 'text',
+        'pack_quantity'              => 'number',
+        'gross_weight'               => 'number',
+        'net_weight'                 => 'number',
+        'lc_no'                      => 'text',
+        'lca_no'                     => 'text',
+        'be_no'                      => 'text',
+        'be_date'                    => 'date',
+        'hbi_hawb_no'                => 'text',
+        'invoice_no'                 => 'text',
+        'invoice_date'               => 'date',
+        'bl_no'                      => 'text',
+        'mbl_mawb_no'                => 'text',
+        'bl_date'                    => 'date',
+        'delivery_date'              => 'date',
+        'assessable_value'           => 'number',
+        'invoice_value_1'            => 'number',
+        'invoice_value_2'            => 'number',
+        'currency_type'              => 'text',
+        'currency_rate'              => 'number',
+        'copy_doc_received_date'     => 'date',
+        'original_doc_received_date' => 'date',
+        'etb_date'                   => 'date',
+        'arrived_date'               => 'date',
+        'berthing_date'              => 'date',
+        'no_of_container'            => 'text',
+        'duty_amount'                => 'number',
     ];
 
     /** The bill columns a saved bill of a partial job prints from the job when its own is blank (context/plans/094). */
@@ -131,7 +148,7 @@ final class BillHeaderFields
             ['key' => 'lc_no', 'label' => 'L.C No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'LC No', 'printedBy' => self::every(), 'extra' => 'lc_ref'],
             ['key' => 'goods_description', 'label' => 'Description of Goods', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Goods Name', 'printedBy' => self::every(), 'copyKey' => 'goods_name', 'wide' => true],
             ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'padma', 'syngenta']],
-            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['general', 'aristopharma', 'bat', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
+            ['key' => 'original_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Original Doc. Received Date', 'printedBy' => ['general']],
             ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'padma', 'syngenta']],
             ['key' => 'etb_date', 'label' => 'ETB Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'ETB Date', 'printedBy' => ['general', 'aristopharma', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
             ['key' => 'quantity', 'label' => 'Quantity', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Pack Quantity', 'printedBy' => self::every(), 'unit' => 'quantity_unit', 'unitDefault' => ''],
@@ -154,6 +171,7 @@ final class BillHeaderFields
             ['key' => 'hs_code', 'label' => 'HS Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'formLabel' => 'HS Code', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'lca_no', 'label' => 'L.C.A.F No', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'LCA No', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'duty_amount', 'label' => 'Customs Duty BDT', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Duty/CD @', 'printedBy' => ['beximco', 'nuvista']],
+            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'bat', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
             ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['bat', 'dbl-pharma', 'healthcare-group', 'nevian']],
             ['key' => 'berthing_date', 'label' => 'Berthing Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Berthing Date', 'printedBy' => ['nevian', 'syngenta'], 'fallback' => 'etb_date'],
         ];
@@ -221,23 +239,25 @@ final class BillHeaderFields
         $shown = clone $bill;
 
         if (! $job) {
-            return self::mawbFirst($shown, $format);
+            return self::withPrintedBlNo($shown, $format);
         }
 
         $jobCopy = self::copyFromJob($job);
 
         $columns = $format === BillFormats::GENERAL ? array_keys(self::FROM_JOB) : (self::FORMAT_FROM_JOB[$format] ?? []);
 
+        $kinds = self::FROM_JOB + self::FORMAT_ONLY_KINDS;
+
         foreach ($columns as $column) {
-            if (self::isBlank(self::FROM_JOB[$column], $jobCopy[$column])) {
+            if (self::isBlank($kinds[$column], $jobCopy[$column])) {
                 continue;
             }
 
             $shown->{$column} = $jobCopy[$column];
 
-            // A weight goes with its own unit.
-            if ($column === 'gross_weight') {
-                $shown->gross_weight_unit = $jobCopy['gross_weight_unit'];
+            // A weight or a quantity goes with its own unit.
+            if (isset(self::UNITS[$column])) {
+                $shown->{self::UNITS[$column]} = $jobCopy[self::UNITS[$column]];
             }
         }
 
@@ -245,7 +265,7 @@ final class BillHeaderFields
             self::fillPartialBill($shown, $job);
         }
 
-        return self::mawbFirst($shown, $format);
+        return self::withPrintedBlNo($shown, $format, $job);
     }
 
     /**
@@ -297,15 +317,44 @@ final class BillHeaderFields
     }
 
     /**
-     * A print shows one number: the B/L No, else the MBL/MAWB No. Renata's M.A.W. row takes the MBL/MAWB No first.
+     * A print shows one number: the B/L No, else the MBL/MAWB No. Renata's M.A.W. row takes the MBL/MAWB No first,
+     * Beximco's Bill of Lading No takes the job's HBL/HAWB No first. PADMA takes the job's MBL/MAWB No before the
+     * bill's number, and the job's HBL/HAWB No when there is no other (context/plans/098).
      */
-    private static function mawbFirst(ChevronBill $shown, string $format): ChevronBill
+    private static function withPrintedBlNo(ChevronBill $shown, string $format, ?ChevronJob $job = null): ChevronBill
     {
         if ($format === 'renata' && filled($shown->bl_ref)) {
             $shown->bl_no = $shown->bl_ref;
         }
 
+        if ($format === 'padma' && $job) {
+            if (blank($job->bl_no) && filled($job->mbl_mawb_no)) {
+                $shown->bl_no = $job->mbl_mawb_no;
+            } elseif (blank($shown->bl_no) && blank($shown->bl_ref)) {
+                $shown->bl_no = self::houseNumber($job) ?: null;
+            }
+        }
+
+        if ($format === 'beximco' && $job && filled($houseNumber = self::houseNumber($job))) {
+            $shown->bl_no = $houseNumber;
+        }
+
         return $shown;
+    }
+
+    /**
+     * The job's HBL/HAWB No. A number ending "_PJ" is a part job's: the parent job's number shows in its place, and
+     * when there is none the number shows without that end.
+     */
+    private static function houseNumber(ChevronJob $job): string
+    {
+        $number = trim((string) self::jobWithParentValues($job)->hbi_hawb_no);
+
+        if (preg_match(self::PART_SUFFIX, $number)) {
+            $number = trim((string) $job->parent?->hbi_hawb_no) ?: $number;
+        }
+
+        return (string) preg_replace(self::PART_SUFFIX, '', $number);
     }
 
     /**
@@ -330,6 +379,14 @@ final class BillHeaderFields
 
         if ($format === 'renata' && filled($jobCopy['bl_ref'])) {
             $jobCopy['bl_no'] = $jobCopy['bl_ref'];
+        }
+
+        if ($format === 'beximco' && filled($houseNumber = self::houseNumber($job))) {
+            $jobCopy['bl_no'] = $houseNumber;
+        }
+
+        if ($format === 'padma' && blank($jobCopy['bl_no']) && blank($jobCopy['bl_ref'])) {
+            $jobCopy['bl_no'] = self::houseNumber($job) ?: null;
         }
 
         // A print reads some of these from the job first (context/plans/053), so its check does too.

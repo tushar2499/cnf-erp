@@ -418,7 +418,7 @@
                             <td>{{ $loop->iteration }}</td>
                             <td>{{ $row['receipt_date']?->format('d-M-Y') ?? '—' }}</td>
                             <td class="fw-semibold">
-                                @if ($canOpenReceipts)
+                                @if ($row['can_open'])
                                     <a href="{{ route('chevron.cnf.money-receipts.show', $row['receipt_id']) }}">{{ $row['receipt_no'] }}</a>
                                 @else
                                     {{ $row['receipt_no'] }}

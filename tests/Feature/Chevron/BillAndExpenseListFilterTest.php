@@ -15,8 +15,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * The C&F bill and job expense lists and pages by branch (plan 055): the main branch starts on its own records and
- * may read and edit every branch's.
+ * The C&F bill and job expense lists and pages by branch (plans 055 and 100): the main branch sees every branch's
+ * records, may narrow to one, and may read and edit them.
  * Delete, approve and post voucher stay with the record's own branch.
  */
 class BillAndExpenseListFilterTest extends AuditTestCase
@@ -71,7 +71,7 @@ class BillAndExpenseListFilterTest extends AuditTestCase
 
     #[Test]
     #[DataProvider('lists')]
-    public function the_main_branch_lists_its_own_records_first_and_other_branches_when_picked(string $route, string $number): void
+    public function the_main_branch_lists_every_branchs_records_first_and_one_branch_when_picked(string $route, string $number): void
     {
         $this->record($route, 'DK-1', self::MAIN, '2026-12-01');
         $this->record($route, 'CTG-1', self::CTG, '2026-12-01');
@@ -79,8 +79,9 @@ class BillAndExpenseListFilterTest extends AuditTestCase
 
         $this->onBranch(self::MAIN);
 
-        // First load, with no branch picked: the main branch's own only.
-        $this->assertSame(['DK-1'], $this->numbers($this->rows($route), $number));
+        // First load, with no branch picked: every branch.
+        $this->assertSame(['CTG-1', 'CTG-2', 'DK-1'], $this->numbers($this->rows($route), $number));
+        $this->assertSame(['DK-1'], $this->numbers($this->rows($route, ['branch_id' => self::MAIN]), $number));
 
         $all = $this->rows($route, ['branch_id' => '']);
         $this->assertSame(['CTG-1', 'CTG-2', 'DK-1'], $this->numbers($all, $number));
@@ -107,11 +108,13 @@ class BillAndExpenseListFilterTest extends AuditTestCase
         $bills = 'chevron.cnf.bills.index';
         $expenses = 'chevron.cnf.job-expenses.index';
 
-        $this->assertSame('100.00', $this->rows($bills)->json('totals.net_payable'));
+        $this->assertSame('350.00', $this->rows($bills)->json('totals.net_payable'));
+        $this->assertSame('100.00', $this->rows($bills, ['branch_id' => self::MAIN])->json('totals.net_payable'));
         $this->assertSame('350.00', $this->rows($bills, ['branch_id' => ''])->json('totals.net_payable'));
         $this->assertSame('250.00', $this->rows($bills, ['branch_id' => self::CTG])->json('totals.net_payable'));
         $this->assertSame('100.00', $this->rows($bills, ['branch_id' => '', 'to_date' => '2026-12-10'])->json('totals.net_payable'));
-        $this->assertSame('40.00', $this->rows($expenses)->json('totals.expense'));
+        $this->assertSame('100.00', $this->rows($expenses)->json('totals.expense'));
+        $this->assertSame('40.00', $this->rows($expenses, ['branch_id' => self::MAIN])->json('totals.expense'));
         $this->assertSame('100.00', $this->rows($expenses, ['branch_id' => ''])->json('totals.expense'));
         $this->assertSame('60.00', $this->rows($expenses, ['branch_id' => '', 'from_date' => '2026-12-10'])->json('totals.expense'));
     }
@@ -127,7 +130,8 @@ class BillAndExpenseListFilterTest extends AuditTestCase
             ->assertSee('id="fromDate"', false)
             ->assertSee('id="btnReset"', false)
             ->assertSee('All Branches')
-            ->assertSee('<option value="1" selected>Head Office</option>', false)
+            ->assertSee('<option value="" selected>All Branches</option>', false)
+            ->assertSee('<option value="1">Head Office</option>', false)
             ->assertSee('Chittagong')
             ->assertSee('<th>Branch</th>', false)
             ->assertSee("data: 'branch_name'", false);

@@ -293,7 +293,10 @@
         }
 
         function chargeText(charge) {
-            return (charge.head || 'A head that no longer exists') + ' ' + money(charge.amount) + (charge.note ? ' (' + charge.note + ')' : '');
+            return (charge.head || 'A head that no longer exists') + ' ' + money(charge.amount)
+                + (charge.basis_text ? ' ' + charge.basis_text : '')
+                + (charge.vat_rate ? ' + VAT ' + charge.vat_rate + '%' : '')
+                + (charge.note ? ' (' + charge.note + ')' : '');
         }
 
         // The "+" of a fixed charge in the rules card: the same button as a job expense has, so one click adds the charge
@@ -315,6 +318,7 @@
                 'data-head-id': head.id,
                 'data-amount': charge.amount,
                 'data-note': charge.note || '',
+                'data-vat-rate': charge.vat_rate || '',
                 'data-add-label': label,
                 'title': label,
                 'aria-label': label
@@ -322,11 +326,16 @@
         }
 
         function renderBillRules(data) {
+            // A rate per container is not a bill amount, so such a customer's charges are added from the Container
+            // Charges box only
+            var perContainer = (data.charges || []).some(function(charge) {
+                return !!charge.basis_text;
+            });
             // One list for the three kinds, commission rules first, then fixed charges, then the notes
             var rules = (data.commission || []).map(function(line) {
                 return { kind: 'commission', charge: 'Commission rule', applies_when: line.case || '', instruction: line.text };
             }).concat((data.charges || []).map(function(charge) {
-                return { kind: 'charge', charge: 'Fixed charges', applies_when: charge.case || '', instruction: chargeText(charge), fixedCharge: charge };
+                return { kind: 'charge', charge: 'Fixed charges', applies_when: charge.case || '', instruction: chargeText(charge), fixedCharge: perContainer ? null : charge };
             }), (data.rules || []).map(function(rule) {
                 return { kind: 'note', charge: rule.charge, applies_when: rule.applies_when, instruction: rule.instruction };
             }));
@@ -772,6 +781,7 @@
 
             $.getJSON(billingSuggestionUrl, {
                     job_id: jobId,
+                    bill_type: $('#billType').val() || '',
                     'case': $('#billingCase').val() || '',
                     auto_case: autoFillRule && !caseTouched ? 1 : 0,
                     invoice_value: $('#invoiceValueBdt').val(),
@@ -799,7 +809,8 @@
         }
 
         // ── Customer fixed charges ──
-        // Added only by the "Add customer charges" button. Choosing a head never fills the customer's amount.
+        // Added only by a button: "Add customer charges", or the one of the Container Charges box for a customer with a
+        // charge per container. Choosing a head never fills the customer's amount.
 
         // The charges of the chosen case that the bill can take: a head turned off is not offered
         function customerCharges() {
@@ -812,23 +823,36 @@
             });
         }
 
+        // A charge per container has no amount while the job's container count is unknown
         function pendingCustomerCharges() {
             return customerCharges().filter(function(charge) {
-                return !findBillRowByHead(charge.expense_head_id);
+                return charge.amount !== null && !findBillRowByHead(charge.expense_head_id);
             });
         }
 
         function refreshCustomerCharges() {
             var pending = pendingCustomerCharges().length;
 
-            $('#addCustomerCharges').toggleClass('d-none', customerCharges().length === 0).prop('disabled', pending === 0);
+            // The Container Charges box has a button of its own, so this one is for the other customers
+            $('#addCustomerCharges').toggleClass('d-none', pricesByContainer() || customerCharges().length === 0).prop('disabled', pending === 0);
             $('#addCustomerChargesLabel').text(pending ? 'Add customer charges (' + pending + ')' : 'Customer charges added');
+            renderContainerCharges();
+        }
+
+        // A blank VAT % takes the rate of the charges added. A typed one stays.
+        function fillVatRate(rate) {
+            if (!rate || $.trim($('#vatRate').val()) !== '') return;
+
+            $('#vatRate').val(rate);
+            vatChanged();
         }
 
         // Adds a row for every charge whose head is not in the bill yet. A head already there keeps its amount.
         function addCustomerCharges() {
             var pending = pendingCustomerCharges();
-            var skipped = customerCharges().length - pending.length;
+            var skipped = customerCharges().filter(function(charge) {
+                return !!findBillRowByHead(charge.expense_head_id);
+            }).length;
 
             if (!pending.length) return;
 
@@ -841,10 +865,16 @@
                     expense_category_id: head.cat || '',
                     expense_head_id: charge.expense_head_id,
                     amount: charge.amount,
-                    note: charge.note || null
+                    note: charge.note || null,
+                    apply_vat: charge.vat_rate ? 1 : 0
                 });
             });
             var message = 'Added ' + pending.length + ' customer ' + (pending.length === 1 ? 'charge' : 'charges') + '.';
+            var charged = pending.find(function(charge) {
+                return !!charge.vat_rate;
+            });
+
+            fillVatRate(charged && charged.vat_rate);
 
             if (skipped) {
                 message += ' ' + skipped + ' skipped, already in bill items.';
@@ -855,6 +885,138 @@
             recalcAll();
             // The clicked button is disabled now, so the focus moves to the first new amount
             $added[0].find('.row-amount').trigger('focus');
+        }
+
+        // ── Container charges (context/plans/093) ──
+        // On every bill. For a customer with a charge per container: every charge of the chosen case worked out, before
+        // any is added. The server does the counting: the page shows it and adds it.
+
+        function pricesByContainer() {
+            return suggestion.status === 'ready' && !!suggestion.data.container_pricing && !isAdvanceBill();
+        }
+
+        // The one line the box says when it has no charges to list, or '' when it has them
+        function containerEmptyText() {
+            if (isAdvanceBill()) return 'An advance bill has no charges.';
+            if (!$('#jobSelect').val()) return 'Select a job to see its container charges.';
+            if (suggestion.status === 'error') return 'Could not load the charges. Press Refresh.';
+
+            return pricesByContainer() ? '' : 'This customer has no charge per container.';
+        }
+
+        // Open job is a link only for a job the user may edit. A greyed out one says why on hover.
+        function showContainerJobLink(url, why) {
+            $('#containerJobLink').toggleClass('disabled', !url).attr({ href: url || null, 'aria-disabled': url ? null : 'true' });
+            $('#containerJobWrap').attr('title', url ? null : why);
+        }
+
+        function renderContainerCharges() {
+            var jobPicked = !!$('#jobSelect').val();
+
+            // While the answer is on its way, or not asked for yet, the box stays as it was with its buttons off, so the
+            // form does not jump
+            if (suggestion.status === 'loading' || (suggestion.status === 'idle' && jobPicked)) {
+                $('#containerRefresh, #addContainerCharges').prop('disabled', true);
+                showContainerJobLink(null, 'Loading the job.');
+                return;
+            }
+
+            var data = suggestion.data;
+            var emptyText = containerEmptyText();
+
+            $('#containerRefresh').prop('disabled', !jobPicked);
+            showContainerJobLink(jobPicked && data ? data.job_url : null,
+                !jobPicked ? 'Select a job first.' : (data && data.job_locked) || 'The job could not be loaded.');
+
+            if (emptyText) {
+                $('#containerJobText').text('');
+                $('#containerRows').empty();
+                $('#containerTableWrap, #containerFoot').addClass('d-none');
+                $('#containerNote').removeClass('is-warning').text(emptyText);
+                return;
+            }
+
+            var charges = customerCharges();
+            var chosenCase = String($('#billingCase').val() || '');
+            var billVat = $.trim($('#vatRate').val());
+            var charged = charges.find(function(charge) {
+                return !!charge.vat_rate;
+            });
+            // The bill's own VAT % when typed, else the one that adding the charges fills in
+            var vatRate = billVat !== '' ? parseFloat(billVat) || 0 : (charged ? charged.vat_rate : 0);
+            var total = 0;
+            var vatBase = 0;
+            var uncounted = false;
+            var otherRate = false;
+            var $rows = $('#containerRows').empty();
+
+            charges.forEach(function(charge) {
+                var head = allHeads.find(function(h) {
+                    return h.id === charge.expense_head_id;
+                });
+                var $billRow = findBillRowByHead(charge.expense_head_id);
+                var $name = $('<td>').text(head.name);
+
+                if (charge.note) {
+                    $name.append($('<span class="text-muted">').text(' (' + charge.note + ')'));
+                }
+
+                if ($billRow) {
+                    var billed = parseFloat($billRow.find('.row-amount').val()) || 0;
+                    var differs = charge.amount !== null && Math.abs(billed - charge.amount) >= 0.005;
+
+                    $name.append(' ', $('<span class="badge">').addClass(differs ? 'bg-warning text-dark' : 'bg-success')
+                        .text(differs ? 'In bill: ' + money(billed) : 'In bill'));
+                }
+
+                if (charge.basis_text) {
+                    $name.append($('<span class="container-basis">').text(charge.basis_text));
+                }
+
+                if (charge.amount === null) {
+                    uncounted = true;
+                } else {
+                    total += charge.amount;
+                    vatBase += charge.vat_rate ? charge.amount : 0;
+                }
+
+                otherRate = otherRate || (!!charge.vat_rate && charge.vat_rate !== vatRate);
+
+                $rows.append($('<tr>').append(
+                    $name,
+                    $('<td class="num">').text(money(charge.rate)),
+                    $('<td class="num">').text(charge.quantity === null ? '—' : charge.quantity),
+                    $('<td class="num">').text(charge.amount === null ? '—' : money(charge.amount)),
+                    $('<td class="num">').text(charge.vat_rate ? vatRate + '%' : '—')
+                ));
+            });
+
+            var vatAmount = round2(vatBase * vatRate / 100);
+            var note = '';
+            var isWarning = false;
+
+            if (!chosenCase && (data.cases || []).length) {
+                note = 'Choose the billing case: ' + data.cases.join(', ') + '.';
+            } else if (!charges.length) {
+                note = 'No customer charge for ' + (chosenCase || 'this bill') + '.';
+            }
+
+            if (uncounted) {
+                note = 'This job has no container lines, so the charges per container are not added. Add the lines on the job, then press Refresh.';
+                isWarning = true;
+            } else if (otherRate) {
+                note = 'A bill takes one VAT %, here ' + vatRate + '%. Some charges are saved with another rate.';
+                isWarning = true;
+            }
+
+            $('#containerJobText').text('Job: ' + (data.container_text || 'no container lines'));
+            $('#containerNote').toggleClass('is-warning', isWarning).text(note);
+            $('#containerTableWrap, #containerFoot').toggleClass('d-none', !charges.length);
+            $('#containerTotal').text(money(total) + (vatAmount ? ' + VAT ' + money(vatAmount) + ' = ' + money(total + vatAmount) : ''));
+
+            var pending = pendingCustomerCharges().length;
+
+            $('#addContainerCharges').prop('disabled', pending === 0).text(pending ? 'Add ' + pending + ' to bill' : 'Nothing to add');
         }
 
         // ── Customer advance ──
@@ -1179,8 +1341,10 @@
                     expense_head_id: headId,
                     amount: $button.attr('data-amount'),
                     note: $button.attr('data-note') || null,
-                    receiptable: $button.attr('data-receiptable') || null
+                    receiptable: $button.attr('data-receiptable') || null,
+                    apply_vat: $button.attr('data-vat-rate') ? 1 : 0
                 });
+                fillVatRate($button.attr('data-vat-rate'));
                 showExpenseAddMessage('');
                 refreshExpenseAddButtons();
                 recalcAll();
@@ -1230,6 +1394,7 @@
             $(document).on('input', '.row-amount', function() {
                 $(this).data('isDefault', false);
                 recalcAll();
+                renderContainerCharges();
             });
 
             // Sub total typed on a bill without rows
@@ -1256,7 +1421,16 @@
                 refreshRule();
             });
 
-            $('#billType').on('change', refreshRule);
+            // FCL and LCL are cases of the C&F bill: a case the page picked goes, and is picked again for the new type
+            $('#billType').on('change', function() {
+                if (autoFillRule && !caseTouched) {
+                    $('#billingCase').val('');
+                    loadSuggestion();
+                } else {
+                    refreshRule();
+                    refreshCustomerCharges();
+                }
+            });
             $('#billingCase').on('change', function(e) {
                 // Only the user's own choice stops the page from picking the case
                 if (e.originalEvent) {
@@ -1282,6 +1456,15 @@
                 $('#commissionOn').trigger('focus');
             });
             $('#addCustomerCharges').on('click', addCustomerCharges);
+            $('#addContainerCharges').on('click', addCustomerCharges);
+            // The job may have been changed in the other tab
+            $('#containerRefresh').on('click', function() {
+                if (autoFillRule && !caseTouched) {
+                    $('#billingCase').val('');
+                }
+
+                loadSuggestion();
+            });
 
             // Less duty, income tax, advance change
             $('#lessDutyTax, #incomeTax, #advanceAmount').on('input', recalcAll);
@@ -1734,6 +1917,7 @@
         function vatChanged() {
             if ($('#vatRate').hasClass('is-invalid')) validateVat();
             recalcAll();
+            renderContainerCharges();
         }
 
         function recalcAll() {

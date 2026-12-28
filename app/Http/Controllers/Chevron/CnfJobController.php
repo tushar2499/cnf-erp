@@ -89,9 +89,9 @@ class CnfJobController extends Controller
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
-            // The main branch starts on its own jobs and may pick another branch, or all of them (an empty branch_id).
+            // The main branch sees every branch's jobs and may pick one (no or an empty branch_id means all).
             // A branch_id sent by any other branch is ignored.
-            $branchId = $isMainBranch && $request->has('branch_id') ? $request->integer('branch_id') : $activeBranchId;
+            $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
 
             $query = ChevronJob::with(['service', 'jobType', 'port', 'branch'])
                 ->openToBranch($activeBranchId)
