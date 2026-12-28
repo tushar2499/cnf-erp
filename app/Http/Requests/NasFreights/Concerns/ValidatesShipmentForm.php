@@ -3,6 +3,7 @@
 namespace App\Http\Requests\NasFreights\Concerns;
 
 use App\Models\NasFreights\NasFreightsFreightBooking;
+use App\Models\NasFreights\NasFreightsPaymentRef;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -37,7 +38,9 @@ trait ValidatesShipmentForm
             'etd'                   => $date,
             'eta'                   => $date,
             'rfq_tender_no'         => $text,
-            'lc_tt_cad_no'          => $text,
+            'payment_refs'          => ['nullable', 'array', 'max:50'],
+            'payment_refs.*.type'   => ['nullable', 'required_with:payment_refs.*.ref_no', Rule::in(NasFreightsPaymentRef::types())],
+            'payment_refs.*.ref_no' => ['nullable', 'required_with:payment_refs.*.type', 'string', 'max:255'],
             'customer_invoice_no'   => $text,
             'customer_invoice_date' => $date,
             'agent_invoice_no'      => $text,
@@ -102,7 +105,8 @@ trait ValidatesShipmentForm
     {
         return [
             'customer_id'               => 'customer',
-            'lc_tt_cad_no'              => 'LC / TT / CAD no',
+            'payment_refs.*.type'       => 'LC / TT / CAD type',
+            'payment_refs.*.ref_no'     => 'LC / TT / CAD number',
             'service_type'              => 'shipment mode',
             'salesperson_id'            => 'salesperson',
             'overseas_agent_id'         => 'overseas agent',

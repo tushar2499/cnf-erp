@@ -126,6 +126,11 @@
                             <input type="text" id="branch_name" name="branch_name" class="form-control form-control-sm" placeholder="e.g. Agrabad Branch" maxlength="255">
                             <div class="invalid-feedback" data-error="branch_name"></div>
                         </div>
+                        <div class="col-12 fund-field" data-types="Bank">
+                            <label class="form-label" for="bank_address">Bank Address</label>
+                            <input type="text" id="bank_address" name="bank_address" class="form-control form-control-sm" placeholder="e.g. 72 Malibagh, Dhaka 1219, Bangladesh" maxlength="255">
+                            <div class="invalid-feedback" data-error="bank_address"></div>
+                        </div>
                         <div class="col-md-6 fund-field" data-types="Bank">
                             <label class="form-label" for="account_category">Account Category @if ($permission === 'freight.bank')<span class="text-danger">*</span>@endif</label>
                             <input type="text" id="account_category" name="account_category" class="form-control form-control-sm" placeholder="e.g. CD BDT" maxlength="50">
@@ -163,7 +168,7 @@
 <script>
 $(function () {
     const csrf = $('meta[name="csrf-token"]').attr('content');
-    const textFields = ['account_name', 'account_no', 'bank_name', 'branch_name', 'account_category', 'routing_number', 'swift_code'];
+    const textFields = ['account_name', 'account_no', 'bank_name', 'branch_name', 'bank_address', 'account_category', 'routing_number', 'swift_code'];
     const modal = new bootstrap.Modal('#fundModal');
 
     const table = $('#fundsTable').DataTable({

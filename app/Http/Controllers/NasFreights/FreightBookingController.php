@@ -162,6 +162,7 @@ class FreightBookingController extends Controller
 
             $this->saveShipmentItems($freightBooking, $input['items'] ?? []);
             $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
+            $this->savePaymentRefs($freightBooking, $input['payment_refs'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($freightBooking)]);
             if ($rfq) {
@@ -214,6 +215,8 @@ class FreightBookingController extends Controller
             $this->saveShipmentItems($freightBooking, $input['items'] ?? []);
             $freightBooking->otherCosts()->delete();
             $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
+            $freightBooking->paymentRefs()->delete();
+            $this->savePaymentRefs($freightBooking, $input['payment_refs'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($freightBooking)));
         });

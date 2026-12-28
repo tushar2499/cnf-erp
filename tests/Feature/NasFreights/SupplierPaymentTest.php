@@ -388,7 +388,8 @@ class SupplierPaymentTest extends TestCase
             ->assertSee('Supplier Money Receipt No')->assertSee('"bill_id":'.$next->id, false);
         $this->get(route(self::ROUTE.'edit', $payment))->assertOk()->assertSee('value="MR-2041"', false);
         $this->get(route(self::ROUTE.'show', $payment))->assertOk()->assertSee('MR-2041')->assertSee($bill->pay_order_no);
-        $this->get(route(self::ROUTE.'print', $payment))->assertOk()->assertSee('Paid to')->assertSee('MR-2041')->assertSee($bill->pay_order_no);
+        $this->get(route(self::ROUTE.'print', $payment))->assertOk()->assertSee('Paid to')->assertSee('MR-2041')->assertSee($bill->pay_order_no)
+            ->assertSee('>NAS</div>', false)->assertSeeInOrder(['Received By', 'Prepared By', 'Authorized Signature'])->assertDontSee('Printed on');
     }
 
     public function test_confirmed_and_paid_bills_are_guarded(): void

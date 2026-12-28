@@ -185,6 +185,7 @@ class RfqController extends Controller
             $rfq->touch();
             $rfq->items()->delete();
             $rfq->otherCosts()->delete();
+            $rfq->paymentRefs()->delete();
             $this->saveRows($rfq, $request);
 
             $this->logActivity($rfq, RfqActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($rfq)));
@@ -339,6 +340,7 @@ class RfqController extends Controller
             $input = $request->validated();
             $this->saveShipmentItems($rfq, $input['items'] ?? []);
             $this->saveOtherCosts($rfq, $input['other_costs'] ?? []);
+            $this->savePaymentRefs($rfq, $input['payment_refs'] ?? []);
 
             return;
         }

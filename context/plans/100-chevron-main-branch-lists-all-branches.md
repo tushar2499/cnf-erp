@@ -1,6 +1,6 @@
 # 100: Chevron main branch sees every branch in its lists and collects every branch's bills
 
-Status: Built and tested 2026-12-28; browser check open
+Status: Implemented 2026-12-28
 Date: 2026-12-28
 Module: Chevron
 Related: `055-chevron-job-list-branch-filter-and-export.md` (part A replaces its section 10, part B changes its section 9), `033-chevron-main-branch-job-access.md`
@@ -62,4 +62,4 @@ No database change, route or permission. A normal branch changes nowhere, except
 
 - [x] 3.1 `tests/Feature/Chevron`, `MoneyReceiptVoucherTest`, `ChevronTransactionAuditTest`: 1545 tests; the 7 errors and 9 failures are the same as before the change
 - [x] 3.2 `vendor/bin/pint --format agent` on the PHP files of this plan
-- [ ] 3.3 Browser check as main and as normal branch
+- [x] 3.3 Browser check as main and as normal branch

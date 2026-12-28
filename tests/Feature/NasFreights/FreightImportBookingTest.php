@@ -4,9 +4,11 @@ namespace Tests\Feature\NasFreights;
 
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightBookingExpense;
+use App\Models\NasFreights\NasFreightsPaymentRef;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -332,7 +334,7 @@ class FreightImportBookingTest extends TestCase
             $table->timestamps();
         });
 
-        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table'] as $migration) {
+        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table', '2026_12_28_222658_create_nas_freights_payment_refs_table'] as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
@@ -448,7 +450,7 @@ class FreightImportBookingTest extends TestCase
 
         $booking = NasFreightsFreightBooking::first();
         $this->assertNotNull($booking);
-        $this->assertStringStartsWith('FIB-', $booking->freight_booking_no);
+        $this->assertStringStartsWith('NASIMP', $booking->freight_booking_no);
         $this->assertNull($booking->bl_no);
         $this->assertSame(1, $booking->branch_id);
         $this->assertSame(1, $booking->items()->count());
@@ -458,21 +460,31 @@ class FreightImportBookingTest extends TestCase
 
     public function test_freight_booking_numbers_increment(): void
     {
-        $first = NasFreightsFreightBooking::create([
-            'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
-            'branch_id'          => 1,
-            'booking_date'       => now()->toDateString(),
-            'service_type'       => 'Sea',
-        ]);
-        $second = NasFreightsFreightBooking::create([
-            'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
-            'branch_id'          => 1,
-            'booking_date'       => now()->toDateString(),
-            'service_type'       => 'Sea',
-        ]);
+        $this->travelTo('2026-12-28');
 
-        $this->assertNotSame($first->freight_booking_no, $second->freight_booking_no);
-        $this->assertStringStartsWith('FIB-', $second->freight_booking_no);
+        $first = $this->createBooking();
+        $second = $this->createBooking();
+
+        $this->assertSame('NASIMP260001', $first->freight_booking_no);
+        $this->assertSame('NASIMP260002', $second->freight_booking_no);
+    }
+
+    public function test_freight_booking_serial_restarts_each_year_and_ignores_old_numbers(): void
+    {
+        $this->travelTo('2026-01-01');
+        $this->createBooking(['freight_booking_no' => 'FIB-0005']);
+        $this->createBooking(['freight_booking_no' => 'NASIMP250007']);
+
+        $this->assertSame('NASIMP260001', NasFreightsFreightBooking::generateFreightBookingNo());
+    }
+
+    public function test_freight_booking_serial_grows_past_9999(): void
+    {
+        $this->travelTo('2026-12-28');
+        $this->createBooking(['freight_booking_no' => 'NASIMP269999']);
+
+        $this->assertSame('NASIMP2610000', $this->createBooking()->freight_booking_no);
+        $this->assertSame('NASIMP2610001', $this->createBooking()->freight_booking_no);
     }
 
     public function test_update_modifies_import_booking_and_rewrites_items(): void
@@ -560,7 +572,7 @@ class FreightImportBookingTest extends TestCase
 
         $booking = NasFreightsFreightBooking::first();
         $this->assertNotNull($booking);
-        $this->assertStringStartsWith('FIB-', $booking->freight_booking_no);
+        $this->assertStringStartsWith('NASIMP', $booking->freight_booking_no);
         $this->assertSame('RFQ000002', $booking->rfq_no);
         $this->assertSame('Sea', $booking->service_type);
         $this->assertSame('FCL', $booking->cargo_service_type);
@@ -583,12 +595,18 @@ class FreightImportBookingTest extends TestCase
 
     private function createBooking(array $attributes = []): NasFreightsFreightBooking
     {
-        return NasFreightsFreightBooking::create(array_merge([
+        $refs = Arr::pull($attributes, 'payment_refs', []);
+
+        $booking = NasFreightsFreightBooking::create(array_merge([
             'freight_booking_no' => NasFreightsFreightBooking::generateFreightBookingNo(),
             'branch_id'          => 1,
             'booking_date'       => now()->toDateString(),
             'service_type'       => 'Sea',
+            'lc_tt_cad_no'       => NasFreightsPaymentRef::joined($refs),
         ], $attributes));
+        $booking->paymentRefs()->createMany($refs);
+
+        return $booking;
     }
 
     /**
@@ -746,7 +764,7 @@ class FreightImportBookingTest extends TestCase
             'mbl_mawb_date' => '2026-10-02',
             'hbl_hawb_no'   => 'HAWB-'.$suffix,
             'hbl_hawb_date' => '2026-10-03',
-            'lc_tt_cad_no'  => 'LC-'.$suffix,
+            'payment_refs'  => [['type' => 'LC', 'ref_no' => 'LC-'.$suffix]],
             'rfq_tender_no' => 'TND-'.$suffix,
         ];
     }
@@ -765,7 +783,7 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('2026-10-02', $booking->mbl_mawb_date->format('Y-m-d'));
         $this->assertSame('HAWB-1', $booking->hbl_hawb_no);
         $this->assertSame('2026-10-03', $booking->hbl_hawb_date->format('Y-m-d'));
-        $this->assertSame('LC-1', $booking->lc_tt_cad_no);
+        $this->assertSame('LC: LC-1', $booking->lc_tt_cad_no);
         $this->assertSame('TND-1', $booking->rfq_tender_no);
     }
 
@@ -774,14 +792,17 @@ class FreightImportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $blank = array_fill_keys(array_keys($this->documentRefs()), '');
+        $blank['payment_refs'] = [['type' => '', 'ref_no' => '']];
 
         $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['service_type' => 'Air'] + $blank))
             ->assertRedirect();
 
         $booking = NasFreightsFreightBooking::first();
-        foreach (array_keys($blank) as $column) {
+        foreach (array_keys(Arr::except($blank, 'payment_refs')) as $column) {
             $this->assertNull($booking->{$column}, $column.' should be null');
         }
+        $this->assertNull($booking->lc_tt_cad_no);
+        $this->assertSame(0, $booking->paymentRefs()->count());
     }
 
     public function test_store_rejects_invalid_flight_and_document_reference_fields(): void
@@ -792,12 +813,13 @@ class FreightImportBookingTest extends TestCase
         foreach (['flight_date', 'mbl_mawb_date', 'hbl_hawb_date'] as $dateField) {
             $invalid[$dateField] = 'not-a-date';
         }
-        foreach (['flight_no', 'mbl_mawb_no', 'hbl_hawb_no', 'lc_tt_cad_no', 'rfq_tender_no'] as $textField) {
+        foreach (['flight_no', 'mbl_mawb_no', 'hbl_hawb_no', 'rfq_tender_no'] as $textField) {
             $invalid[$textField] = str_repeat('X', 256);
         }
+        $refs = ['payment_refs' => [['type' => 'LC', 'ref_no' => str_repeat('X', 256)]]];
 
-        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload($invalid))
-            ->assertSessionHasErrors(array_keys($invalid));
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload($invalid + $refs))
+            ->assertSessionHasErrors([...array_keys($invalid), 'payment_refs.0.ref_no']);
 
         $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
     }
@@ -820,9 +842,50 @@ class FreightImportBookingTest extends TestCase
             ->assertRedirect();
 
         $booking->refresh();
-        foreach (array_keys($this->documentRefs()) as $column) {
+        foreach (array_keys(Arr::except($this->documentRefs(), 'payment_refs')) as $column) {
             $this->assertNull($booking->{$column}, $column.' should be cleared');
         }
+        $this->assertNull($booking->lc_tt_cad_no);
+        $this->assertSame(0, $booking->paymentRefs()->count());
+    }
+
+    public function test_several_lc_tt_cad_numbers_are_saved_replaced_and_deleted_with_the_job(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['payment_refs' => [
+            ['type' => 'LC', 'ref_no' => '111'],
+            ['type' => '', 'ref_no' => ''],
+            ['type' => 'CAD', 'ref_no' => '222'],
+        ]]))->assertSessionHasNoErrors();
+        $booking = NasFreightsFreightBooking::firstOrFail();
+
+        $this->assertSame('LC: 111, CAD: 222', $booking->lc_tt_cad_no);
+        $this->assertSame(['LC', 'CAD'], $booking->paymentRefs()->pluck('type')->all());
+
+        $this->put(route('nas-freights.freight-import-bookings.update', $booking->id), $this->payload([
+            'payment_refs' => [['type' => 'TT', 'ref_no' => '333']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame('TT: 333', $booking->refresh()->lc_tt_cad_no);
+        $this->assertSame(['333'], $booking->paymentRefs()->pluck('ref_no')->all());
+
+        $booking->delete();
+
+        $this->assertDatabaseCount('nas_freights_payment_refs', 0);
+    }
+
+    public function test_an_lc_tt_cad_row_needs_both_a_known_type_and_a_number(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload(['payment_refs' => [
+            ['type' => '', 'ref_no' => '111'],
+            ['type' => 'LC', 'ref_no' => ''],
+            ['type' => 'DD', 'ref_no' => '222'],
+        ]]))->assertSessionHasErrors(['payment_refs.0.type', 'payment_refs.1.ref_no', 'payment_refs.2.type']);
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
     }
 
     public function test_edit_page_renders_flight_and_document_reference_inputs(): void
@@ -833,10 +896,11 @@ class FreightImportBookingTest extends TestCase
 
         $response = $this->get(route('nas-freights.freight-import-bookings.edit', $booking->id))->assertOk();
 
-        foreach ($this->documentRefs() as $column => $value) {
+        foreach (Arr::except($this->documentRefs(), 'payment_refs') as $column => $value) {
             $response->assertSee('name="'.$column.'"', false)
                 ->assertSee('value="'.$value.'"', false);
         }
+        $response->assertSee('var existingPaymentRefs = [{"type":"LC","ref_no":"LC-1"}]', false);
 
         $response->assertSee('MAWB No')
             ->assertSee('HAWB No')
@@ -853,7 +917,7 @@ class FreightImportBookingTest extends TestCase
             'aria-label="Job &amp; Parties"', 'name="booking_date"', 'name="status"', 'name="incoterms"',
             'name="customer_id"', 'name="salesperson_id"', 'name="overseas_agent_id"',
             'aria-label="Routing &amp; Schedule"', 'name="pol"', 'name="pod"', 'name="etd"', 'name="eta"',
-            'aria-label="Documents &amp; References"', 'name="rfq_tender_no"', 'name="lc_tt_cad_no"',
+            'aria-label="Documents &amp; References"', 'name="rfq_tender_no"', 'id="paymentRefList"',
             'aria-label="Commercial &amp; Payment"', 'name="customer_invoice_no"', 'name="customer_invoice_date"',
             'name="agent_invoice_no"', 'name="country_of_origin"',
             'aria-label="Cargo Description"', 'name="commodity_description"', 'id="hsCodeList"', 'name="remarks"',
@@ -2198,7 +2262,7 @@ class FreightImportBookingTest extends TestCase
             'sell_amount'       => 1200.5,
             'commission_amount' => 50.125,
             'do_charge_bdt'     => 3000.5,
-            'lc_tt_cad_no'      => 'LC-77',
+            'payment_refs'      => [['type' => 'LC', 'ref_no' => 'LC-77']],
             'hs_codes'          => ['6109.10'],
             'pol'               => 'Shanghai',
             'pod'               => 'Chittagong',
@@ -2228,7 +2292,8 @@ class FreightImportBookingTest extends TestCase
 
         $rfq = NasFreightsRfq::firstOrFail();
         $this->assertSame('Sea', $rfq->service_type);
-        $this->assertSame('LC-77', $rfq->lc_tt_cad_no);
+        $this->assertSame('LC: LC-77', $rfq->lc_tt_cad_no);
+        $this->assertSame(['LC-77'], $rfq->paymentRefs()->pluck('ref_no')->all());
         $this->assertSame(['6109.10'], $rfq->hs_codes);
         $this->assertSame('1000.125', $rfq->buy_amount);
         $this->assertSame('110013.750', $rfq->buy_bdt_amount);
@@ -2247,13 +2312,14 @@ class FreightImportBookingTest extends TestCase
         $rfq = NasFreightsRfq::firstOrFail();
 
         $this->put(route('nas-freights.rfqs.update', $rfq->id), $this->importRfqPayload([
-            'type' => 'export', 'service_type' => 'Air', 'items' => [], 'other_costs' => [], 'lc_tt_cad_no' => 'TT-9',
+            'type' => 'export', 'service_type' => 'Air', 'items' => [], 'other_costs' => [], 'payment_refs' => [['type' => 'TT', 'ref_no' => 'TT-9']],
         ]))->assertSessionHasNoErrors();
 
         $rfq->refresh();
         $this->assertSame('import', $rfq->type);
         $this->assertSame('Air', $rfq->service_type);
-        $this->assertSame('TT-9', $rfq->lc_tt_cad_no);
+        $this->assertSame('TT: TT-9', $rfq->lc_tt_cad_no);
+        $this->assertSame(['TT-9'], $rfq->paymentRefs()->pluck('ref_no')->all());
         $this->assertSame(0, $rfq->items()->count());
         $this->assertSame(0, $rfq->otherCosts()->count());
     }
@@ -2263,7 +2329,7 @@ class FreightImportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $this->post(route('nas-freights.rfqs.store'), [
-            'type'  => 'export', 'rfq_date' => '2026-12-22', 'service_type' => 'LCL', 'lc_tt_cad_no' => 'LC-1',
+            'type'  => 'export', 'rfq_date' => '2026-12-22', 'service_type' => 'LCL', 'payment_refs' => [['type' => 'LC', 'ref_no' => 'LC-1']],
             'items' => [['item_type' => 'package', 'package_type' => 'Carton', 'hs_code' => '6109', 'commodity' => 'Shirts', 'quantity' => 3]],
         ])->assertSessionHasNoErrors();
 
@@ -2271,6 +2337,7 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('export', $rfq->type);
         $this->assertSame('LCL', $rfq->service_type);
         $this->assertNull($rfq->lc_tt_cad_no);
+        $this->assertSame(0, $rfq->paymentRefs()->count());
         $this->assertSame('6109', $rfq->items()->first()->hs_code);
     }
 
@@ -2280,7 +2347,7 @@ class FreightImportBookingTest extends TestCase
 
         $this->get(route('nas-freights.rfqs.create'))
             ->assertOk()
-            ->assertSee('name="lc_tt_cad_no"', false)
+            ->assertSee('id="paymentRefList"', false)
             ->assertSee('Switch to Export RFQ')
             ->assertDontSee('name="lc_no"', false)
             ->assertDontSee('name="tt_no"', false)
@@ -2290,7 +2357,7 @@ class FreightImportBookingTest extends TestCase
         $this->get(route('nas-freights.rfqs.create', ['type' => 'export']))
             ->assertOk()
             ->assertSee('id="rfqType"', false)
-            ->assertDontSee('name="lc_tt_cad_no"', false);
+            ->assertDontSee('id="paymentRefList"', false);
     }
 
     public function test_import_rfq_edit_and_show_pages_show_the_saved_values(): void
@@ -2315,6 +2382,7 @@ class FreightImportBookingTest extends TestCase
 
     public function test_every_conversion_makes_a_new_job_with_the_rfq_values(): void
     {
+        $this->travelTo('2026-12-28');
         $this->withSession($this->sessionWithBranch());
         $rfq = $this->savedWinRfq();
 
@@ -2325,7 +2393,8 @@ class FreightImportBookingTest extends TestCase
         $job = $rfq->freightBookings()->first();
         $this->assertSame('rfq', $job->job_source);
         $this->assertSame($rfq->customer_id, $job->customer_id);
-        $this->assertSame('LC-77', $job->lc_tt_cad_no);
+        $this->assertSame('LC: LC-77', $job->lc_tt_cad_no);
+        $this->assertSame([['type' => 'LC', 'ref_no' => 'LC-77']], $job->paymentRefs->map->only(['type', 'ref_no'])->all());
         $this->assertSame(['6109.10'], $job->hs_codes);
         $this->assertSame('1000.125', $job->buy_amount);
         $this->assertSame('110013.750', $job->buy_bdt_amount);
@@ -2333,8 +2402,8 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('2000.750', $job->otherCosts()->first()->amount_bdt);
 
         $this->get(route('nas-freights.rfqs.show', $rfq->id))
-            ->assertSee('FIB-0001')
-            ->assertSee('FIB-0002');
+            ->assertSee('NASIMP260001')
+            ->assertSee('NASIMP260002');
     }
 
     public function test_amounts_keep_three_decimals_and_the_limit_follows_them(): void
@@ -2411,6 +2480,7 @@ class FreightImportBookingTest extends TestCase
 
     public function test_the_job_list_shows_the_rfq_number_or_cfr_and_no_igm(): void
     {
+        $this->travelTo('2026-12-28');
         $this->withSession($this->sessionWithBranch());
         $rfq = $this->savedWinRfq();
         $this->confirmRfqJob($rfq)->assertSessionHas('success');
@@ -2424,10 +2494,10 @@ class FreightImportBookingTest extends TestCase
         $rows = collect($this->get(route('nas-freights.freight-import-bookings.index'), ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()->json('data'));
         $this->assertSame(2, $rows->count());
-        $this->assertStringContainsString($rfq->rfq_no, $rows->firstWhere('freight_booking_no', 'FIB-0001')['source']);
-        $this->assertStringContainsString('CFR', $rows->firstWhere('freight_booking_no', 'FIB-0002')['source']);
+        $this->assertStringContainsString($rfq->rfq_no, $rows->firstWhere('freight_booking_no', 'NASIMP260001')['source']);
+        $this->assertStringContainsString('CFR', $rows->firstWhere('freight_booking_no', 'NASIMP260002')['source']);
 
-        foreach (['cfr' => 'FIB-0002', 'RFQ0' => 'FIB-0001'] as $search => $number) {
+        foreach (['cfr' => 'NASIMP260002', $rfq->rfq_no => 'NASIMP260001'] as $search => $number) {
             $found = $this->get(route('nas-freights.freight-import-bookings.index', ['draw' => 1, 'columns' => [[
                 'data' => 'source', 'name' => 'source', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => $search, 'regex' => 'false'],
             ]]]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->json('data');
@@ -2438,6 +2508,7 @@ class FreightImportBookingTest extends TestCase
 
     public function test_a_win_import_rfq_offers_a_booking_job_on_its_edit_and_show_pages_with_its_jobs(): void
     {
+        $this->travelTo('2026-12-28');
         $this->withSession($this->sessionWithBranch());
         $rfq = $this->savedWinRfq();
 
@@ -2453,12 +2524,12 @@ class FreightImportBookingTest extends TestCase
         $this->confirmRfqJob($rfq)->assertSessionHas('success');
 
         foreach (['nas-freights.rfqs.edit', 'nas-freights.rfqs.show'] as $route) {
-            $this->get(route($route, $rfq->id))->assertSee('FIB-0001')->assertSee('FIB-0002')->assertDontSee('No booking job has been made');
+            $this->get(route($route, $rfq->id))->assertSee('NASIMP260001')->assertSee('NASIMP260002')->assertDontSee('No booking job has been made');
         }
 
         $rfq->update(['status' => 'Pending']);
         foreach (['nas-freights.rfqs.edit', 'nas-freights.rfqs.show'] as $route) {
-            $this->get(route($route, $rfq->id))->assertDontSee('Create Booking Job')->assertSee('FIB-0001');
+            $this->get(route($route, $rfq->id))->assertDontSee('Create Booking Job')->assertSee('NASIMP260001');
         }
     }
 
@@ -2473,7 +2544,7 @@ class FreightImportBookingTest extends TestCase
 
         return $this->post(route('nas-freights.rfqs.booking-jobs.store', $rfq->id), array_merge(
             $page->viewData('freightBooking')->getAttributes(),
-            ['items' => $page->viewData('formRows'), 'other_costs' => $page->viewData('formOtherCosts'), 'hs_codes' => $page->viewData('formHsCodes')],
+            ['items' => $page->viewData('formRows'), 'other_costs' => $page->viewData('formOtherCosts'), 'hs_codes' => $page->viewData('formHsCodes'), 'payment_refs' => $page->viewData('formPaymentRefs')],
             $override,
         ));
     }

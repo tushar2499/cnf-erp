@@ -17,7 +17,8 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; 
 .page { width: 210mm; min-height: 280mm; margin: 0 auto 16px; padding: 12mm 14mm; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
 
 /* Letterhead */
-.letterhead { display: flex; align-items: center; gap: 14px; padding-bottom: 8px; border-bottom: 3px solid #1d3b63; }
+.letterhead { display: flex; align-items: center; justify-content: center; gap: 14px; padding-bottom: 8px; border-bottom: 3px solid #1d3b63; }
+.letterhead-text { text-align: center; }
 .logo, .logo-default { width: 58px; height: 58px; flex: none; }
 .logo { object-fit: contain; }
 .logo-default { background: #1d3b63; color: #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
@@ -58,8 +59,6 @@ table.bills th, table.bills td, table.grid.bills tfoot td { font-size: 12px; pad
 .sig { flex: 1; text-align: center; font-size: 10px; font-weight: 700; }
 .sig .line { border-top: 1px solid #000; margin: 0 14px 4px; }
 
-.footer { margin-top: 18px; padding-top: 6px; border-top: 1px solid #c9ced6; display: flex; justify-content: space-between; font-size: 8.5px; color: #777; }
-
 @media print {
     body { background: #fff; }
     .toolbar { display: none !important; }
@@ -93,9 +92,9 @@ table.bills th, table.bills td, table.grid.bills tfoot td { font-size: 12px; pad
         @if ($company?->logo)
             <img class="logo" src="{{ asset('storage/'.$company->logo) }}" alt="{{ $coName }} logo">
         @else
-            <div class="logo-default" aria-hidden="true">{{ strtoupper(mb_substr($coName, 0, 2)) }}</div>
+            <div class="logo-default" aria-hidden="true">{{ strtoupper(\Illuminate\Support\Str::before($coName, ' ')) }}</div>
         @endif
-        <div>
+        <div class="letterhead-text">
             <div class="co-name">{{ $coName }}</div>
             @if ($branch)
                 <div class="co-line"><strong>{{ $branch->name }}</strong>@if ($address) — {{ $address }}@endif</div>
@@ -251,13 +250,9 @@ table.bills th, table.bills td, table.grid.bills tfoot td { font-size: 12px; pad
 
     {{-- Signatures --}}
     <div class="signatures">
-        <div class="sig"><div class="line"></div>Received By (Supplier)</div>
+        <div class="sig"><div class="line"></div>Received By</div>
+        <div class="sig"><div class="line"></div>Prepared By</div>
         <div class="sig"><div class="line"></div>Authorized Signature</div>
-    </div>
-
-    <div class="footer">
-        <span>Printed on {{ now()->format('d M Y, h:i A') }}</span>
-        <span>{{ $payment->payment_no }}</span>
     </div>
 </div>
 

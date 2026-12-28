@@ -36,13 +36,13 @@
         .box { border: 1px solid #000; }
 
         /* Shipment on the left, charge columns on the right. The last row takes the free height, so the column lines run to the totals. */
-        .note { display: grid; grid-template-columns: 43fr 21fr minmax(max-content, 11fr) 10fr minmax(max-content, 15fr); min-height: 66mm; }
+        .note { display: grid; grid-template-columns: 43fr 21fr minmax(max-content, 11fr) minmax(max-content, 10fr) minmax(max-content, 15fr); min-height: 66mm; }
         .note > div { padding: 2px 6px; min-width: 0; overflow-wrap: break-word; }
         .note > .head { font-weight: 700; text-align: center; white-space: nowrap; padding: 2px; border-bottom: 1px solid #000; }
         .line { border-right: 1px solid #000; }
         .shipment { grid-column: 1; }
         .money { padding-left: 12px !important; white-space: nowrap; }
-        .qty { text-align: center; }
+        .qty { text-align: center; white-space: nowrap; }
 
         .totals > div { border-top: 1px solid #000; padding: 2px 6px; text-align: right; }
 
@@ -78,8 +78,15 @@
         /* At least 2 decimals, up to 4 when the value has them */
         $decimals = fn (float $value): string => preg_replace('/(\.\d{2}\d*?)0+$/', '$1', number_format($value, 4, '.', ''));
 
-        /* One weight unit on every weighed row → total keeps that unit; mixed units → total converted to KGS */
-        $weight = function (string $column) use ($booking, $decimals): ?string {
+        /* Whole quantities with two digits ("01"), fractions trimmed ("1209.5") */
+        $quantity = function (float|string $value): string {
+            $trimmed = \App\Helpers\NumberHelper::trimDecimals($value, 3);
+
+            return str_contains($trimmed, '.') ? $trimmed : str_pad($trimmed, 2, '0', STR_PAD_LEFT);
+        };
+
+        /* [total, unit]. One weight unit on every weighed row → total keeps that unit; mixed units → total converted to KGS */
+        $weighed = function (string $column) use ($booking): ?array {
             $rows = $booking->items->filter(fn ($cargo) => (float) $cargo->{$column} > 0);
 
             if ($rows->isEmpty()) {
@@ -92,13 +99,21 @@
             $total = $rows->sum(fn ($cargo) => (float) $cargo->{$column} * ($mixed ? (['MT' => 1000, 'LB' => 0.45359237][$unitOf($cargo)] ?? 1) : 1));
             $unit = $mixed ? 'KG' : $units->first();
 
-            return $decimals($total).' '.(['KG' => 'KGS', 'LB' => 'LBS'][$unit] ?? $unit).'.';
+            return [$total, ['KG' => 'KGS', 'LB' => 'LBS'][$unit] ?? $unit];
         };
 
-        /* Packages (package_qty, else quantity) totalled per package type: "03 PALLETS" */
+        $weight = function (string $column) use ($weighed, $decimals): ?string {
+            $total = $weighed($column);
+
+            return $total ? $decimals($total[0]).' '.$total[1].'.' : null;
+        };
+
+        /* Packages totalled per package type: "03 PALLETS". A container row counts only the packages typed inside it */
         $packages = $booking->items
             ->groupBy(fn ($cargo) => strtoupper(trim((string) $cargo->package_type)))
-            ->map(fn ($rows) => $rows->sum(fn ($cargo) => (int) ($cargo->package_qty ?: $cargo->quantity)))
+            ->map(fn ($rows) => $rows->sum(fn ($cargo) => (int) ($cargo->item_type === 'container'
+                ? $cargo->package_qty
+                : ($cargo->package_qty ?: $cargo->quantity))))
             ->filter()
             ->map(function (int $count, string $type): string {
                 if ($count > 1 && $type !== '' && ! str_ends_with($type, 'S')) {
@@ -109,37 +124,105 @@
             })
             ->implode(', ');
 
-        $containers = $booking->items
-            ->filter(fn ($cargo) => $cargo->item_type === 'container' && filled($cargo->container_no))
-            ->map(fn ($cargo) => implode('/', array_filter([trim($cargo->container_no), trim((string) $cargo->container_size)])))
-            ->unique()
+        /* Containers counted by size: "3X40'HQ" */
+        $containerRows = $booking->items->where('item_type', 'container');
+        $containers = $containerRows
+            ->groupBy(fn ($cargo) => trim((string) $cargo->container_size))
+            ->map(fn ($rows, $size): string => (string) $size === ''
+                ? $quantity($rows->sum('quantity'))
+                : $rows->sum('quantity').'X'.$size)
             ->implode(', ');
 
         $mode = in_array($booking->service_type, \App\Models\NasFreights\NasFreightsFreightBooking::shipmentModes(), true)
-            ? $booking->service_type.' Shipment'
+            ? $booking->service_type
             : null;
-        $cbm = (float) $booking->items->sum('volume_cbm');
+        /* A job saved with another service type has no tab of its own; it prints the Sea rows */
+        $layout = $mode ?? 'Sea';
 
-        /* Only the rows the job has a value for */
-        $shipment = array_filter([
-            'Consignment Note No' => $booking->consignment_note_no,
-            'Consignment Note Date' => $booking->consignment_note_date?->format('d.m.Y'),
-            'MAWB / B/L No' => $booking->mbl_mawb_no ?: $booking->bl_no,
-            'MAWB / B/L Date' => $booking->mbl_mawb_date?->format('d.m.Y'),
-            'HAWB/HBL No' => $booking->hbl_hawb_no,
-            'HAWB/HBL Date' => $booking->hbl_hawb_date?->format('d.m.Y'),
-            'LC/TT/CAD No' => $booking->lc_tt_cad_no,
-            'No. of Packages' => $packages,
-            'Container' => $containers,
+        /* Sea cargo without a container (LCL) is billed by its CBM */
+        $cbm = (float) $booking->items->sum('volume_cbm');
+        $looseCargo = $layout === 'Sea' && $containerRows->isEmpty() && $cbm > 0;
+        $cbmText = \App\Helpers\NumberHelper::trimDecimals($cbm, 3, true).' CBM';
+
+        $shipmentType = match (true) {
+            $mode === 'Sea' && in_array($booking->cargo_service_type, ['FCL', 'LCL'], true) => $booking->cargo_service_type.' Shipment',
+            $mode !== null => $mode.' Shipment',
+            default => null,
+        };
+
+        /* One row per type. A value saved without a type prints as "Ref No" */
+        $refs = $booking->paymentRefs
+            ->groupBy(fn ($ref) => $ref->type ? $ref->type.' No' : 'Ref No')
+            ->map(fn ($rows) => $rows->pluck('ref_no')->implode(', '));
+        $references = [
+            'LC No' => $refs->get('LC No'),
+            'TT No' => $refs->get('TT No'),
+            'CAD No' => $refs->get('CAD No'),
+            'Ref No' => $refs->isEmpty() ? $booking->lc_tt_cad_no : $refs->get('Ref No'),
+        ];
+
+        $date = fn ($value): ?string => $value?->format('d.m.Y');
+        $route = [
             'Port of Loading' => $booking->pol,
             'Port of Discharge' => $booking->pod,
-            'Terms' => implode(' / ', array_filter([$booking->incoterms, $mode])),
-            'Net Weight' => $weight('net_weight'),
-            'Gross Weight' => $weight('gross_weight'),
-            'Chargeable Weight' => $weight('chargeable_weight'),
-            'CBM' => $cbm > 0 ? \App\Helpers\NumberHelper::trimDecimals($cbm, 3, true) : null,
+            'Terms' => implode(' / ', array_filter([$booking->incoterms, $shipmentType])),
+        ];
+        $goods = [
             'Commodity' => $booking->commodity_description,
-        ], fn ($value) => filled($value));
+            'Shipper' => $booking->overseasAgent?->name,
+        ];
+        $masterNo = $booking->mbl_mawb_no ?: $booking->bl_no;
+
+        /* Each mode has its own rows, in the order of its sample bill. Only the rows the job has a value for */
+        $shipment = array_filter(match ($layout) {
+            'Air' => [
+                'HAWB No' => $booking->hbl_hawb_no,
+                'HAWB Date' => $date($booking->hbl_hawb_date),
+                'MAWB No' => $masterNo,
+                'MAWB Date' => $date($booking->mbl_mawb_date),
+            ] + $references + $route + [
+                'Airline' => $booking->shippingCarrier?->name,
+                'Package' => $packages,
+                'Gross Weight' => $weight('gross_weight'),
+                'Chargeable Weight' => $weight('chargeable_weight'),
+            ] + $goods,
+            'Road' => [
+                'Consignment Note No' => $booking->consignment_note_no,
+                'Consignment Note Date' => $date($booking->consignment_note_date),
+            ] + $references + [
+                'No. of Packages' => $packages,
+            ] + $route + [
+                'Net Weight' => $weight('net_weight'),
+                'Gross Weight' => $weight('gross_weight'),
+            ] + $goods,
+            default => [
+                'HBL No' => $booking->hbl_hawb_no,
+                'HBL Date' => $date($booking->hbl_hawb_date),
+                'MBL No' => $masterNo,
+                'MBL Date' => $date($booking->mbl_mawb_date),
+            ] + $references + [
+                'No. of Container' => $containers,
+                'CBM' => $looseCargo ? $cbmText : null,
+            ] + $route + [
+                'Shipping Line' => $booking->shippingCarrier?->name,
+                'Package' => $packages,
+                'Gross Weight' => $weight('gross_weight'),
+            ] + $goods,
+        }, fn ($value) => filled($value));
+
+        /* A freight line billed by the job's CBM or chargeable weight shows that unit: "9.758 CBM", "61 KGS" */
+        $measure = match (true) {
+            $looseCargo => [$cbm, 'CBM'],
+            $layout === 'Air' => $weighed('chargeable_weight'),
+            default => null,
+        };
+        $chargeQuantity = function ($item) use ($quantity, $measure): string {
+            $isMeasured = $measure !== null
+                && stripos($item->name, 'freight') !== false
+                && abs((float) $item->quantity - $measure[0]) < 0.0005;
+
+            return $quantity($item->quantity).($isMeasured ? ' '.$measure[1] : '');
+        };
 
         $formatAddress = fn (?string $address): string => collect(preg_split('/\R/', (string) $address))
             ->map(fn ($line) => collect(explode(',', $line))
@@ -149,13 +232,6 @@
                 ->implode(', '))
             ->filter()
             ->implode('<br>');
-
-        /* Whole quantities with two digits ("01"), fractions trimmed ("1209.5") */
-        $quantity = function (float|string $value): string {
-            $trimmed = \App\Helpers\NumberHelper::trimDecimals($value, 3);
-
-            return str_contains($trimmed, '.') ? $trimmed : str_pad($trimmed, 2, '0', STR_PAD_LEFT);
-        };
 
         $isForeign = $bill->currency !== 'BDT';
         $symbol = ['USD' => '$ ', 'EUR' => '€ ', 'GBP' => '£ '][$bill->currency] ?? ($isForeign ? $bill->currency.' ' : '');
@@ -228,14 +304,14 @@
 
                 <div class="head line">Description</div>
                 <div class="head line">Rate</div>
-                <div class="head line">Qty/Unit</div>
+                <div class="head line">Quantity</div>
                 <div class="head">Total Freight</div>
 
                 {{-- A bill line's amount is its quantity × rate --}}
                 @foreach($items as $item)
                     <div class="line">{{ $item->name }}@if($item->note) – {{ $item->note }}@endif</div>
                     <div class="line money">{{ $money($item->rate) }}</div>
-                    <div class="line qty">{{ $quantity($item->quantity) }}</div>
+                    <div class="line qty">{{ $chargeQuantity($item) }}</div>
                     <div class="money">{{ $money($item->amount) }}</div>
                 @endforeach
 
@@ -263,7 +339,7 @@
 
         <ol class="terms">
             <li>Payment for this Invoice must be effected immediately upon receipt of the Invoice and payment is strictly by cash or pay order unless otherwise arranged.</li>
-            <li>All cheques and Pay Order must be payable in favor of NAS FREIGHTS AND LOGISTICS LTD<span>@if(filled($licenseNo)) (<strong>F/F LICENSE NO: {{ $licenseNo }}</strong>)@endif</span>.</li>
+            <li>All cheques and Pay Order must be payable in favor of NAS FREIGHTS AND LOGISTICS LTD<span>@if(filled($licenseNo)) (<strong>LICENSE NO: {{ $licenseNo }}</strong>)@endif</span>.</li>
             <li>All transactions are subject to NAS FREIGHTS AND LOGISTICS LTD. Standard terms and conditions, copies available upon request.</li>
         </ol>
 
@@ -273,7 +349,10 @@
                     <div><strong>Bank Details:</strong></div>
                     <div>ACCOUNT NAME: <strong class="upper">{{ $bank->account_name }}</strong></div>
                     <div>NAME OF THE BANK: <strong class="upper">{{ $bank->bank_name }}{{ $bankBranch !== '' ? ' ('.$bankBranch.')' : '' }};</strong></div>
-                    <div>ACCOUNT NO: <strong>{{ $bank->account_no }}</strong>;@if($bank->routing_number) ROUTING: <strong>{{ $bank->routing_number }}</strong>;@endif</div>
+                    @if(filled($bank->bank_address))
+                        <div>BANK ADDRESS: <strong class="upper">{{ $bank->bank_address }}</strong></div>
+                    @endif
+                    <div>ACCOUNT NO: <strong>{{ $bank->account_no }}</strong>;@if($bank->swift_code) SWIFT CODE: <strong>{{ $bank->swift_code }}</strong>;@endif @if($bank->routing_number) ROUTING: <strong>{{ $bank->routing_number }}</strong>;@endif</div>
                 </div>
             @endif
 

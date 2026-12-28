@@ -276,6 +276,7 @@ abstract class AccountingTestCase extends TestCase
         }
 
         (require database_path('migrations/2026_12_26_131020_create_acc_funds_table.php'))->up();
+        (require database_path('migrations/2026_12_28_231010_add_bank_address_to_acc_funds_table.php'))->up();
         $this->addFundColumns();
     }
 

@@ -15,7 +15,7 @@ class SaveFundRequest extends FundRequest
 {
     /** Columns a fund type shows. A column that is not shown keeps its saved value. */
     private const FIELDS = [
-        AccFund::TYPE_BANK => ['account_name', 'account_no', 'bank_name', 'branch_name', 'account_category', 'routing_number', 'swift_code'],
+        AccFund::TYPE_BANK => ['account_name', 'account_no', 'bank_name', 'branch_name', 'bank_address', 'account_category', 'routing_number', 'swift_code'],
         AccFund::TYPE_CASH => ['account_name', 'account_no'],
         'Mobile Banking'   => ['account_name', 'account_no', 'bank_name', 'branch_name'],
         'Others'           => ['account_name', 'account_no', 'bank_name', 'branch_name'],
@@ -56,6 +56,7 @@ class SaveFundRequest extends FundRequest
             'account_category' => [$slug === 'nas-freights' && $isBank ? 'required' : 'nullable', 'string', 'max:50'],
             'bank_name'        => [$slug !== 'chevron-lines' && $isBank ? 'required' : 'nullable', 'string', 'max:255'],
             'branch_name'      => ['nullable', 'string', 'max:255'],
+            'bank_address'     => ['nullable', 'string', 'max:255'],
             'routing_number'   => ['nullable', 'string', 'max:50'],
             'swift_code'       => ['nullable', 'string', 'max:20'],
             'is_active'        => ['sometimes', 'boolean'],

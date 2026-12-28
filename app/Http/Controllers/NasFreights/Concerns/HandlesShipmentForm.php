@@ -9,6 +9,7 @@ use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
+use App\Models\NasFreights\NasFreightsPaymentRef;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use Illuminate\Database\Eloquent\Model;
 
@@ -57,6 +58,10 @@ trait HandlesShipmentForm
             'selectedAgent'       => $find(NasFreightsOverseasAgent::class, $selected('overseas_agent_id')),
             'selectedCarrier'     => $find(NasFreightsShippingCarrier::class, $selected('shipping_carrier_id')),
             'formHsCodes'         => array_values((array) old('hs_codes', $record?->hs_codes ?? [])),
+            'paymentRefTypes'     => NasFreightsPaymentRef::types(),
+            'formPaymentRefs'     => $submitted
+                ? array_values((array) old('payment_refs', []))
+                : ($record?->paymentRefs->map->only(['type', 'ref_no'])->all() ?? []),
             'formRows'            => $submitted ? array_values((array) old('items', [])) : $this->shipmentItemRows($record),
             'formOtherCosts'      => $submitted
                 ? array_values((array) old('other_costs', []))
@@ -115,13 +120,15 @@ trait HandlesShipmentForm
 
         $commonFields = [
             'cargo_service_type', 'salesperson_id', 'overseas_agent_id', 'incoterms', 'pol', 'pod', 'etd', 'eta',
-            'rfq_tender_no', 'lc_tt_cad_no', 'customer_invoice_no', 'customer_invoice_date',
+            'rfq_tender_no', 'customer_invoice_no', 'customer_invoice_date',
             'agent_invoice_no', 'country_of_origin', 'commodity_description', 'remarks',
         ];
 
         foreach ($commonFields as $field) {
             $data[$field] = $input[$field] ?? null;
         }
+
+        $data['lc_tt_cad_no'] = NasFreightsPaymentRef::joined($input['payment_refs'] ?? []);
 
         $modeFields = NasFreightsFreightBooking::modeFieldLabels($mode);
         // A booking saved as Handling or Other keeps what it holds when it is given a real mode.
@@ -230,6 +237,18 @@ trait HandlesShipmentForm
                 'is_dangerous_goods' => ! empty($item['is_dangerous_goods']),
                 'special_handling'   => $item['special_handling'] ?? null,
             ]);
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $refs
+     */
+    private function savePaymentRefs(Model $record, array $refs): void
+    {
+        foreach ($refs as $ref) {
+            if (isset($ref['type'], $ref['ref_no'])) {
+                $record->paymentRefs()->create(['type' => $ref['type'], 'ref_no' => $ref['ref_no']]);
+            }
         }
     }
 

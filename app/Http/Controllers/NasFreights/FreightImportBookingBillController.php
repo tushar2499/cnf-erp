@@ -197,7 +197,11 @@ class FreightImportBookingBillController extends Controller
     {
         $this->ensureInActiveBranch($freightImportBookingBill);
 
-        $bill = $freightImportBookingBill->load(['freightBooking.customer', 'freightBooking.items', 'items', 'bank', 'branch']);
+        $bill = $freightImportBookingBill->load([
+            'freightBooking.customer', 'freightBooking.items', 'freightBooking.paymentRefs', 'freightBooking.shippingCarrier',
+            'freightBooking.overseasAgent',
+            'items', 'bank', 'branch',
+        ]);
 
         return view('nas-freights.freight-import-booking-bills.print', compact('bill'));
     }

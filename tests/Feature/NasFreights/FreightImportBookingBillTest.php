@@ -10,6 +10,8 @@ use App\Models\NasFreights\NasFreightsBranch;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsFreightImportBookingBill as Bill;
+use App\Models\NasFreights\NasFreightsOverseasAgent;
+use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Models\User;
 use App\Services\Accounting\Sources\NasFreights\ImportBookingBillSource;
 use App\Services\Accounting\Sources\SourceRegistry;
@@ -18,6 +20,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 use Tests\CreatesFundsTable;
 use Tests\TestCase;
@@ -299,7 +302,7 @@ class FreightImportBookingBillTest extends TestCase
             ->assertSee('BILL NO: INV-5_PB')
             ->assertSee('Date: 30/11/2026')
             ->assertSee('SHIPMENT REF. NO: FIB-0001_PJ')
-            ->assertSeeInOrder(['Acme Imports', 'MBL-77', 'HBL-88', 'LC-99', 'Shanghai'])
+            ->assertSeeInOrder(['Acme Imports', 'HBL-88', 'MBL-77', '<strong>Ref No:</strong> LC-99', 'Shanghai'], false)
             ->assertDontSee('Invoice No')
             ->assertDontSee('Invoice Date')
             ->assertSeeInOrder(['Sub Total in USD', '$ 1,250.50', 'Total Amount in USD', '$ 1,255.50'], false)
@@ -344,7 +347,8 @@ class FreightImportBookingBillTest extends TestCase
 
             $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
                 ->assertOk()
-                ->assertSee("F/F LICENSE NO: {$licenseNo}");
+                ->assertSee("LICENSE NO: {$licenseNo}")
+                ->assertDontSee('F/F');
         }
     }
 
@@ -356,7 +360,158 @@ class FreightImportBookingBillTest extends TestCase
         $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))
             ->assertOk()
             ->assertSeeText('payable in favor of NAS FREIGHTS AND LOGISTICS LTD.')
-            ->assertDontSee('F/F LICENSE NO');
+            ->assertDontSee('LICENSE NO');
+    }
+
+    public function test_print_of_a_sea_fcl_bill_has_the_sea_rows_only(): void
+    {
+        $job = $this->job($this->shipmentOfEveryMode() + [
+            'service_type' => 'Sea', 'cargo_service_type' => 'FCL', 'incoterms' => 'FOB',
+        ]);
+        $job->items()->create(['item_type' => 'container', 'container_size' => "40'HQ", 'quantity' => 3, 'package_type' => 'Pallet', 'package_qty' => 105, 'gross_weight' => 81356, 'net_weight' => 80000, 'volume_cbm' => 80, 'weight_unit' => 'KG']);
+        $job->items()->create(['item_type' => 'container', 'container_size' => "20'GP", 'quantity' => 1]);
+        $job->paymentRefs()->create(['type' => 'LC', 'ref_no' => '045126010472']);
+
+        $html = $this->printedHtml($this->makeBill($job));
+
+        $this->assertSame([
+            'HBL No'            => 'HBL-1', 'HBL Date' => '10.12.2026', 'MBL No' => 'MBL-2', 'MBL Date' => '11.12.2026',
+            'LC No'             => '045126010472',
+            'No. of Container'  => "3X40'HQ, 1X20'GP",
+            'Port of Loading'   => 'Nansha', 'Port of Discharge' => 'Chattogram',
+            'Terms'             => 'FOB / FCL Shipment',
+            'Shipping Line'     => 'CNC',
+            'Package'           => '105 PALLETS',
+            'Gross Weight'      => '81356.00 KGS.',
+            'Commodity'         => 'Extruded sheet', 'Shipper' => 'Cogent Trade',
+        ], $this->shipmentRows($html));
+    }
+
+    public function test_print_of_a_sea_lcl_bill_shows_the_cbm_and_its_unit_on_the_freight_line(): void
+    {
+        $job = $this->job($this->shipmentOfEveryMode() + [
+            'service_type' => 'Sea', 'cargo_service_type' => 'LCL', 'incoterms' => 'FOB',
+        ]);
+        $job->items()->create(['item_type' => 'package', 'package_type' => 'Pallet', 'quantity' => 9, 'volume_cbm' => 9.758, 'gross_weight' => 5200, 'weight_unit' => 'KG']);
+        $job->paymentRefs()->create(['type' => 'TT', 'ref_no' => '045126150276']);
+
+        $html = $this->printedHtml($this->makeBill($job, ['items' => [
+            ['name' => 'Ocean Freight', 'quantity' => 9.758, 'rate' => 64],
+            ['name' => 'OWS Charge', 'quantity' => 9.758, 'rate' => 1],
+        ]]));
+
+        $rows = $this->shipmentRows($html);
+        $this->assertSame(['HBL No', 'HBL Date', 'MBL No', 'MBL Date', 'TT No', 'CBM', 'Port of Loading', 'Port of Discharge', 'Terms', 'Shipping Line', 'Package', 'Gross Weight', 'Commodity', 'Shipper'], array_keys($rows));
+        $this->assertSame(['9.758 CBM', 'FOB / LCL Shipment', '09 PALLETS'], [$rows['CBM'], $rows['Terms'], $rows['Package']]);
+        $this->assertSame(['9.758 CBM', '9.758'], $this->printedQuantities($html));
+    }
+
+    public function test_print_of_an_air_bill_has_the_air_rows_only(): void
+    {
+        $job = $this->job($this->shipmentOfEveryMode() + ['service_type' => 'Air', 'incoterms' => 'EXW', 'cargo_service_type' => 'FCL']);
+        $job->items()->create(['item_type' => 'package', 'quantity' => 1, 'net_weight' => 50, 'gross_weight' => 61, 'chargeable_weight' => 61, 'volume_cbm' => 1, 'weight_unit' => 'KG']);
+        $job->paymentRefs()->create(['type' => 'TT', 'ref_no' => '045126150263']);
+
+        $html = $this->printedHtml($this->makeBill($job, ['items' => [
+            ['name' => 'Air Freight', 'quantity' => 61, 'rate' => 3.51],
+            ['name' => 'EXW Charges', 'quantity' => 1, 'rate' => 380],
+        ]]));
+
+        $this->assertSame([
+            'HAWB No'           => 'HBL-1', 'HAWB Date' => '10.12.2026', 'MAWB No' => 'MBL-2', 'MAWB Date' => '11.12.2026',
+            'TT No'             => '045126150263',
+            'Port of Loading'   => 'Nansha', 'Port of Discharge' => 'Chattogram',
+            'Terms'             => 'EXW / Air Shipment',
+            'Airline'           => 'CNC',
+            'Package'           => '01',
+            'Gross Weight'      => '61.00 KGS.', 'Chargeable Weight' => '61.00 KGS.',
+            'Commodity'         => 'Extruded sheet', 'Shipper' => 'Cogent Trade',
+        ], $this->shipmentRows($html));
+        $this->assertSame(['61 KGS', '01'], $this->printedQuantities($html));
+    }
+
+    public function test_print_of_a_road_bill_has_the_road_rows_only(): void
+    {
+        $job = $this->job($this->shipmentOfEveryMode() + ['service_type' => 'Road', 'incoterms' => 'EXW']);
+        $job->items()->create(['item_type' => 'package', 'package_type' => 'Pallet', 'quantity' => 3, 'net_weight' => 1209.54, 'gross_weight' => 1389.6, 'chargeable_weight' => 1400, 'volume_cbm' => 5, 'weight_unit' => 'KG']);
+        $job->paymentRefs()->create(['type' => 'CAD', 'ref_no' => 'CAD-1']);
+        $job->paymentRefs()->create(['type' => 'CAD', 'ref_no' => 'CAD-2']);
+
+        $this->assertSame([
+            'Consignment Note No' => '213301', 'Consignment Note Date' => '19.12.2026',
+            'CAD No'              => 'CAD-1, CAD-2',
+            'No. of Packages'     => '03 PALLETS',
+            'Port of Loading'     => 'Nansha', 'Port of Discharge' => 'Chattogram',
+            'Terms'               => 'EXW / Road Shipment',
+            'Net Weight'          => '1209.54 KGS.', 'Gross Weight' => '1389.60 KGS.',
+            'Commodity'           => 'Extruded sheet', 'Shipper' => 'Cogent Trade',
+        ], $this->shipmentRows($this->printedHtml($this->makeBill($job))));
+    }
+
+    public function test_print_shows_the_bank_address_and_swift_code(): void
+    {
+        $bank = AccFund::factory()->create(['account_no' => '1361', 'bank_address' => '72 Malibagh, Dhaka', 'swift_code' => 'ABBLBDDH', 'routing_number' => '020273941']);
+
+        $this->get(route('nas-freights.freight-import-booking-bills.print', $this->makeBill($this->job(), ['fund_id' => $bank->id])))
+            ->assertOk()
+            ->assertSeeInOrder(['NAME OF THE BANK:', 'BANK ADDRESS:', '72 Malibagh, Dhaka', 'ACCOUNT NO:', '1361', 'SWIFT CODE:', 'ABBLBDDH', 'ROUTING:', '020273941']);
+    }
+
+    /**
+     * A job holding the header values of every mode, so a print that shows another mode's row is caught.
+     *
+     * @return array<string, mixed>
+     */
+    private function shipmentOfEveryMode(): array
+    {
+        return [
+            'mbl_mawb_no'           => 'MBL-2', 'mbl_mawb_date' => '2026-12-11', 'hbl_hawb_no' => 'HBL-1', 'hbl_hawb_date' => '2026-12-10',
+            'consignment_note_no'   => '213301', 'consignment_note_date' => '2026-12-19',
+            'pol'                   => 'Nansha', 'pod' => 'Chattogram', 'commodity_description' => 'Extruded sheet',
+            'shipping_carrier_id'   => NasFreightsShippingCarrier::create(['name' => 'CNC'])->id,
+            'overseas_agent_id'     => NasFreightsOverseasAgent::create(['name' => 'Cogent Trade'])->id,
+        ];
+    }
+
+    /**
+     * The printed page. No label or column head on it may hold a "/".
+     */
+    private function printedHtml(Bill $bill): string
+    {
+        $html = $this->get(route('nas-freights.freight-import-booking-bills.print', $bill))->assertOk()->getContent();
+
+        preg_match_all('/<strong>([^<]*?):/', $html, $labels);
+        preg_match_all('/<div class="head[^"]*"[^>]*>(.*?)<\/div>/', $html, $heads);
+        $this->assertNotEmpty($heads[1]);
+
+        foreach ([...$labels[1], ...$heads[1]] as $label) {
+            $this->assertStringNotContainsString('/', $label);
+        }
+
+        return $html;
+    }
+
+    /**
+     * The "Label: value" rows of the Shipment Details column, as printed.
+     *
+     * @return array<string, string>
+     */
+    private function shipmentRows(string $html): array
+    {
+        $column = Str::between($html, 'style="grid-row: 2 / span', '<div class="head line">Description</div>');
+        preg_match_all('/<div><strong>(.+?):<\/strong> (.*?)<\/div>/', $column, $found);
+
+        return array_combine($found[1], array_map(fn (string $value) => html_entity_decode($value, ENT_QUOTES), $found[2]));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function printedQuantities(string $html): array
+    {
+        preg_match_all('/<div class="line qty">(.*?)<\/div>/', $html, $found);
+
+        return $found[1];
     }
 
     public function test_branch_form_saves_license_numbers_as_typed(): void

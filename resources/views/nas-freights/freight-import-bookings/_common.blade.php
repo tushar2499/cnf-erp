@@ -113,8 +113,9 @@
             </div>
         </fieldset>
 
+        {{-- Top-aligned because the LC / TT / CAD list grows downward. --}}
         <fieldset class="fb-group" aria-label="Documents &amp; References">
-            <div class="row g-2 align-items-end">
+            <div class="row g-2 align-items-start">
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbRfqTenderNo">RFQ/Tender No</label>
                     <input type="text" id="fbRfqTenderNo" name="rfq_tender_no" class="form-control fb-input" maxlength="255"
@@ -126,10 +127,9 @@
                         <input type="text" id="fbFromRfq" class="form-control fb-input bg-light" value="{{ $freightBooking->rfq_no }}" readonly>
                     </div>
                 @endif
-                <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbLcTtCadNo">LC / TT / CAD No</label>
-                    <input type="text" id="fbLcTtCadNo" name="lc_tt_cad_no" class="form-control fb-input" maxlength="255"
-                        value="{{ old('lc_tt_cad_no', $freightBooking?->lc_tt_cad_no) }}" placeholder="e.g. LC-2026-0001 or TT-2026-0001">
+                <div class="col-12 col-lg-6">
+                    <div class="fb-label" id="paymentRefLabel">LC / TT / CAD No</div>
+                    <div id="paymentRefList" class="payment-ref-list" role="group" aria-labelledby="paymentRefLabel"></div>
                 </div>
             </div>
         </fieldset>
@@ -181,6 +181,19 @@
         </fieldset>
     </div>
 </div>
+
+<template id="paymentRefTemplate">
+    <div class="input-group payment-ref-item">
+        <select class="form-select fb-input fb-choice payment-ref-type">
+            <option value="">Select type</option>
+            @foreach ($paymentRefTypes as $type)
+                <option value="{{ $type }}">{{ $type }}</option>
+            @endforeach
+        </select>
+        <input type="text" class="form-control fb-input payment-ref-no" maxlength="255" placeholder="e.g. 222826013879">
+        <button type="button" class="btn py-0 px-2 payment-ref-action"></button>
+    </div>
+</template>
 
 <template id="hsCodeTemplate">
     <div class="input-group hs-code-item">

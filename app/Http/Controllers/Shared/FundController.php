@@ -130,7 +130,7 @@ abstract class FundController extends Controller
         $html = '';
 
         if ($canEdit) {
-            $values = $fund->only(['id', 'fund_type', 'account_name', 'account_no', 'account_category', 'bank_name', 'branch_name', 'routing_number', 'swift_code'])
+            $values = $fund->only(['id', 'fund_type', 'account_name', 'account_no', 'account_category', 'bank_name', 'branch_name', 'bank_address', 'routing_number', 'swift_code'])
                 + ['is_active' => (int) $fund->is_active];
             $html .= '<button type="button" class="btn btn-sm btn-outline-primary btn-edit" title="Edit" aria-label="Edit" data-fund="'.e(json_encode($values)).'">'
                 .'<i class="fa fa-edit" aria-hidden="true"></i></button> ';

@@ -122,6 +122,11 @@ class NasFreightsFreightBooking extends Model
         return $this->hasMany(NasFreightsFreightBookingOtherCost::class, 'freight_booking_id')->orderBy('id');
     }
 
+    public function paymentRefs(): HasMany
+    {
+        return $this->hasMany(NasFreightsPaymentRef::class, 'freight_booking_id')->orderBy('id');
+    }
+
     /**
      * Profit or loss of the job in BDT and, for a foreign currency booking, in that currency.
      * The costs are the buying rate, the commission, the D/O charges and the other costs.
@@ -157,9 +162,10 @@ class NasFreightsFreightBooking extends Model
 
     public static function generateFreightBookingNo(): string
     {
-        $prefix = 'FIB-';
-        $last = static::lockForUpdate()
-            ->where('freight_booking_no', 'REGEXP', '^FIB-[0-9]+$')
+        $prefix = 'NASIMP'.now()->format('y');
+
+        $last = static::where('freight_booking_no', 'like', $prefix.'%')
+            ->lockForUpdate()
             ->max(DB::raw('CAST(SUBSTRING(freight_booking_no, '.(strlen($prefix) + 1).') AS UNSIGNED)'));
 
         return $prefix.str_pad(($last ?? 0) + 1, 4, '0', STR_PAD_LEFT);

@@ -18,8 +18,13 @@ trait CreatesFundsTable
             $this->createCompaniesTable();
         }
 
-        foreach (['131020_create_acc_funds_table', '131024_add_fund_id_to_fund_documents'] as $migration) {
-            (require database_path("migrations/2026_12_26_{$migration}.php"))->up();
+        $migrations = [
+            '2026_12_26_131020_create_acc_funds_table', '2026_12_26_131024_add_fund_id_to_fund_documents',
+            '2026_12_28_231010_add_bank_address_to_acc_funds_table',
+        ];
+
+        foreach ($migrations as $migration) {
+            (require database_path("migrations/{$migration}.php"))->up();
         }
 
         if ($companySlug && ! DB::table('companies')->where('slug', $companySlug)->exists()) {

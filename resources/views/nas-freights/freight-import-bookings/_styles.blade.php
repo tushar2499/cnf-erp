@@ -123,6 +123,20 @@
         font-size: .75rem;
     }
 
+    .payment-ref-list {
+        display: grid;
+        gap: .5rem;
+    }
+
+    /* The type keeps its width; the number takes the rest of the line. */
+    .payment-ref-list .payment-ref-item > .select2-container {
+        flex: 0 0 7.5rem;
+    }
+
+    .payment-ref-item .payment-ref-action {
+        font-size: .75rem;
+    }
+
     .hs-code-list {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));

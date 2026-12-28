@@ -62,6 +62,7 @@ class FundScreenTest extends AccountingTestCase
             'fund_type'        => 'Bank', 'account_name' => 'NAS Group', 'account_no' => '1361-122406-000',
             'bank_name'        => 'Mutual Trust Bank', 'branch_name' => 'Motijheel', 'account_category' => 'CD',
             'routing_number'   => '125261234', 'swift_code' => 'MTBLBDDH', 'is_active' => 1,
+            'bank_address'     => '72 Malibagh, Dhaka',
         ];
     }
 
@@ -89,7 +90,7 @@ class FundScreenTest extends AccountingTestCase
         $this->postJson(route($route.'.store'), $this->payload(['company_id' => 999]))->assertOk();
         $fund = AccFund::sole();
         $this->assertSame($this->company($slug)->id, $fund->company_id);
-        $this->assertSame(['125261234', 'MTBLBDDH'], [$fund->routing_number, $fund->swift_code]);
+        $this->assertSame(['125261234', 'MTBLBDDH', '72 Malibagh, Dhaka'], [$fund->routing_number, $fund->swift_code, $fund->bank_address]);
 
         $this->putJson(route($route.'.update', $fund->id), $this->payload(['bank_name' => 'Sonali Bank', 'is_active' => 0]))->assertOk();
         $this->assertSame('Sonali Bank', $fund->fresh()->bank_name);

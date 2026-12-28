@@ -74,7 +74,7 @@ class AccFund extends Model
 
     protected $fillable = [
         'company_id', 'fund_type', 'account_name', 'account_no', 'account_category', 'bank_name', 'branch_name',
-        'routing_number', 'swift_code', 'is_active', 'legacy_source', 'legacy_id',
+        'bank_address', 'routing_number', 'swift_code', 'is_active', 'legacy_source', 'legacy_id',
     ];
 
     protected $attributes = ['fund_type' => self::TYPE_BANK, 'is_active' => true];

@@ -98,6 +98,11 @@ class NasFreightsRfq extends Model
         return $this->hasMany(NasFreightsRfqOtherCost::class, 'rfq_id')->orderBy('id');
     }
 
+    public function paymentRefs(): HasMany
+    {
+        return $this->hasMany(NasFreightsPaymentRef::class, 'rfq_id')->orderBy('id');
+    }
+
     /**
      * Every booking job made from this RFQ. An RFQ may have many.
      */
@@ -112,7 +117,7 @@ class NasFreightsRfq extends Model
      */
     public function draftBookingJob(): NasFreightsFreightBooking
     {
-        $this->loadMissing(['items', 'otherCosts']);
+        $this->loadMissing(['items', 'otherCosts', 'paymentRefs']);
 
         // An RFQ saved before plan 058 may still hold FCL or LCL as its service type.
         [$legacyMode, $legacyCargoType] = NasFreightsFreightBooking::fromRfqServiceType($this->service_type);
@@ -152,17 +157,25 @@ class NasFreightsRfq extends Model
         $job->setRelation('otherCosts', $this->otherCosts->map(
             fn (NasFreightsRfqOtherCost $cost) => new NasFreightsFreightBookingOtherCost($cost->only(['description', 'amount_bdt']))
         ));
+        $job->setRelation('paymentRefs', $this->paymentRefs->map(
+            fn (NasFreightsPaymentRef $ref) => new NasFreightsPaymentRef($ref->only(['type', 'ref_no']))
+        ));
 
         return $job;
     }
 
+    /**
+     * RFQ + 2-digit year + serial, e.g. RFQ260001. The serial restarts every year.
+     */
     public static function generateRfqNo(): string
     {
-        $last = static::lockForUpdate()->max(
-            DB::raw('CAST(SUBSTRING(rfq_no, 4) AS UNSIGNED)')
-        );
+        $prefix = 'RFQ'.now()->format('y');
 
-        return 'RFQ'.str_pad(($last ?? 0) + 1, 6, '0', STR_PAD_LEFT);
+        $last = static::where('rfq_no', 'like', $prefix.'%')
+            ->lockForUpdate()
+            ->max(DB::raw('CAST(SUBSTRING(rfq_no, 6) AS UNSIGNED)'));
+
+        return $prefix.str_pad(($last ?? 0) + 1, 4, '0', STR_PAD_LEFT);
     }
 
     public static function types(): array

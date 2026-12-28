@@ -2,6 +2,7 @@
     var existingItems = @json($formRows);
     var existingOtherCosts = @json($formOtherCosts);
     var existingHsCodes = @json($formHsCodes);
+    var existingPaymentRefs = @json($formPaymentRefs);
     var formErrors = @json($errors->messages());
     var savedMode = @json($freightBooking?->service_type);
     var isRetiredMode = @json($isRetiredMode);
@@ -36,6 +37,18 @@
             if (search) {
                 search.focus();
             }
+        });
+
+        // ── LC / TT / CAD numbers ──
+        (existingPaymentRefs.length ? existingPaymentRefs : [{}]).forEach(addPaymentRefRow);
+
+        $form.on('click', '.add-payment-ref', function() {
+            addPaymentRefRow().find('.select2-selection').trigger('focus');
+        });
+
+        $form.on('click', '.remove-payment-ref', function() {
+            $(this).closest('.payment-ref-item').remove();
+            reindexPaymentRefs();
         });
 
         // ── HS codes ──
@@ -386,6 +399,38 @@
         });
     }
 
+    function addPaymentRefRow(row) {
+        var $item = $(document.getElementById('paymentRefTemplate').content.cloneNode(true).querySelector('.payment-ref-item'));
+        $item.find('.payment-ref-type').val((row && row.type) || '');
+        $item.find('.payment-ref-no').val((row && row.ref_no) || '');
+        $('#paymentRefList').append($item);
+        // Numbered first: Select2 takes the box's name from the dropdown.
+        reindexPaymentRefs();
+        initChoices($item);
+
+        return $item;
+    }
+
+    // Names carry the row number, so a validation error finds its own field.
+    function reindexPaymentRefs() {
+        $('#paymentRefList .payment-ref-item').each(function(i) {
+            var $action = $(this).find('.payment-ref-action');
+            $(this).find('.payment-ref-type').attr({ name: 'payment_refs[' + i + '][type]', 'aria-label': 'LC / TT / CAD type ' + (i + 1) });
+            $(this).find('.select2-container + .visually-hidden').text('LC / TT / CAD type ' + (i + 1));
+            $(this).find('.payment-ref-no').attr({ name: 'payment_refs[' + i + '][ref_no]', 'aria-label': 'LC / TT / CAD number ' + (i + 1) });
+
+            if (i === 0) {
+                $action.removeClass('btn-outline-danger remove-payment-ref').addClass('btn-success add-payment-ref')
+                    .attr({ title: 'Add another LC / TT / CAD number', 'aria-label': 'Add another LC / TT / CAD number' })
+                    .html('<i class="fa fa-plus"></i>');
+            } else {
+                $action.removeClass('btn-success add-payment-ref').addClass('btn-outline-danger remove-payment-ref')
+                    .attr({ title: 'Remove number', 'aria-label': 'Remove LC / TT / CAD number ' + (i + 1) })
+                    .html('<i class="fa fa-times"></i>');
+            }
+        });
+    }
+
     function addHsCodeRow(value) {
         var $item = $(document.getElementById('hsCodeTemplate').content.cloneNode(true).querySelector('.hs-code-item'));
         $item.find('.hs-code-input').val(typeof value === 'string' ? value : '');
@@ -441,8 +486,8 @@
                 $container.find('.select2-selection').attr('aria-describedby', id);
 
                 // Beside a "+" button the message goes to the end of the row, so it wraps below both.
-                if ($field.closest('.fb-pick').length) {
-                    $field.closest('.fb-pick').append($message);
+                if ($field.closest('.fb-pick, .input-group').length) {
+                    $field.closest('.fb-pick, .input-group').append($message);
                 } else {
                     $container.after($message);
                 }
