@@ -35,12 +35,12 @@
     $advance       = round((float) $bill->advance_amount, 2);
     $dueAmount     = round((float) $bill->due_amount, 2);
     $received      = round((float) $bill->received_amount, 2);
-    $outstanding   = round($dueAmount - $received, 2);
+    $outstanding   = $bill->balance;
     $jobAdvance    = round((float) $advanceCollections->sum('amount'), 2);
 
     $paymentMeta = $outstanding <= 0
         ? ['Settled', 'bg-success', 'fa-check-circle', 'tile-success']
-        : ($received > 0 ? ['Partially paid', 'bg-warning text-dark', 'fa-hourglass-half', 'tile-warning'] : ['Unpaid', 'bg-danger', 'fa-exclamation-circle', 'tile-danger']);
+        : ($bill->coveredAmount() > 0 ? ['Partially paid', 'bg-warning text-dark', 'fa-hourglass-half', 'tile-warning'] : ['Unpaid', 'bg-danger', 'fa-exclamation-circle', 'tile-danger']);
 
     $commissionLabel = match ($bill->commission_on) {
         'ASSESSABLE'    => '@'.number_format((float) $bill->commission_rate, 2).'% Commission on Assessable Value',
@@ -436,6 +436,14 @@
                         <th colspan="4" class="text-end">Total received</th>
                         <th class="num">{{ number_format($received, 2) }}</th>
                     </tr>
+                    @foreach (['AIT' => 'received_ait', 'VAT' => 'received_vat', 'Settled' => 'settled_amount', 'Excess over bill' => 'excess_amount'] as $label => $column)
+                        @if ((float) $bill->{$column} > 0)
+                            <tr>
+                                <th colspan="4" class="text-end">{{ $label }}</th>
+                                <th class="num">{{ number_format((float) $bill->{$column}, 2) }}</th>
+                            </tr>
+                        @endif
+                    @endforeach
                     <tr>
                         <th colspan="4" class="text-end">Outstanding balance</th>
                         <th class="num">{{ number_format($outstanding, 2) }}</th>

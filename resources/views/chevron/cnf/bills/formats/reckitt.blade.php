@@ -1,7 +1,7 @@
 {{--
     Reckitt Benckiser bill, from the sheet RECKITT of "Reckitt Benckiser (BD) Ltd _CTG.xlsm" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 35 mm on top for the company pad (the two blank rows of the sheet and its 19 mm margin), 19 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The lines are in three blocks: A. C & F services, B. Transport (each with its total, its VAT and its total with VAT)
     and C. Reimbursement. The block of a line is decided here by its expense category (plan 035, D16), the VAT lines by
     their head (VAT ON C&F SERVICES, VAT ON TRANSPORT); every other line is in C. A VAT line is a line of the bill: it is
@@ -77,13 +77,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 580.8)
+
 @section('styles')
 <style>
-@page { margin: 35mm 5.6mm 19mm 9.9mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 580.8pt; zoom: .9; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 15pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 

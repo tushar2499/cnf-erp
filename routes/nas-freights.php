@@ -122,6 +122,7 @@ Route::prefix('freight-export-booking-bills')->name('freight-export-booking-bill
     Route::get('/{freightExportBookingBill}', [FreightExportBookingBillController::class, 'show'])->name('show');
     Route::get('/{freightExportBookingBill}/edit', [FreightExportBookingBillController::class, 'edit'])->name('edit');
     Route::get('/{freightExportBookingBill}/print', [FreightExportBookingBillController::class, 'printView'])->name('print');
+    Route::get('/{freightExportBookingBill}/pdf', [FreightExportBookingBillController::class, 'downloadPdf'])->name('pdf');
     Route::put('/{freightExportBookingBill}', [FreightExportBookingBillController::class, 'update'])->name('update');
     Route::delete('/{freightExportBookingBill}', [FreightExportBookingBillController::class, 'destroy'])->name('destroy');
 });

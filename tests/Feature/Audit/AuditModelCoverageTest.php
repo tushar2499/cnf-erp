@@ -5,6 +5,7 @@ namespace Tests\Feature\Audit;
 use App\Models\Accounting\AccVoucherLine;
 use App\Models\Chevron\ChevronBillItem;
 use App\Models\Chevron\ChevronJobAssessableValue;
+use App\Models\Chevron\ChevronJobCargoLine;
 use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronJobPacking;
 use App\Models\Chevron\ChevronMoneyReceiptAllocation;
@@ -31,6 +32,7 @@ class AuditModelCoverageTest extends TestCase
         AccVoucherLine::class,
         ChevronBillItem::class,
         ChevronJobAssessableValue::class,
+        ChevronJobCargoLine::class,
         ChevronJobExpenseItem::class,
         ChevronJobPacking::class,
         ChevronMoneyReceiptAllocation::class,

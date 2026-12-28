@@ -282,6 +282,28 @@
         .job-unit {
             max-width: 90px;
         }
+
+        .cargo-lines td:first-child {
+            width: 8rem;
+        }
+
+        .cargo-lines td:nth-child(2) {
+            min-width: 13rem;
+        }
+
+        .cargo-lines td:nth-child(3) {
+            width: 6rem;
+        }
+
+        .cargo-lines td:nth-child(4) {
+            min-width: 15rem;
+        }
+
+        /* Grows so that every container number stays readable */
+        textarea.form-control-sm.cargo-numbers {
+            min-height: 31px;
+            field-sizing: content;
+        }
     </style>
 @endpush
 
@@ -597,7 +619,8 @@
                                 <input type="date" name="hbi_hawb_date" class="form-control form-control-sm"
                                     value="{{ old('hbi_hawb_date', $job?->hbi_hawb_date?->format('Y-m-d')) }}">
                             </div>
-                            <div class="col-md-3">
+                            {{-- MBL/MAWB No is hidden, not removed: the saved value stays --}}
+                            <div class="col-md-3 d-none">
                                 <label class="form-label">MBL/MAWB No</label>
                                 <input type="text" name="mbl_mawb_no" class="form-control form-control-sm"
                                     value="{{ old('mbl_mawb_no', $job?->mbl_mawb_no) }}" placeholder="MBL/MAWB No">
@@ -880,19 +903,41 @@
                     </div>
                     <div class="job-card-body">
                         <div class="row g-3">
+                            <div class="col-12">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-borderless align-top job-lines cargo-lines mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Load Type</th>
+                                                <th scope="col">Container / Package Type</th>
+                                                <th scope="col">Qty</th>
+                                                <th scope="col">Container No</th>
+                                                <th scope="col" class="job-lines-action">
+                                                    <button type="button" class="btn btn-sm btn-outline-success"
+                                                        data-add-line="cargo">
+                                                        <i class="fa fa-plus" aria-hidden="true"></i> Add Line
+                                                    </button>
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="cargoLines">
+                                            @foreach (collect(old('cargo_lines', $cargoLines))->values() as $i => $line)
+                                                @include('chevron.cnf.jobs._cargo-line', ['i' => $i, 'line' => $line])
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
                             <div class="col-md-3">
-                                <label class="form-label">Container No</label>
-                                <textarea name="container_no" class="form-control form-control-sm" rows="1" placeholder="Container No">{{ old('container_no', $job?->container_no) }}</textarea>
+                                <label class="form-label" for="totalContainers">No of Container</label>
+                                <input type="text" id="totalContainers" data-saved="{{ $job?->textContainerCount() }}"
+                                    class="form-control form-control-sm fw-semibold ro-field" readonly tabindex="-1"
+                                    placeholder="0">
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label">Commodity</label>
                                 <input type="text" name="commodity" class="form-control form-control-sm"
                                     value="{{ old('commodity', $job?->commodity) }}" placeholder="Commodity">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">No of Container</label>
-                                <input type="text" name="no_of_container" class="form-control form-control-sm"
-                                    value="{{ old('no_of_container', $job?->no_of_container) }}" placeholder="0">
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label">POL</label>
@@ -1061,6 +1106,9 @@
     <template id="packingLineTemplate">
         @include('chevron.cnf.jobs._packing-line', ['i' => '__i__', 'line' => null])
     </template>
+    <template id="cargoLineTemplate">
+        @include('chevron.cnf.jobs._cargo-line', ['i' => '__i__', 'line' => null])
+    </template>
     <template id="assessableLineTemplate">
         @include('chevron.cnf.jobs._assessable-line', ['i' => '__i__', 'line' => null])
     </template>
@@ -1117,6 +1165,7 @@
 @endsection
 
 @push('scripts')
+    @include('chevron.cnf.jobs._cargo-lines-script')
     <script>
         var SEARCH_CUSTOMERS = '{{ route('chevron.cnf.jobs.search-customers') }}';
         var SEARCH_ITEMS = '{{ route('chevron.cnf.jobs.search-items') }}';
@@ -1344,6 +1393,7 @@
             var LINE_BLOCKS = {
                 packing: { $list: $('#packingLines'), template: '#packingLineTemplate' },
                 assessable: { $list: $('#assessableLines'), template: '#assessableLineTemplate' },
+                cargo: { $list: $('#cargoLines'), template: '#cargoLineTemplate', onAdd: initCargoChoices },
             };
             var nextLineIndex = 1000; // above every index the server renders
 
@@ -1360,6 +1410,17 @@
                 $('#totalGrossWeight').val(totalOfLines('#packingLines .line-gross-weight', 3));
                 $('#totalNetWeight').val(totalOfLines('#packingLines .line-net-weight', 3));
                 $('#assessableValue').val(totalOfLines('#assessableLines .line-assessable-value', 2));
+
+                var $containerQuantities = $('#cargoLines [data-line]').filter(function() {
+                    return $(this).find('.line-load-type').val() === 'container';
+                }).find('.line-quantity');
+                // A count typed as text before cargo lines existed stays until a quantity replaces it
+                $('#totalContainers').val(totalOfLines($containerQuantities, 0) || $('#totalContainers').attr('data-saved'));
+            }
+
+            // A Select2 box takes the focus in place of the select it covers
+            function focusLine($line) {
+                $line.find('.select2-selection, input').first().trigger('focus');
             }
 
             // The only line of a block cannot be removed, so the form always sends the block
@@ -1373,8 +1434,11 @@
                 var $line = $($(block.template).html().replace(/__i__/g, nextLineIndex++).trim());
 
                 block.$list.append($line);
+                if (block.onAdd) {
+                    block.onAdd($line);
+                }
                 lockOnlyLine(block.$list);
-                $line.find('input').first().trigger('focus');
+                focusLine($line);
             });
 
             $(document).on('click', '.job-line-remove', function() {
@@ -1385,7 +1449,7 @@
                 $line.remove();
                 lockOnlyLine($list);
                 recalcLineTotals();
-                $neighbour.find('input').first().trigger('focus');
+                focusLine($neighbour);
             });
 
             $.each(LINE_BLOCKS, function(name, block) {
@@ -1393,6 +1457,17 @@
                 lockOnlyLine(block.$list);
             });
             recalcLineTotals();
+
+            // A container line picks a container type and number, an LCL line a package type
+            $('#cargoLines').on('change', '.line-load-type', function() {
+                var isLcl = this.value === 'lcl';
+                var $line = $(this).closest('[data-line]');
+
+                $line.find('.line-container-only').toggleClass('d-none', isLcl)
+                    .find('select').addBack('textarea').prop('disabled', isLcl);
+                $line.find('.line-lcl-only').toggleClass('d-none', !isLcl).find('select').prop('disabled', !isLcl);
+                recalcLineTotals();
+            });
 
             // ── Quick Create Item ──────────────────────────────────────────────────
             $('#btnQuickItem').on('click', function() {

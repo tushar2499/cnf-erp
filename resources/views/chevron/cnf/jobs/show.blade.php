@@ -91,6 +91,12 @@
     border-top:1px solid var(--c-border); padding:.35rem .5rem .15rem 0; }
 .line-tbl td { font-size:.83rem; color:#1e293b; padding:.15rem .5rem .15rem 0; }
 
+.cargo-tbl td { padding:.3rem .5rem .3rem 0; border-top:1px solid var(--c-border); vertical-align:top; overflow-wrap:anywhere; }
+.cargo-tbl .col-no { width:2.5rem; }
+.cargo-tbl .col-load { width:7rem; }
+.cargo-tbl .col-type { width:30%; }
+.cargo-tbl .col-qty { width:5rem; text-align:right; padding-right:1.5rem; }
+
 .page-hdr {
     background:#fff; border:1px solid var(--c-border); border-radius:var(--c-radius);
     padding:.6rem 1rem; margin-bottom:1rem; box-shadow:var(--c-shadow);
@@ -269,7 +275,8 @@
                     <div class="info-lbl">HBL/HAWB Date</div>
                     <div class="info-val">{{ $job->hbi_hawb_date?->format('d M Y') ?? '—' }}</div>
                 </div>
-                <div class="info-cell">
+                {{-- MBL/MAWB No is hidden, not removed: the saved value stays --}}
+                <div class="info-cell d-none">
                     <div class="info-lbl">MBL/MAWB No</div>
                     <div class="info-val">{{ $job->mbl_mawb_no ?: '—' }}</div>
                 </div>
@@ -483,10 +490,12 @@
         <div class="job-card-hdr"><i class="fa fa-boxes" style="color:#475569;"></i> Container &amp; Freight</div>
         <div class="job-card-body">
             <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-lbl">Container No</div>
-                    <div class="info-val">{{ $job->container_no ?: '—' }}</div>
-                </div>
+                @if ($cargoLines->isEmpty())
+                    <div class="info-cell">
+                        <div class="info-lbl">Container No</div>
+                        <div class="info-val">{{ $job->container_no ?: '—' }}</div>
+                    </div>
+                @endif
                 <div class="info-cell">
                     <div class="info-lbl">Commodity</div>
                     <div class="info-val">{{ $job->commodity ?: '—' }}</div>
@@ -495,6 +504,12 @@
                     <div class="info-lbl">No of Container</div>
                     <div class="info-val">{{ $job->no_of_container ?: '—' }}</div>
                 </div>
+                @if ($cargoLines->where('load_type', 'lcl')->isNotEmpty())
+                    <div class="info-cell">
+                        <div class="info-lbl">LCL Package Qty</div>
+                        <div class="info-val">{{ $cargoLines->where('load_type', 'lcl')->sum('quantity') ?: '—' }}</div>
+                    </div>
+                @endif
                 <div class="info-cell">
                     <div class="info-lbl">POL</div>
                     <div class="info-val">{{ $job->pol ?: '—' }}</div>
@@ -508,6 +523,37 @@
                     <div class="info-val">{{ $job->etd_date?->format('d M Y') ?? '—' }}</div>
                 </div>
             </div>
+            @if ($cargoLines->isNotEmpty())
+                <div class="table-responsive">
+                    <table class="line-tbl cargo-tbl" style="min-width:34rem;">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="col-no">#</th>
+                                <th scope="col" class="col-load">Load Type</th>
+                                <th scope="col" class="col-type">Container / Package Type</th>
+                                <th scope="col" class="col-qty">Qty</th>
+                                <th scope="col">Container No</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($cargoLines as $line)
+                                @php $isLcl = $line->load_type === 'lcl'; @endphp
+                                <tr>
+                                    <td class="col-no">{{ $loop->iteration }}</td>
+                                    <td>
+                                        <span class="badge {{ $isLcl ? 'bg-warning-subtle text-warning-emphasis' : 'bg-primary-subtle text-primary-emphasis' }}">
+                                            {{ \App\Models\Chevron\ChevronJobCargoLine::LOAD_TYPES[$line->load_type] ?? $line->load_type }}
+                                        </span>
+                                    </td>
+                                    <td>{{ $line->cargoType?->name ?? '—' }}</td>
+                                    <td class="col-qty">{{ $line->quantity ?? '—' }}</td>
+                                    <td>{{ $line->container_no ?: '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
     </div>
 

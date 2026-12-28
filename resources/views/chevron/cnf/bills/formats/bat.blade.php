@@ -1,13 +1,14 @@
 {{--
     British American Tobacco bill, from the sheet "BILL" of "BRITISH AMERICAN TOBBACCO.xlsm" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 33 mm on top for the company pad (the blank rows of the sheet), 10 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The sheet holds two bills, C & F BILL and TRANSPORT BILL; in the ERP they are two bills, so this view prints the one
     it is given: a Transport bill prints the TRANSPORT BILL layout, every other type the C & F BILL layout.
     The bank, vendor code, VAT registration, "Attn", the document bank and the two signatories are written here (plan 035, D15).
-    Part A of the C & F bill is the agreement charges, part B the charges "as per receipt": a line is in B when its category
-    is a customs, port, jetty, shipping or depot category or its head is one of the receipt heads (welfare fund, survey,
-    on chassis container, wharf rent, shipping, freight, NOC, empty container, DF VAT); every other line is in A (plan 035, D16).
+    Part A of the C & F bill is the agreement charges, part B the charges "as per receipt": a line is in the part its saved
+    value says (plan 092). A line without one is in B when its category is a customs, port, jetty, shipping or depot
+    category or its head is one of the receipt heads (welfare fund, survey, on chassis container, wharf rent, shipping,
+    freight, NOC, empty container, DF VAT); every other line is in A (plan 035, D16, the lists are in BillReceiptable).
     The 15% of the sheet is inside its rates, so no VAT is worked out here: a line whose head starts with "VAT ON" is a plain
     line (plan 035, Q3). The rate and quantity columns print only what the bill line holds.
 --}}
@@ -26,18 +27,7 @@
     $quantity = fn ($value) => rtrim(rtrim(number_format((float) $value, 3), '0'), '.');
 
     $isVat = fn ($item) => str_starts_with(strtoupper(trim($item->expenseHead?->name ?? '')), 'VAT ON');
-    $receiptCategories = ['CUSTOMS', 'PORT CHARGE', 'PORT & JETTY', 'PORT', 'JETTY EXPENSES', 'JETTY EXPENSE', 'SHIPPING EXPENSES', 'DEPOT CHARGE'];
-    $receiptHeads = ['WELFARE', 'SURVEY', 'CHASIS CONTAINER', 'CHASSIS CONTAINER', 'WHARF', 'SHIPPING', 'FREIGHT', 'NOC', 'EMPTY CONTAINER', 'DF VAT'];
-    $isReceipt = function ($item) use ($isVat, $receiptCategories, $receiptHeads) {
-        if ($isVat($item)) {
-            return false;
-        }
-        $category = strtoupper(trim($item->expenseCategory?->name ?? ''));
-        $headName = strtoupper(trim($item->expenseHead?->name ?? ''));
-
-        return in_array($category, $receiptCategories, true)
-            || collect($receiptHeads)->contains(fn (string $word) => str_contains($headName, $word));
-    };
+    $isReceipt = fn ($item) => $item->isReceiptable('bat');
 
     $hasCommission = (float) $bill->commission_amount > 0;
     $partA = $bill->items->reject($isReceipt)->values();
@@ -67,13 +57,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 598.8)
+
 @section('styles')
 <style>
-@page { margin: 33mm 17mm 10mm 9.1mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 598.8pt; zoom: .87; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 

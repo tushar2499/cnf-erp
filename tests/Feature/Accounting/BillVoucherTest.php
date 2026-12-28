@@ -772,8 +772,8 @@ class BillVoucherTest extends AccountingTestCase
         $this->bill([500.5]);
         $this->bill([200], ['bill_type' => 'Advance']);
         $totals = [
-            'sub_total'       => '1,700.50', 'net_payable' => '1,700.50', 'advance_amount' => '300.00',
-            'due_amount'      => '1,400.50', 'received_amount' => '100.00', 'balance' => '1,300.50',
+            'net_payable'    => '1,700.50', 'advance_amount' => '300.00', 'received_amount' => '100.00',
+            'settled_amount' => '0.00', 'due_amount' => '1,300.50',
         ];
 
         foreach ([0, 2] as $start) {
@@ -782,6 +782,47 @@ class BillVoucherTest extends AccountingTestCase
             $this->assertCount(1, $page['data']);
             $this->assertSame($totals, $page['totals']);
         }
+    }
+
+    public function test_the_list_due_falls_by_everything_collected_and_sorts_by_it(): void
+    {
+        $this->bill([1000], [
+            'advance_amount'  => 200, 'received_amount' => 500, 'received_ait' => 50, 'received_vat' => 30,
+            'settled_amount'  => 20,
+        ]);
+        $this->bill([100]);
+
+        $answer = $this->listResponse(sort: 'due_amount');
+        $this->assertSame(['BIL000002', 'BIL000001'], array_column($answer['data'], 'bill_no'));
+
+        $row = $answer['data'][1];
+        $this->assertSame(['200.00', '20.00'], [$row['advance_amount'], $row['settled_amount_fmt']]);
+        $this->assertSame('200.00', $row['due_amount_fmt']);
+        $this->assertStringContainsString('>Partial<', $row['payment_status']);
+        $this->assertSame(['20.00', '300.00'], [$answer['totals']['settled_amount'], $answer['totals']['due_amount']]);
+        $this->assertStringContainsString('AIT 50.00', $answer['totals']['received_amount']);
+
+        $view = $this->asChevron()->get(route('chevron.cnf.bills.show', 1))->assertOk();
+        $this->assertSame(200.0, $view->viewData('bill')->balance);
+        $view->assertSeeInOrder(['Total received', 'AIT', '50.00', 'VAT', '30.00', 'Settled', '20.00', 'Outstanding balance', '200.00']);
+    }
+
+    public function test_the_list_payment_status_counts_the_advance_as_collected(): void
+    {
+        $this->bill([100]);
+        $this->bill([100], ['advance_amount' => 40]);
+        $this->bill([100], ['advance_amount' => 100]);
+        $this->bill([100], ['received_amount' => 100]);
+        $this->bill([100], ['received_amount' => 90, 'settled_amount' => 10]);
+        $this->bill([100], ['received_amount' => 120, 'excess_amount' => 20]);
+        $this->bill([]);
+
+        $statuses = array_map(
+            fn (array $row) => strip_tags($row['payment_status']),
+            $this->listResponse(sort: 'bill_no')['data'],
+        );
+
+        $this->assertSame(['Not Collected', 'Partial', 'Paid', 'Paid', 'Settled', 'Excess 20.00', '—'], $statuses);
     }
 
     public function test_the_list_totals_follow_the_filters_and_the_branch(): void
@@ -801,7 +842,7 @@ class BillVoucherTest extends AccountingTestCase
         ] as $case => [$filters, $query, $total]) {
             $totals = $this->listResponse($filters, query: $query)['totals'];
 
-            $this->assertSame([$total, $total], [$totals['sub_total'], $totals['balance']], $case);
+            $this->assertSame([$total, $total], [$totals['net_payable'], $totals['due_amount']], $case);
         }
     }
 
@@ -948,8 +989,8 @@ class BillVoucherTest extends AccountingTestCase
 
         foreach ([
             'newest first' => [null, 'asc', [4, 3, 2, 1]],
-            'amount up'    => ['sub_total', 'asc', [3, 1, 4, 2]],
-            'amount down'  => ['sub_total', 'desc', [4, 2, 1, 3]],
+            'amount up'    => ['net_payable', 'asc', [3, 1, 4, 2]],
+            'amount down'  => ['net_payable', 'desc', [4, 2, 1, 3]],
             'number up'    => ['bill_no', 'asc', [1, 2, 3, 4]],
         ] as $case => [$column, $direction, $numbers]) {
             $this->assertSame(
@@ -961,7 +1002,7 @@ class BillVoucherTest extends AccountingTestCase
 
         $page = $this->asChevron()->get(route('chevron.cnf.bills.index'))->assertOk();
 
-        foreach (['sub_total', 'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'balance'] as $column) {
+        foreach (['net_payable', 'advance_amount', 'received_amount', 'settled_amount', 'due_amount'] as $column) {
             // Once under the heading and once in the Total row.
             $this->assertSame(2, substr_count($page->getContent(), 'data-total="'.$column.'"'), $column);
         }
@@ -1314,9 +1355,10 @@ class BillVoucherTest extends AccountingTestCase
      */
     private function listResponse(array $filters = [], ?string $sort = null, string $direction = 'asc', array $query = []): array
     {
-        $names = ['voucher', 'bill_no', 'job_no', 'party_name', 'sub_total'];
+        $names = ['voucher', 'bill_no', 'job_no', 'party_name', 'net_payable', 'due_amount'];
+        $amounts = ['net_payable', 'due_amount'];
         $columns = array_map(fn (string $name) => [
-            'data'      => $name, 'name' => $name, 'searchable' => $name === 'sub_total' ? 'false' : 'true',
+            'data'      => $name, 'name' => $name, 'searchable' => in_array($name, $amounts, true) ? 'false' : 'true',
             'orderable' => 'true', 'search' => ['value' => $filters[$name] ?? ''],
         ], $names);
         $order = $sort === null ? [] : ['order' => [['column' => array_search($sort, $names, true), 'dir' => $direction]]];
@@ -1435,6 +1477,7 @@ class BillVoucherTest extends AccountingTestCase
         });
         Schema::create('chevron_bill_items', function (Blueprint $table) {
             $table->boolean('apply_vat')->default(false);
+            $table->string('receiptable', 3)->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

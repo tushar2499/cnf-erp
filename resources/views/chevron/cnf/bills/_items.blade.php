@@ -19,16 +19,18 @@
             <i class="fa fa-exclamation-circle me-1" aria-hidden="true"></i>
             <span id="rowsErrorText">{{ $errors->first('rows') ?: 'Add at least one bill item before saving.' }}</span>
         </div>
-        <div class="table-responsive">
+        {{-- The column widths and the scrolling are in _styles --}}
+        <div class="table-responsive bill-items-wrap">
             <table class="table table-bordered mb-0" id="rowsTable">
                 <thead>
                     <tr>
-                        <th scope="col" style="width:32px">SL</th>
-                        <th scope="col" style="width:34px"><span class="visually-hidden">Remove</span></th>
-                        <th scope="col" style="width:25%">Expense Category</th>
-                        <th scope="col" style="width:29%">Particular Info (Head)</th>
-                        <th scope="col" style="width:112px">Amount</th>
-                        <th scope="col" class="text-center" style="width:44px">VAT</th>
+                        <th scope="col">SL</th>
+                        <th scope="col"><span class="visually-hidden">Remove</span></th>
+                        <th scope="col">Expense Category</th>
+                        <th scope="col">Particular Info (Head)</th>
+                        <th scope="col">Amount</th>
+                        <th scope="col">Receipt</th>
+                        <th scope="col" class="text-center">VAT</th>
                         <th scope="col">Note</th>
                     </tr>
                 </thead>
@@ -54,6 +56,7 @@
                 <input type="text" class="form-control form-control-sm epayment-amount text-end"
                     aria-label="Less E-Payment amount" readonly tabindex="-1" style="font-size:.72rem;">
             </td>
+            <td></td>
             <td></td>
             <td></td>
         </tr>
@@ -90,6 +93,13 @@
         <td>
             <input type="number" name="rows[0][amount]" class="form-control form-control-sm row-amount text-end"
                 aria-label="Amount" step="0.01" value="0" style="font-size:.72rem;">
+        </td>
+        <td>
+            <select name="rows[0][receiptable]" class="form-select form-select-sm row-receiptable"
+                aria-label="Receiptable or non-receiptable" style="font-size:.72rem;">
+                <option value="Yes">Receiptable</option>
+                <option value="No" selected>Non-receiptable</option>
+            </select>
         </td>
         <td class="text-center">
             <label class="vat-check">

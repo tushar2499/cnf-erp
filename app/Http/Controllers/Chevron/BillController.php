@@ -31,6 +31,7 @@ use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\BillHeaderFields;
+use App\Services\Chevron\BillReceiptable;
 use App\Services\Chevron\CustomerBillingRules;
 use App\Services\Chevron\CustomerCode;
 use App\Services\Chevron\LessEPayment;
@@ -39,6 +40,7 @@ use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -70,6 +72,7 @@ class BillController extends Controller
             'typedCommissionModes'     => ChevronBill::typedAmountCommissionModes(),
             'expenseCategories'        => $allCategories->where('is_active', true)->where('is_bill', true)->values(),
             'expenseHeads'             => $heads,
+            'receiptRules'             => BillReceiptable::formRules($allHeads, $allCategories->pluck('name', 'id')),
             'expenseHeadsJson'         => $heads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
             'allExpenseCategoriesJson' => $allCategories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all(),
             'allExpenseHeadsJson'      => $allHeads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
@@ -115,12 +118,16 @@ class BillController extends Controller
             $dataTable = DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('bill_date', fn ($r) => $r->bill_date?->format('d M Y') ?? '—')
-                ->editColumn('delivery_date', fn ($r) => $r->delivery_date?->format('d M Y') ?? '—')
-                ->addColumn('sub_total_fmt', fn ($r) => number_format($r->sub_total, 2))
+                ->editColumn('assessable_value', fn ($r) => $r->assessable_value === null ? '—' : number_format((float) $r->assessable_value, 2))
+                ->editColumn('advance_amount', fn ($r) => number_format((float) $r->advance_amount, 2))
                 ->addColumn('net_payable_fmt', fn ($r) => number_format($r->net_payable, 2))
-                ->addColumn('due_amount_fmt', fn ($r) => number_format($r->due_amount, 2))
-                ->addColumn('received_amount_fmt', fn ($r) => CollectionCell::received($r))
-                ->addColumn('balance_fmt', fn ($r) => CollectionCell::balance($r))
+                ->addColumn('received_amount_fmt', fn ($r) => CollectionCell::received($r, false))
+                ->addColumn('settled_amount_fmt', fn ($r) => number_format((float) $r->settled_amount, 2))
+                // Due is what is still collectable: receipts lower it, the saved due_amount stays as billed.
+                ->addColumn('due_amount_fmt', fn ($r) => number_format($r->balance, 2))
+                ->addColumn('payment_status', fn ($r) => $this->paymentStatusBadge($r))
+                ->orderColumn('due_amount', fn (Builder $builder, string $direction) => $builder
+                    ->orderByRaw('due_amount - ('.ChevronBill::COVERED_SQL.') '.($direction === 'asc' ? 'asc' : 'desc')))
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
                     'Submitted' => '<span class="badge bg-warning text-dark">Submitted</span>',
                     'Approved'  => '<span class="badge bg-success">Approved</span>',
@@ -144,7 +151,7 @@ class BillController extends Controller
                 ->filterColumn('party_name', fn (Builder $builder, string $keyword) => $this->filterByPartyName($builder, $keyword))
                 ->orderColumn('party_name', fn (Builder $builder, string $direction) => $this->orderByPartyName($builder, $direction))
                 ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered))
-                ->rawColumns(['status_badge', 'voucher', 'action', 'received_amount_fmt', 'balance_fmt']);
+                ->rawColumns(['status_badge', 'voucher', 'action', 'received_amount_fmt', 'payment_status']);
 
             // After the column the user sorted by: newest first.
             $dataTable->getFilteredQuery()->orderByDesc('id');
@@ -206,22 +213,25 @@ class BillController extends Controller
         $lockReason = $bill->lockReason();
         abort_if($lockReason !== null, 403, (string) $lockReason);
 
-        $bill->load(['items.expenseHead', 'job', 'customer']);
+        $bill->load(['items.expenseHead', 'items.expenseCategory', 'job', 'customer']);
         $entry = $this->lessEPayment->unfold($bill);
+        $selectedJob = $this->selectedJob($bill);
+        $billFormat = $this->billCustomer($selectedJob, $bill)?->bill_format;
         $existingRows = $entry['items']->map(fn ($i) => [
             'expense_category_id' => $i->expense_category_id,
             'expense_head_id'     => $i->expense_head_id,
             'amount'              => $i->amount,
             'apply_vat'           => $i->apply_vat,
+            // An item saved without the value opens with what it prints as: the print goes by the bill's own customer
+            'receiptable'         => $i->isReceiptable($bill->customer?->bill_format ?? $billFormat) ? BillReceiptable::YES : BillReceiptable::NO,
             'note'                => $i->note,
         ])->values();
-        $selectedJob = $this->selectedJob($bill);
 
         return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch($bill)), [
             'otherBranch'         => $bill->belongsToBranch((int) session('active_branch_id')) ? null : ($bill->branch?->name ?? 'another'),
             'selectedJob'         => $selectedJob,
             'bill'                => $bill,
-            'billFormat'          => $this->billCustomer($selectedJob, $bill)?->bill_format,
+            'billFormat'          => $billFormat,
             'incomeTaxValue'      => $entry['incomeTax'],
             'savedEPaymentAmount' => $entry['ePayment'] ? (float) $entry['ePayment']->amount : null,
             'assessableValue'     => $bill->job?->assessable_value ?? $bill->assessable_value,
@@ -555,13 +565,13 @@ class BillController extends Controller
         // Spaces match any run of spaces: many stored names have two.
         $name = '%'.preg_replace('/\s+/', '%', trim((string) $q)).'%';
         $jobs = ChevronJob::openToBranch($this->workingBranch($this->requestedBill($request)))
-            ->with('customer:id,name')
+            ->with(['customer:id,name', 'parent'])
             ->where(fn (Builder $match) => $match->where('job_no', 'like', "%{$q}%")
                 ->orWhere('party_name', 'like', $name)
                 ->orWhereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $name)))
             ->limit(20)
             ->get([
-                'id', 'job_no', 'party_name', 'customer_id',
+                'id', 'job_no', 'parent_job_id', 'party_name', 'customer_id',
                 'goods_name', 'mate_code', 'po_no',
                 'pack_quantity', 'pack_unit',
                 'gross_weight', 'gross_weight_unit',
@@ -577,7 +587,8 @@ class BillController extends Controller
             'id'   => $j->id,
             // The name the bill will print (context/plans/044).
             'text' => $j->job_no.' — '.($j->customer?->name ?? $j->party_name),
-            ...BillHeaderFields::copyFromJob($j),
+            // A partial job's blank details are its parent's (context/plans/094).
+            ...BillHeaderFields::copyFromJob(BillHeaderFields::jobWithParentValues($j)),
         ]));
     }
 
@@ -919,7 +930,7 @@ class BillController extends Controller
 
         return $this->activityLogService->values($bill) + $party + [
             'rows' => $bill->items
-                ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2).($item->apply_vat ? ' (VAT)' : ''))
+                ->map(fn ($item) => ($item->expenseHead?->name ?? $item->expenseCategory?->name ?? $item->note ?? 'Row').': '.number_format((float) $item->amount, 2).($item->apply_vat ? ' (VAT)' : '').($item->receiptable === BillReceiptable::YES ? ' (Receiptable)' : ''))
                 ->implode('; '),
         ];
     }
@@ -1098,6 +1109,8 @@ class BillController extends Controller
                 'note'                => $row['note'] ?? null,
                 'amount'              => $this->rowAmount($row),
                 'apply_vat'           => $this->rowHasVat($row),
+                // The Less E-Payment row is not sent by the form, so it is saved empty
+                'receiptable'         => ($row['receiptable'] ?? null) ?: null,
             ]);
         }
 
@@ -1106,11 +1119,11 @@ class BillController extends Controller
     /**
      * Totals of every bill the list filters match, not only the page on screen.
      *
-     * @return array{sub_total: string, net_payable: string, advance_amount: string, due_amount: string, received_amount: string, balance: string}
+     * @return array{net_payable: string, advance_amount: string, received_amount: string, settled_amount: string, due_amount: string}
      */
     private function listTotals(Builder $filtered): array
     {
-        $columns = ['sub_total', 'net_payable', 'advance_amount', 'due_amount', 'received_amount'];
+        $columns = ['net_payable', 'advance_amount', 'due_amount', 'received_amount', 'received_ait', 'received_vat', 'settled_amount'];
         $sumSql = [...array_map(fn (string $column) => "SUM({$column}) as {$column}", $columns), 'SUM('.ChevronBill::COVERED_SQL.') as covered'];
 
         // The filtered query still has the list's order and page offset.
@@ -1119,10 +1132,15 @@ class BillController extends Controller
             ->first();
 
         $sums = array_map(fn ($sum) => (float) $sum, (array) $row);
-        $sums['balance'] = round($sums['due_amount'] - $sums['covered'], 2);
-        unset($sums['covered']);
 
-        return array_map(fn (float $sum) => number_format($sum, 2), $sums);
+        return [
+            'net_payable'     => number_format($sums['net_payable'], 2),
+            'advance_amount'  => number_format($sums['advance_amount'], 2),
+            // Money with its AIT and VAT lines, as a row's cell shows it.
+            'received_amount' => CollectionCell::received(new ChevronBill(Arr::only($sums, ['received_amount', 'received_ait', 'received_vat'])), false),
+            'settled_amount'  => number_format($sums['settled_amount'], 2),
+            'due_amount'      => number_format(round($sums['due_amount'] - $sums['covered'], 2), 2),
+        ];
     }
 
     /**
@@ -1180,6 +1198,25 @@ class BillController extends Controller
                 ->where(fn (Builder $type) => $type->whereNull('bill_type')->orWhere('bill_type', '!=', ChevronBill::TYPE_ADVANCE)),
             default    => $query->whereRaw('1 = 0'),
         };
+    }
+
+    /**
+     * The list's Payment Status column. An advance on the bill counts as collected. A dash when there was nothing
+     * to collect.
+     */
+    private function paymentStatusBadge(ChevronBill $bill): string
+    {
+        $collected = $bill->coveredAmount() > 0 || (float) $bill->advance_amount > 0;
+
+        [$label, $class] = match (true) {
+            (float) $bill->excess_amount > 0  => ['Excess '.number_format((float) $bill->excess_amount, 2), 'bg-primary'],
+            $bill->balance > 0                => $collected ? ['Partial', 'bg-warning text-dark'] : ['Not Collected', 'bg-danger'],
+            (float) $bill->settled_amount > 0 => ['Settled', 'bg-info text-dark'],
+            $collected                        => ['Paid', 'bg-success'],
+            default                           => [null, null],
+        };
+
+        return $label === null ? '<span class="text-muted">—</span>' : '<span class="badge '.$class.'">'.$label.'</span>';
     }
 
     private function actionButtons(ChevronBill $bill, User $user): string

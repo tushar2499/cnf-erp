@@ -21,10 +21,13 @@ use Illuminate\Support\ViewErrorBag;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tests\CreatesChevronCargoTables;
 use Tests\TestCase;
 
 class PartialJobTest extends TestCase
 {
+    use CreatesChevronCargoTables;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -56,6 +59,7 @@ class PartialJobTest extends TestCase
 
         // The packing lines and assessable values of a job (plan 049)
         (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
+        $this->createCargoTables();
 
         Schema::create('chevron_bills', function (Blueprint $table) {
             $table->id();
@@ -116,6 +120,7 @@ class PartialJobTest extends TestCase
         Schema::dropIfExists('chevron_bills');
         Schema::dropIfExists('chevron_job_assessable_values');
         Schema::dropIfExists('chevron_job_packings');
+        Schema::dropIfExists('chevron_job_cargo_lines');
         Schema::dropIfExists('chevron_jobs');
         Schema::enableForeignKeyConstraints();
 

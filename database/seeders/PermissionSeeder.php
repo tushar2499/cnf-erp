@@ -167,6 +167,10 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Reports', 'name' => 'cnf.report.job-expense-summary', 'sorting_order' => 140],
             ['company_id' => 1, 'module' => 'Reports', 'name' => 'cnf.report.job-expense', 'sorting_order' => 141],
             ['company_id' => 1, 'module' => 'Reports', 'name' => 'cnf.report.job-bill', 'sorting_order' => 142],
+            ['company_id' => 1, 'module' => 'Cargo Types', 'name' => 'cnf.cargo-type.list', 'sorting_order' => 150],
+            ['company_id' => 1, 'module' => 'Cargo Types', 'name' => 'cnf.cargo-type.create', 'sorting_order' => 151],
+            ['company_id' => 1, 'module' => 'Cargo Types', 'name' => 'cnf.cargo-type.edit', 'sorting_order' => 152],
+            ['company_id' => 1, 'module' => 'Cargo Types', 'name' => 'cnf.cargo-type.delete', 'sorting_order' => 153],
 
             // ── NAS Freights — company_id = 2 ─────────────────────────────
 

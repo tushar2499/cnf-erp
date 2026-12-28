@@ -2,8 +2,8 @@
     Healthcare Group bill, from the sheet PHARMA of "Healthcare Group.xlsx" (context/plans/035).
     The workbook has one sheet for each company of the group (Pharma, Chemical, Diagnostic, Shelaidah Dairy):
     they differ only in the party name and address, which come from the bill.
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 44 mm on top for the company pad (the six empty rows of the sheet and its 19 mm margin), 19 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The column "(As per receipt)" of the sheet shows the note of each bill line.
 --}}
 @extends('chevron.cnf.bills.formats._base')
@@ -27,13 +27,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 561)
+
 @section('styles')
 <style>
-@page { margin: 44mm 17.8mm 19mm 17.8mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 466.2pt; zoom: .98; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
@@ -49,8 +49,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 /* "Shipment reference" box */
 .ref td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; overflow-wrap: break-word; }
 .ref td.first { white-space: nowrap; }
-.ref-right { margin-left: auto; width: max-content; min-width: 156.6pt; white-space: nowrap; }
-.ref-right span { display: inline-block; width: 67.8pt; }
+.ref-right { margin-left: auto; width: max-content; min-width: 188.4pt; white-space: nowrap; }
+.ref-right span { display: inline-block; width: 81.6pt; }
 .ref td.val { padding-left: 5pt; }
 .ref td.first { border-left: 1.5pt solid #000; }
 .ref td.last { border-right: 1.5pt solid #000; }
@@ -87,8 +87,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 @section('content')
 <table class="sheet">
     <colgroup>
-        <col style="width:60pt"><col style="width:48.6pt"><col style="width:64.2pt"><col style="width:33pt">
-        <col style="width:76.2pt"><col style="width:27.6pt"><col style="width:67.8pt"><col style="width:88.8pt">
+        <col style="width:72.2pt"><col style="width:58.5pt"><col style="width:77.3pt"><col style="width:39.7pt">
+        <col style="width:91.7pt"><col style="width:33.2pt"><col style="width:81.6pt"><col style="width:106.8pt">
     </colgroup>
 
     {{-- To, title, bill number --}}

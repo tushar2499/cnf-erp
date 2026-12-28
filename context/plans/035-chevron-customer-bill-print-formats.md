@@ -4,6 +4,7 @@ Status: Implemented and verified (all 4 phases, 13 formats) on 2026-12-09
 Date: 2026-12-09
 Module: Chevron (Customers, C&F Bills)
 Related: `024-chevron-customer-bill-rules.md` (read the same workbooks), `025-chevron-customer-billing-rules-commission-and-charges.md` and `026-chevron-simple-commission-table.md` (the commission is worked out there, a format only prints it), `034-chevron-customer-code-and-bill-number.md` (the long bill number prints in every format), `030-nas-freights-customer-bill-print-page-setup.md` (NAS Freights has `print-general` and `print-renata`, chosen per bill there)
+Update 2026-12-28: the page setup of every print, General included, now comes from `089-chevron-bill-print-common-page-setup.md`. It replaces the margins of each format and "General is not changed".
 
 Revision 2, 2026-12-09. The user asked for **one format for every workbook, each one separate**, so one company's bill can be changed without touching another's, even where two layouts look the same. Revision 1 joined the 13 workbooks into 7 shared formats. This revision replaces it.
 

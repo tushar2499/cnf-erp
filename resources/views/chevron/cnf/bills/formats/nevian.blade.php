@@ -1,7 +1,7 @@
 {{--
     Nevian Life bill, from the sheet "Dependend Vendor Bill" of "Nevian Life CTG.xlsm" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 30 mm on top for the company pad (the six blank rows of the sheet and its margin), 7 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The BIN and the cheque line are written here (plan 035, D15). Supplier, hawb number, chargeable weight, the L/C date
     and the assessment and pay order dates are not on a bill, so their boxes print empty (plan 035, Q4).
     The lines are in three blocks, each with a sub total: A is the commission and the port and courier lines, B the other
@@ -74,13 +74,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 866.4)
+
 @section('styles')
 <style>
-@page { margin: 30mm 3.8mm 7.4mm 6.9mm; }
-
 body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; }
 
-table.sheet { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout: fixed; margin: 0; }
+table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
@@ -125,7 +125,7 @@ table.sheet { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout
 .bill tr.closing td { border-top: 0; border-left: 0; border-right: 0; border-bottom: 0; height: 0; padding: 0; }
 
 /* Boxes under the lines */
-.boxes { width: 866.4pt; zoom: .65; border-collapse: collapse; table-layout: fixed; }
+.boxes { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .boxes > tbody > tr > td { padding: 0; vertical-align: top; }
 table.info { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .info td { padding: 0 2pt; height: 14.4pt; vertical-align: middle; border: .75pt solid #000; overflow-wrap: break-word; }

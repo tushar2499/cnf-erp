@@ -18,9 +18,11 @@ use App\Http\Requests\Chevron\Job\UpdateJobNumberRequest;
 use App\Http\Requests\Chevron\Job\UpdateJobRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
+use App\Models\Chevron\ChevronCargoType;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronItem;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronJobCargoLine;
 use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
@@ -31,6 +33,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
@@ -46,8 +49,12 @@ class CnfJobController extends Controller
         // The main branch edits other branches' jobs, so the ports are the job's branch, not the active one.
         $branchId = $job?->branch_id ?? session('active_branch_id');
 
+        $cargoLines = ($job ?? new ChevronJob)->formCargoLines();
+
         return [
             'job'             => $job,
+            'cargoLines'      => $cargoLines,
+            'cargoTypes'      => $this->cargoTypeOptions($cargoLines->pluck('cargo_type_id')),
             'packingLines'    => ($job ?? new ChevronJob)->formLines('packings'),
             'assessableLines' => ($job ?? new ChevronJob)->formLines('assessableValues'),
             'services'        => ChevronService::where('is_active', true)->orderBy('name')->get(),
@@ -58,6 +65,20 @@ class CnfJobController extends Controller
             'countries'       => ChevronJob::countries(),
             'units'           => ChevronItem::units(),
         ];
+    }
+
+    /**
+     * The active types by load type, plus any inactive one the job already uses.
+     */
+    private function cargoTypeOptions(Collection $usedIds): Collection
+    {
+        return ChevronCargoType::query()
+            ->where(fn ($query) => $query->where('is_active', true)->orWhereIn('id', $usedIds->filter()->all()))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'load_type', 'name'])
+            ->toBase()
+            ->groupBy('load_type');
     }
 
     public function index(IndexJobRequest $request)
@@ -152,6 +173,13 @@ class CnfJobController extends Controller
 
         $lines = $this->postedLines($request);
         $data = $this->prepareData($request, $lines);
+        $cargoLines = $this->postedCargoLines($request);
+
+        if ($cargoLines !== null) {
+            $data = array_merge($data, (new ChevronJob)->cargoTotals($cargoLines));
+            $lines['cargoLines'] = $cargoLines;
+        }
+
         $jobTypeId = (int) $request->job_type_id;
         $branchId = (int) session('active_branch_id');
         $data['branch_id'] = $branchId;
@@ -224,8 +252,9 @@ class CnfJobController extends Controller
         $job->load(['jobType', 'port', 'customer', 'item']);
         $packingLines = $job->formLines('packings');
         $assessableLines = $job->formLines('assessableValues');
+        $cargoLines = $job->cargoLines()->with('cargoType')->get();
 
-        return view('chevron.cnf.jobs.show', compact('job', 'packingLines', 'assessableLines'));
+        return view('chevron.cnf.jobs.show', compact('job', 'packingLines', 'assessableLines', 'cargoLines'));
     }
 
     public function print(PrintJobRequest $request, ChevronJob $job)
@@ -300,6 +329,12 @@ class CnfJobController extends Controller
         $lines = $this->postedLines($request);
         $data = $this->prepareData($request, $lines);
         unset($data['job_category']); // the category (job number series) is fixed when the job is created
+        $cargoLines = $this->postedCargoLines($request);
+
+        if ($cargoLines !== null) {
+            $data = array_merge($data, $job->cargoTotals($cargoLines));
+            $lines['cargoLines'] = $cargoLines;
+        }
 
         DB::transaction(function () use ($job, $data, $lines, $original, $linesBefore) {
             $job->update($data + ['updated_by' => auth()->id()]);
@@ -475,13 +510,17 @@ class CnfJobController extends Controller
     /**
      * The job's lines as readable text for the activity log.
      *
-     * @return array{packing_lines: string, assessable_value_lines: string}
+     * @return array{packing_lines: string, assessable_value_lines: string, cargo_lines: string}
      */
     private function lineSummary(ChevronJob $job): array
     {
         return [
             'packing_lines'          => $this->activityLogService->lines($job->formLines('packings'), ['pack_quantity' => 'qty', 'gross_weight' => 'gross', 'net_weight' => 'net']),
             'assessable_value_lines' => $this->activityLogService->lines($job->formLines('assessableValues'), ['assessable_value' => '']),
+            'cargo_lines'            => $this->activityLogService->lines(
+                $job->cargoLines()->with('cargoType')->get(),
+                ['load_type' => '', 'cargoType.name' => '', 'quantity' => 'qty', 'container_no' => 'no'],
+            ),
         ];
     }
 
@@ -513,11 +552,41 @@ class CnfJobController extends Controller
     }
 
     /**
+     * The cargo lines sent by the job form, without the empty ones. Null when the request carries none, so the
+     * saved lines stay.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function postedCargoLines(Request $request): ?array
+    {
+        if (! $request->has('cargo_lines')) {
+            return null;
+        }
+
+        return collect((array) $request->input('cargo_lines'))
+            ->map(function (array $row) {
+                $isLcl = ($row['load_type'] ?? null) === ChevronJobCargoLine::LCL;
+                $line = array_map(fn (mixed $value) => blank($value) ? null : $value, Arr::only($row, ChevronJobCargoLine::COLUMNS));
+
+                // A line keeps only the fields of its load type
+                return [
+                    'load_type'     => $isLcl ? ChevronJobCargoLine::LCL : ChevronJobCargoLine::CONTAINER,
+                    'cargo_type_id' => $line['cargo_type_id'] ?? null,
+                    'quantity'      => $line['quantity'] ?? null,
+                    'container_no'  => $isLcl ? null : ($line['container_no'] ?? null),
+                ];
+            })
+            ->filter(fn (array $line) => array_filter(Arr::except($line, 'load_type')) !== [])
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param  array<string, list<array<string, mixed>>>  $lines
      */
     private function prepareData(Request $request, array $lines): array
     {
-        $data = $request->except(['_token', '_method', 'job_no', 'branch_id', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by', 'packings', 'assessable_values']);
+        $data = $request->except(['_token', '_method', 'job_no', 'branch_id', 'parent_job_id', 'partial_seq', 'created_by', 'updated_by', 'packings', 'assessable_values', 'cargo_lines']);
 
         // The job columns hold the totals of the lines
         foreach ($lines as $relation => $rows) {

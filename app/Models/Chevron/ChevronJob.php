@@ -160,6 +160,56 @@ class ChevronJob extends Model
         return $this->hasMany(ChevronJobAssessableValue::class, 'job_id')->orderBy('id');
     }
 
+    public function cargoLines(): HasMany
+    {
+        return $this->hasMany(ChevronJobCargoLine::class, 'job_id')->orderBy('id');
+    }
+
+    /**
+     * The cargo lines the job form shows (context/plans/091): the saved ones, else one container line made of
+     * the two job columns.
+     *
+     * @return Collection<int, ChevronJobCargoLine>
+     */
+    public function formCargoLines(): Collection
+    {
+        $saved = $this->cargoLines()->get();
+
+        return $saved->isNotEmpty() ? $saved->toBase() : collect([$this->cargoLines()->make([
+            'load_type'    => ChevronJobCargoLine::CONTAINER,
+            'quantity'     => preg_match('/^[1-9]\d{0,8}$/', (string) $this->no_of_container) ? (int) $this->no_of_container : null,
+            'container_no' => $this->container_no,
+        ])]);
+    }
+
+    /**
+     * A container count typed as text before cargo lines existed (2x40), else null.
+     */
+    public function textContainerCount(): ?string
+    {
+        $count = (string) $this->no_of_container;
+
+        return $count === '' || ctype_digit($count) ? null : $count;
+    }
+
+    /**
+     * The two job columns the cargo lines add up to. LCL lines add to neither. A text count stays until a
+     * container quantity replaces it.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @return array{no_of_container: ?string, container_no: ?string}
+     */
+    public function cargoTotals(array $lines): array
+    {
+        $containers = collect($lines)->where('load_type', ChevronJobCargoLine::CONTAINER);
+        $quantities = $containers->pluck('quantity')->filter();
+
+        return [
+            'no_of_container' => $quantities->isEmpty() ? $this->textContainerCount() : (string) $quantities->sum(),
+            'container_no'    => $containers->pluck('container_no')->filter()->implode(', ') ?: null,
+        ];
+    }
+
     /**
      * The total of the filled values, or null when none is filled.
      *
@@ -343,6 +393,7 @@ class ChevronJob extends Model
             $partial->{$relation}()->createMany($parent->{$relation}()->get()->map->only(array_keys($scales))->all());
         }
         $partial->syncLinesWithTotals();
+        $partial->cargoLines()->createMany($parent->cargoLines()->get()->map->only(ChevronJobCargoLine::COLUMNS)->all());
 
         return $partial;
     }

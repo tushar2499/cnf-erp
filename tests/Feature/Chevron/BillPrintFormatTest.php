@@ -363,6 +363,48 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertStringContainsString('class="no-print"', $css);
     }
 
+    /**
+     * Plan 089: the page setup of the Renata print is the page setup of every print.
+     */
+    #[DataProvider('prints')]
+    public function test_every_print_uses_the_page_setup_of_the_renata_print(string $code): void
+    {
+        $html = $this->print($this->bill(null, customer: true), ['format' => $code])->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match_all('/@page\s*\{[^}]*\}/', $html, $pages), "{$code}: one page rule.");
+        $this->assertStringContainsString('size: A4 portrait; margin: 44mm 5.6mm 19mm 8.4mm;', $pages[0][0]);
+        $this->assertStringContainsString('<div class="on-pad">', $html);
+
+        $this->assertSame(1, preg_match('/\.on-pad\s*\{\s*width:\s*([\d.]+)pt;\s*zoom:\s*([\d.]+);/', $html, $sheet), "{$code}: the sheet is fitted to the page.");
+        $this->assertEqualsWithDelta(527.34, $sheet[1] * $sheet[2], 0.5, "{$code}: as wide on paper as the Renata print.");
+
+        // The declared sheet width is the width of the columns, else the sheet would be squeezed or spill over
+        if (preg_match('/<colgroup>(.*?)<\/colgroup>/s', $html, $columns)) {
+            preg_match_all('/<col style="width:([\d.]+)pt">/', $columns[1], $widths);
+            $this->assertEqualsWithDelta((float) $sheet[1], array_sum($widths[1]), 0.5, "{$code}: the columns add up to the sheet width.");
+        }
+    }
+
+    public function test_no_print_view_sets_the_page_or_a_zoom_of_its_own(): void
+    {
+        $views = [
+            resource_path('views/chevron/cnf/bills/print.blade.php'),
+            ...glob(resource_path(self::FORMATS_FOLDER.'/*.blade.php')),
+        ];
+
+        foreach ($views as $file) {
+            if (basename($file) === '_base.blade.php') {
+                continue;
+            }
+
+            $code = preg_replace('/\{\{--.*?--\}\}/s', '', (string) file_get_contents($file));
+
+            $this->assertStringContainsString("@extends('chevron.cnf.bills.formats._base')", $code, basename($file));
+            $this->assertStringNotContainsString('@page', $code, basename($file).' sets the page.');
+            $this->assertDoesNotMatchRegularExpression('/\bzoom\s*:/', $code, basename($file).' sets a zoom.');
+        }
+    }
+
     #[DataProvider('prints')]
     public function test_a_slash_prints_only_when_the_value_before_it_is_there(string $code): void
     {

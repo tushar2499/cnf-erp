@@ -30,6 +30,7 @@ enum ActivityLogNameEnum: string
     case CHEVRON_ACCOUNT = 'chevron_account';
     case CHEVRON_BILL = 'chevron_bill';
     case CHEVRON_BRANCH = 'chevron_branch';
+    case CHEVRON_CARGO_TYPE = 'chevron_cargo_type';
     case CHEVRON_CUSTOMER = 'chevron_customer';
     case CHEVRON_EXPENSE_CATEGORY = 'chevron_expense_category';
     case CHEVRON_EXPENSE_HEAD = 'chevron_expense_head';

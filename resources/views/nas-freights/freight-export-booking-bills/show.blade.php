@@ -32,6 +32,9 @@
         <a href="{{ route('nas-freights.freight-export-booking-bills.print', $bill->id) }}" target="_blank" class="btn btn-sm btn-outline-success">
             <i class="fa fa-print me-1"></i> Print
         </a>
+        <a href="{{ route('nas-freights.freight-export-booking-bills.pdf', $bill->id) }}" class="btn btn-sm btn-outline-dark">
+            <i class="fa fa-file-pdf me-1"></i> Download PDF
+        </a>
         <a href="{{ route('nas-freights.freight-export-booking-bills.edit', $bill->id) }}" class="btn btn-sm btn-outline-primary">
             <i class="fa fa-edit me-1"></i> Edit
         </a>

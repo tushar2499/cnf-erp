@@ -21,7 +21,9 @@
             gap: 8px;
         }
 
-        .no-print button {
+        .no-print button,
+        .no-print a {
+            text-decoration: none;
             padding: 6px 18px;
             font-size: 13px;
             cursor: pointer;
@@ -30,6 +32,7 @@
         }
 
         .btn-print { background: #1a6b60; color: #fff; border-color: #1a6b60; }
+        .btn-pdf { background: #b91c1c; color: #fff; border: 1px solid #b91c1c; }
         .btn-close  { background: #6c757d; color: #fff; border-color: #6c757d; }
 
         .page {
@@ -218,12 +221,32 @@
             }
         }
     </style>
+    @if($isPdf ?? false)
+    <style>
+        /* PDF download: the same pad margins and spacing as the browser print, which the PDF library cannot read */
+        html { margin: 51mm 0 28mm 0; }
+        body { line-height: 1.1; }
+        .page { width: auto; }
+        .no-print { display: none; }
+        .to-address .addr-part { display: inline; }
+        .ref-date-line { display: block; }
+        .ref-date-line span + span { float: right; }
+        table.right { width: 100%; border-collapse: collapse; }
+        table.inv table.right td { border-width: 0 0 1px 0; }
+        table.inv table.right td + td { border-left-width: 1px; }
+        table.inv table.right tr:last-child td { border-bottom-width: 0; }
+        table.right td[colspan] { width: auto; }
+    </style>
+    @endif
 </head>
 
 <body>
 
     <div class="no-print">
         <button class="btn-print" onclick="window.print()">&#128424; Print</button>
+        @if($bill->exists)
+        <a class="btn-pdf" href="{{ route('nas-freights.freight-export-booking-bills.pdf', $bill->id) }}">Download PDF</a>
+        @endif
         <button class="btn-close" onclick="window.close()">Close</button>
     </div>
 
@@ -330,26 +353,30 @@
         if ($paisaInt > 0) { $w .= ' and '.trim($hunds($paisaInt)).' Paisa'; }
         $amountInWords = $w.' Only';
 
+        /* "Name: note" — a colon or dash already typed at the end of the name is not doubled */
+        $itemLabel = fn ($item): string => $item->note
+            ? preg_replace('/[\s:\-–]+$/u', '', (string) $item->name).':'
+            : (string) $item->name;
+
         /* Rowspan: items(≥1) + (subtotal + vat — only with VAT) + total + (words? — customer only) */
         $itemCount      = $items->count();
         $totalRightRows = max($itemCount, 1) + ($hasVat ? 2 : 0) + 1 + ($showBdt ? 1 : 0);
+
+        /* The PDF library makes rows too tall beside a merged cell when one row (amount in words) has many lines,
+           so a customer bill's PDF puts the amount rows in their own table. That table cannot break across pages,
+           so a long bill (about 30 characters to a line) keeps the merged cell, which can */
+        $itemLines = $items->sum(fn ($item) => max(1, (int) ceil(mb_strlen($item->name.' '.$item->note) / 30)));
+        $nested = ($isPdf ?? false) && $showBdt && $itemLines <= 18;
     @endphp
 
     <div class="page">
 
-        {{-- To: address —  customer or overseas agent --}}
+        {{-- To: the customer, on both bill types --}}
         <div class="to-section">
             <strong>To,</strong><br>
-            @if($isOverseas)
-                <strong>{{ $booking->overseasAgent?->name ?? '—' }}</strong><br>
-                @if(!empty($booking->overseasAgent?->address))
-                    <div class="to-address">{!! $formatAddress($booking->overseasAgent->address) !!}</div>
-                @endif
-            @else
-                <strong>{{ $booking->customer?->name ?? '—' }}</strong><br>
-                @if(!empty($booking->customer?->address))
-                    <div class="to-address">{!! $formatAddress($booking->customer->address) !!}</div>
-                @endif
+            <strong>{{ $booking->customer?->name ?? '—' }}</strong><br>
+            @if(!empty($booking->customer?->address))
+                <div class="to-address">{!! $formatAddress($booking->customer->address) !!}</div>
             @endif
             @if($bill->attention || $bill->designation)
                 <div>
@@ -359,7 +386,7 @@
         </div>
 
         {{-- Title --}}
-        <div class="bill-title">{{ $isOverseas ? 'Agent Invoice' : 'Freight Invoice' }}</div>
+        <div class="bill-title">Freight Invoice</div>
 
         {{-- Bill Ref / Date --}}
         <div class="ref-date-line">
@@ -383,155 +410,29 @@
             </thead>
             <tbody>
 
+                @if($nested)
+                <tr>
+                    <td>@include('nas-freights.freight-export-booking-bills._print-shipment')</td>
+                    <td colspan="{{ $dualCols ? 3 : 2 }}">
+                        <style>
+                            table.right td:first-child { width: {{ $dualCols ? '50%' : '67.86%' }}; }
+                            table.right td + td { width: {{ $dualCols ? '25%' : '32.14%' }}; }
+                        </style>
+                        <table class="right">
+                @endif
+
                 {{-- First row: shipment cell spans all right rows --}}
                 <tr>
+                    @unless($nested)
                     <td rowspan="{{ $totalRightRows }}" style="vertical-align:top">
-                        <table class="ship">
-                            @if($booking->documentNumbers('shipping_bill') !== '')
-                            <tr>
-                                <td class="k">S.B. NO</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentNumbers('shipping_bill') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentDates('shipping_bill') !== '')
-                            <tr>
-                                <td class="k">S.B. DATE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentDates('shipping_bill') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentNumbers('export_bl') !== '')
-                            <tr>
-                                <td class="k">MAWB / B/L NO.</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentNumbers('export_bl') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentDates('export_bl') !== '')
-                            <tr>
-                                <td class="k">DATE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentDates('export_bl') }}</td>
-                            </tr>
-                            @endif
-
-                            @if($booking->documentNumbers('hawb_hbl') !== '')
-                            <tr>
-                                <td class="k">HAWB/HBL NO</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentNumbers('hawb_hbl') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentDates('hawb_hbl') !== '')
-                            <tr>
-                                <td class="k">HAWB/HBL DATE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentDates('hawb_hbl') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->pol)
-                            <tr>
-                                <td class="k">PORT OF LOADING</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->pol }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->pod)
-                            <tr>
-                                <td class="k">DESTINATION</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->pod }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->commodity_description)
-                            <tr>
-                                <td class="k">COMMODITY</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->commodity_description }}</td>
-                            </tr>
-                            @endif
-                            @if($quantityByType->isNotEmpty())
-                            <tr>
-                                <td class="k">QUANTITY</td>
-                                <td class="sep">:</td>
-                                <td>
-                                    @foreach($quantityByType as $type => $count)
-                                        {{ number_format($count) }}{{ $type !== '' ? ' '.$type : '' }}@if(! $loop->last)<br>@endif
-                                    @endforeach
-                                </td>
-                            </tr>
-                            @endif
-                            @if($grossWeightTotal['value'] > 0)
-                            <tr>
-                                <td class="k">GROSS WEIGHT</td>
-                                <td class="sep">:</td>
-                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($grossWeightTotal['value'], 3, true) }} {{ $grossWeightTotal['unit'] }}</td>
-                            </tr>
-                            @endif
-                            @if($chargeableWeightTotal['value'] > 0)
-                            <tr>
-                                <td class="k">CHARGEABLE WEIGHT</td>
-                                <td class="sep">:</td>
-                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($chargeableWeightTotal['value'], 3, true) }} {{ $chargeableWeightTotal['unit'] }}</td>
-                            </tr>
-                            @endif
-                            @if($totalCbm > 0)
-                            <tr>
-                                <td class="k">CBM</td>
-                                <td class="sep">:</td>
-                                <td>{{ \App\Helpers\NumberHelper::trimDecimals($totalCbm, 3, true) }} CBM</td>
-                            </tr>
-                            @endif
-                            @if($containerLabels->isNotEmpty())
-                            <tr>
-                                <td class="k">CONTAINER</td>
-                                <td class="sep">:</td>
-                                <td>{{ $containerLabels->implode(', ') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentNumbers('exp') !== '')
-                            <tr>
-                                <td class="k">EXP NO</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentNumbers('exp') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->documentDates('exp') !== '')
-                            <tr>
-                                <td class="k">EXP DATE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->documentDates('exp') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->partyInvoices->isNotEmpty())
-                            <tr>
-                                <td class="k">INVOICE NO</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->partyInvoices->pluck('invoice_no')->unique()->implode(', ') }}</td>
-                            </tr>
-                            @endif
-                            @if($booking->partyInvoices->whereNotNull('invoice_date')->isNotEmpty())
-                            <tr>
-                                <td class="k">INVOICE DATE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->partyInvoices->whereNotNull('invoice_date')->map(fn ($invoice) => $invoice->invoice_date->format('d.m.Y'))->unique()->implode(', ') }}</td>
-                            </tr>
-                            @endif
-                            @if(! $isOverseas && $booking->overseasAgent)
-                            <tr>
-                                <td class="k">CONSIGNEE</td>
-                                <td class="sep">:</td>
-                                <td>{{ $booking->overseasAgent->name }}</td>
-                            </tr>
-                            @endif
-                        </table>
+                        @include('nas-freights.freight-export-booking-bills._print-shipment')
                     </td>
+                    @endunless
 
                     {{-- First item row (or blank placeholder) --}}
                     @if($itemCount > 0)
                         @php $it = $items->first(); @endphp
-                        <td style="padding:2.5px 5px;font-size:12px;">1. {{ $it->name }}@if($it->note) <span style="font-size:10.5px;">– {{ $it->note }}</span>@endif</td>
+                        <td style="padding:2.5px 5px;font-size:12px;">1. {{ $itemLabel($it) }}@if($it->note) <span style="font-size:10.5px;">{{ $it->note }}</span>@endif</td>
                         @if($showForeign)
                             <td style="padding:2.5px 5px;font-size:12px;text-align:right;white-space:nowrap;">{{ number_format($it->amount, 2) }}</td>
                         @endif
@@ -548,7 +449,7 @@
                 {{-- Remaining item rows --}}
                 @foreach($items->slice(1)->values() as $item)
                 <tr>
-                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $loop->iteration + 1 }}. {{ $item->name }}@if($item->note) <span style="font-size:10.5px;">– {{ $item->note }}</span>@endif</td>
+                    <td style="padding:2.5px 5px;font-size:12px;border-top:1px solid #ddd;">{{ $loop->iteration + 1 }}. {{ $itemLabel($item) }}@if($item->note) <span style="font-size:10.5px;">{{ $item->note }}</span>@endif</td>
                     @if($showForeign)
                         <td style="padding:2.5px 5px;font-size:12px;text-align:right;white-space:nowrap;border-top:1px solid #ddd;">{{ number_format($item->amount, 2) }}</td>
                     @endif
@@ -606,8 +507,14 @@
                 </tr>
                 @elseif($exchangeRateLine)
                 <tr>
-                    <td colspan="2" style="padding:5px 6px;font-weight:700;font-size:12.5px;border-top:2px solid #000;">
+                    <td colspan="{{ $showForeign ? 3 : 2 }}" style="padding:5px 6px;font-weight:700;font-size:12.5px;border-top:2px solid #000;">
                         Exchange Rate: 1 {{ $exchangeRateLine['currency'] }} = BDT {{ number_format((float) $exchangeRateLine['rate'], 2) }}
+                    </td>
+                </tr>
+                @endif
+
+                @if($nested)
+                        </table>
                     </td>
                 </tr>
                 @endif

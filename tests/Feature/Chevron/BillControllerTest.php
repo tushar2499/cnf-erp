@@ -319,6 +319,7 @@ class BillControllerTest extends TestCase
     {
         Schema::create('chevron_bill_items', function (Blueprint $table) {
             $table->boolean('apply_vat')->default(false);
+            $table->string('receiptable', 3)->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

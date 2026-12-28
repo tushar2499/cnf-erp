@@ -104,13 +104,15 @@
         $canSeeService          = $user->hasPermission('cnf.service.list');
         $canSeeJobType          = $user->hasPermission('cnf.job-type.list');
         $canSeePort             = $user->hasPermission('cnf.port.list');
+        $canSeeCargoType        = $user->hasPermission('cnf.cargo-type.list');
         $canSeeExpenseCategory  = $user->hasPermission('cnf.expense-category.list');
         $canSeeExpenseHead      = $user->hasPermission('cnf.expense-head.list');
         $canSeeBranch           = $user->hasPermission('cnf.branch.list');
         $canSeeItem             = $user->hasPermission('cnf.item.list');
         $canSeeAccount          = $user->hasPermission('cnf.account.list');
         $canSeeSettings = $canSeeService || $canSeeJobType || $canSeePort || $canSeeExpenseCategory
-            || $canSeeExpenseHead || $canSeeBranch || $canSeeItem || $canSeeAccount;
+            || $canSeeExpenseHead || $canSeeBranch || $canSeeItem || $canSeeAccount
+            || $canSeeCargoType;
 
         $canSeeJobExpenseSummary = $user->hasPermission('cnf.report.job-expense-summary');
         $canSeeJobExpenseReport  = $user->hasPermission('cnf.report.job-expense');
@@ -242,6 +244,12 @@
                 <i class="fa fa-anchor"></i> Ports
             </a>
             @endif
+            @if($canSeeCargoType)
+            <a href="{{ route('chevron.settings.cargo-types.index') }}"
+               class="nav-link ps-4 {{ request()->routeIs('chevron.settings.cargo-types.*') ? 'active' : '' }}">
+                <i class="fa fa-boxes"></i> Cargo Types
+            </a>
+            @endif
             @if($canSeeExpenseCategory)
             <a href="{{ route('chevron.settings.expense-categories.index') }}"
                class="nav-link ps-4 {{ request()->routeIs('chevron.settings.expense-categories.*') ? 'active' : '' }}">
@@ -316,6 +324,9 @@
         @endif
         @if($canSeePort)
         { label: 'Ports',              section: 'Settings',         url: '{{ route("chevron.settings.ports.index") }}',                 icon: 'fa-anchor' },
+        @endif
+        @if($canSeeCargoType)
+        { label: 'Cargo Types',        section: 'Settings',         url: '{{ route("chevron.settings.cargo-types.index") }}',           icon: 'fa-boxes' },
         @endif
         @if($canSeeExpenseCategory)
         { label: 'Expense Categories', section: 'Settings',         url: '{{ route("chevron.settings.expense-categories.index") }}',   icon: 'fa-receipt' },

@@ -349,9 +349,10 @@ body {
         </tr>
         <tr>
             <td class="lbl">HBL/HAWB Date</td>
-            <td class="val">{{ $job->hbi_hawb_date?->format('d M Y') ?? '—' }}</td>
-            <td class="lbl">MBL/MAWB No</td>
-            <td class="val">{{ $job->mbl_mawb_no ?: '—' }}</td>
+            <td class="val" colspan="3">{{ $job->hbi_hawb_date?->format('d M Y') ?? '—' }}</td>
+            {{-- MBL/MAWB No is hidden, not removed --}}
+            <td class="lbl" style="display:none">MBL/MAWB No</td>
+            <td class="val" style="display:none">{{ $job->mbl_mawb_no ?: '—' }}</td>
         </tr>
         <tr>
             <td class="lbl">MBL/MAWB Date</td>

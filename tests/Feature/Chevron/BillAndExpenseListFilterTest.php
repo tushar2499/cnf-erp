@@ -97,8 +97,8 @@ class BillAndExpenseListFilterTest extends AuditTestCase
     #[Test]
     public function the_list_totals_follow_the_filters(): void
     {
-        $this->bill('DK-1', self::MAIN, '2026-12-01')->update(['sub_total' => 100]);
-        $this->bill('CTG-1', self::CTG, '2026-12-15')->update(['sub_total' => 250]);
+        $this->bill('DK-1', self::MAIN, '2026-12-01')->update(['net_payable' => 100]);
+        $this->bill('CTG-1', self::CTG, '2026-12-15')->update(['net_payable' => 250]);
         $this->expense('DK-E', self::MAIN, '2026-12-01')->update(['total_expense_amount' => 40]);
         $this->expense('CTG-E', self::CTG, '2026-12-15')->update(['total_expense_amount' => 60]);
 
@@ -107,10 +107,10 @@ class BillAndExpenseListFilterTest extends AuditTestCase
         $bills = 'chevron.cnf.bills.index';
         $expenses = 'chevron.cnf.job-expenses.index';
 
-        $this->assertSame('100.00', $this->rows($bills)->json('totals.sub_total'));
-        $this->assertSame('350.00', $this->rows($bills, ['branch_id' => ''])->json('totals.sub_total'));
-        $this->assertSame('250.00', $this->rows($bills, ['branch_id' => self::CTG])->json('totals.sub_total'));
-        $this->assertSame('100.00', $this->rows($bills, ['branch_id' => '', 'to_date' => '2026-12-10'])->json('totals.sub_total'));
+        $this->assertSame('100.00', $this->rows($bills)->json('totals.net_payable'));
+        $this->assertSame('350.00', $this->rows($bills, ['branch_id' => ''])->json('totals.net_payable'));
+        $this->assertSame('250.00', $this->rows($bills, ['branch_id' => self::CTG])->json('totals.net_payable'));
+        $this->assertSame('100.00', $this->rows($bills, ['branch_id' => '', 'to_date' => '2026-12-10'])->json('totals.net_payable'));
         $this->assertSame('40.00', $this->rows($expenses)->json('totals.expense'));
         $this->assertSame('100.00', $this->rows($expenses, ['branch_id' => ''])->json('totals.expense'));
         $this->assertSame('60.00', $this->rows($expenses, ['branch_id' => '', 'from_date' => '2026-12-10'])->json('totals.expense'));

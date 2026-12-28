@@ -1,7 +1,7 @@
 {{--
     Syngenta bill, from the sheet "Bill Template_Chevron Lines" of "Syngenta CTG.xlsx" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 38 mm on top for the company pad (the logo row of the sheet and its margin), 10 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The bank details, the vendor code and the finance PO are written here (plan 035, D15). Product type, shipment mode,
     container type and number of trucks are not on a bill, so their boxes print empty (plan 035, Q4).
     The lines are in blocks by expense category, numbered in the order they print; a line whose head says Irregular,
@@ -66,13 +66,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 745.5)
+
 @section('styles')
 <style>
-@page { margin: 38mm 8.4mm 10mm 10.9mm; }
-
 body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
 
-.sheet { width: 745.5pt; zoom: .72; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 13.8pt; vertical-align: middle; line-height: 1.15; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 .sheet td.fl { border-left: 1.5pt solid #000; }

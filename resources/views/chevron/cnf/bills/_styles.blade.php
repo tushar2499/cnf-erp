@@ -43,10 +43,47 @@
             padding: .18rem .4rem;
         }
 
+        /* Bill items scroll as the list tables do: one line per item, sideways where the card is narrow, up and down
+           past 65% of the screen, under a header that stays. */
+        .bill-items-wrap {
+            max-height: 65vh;
+            overflow: auto;
+            /* A field focused by Tab is not left under that header */
+            scroll-padding-top: 2rem;
+        }
+
+        .bill-items-wrap::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .bill-items-wrap::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        .bill-items-wrap::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 3px;
+        }
+
+        #rowsTable thead {
+            position: sticky;
+            /* 1px over the edge: at 125% screen scale a row would peek above it */
+            top: -1px;
+            z-index: 2;
+        }
+
         /* Fixed columns: a long head name is cut off with … instead of squeezing the amount */
         #rowsTable {
             table-layout: fixed;
-            min-width: 590px;
+            min-width: 940px;
+        }
+
+        /* Less room for the arrow, so "Non-receiptable" is not cut off */
+        #rowsTable .row-receiptable {
+            padding-left: .4rem;
+            padding-right: 1.4rem;
+            background-position: right .35rem center;
         }
 
         #rowsTable th {
@@ -55,11 +92,29 @@
             font-weight: 700;
             padding: .25rem .4rem;
             white-space: nowrap;
+            /* A collapsed border stays behind when the header sticks */
+            box-shadow: inset 0 -1px 0 #dee2e6;
         }
 
         #rowsTable td {
             padding: .2rem .3rem;
             vertical-align: middle;
+        }
+
+        /* Category and Head are shares, so they grow on a wide screen: 150px and 240px at the smallest width.
+           Note takes what is left. */
+        #rowsTable th:nth-child(1) { width: 32px; }
+        #rowsTable th:nth-child(2) { width: 34px; }
+        #rowsTable th:nth-child(3) { width: 16%; }
+        #rowsTable th:nth-child(4) { width: 25.5%; }
+        #rowsTable th:nth-child(5) { width: 100px; }
+        #rowsTable th:nth-child(6) { width: 140px; }
+        #rowsTable th:nth-child(7) { width: 40px; }
+
+        /* Phones and tablets set form text to 16px, so "Non-receiptable" needs a wider column */
+        @media (max-width: 768px) {
+            #rowsTable { min-width: 980px; }
+            #rowsTable th:nth-child(6) { width: 180px; }
         }
 
         /* The whole cell ticks the box */

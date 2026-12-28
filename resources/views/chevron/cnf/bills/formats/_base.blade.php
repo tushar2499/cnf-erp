@@ -1,10 +1,11 @@
 {{--
-    The shell of every bill print format (context/plans/035): the page, the screen toolbar and the two places a
-    format fills in. It holds nothing of any company. Each format view extends this and carries all of its own
-    CSS, header, table, totals and signatures, so a change to one format never reaches another.
+    The shell of every bill print (context/plans/035 and 089): the page setup, the screen toolbar and the two places
+    a print fills in. It holds nothing of any company. Each print view extends this and carries all of its own CSS,
+    header, table, totals and signatures, so a change to the content of one never reaches another.
 
-    A format sets its own page margins in its `styles` section. The top margin leaves the room of the
-    pre-printed company pad, the same on every page.
+    The page setup is the one of the Renata print, for every print: A4, 44 mm on top for the pre-printed company pad
+    (the same on every page), 19 mm below, and the sheet 527.34 pt wide on paper. A print only gives the width of its
+    sheet in `sheetWidth`, and the sheet is scaled to fit. No print sets a page rule or a zoom of its own.
 --}}
 <!DOCTYPE html>
 <html lang="en">
@@ -12,6 +13,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>@yield('title')</title>
+@php($sheetWidth = (float) $__env->yieldContent('sheetWidth', 561))
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -38,7 +40,9 @@ body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-c
 .btn-back  { background: #fff;    color: #374151; border: 1px solid #9ca3af; }
 .btn-print:focus-visible, .btn-back:focus-visible { outline: 2px solid #1a4a6b; outline-offset: 2px; }
 
-@page { size: A4 portrait; }
+/* Page setup */
+@page { size: A4 portrait; margin: 44mm 5.6mm 19mm 8.4mm; }
+.on-pad { width: {{ $sheetWidth }}pt; zoom: {{ round(527.34 / $sheetWidth, 3) }}; }
 @media print {
     .no-print { display: none !important; }
 }
@@ -53,7 +57,9 @@ body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-c
     @include('chevron.cnf.bills._format-picker')
 </div>
 
+<div class="on-pad">
 @yield('content')
+</div>
 
 </body>
 </html>

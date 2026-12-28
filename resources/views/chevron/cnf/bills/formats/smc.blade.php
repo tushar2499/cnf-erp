@@ -1,7 +1,7 @@
 {{--
     SMC bill, from the sheet SMC of "SMC_E CTG.xlsm" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 44 mm on top for the company pad (the five empty rows of the sheet and its 19 mm margin), 19 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
     The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
@@ -58,13 +58,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 594.6)
+
 @section('styles')
 <style>
-@page { margin: 44mm 5.6mm 19mm 8.4mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 594.6pt; zoom: .93; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 

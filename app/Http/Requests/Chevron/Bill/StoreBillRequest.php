@@ -4,6 +4,7 @@ namespace App\Http\Requests\Chevron\Bill;
 
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronExpenseHead;
+use App\Services\Chevron\BillReceiptable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
@@ -48,6 +49,7 @@ class StoreBillRequest extends FormRequest
             'rows.*.amount'              => ['nullable', 'numeric'],
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
             'rows.*.apply_vat'           => ['nullable', 'boolean'],
+            'rows.*.receiptable'         => ['nullable', Rule::in([BillReceiptable::YES, BillReceiptable::NO])],
         ];
     }
 
@@ -71,6 +73,7 @@ class StoreBillRequest extends FormRequest
             'rows.*.amount'              => 'row amount',
             'rows.*.note'                => 'row note',
             'rows.*.apply_vat'           => 'row VAT',
+            'rows.*.receiptable'         => 'row receiptable',
             'vat_rate'                   => 'VAT %',
         ];
     }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Chevron\BillController;
 use App\Http\Controllers\Chevron\BillVoucherController;
 use App\Http\Controllers\Chevron\BranchController;
 use App\Http\Controllers\Chevron\BranchSelectController;
+use App\Http\Controllers\Chevron\CargoTypeController;
 use App\Http\Controllers\Chevron\CnfJobController;
 use App\Http\Controllers\Chevron\CustomerController;
 use App\Http\Controllers\Chevron\DashboardController;
@@ -148,6 +149,13 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::post('/', [PortController::class, 'store'])->name('store');
         Route::put('/{port}', [PortController::class, 'update'])->name('update');
         Route::delete('/{port}', [PortController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('cargo-types')->name('cargo-types.')->group(function () {
+        Route::get('/', [CargoTypeController::class, 'index'])->name('index');
+        Route::post('/', [CargoTypeController::class, 'store'])->name('store');
+        Route::put('/{type}', [CargoTypeController::class, 'update'])->name('update');
+        Route::delete('/{type}', [CargoTypeController::class, 'destroy'])->name('destroy');
     });
 
     Route::prefix('items')->name('items.')->group(function () {

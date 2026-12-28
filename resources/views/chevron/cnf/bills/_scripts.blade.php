@@ -16,6 +16,8 @@
         var savedBillType = @json($bill?->bill_type);
         // Less E-Payment: for a customer of this bill format, Income Tax C&F goes into one row under Customs Duty
         var billFormat = @json($billFormat ?? null); // of the selected job's customer
+        // Per bill format: the Receipt value a row gets, and the heads that get the other one
+        var receiptRules = @json($receiptRules);
         var ePaymentFormat = @json($lessEPaymentFormat);
         var customsDutyHeadId = @json($customsDutyHeadId);
         var lessEPaymentHeadId = @json($lessEPaymentHead?->id);
@@ -519,6 +521,8 @@
                 'data-head-id': group.expense_head_id || '',
                 'data-amount': group.amount,
                 'data-note': expenseNoteText(group.notes),
+                // Only a wholly receiptable expense settles it; else the customer format's rule does
+                'data-receiptable': group.receiptable && group.amount - group.receiptable_amount <= 0.004 ? 'Yes' : '',
                 'data-add-label': label,
                 'title': label,
                 'aria-label': label
@@ -877,6 +881,7 @@
                 .done(function(d) {
                     if (seq !== advanceSeq) return;
                     billFormat = d.bill_format || null;
+                    refreshReceiptDefaults();
                     advanceState = {
                         status: 'ready',
                         customerId: d.customer_id,
@@ -1173,7 +1178,8 @@
                     expense_category_id: $button.attr('data-category-id') || '',
                     expense_head_id: headId,
                     amount: $button.attr('data-amount'),
-                    note: $button.attr('data-note') || null
+                    note: $button.attr('data-note') || null,
+                    receiptable: $button.attr('data-receiptable') || null
                 });
                 showExpenseAddMessage('');
                 refreshExpenseAddButtons();
@@ -1196,6 +1202,9 @@
                 refreshExpenseAddButtons();
                 // The sub total is now the sum of the rows
                 recalcAll();
+                // The new row is at the end of the list, which scrolls
+                var $list = $('.bill-items-wrap');
+                $list.scrollTop($list.prop('scrollHeight'));
             });
 
             // Remove row, the last one too
@@ -1333,8 +1342,14 @@
                 filterHeads($(this).closest('tr'));
             });
 
-            // Head select → fill default amount
+            // A value picked by hand stays when the customer's format changes
+            $(document).on('change', '.row-receiptable', function() {
+                $(this).data('auto', false);
+            });
+
+            // Head select → fill default amount and Receipt value
             $(document).on('change', '.head-select', function() {
+                setReceiptDefault($(this).closest('tr'));
                 applyHeadAmount($(this).closest('tr'));
                 refreshExpenseAddButtons();
                 recalcAll(); // a row that became or stopped being Customs Duty changes the Less E-Payment row
@@ -1484,7 +1499,8 @@
                     expense_category_id: row.expense_category_id || '',
                     expense_head_id: row.expense_head_id,
                     amount: row.receiptable_amount,
-                    note: expenseNoteText(row.receiptable_notes) || null
+                    note: expenseNoteText(row.receiptable_notes) || null,
+                    receiptable: 'Yes'
                 });
             });
             var message = 'Added ' + pending.length + ' receiptable ' + (pending.length === 1 ? 'item' : 'items') + '.';
@@ -1522,8 +1538,30 @@
                 // true from a saved bill, "1" from the old input of a failed save
                 $row.find('.row-vat').prop('checked', !!Number(data.apply_vat));
             }
+            // A saved, typed or job expense value is kept; any other row takes the format's rule
+            if (data && data.receiptable) {
+                $row.find('.row-receiptable').val(data.receiptable).data('auto', false);
+            } else {
+                setReceiptDefault($row);
+            }
             reindex();
             initRowSelects($row);
+        }
+
+        function setReceiptDefault($row) {
+            var rule = receiptRules[billFormat] || { default: 'No', headIds: [] };
+            var other = rule.default === 'Yes' ? 'No' : 'Yes';
+            var headId = parseInt($row.find('.head-select').val(), 10);
+
+            $row.find('.row-receiptable')
+                .val(rule.headIds.indexOf(headId) === -1 ? rule.default : other)
+                .data('auto', true);
+        }
+
+        function refreshReceiptDefaults() {
+            $('#rowsBody tr').each(function() {
+                if ($(this).find('.row-receiptable').data('auto')) setReceiptDefault($(this));
+            });
         }
 
         function numberRows() {

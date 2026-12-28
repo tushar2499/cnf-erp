@@ -1,40 +1,16 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>C &amp; F Bill — {{ $bill->bill_no }}</title>
+{{--
+    General bill print: a bill whose customer has no format.
+    Page: paper, margins and printed width are set in formats/_base (plan 089).
+--}}
+@extends('chevron.cnf.bills.formats._base')
+
+@section('title', 'C & F Bill — '.$bill->bill_no)
+
+@section('sheetWidth', 527.34)
+
+@section('styles')
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-    font-family: Arial, sans-serif;
-    font-size: 11px;
-    color: #000;
-    background: #fff;
-}
-
-/* Screen toolbar */
-.no-print {
-    padding: 8px 16px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-    background: #f1f5f9;
-    border-bottom: 1px solid #cbd5e1;
-}
-.no-print button {
-    padding: 5px 20px;
-    font-size: 12px;
-    cursor: pointer;
-    border-radius: 4px;
-    font-weight: 600;
-}
-.btn-print { background: #1a4a6b; color: #fff; border: 1px solid #1a4a6b; }
-.btn-back  { background: #fff;    color: #374151; border: 1px solid #9ca3af; }
-.btn-print:focus-visible, .btn-back:focus-visible { outline: 2px solid #1a4a6b; outline-offset: 2px; }
-
-.page { padding: 20px 30px; }
+body { font-family: Arial, sans-serif; font-size: 11px; }
 
 .bill-title {
     text-align: center;
@@ -139,24 +115,10 @@ body {
 }
 .sig-block { text-align: center; }
 .sig-line { border-top: 1px solid #000; width: 160px; margin: 0 auto 4px; }
-
-@media print {
-    .no-print { display: none !important; }
-    .page { padding: 10px 18px; }
-    @page { size: A4 portrait; margin: 10mm 12mm; }
-}
 </style>
-</head>
-<body>
+@endsection
 
-<div class="no-print">
-    <button type="button" class="btn-print" onclick="window.print()">&#128424;&nbsp; Print</button>
-    <button type="button" class="btn-back" onclick="window.close()">&#10005;&nbsp; Close</button>
-    @include('chevron.cnf.bills._format-picker')
-</div>
-
-<div class="page">
-
+@section('content')
 <div class="bill-title">C &amp; F BILL</div>
 
 <div class="bill-meta">
@@ -351,7 +313,4 @@ body {
         CHECKED BY
     </div>
 </div>
-
-</div>
-</body>
-</html>
+@endsection

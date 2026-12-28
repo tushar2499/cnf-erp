@@ -1,7 +1,7 @@
 {{--
     Radiant Group bill, from the sheet Radiant_Group of "Radiant Group CTG -.xlsm" (context/plans/035).
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 40 mm on top for the company pad (the six blank rows of the sheet), 10 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The lines are in two blocks. The block of a line is decided here by its expense category (plan 035, D16): the
     customs expenses and the customs duty go with the agency commission in "Commission & customs expenses (as per
     agreement)", every other line is in "Other's expenses". The note of a line prints in the column of the notes.
@@ -48,13 +48,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 561)
+
 @section('styles')
 <style>
-@page { margin: 40mm 5mm 10mm 8.1mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 518.4pt; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 
@@ -105,8 +105,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 @section('content')
 <table class="sheet">
     <colgroup>
-        <col style="width:178.8pt"><col style="width:13.8pt"><col style="width:13.8pt"><col style="width:82.8pt">
-        <col style="width:81pt"><col style="width:62.4pt"><col style="width:85.8pt">
+        <col style="width:193.5pt"><col style="width:14.9pt"><col style="width:14.9pt"><col style="width:89.6pt">
+        <col style="width:87.7pt"><col style="width:67.5pt"><col style="width:92.9pt">
     </colgroup>
 
     {{-- Title, date, bill number, job number --}}

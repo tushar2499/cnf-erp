@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Schema;
  */
 trait CreatesChevronTransportSchema
 {
+    use CreatesChevronCargoTables;
+
     protected function createTransportSchema(): void
     {
         // The job number query uses a MySQL function and a LIKE pattern with a backslash escape.
@@ -112,6 +114,7 @@ trait CreatesChevronTransportSchema
 
         // The packing lines and assessable values of the job form (plan 049)
         (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
+        $this->createCargoTables();
 
         Schema::create('employees', function (Blueprint $table) {
             $table->id();

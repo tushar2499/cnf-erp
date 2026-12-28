@@ -368,7 +368,7 @@ class BillEntryFormTest extends TestCase
         $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
 
         $this->assertSame(
-            ['expense_category_id', 'expense_head_id', 'amount', 'apply_vat', 'note'],
+            ['expense_category_id', 'expense_head_id', 'amount', 'apply_vat', 'receiptable', 'note'],
             array_keys($view->getData()['existingRows'][0])
         );
 
@@ -1114,6 +1114,7 @@ class BillEntryFormTest extends TestCase
 
         Schema::create('chevron_bill_items', function (Blueprint $table) {
             $table->boolean('apply_vat')->default(false);
+            $table->string('receiptable', 3)->nullable();
             $table->id();
             $table->unsignedBigInteger('bill_id');
             $table->unsignedBigInteger('expense_category_id')->nullable();

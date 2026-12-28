@@ -1,7 +1,7 @@
 {{--
     Padma bill, from the sheet "BILL (2)" of "PADMA CTG.xlsm", used by every PADMA company.
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 44 mm on top for the company pad, 19 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
     A block with no line is not printed. VAT is the bill's own line or the bill's saved VAT, never calculated here.
     The commission line says MINIMUM or MAXIMUM when it is a taka or more away from its rate on its base,
@@ -59,13 +59,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 561)
+
 @section('styles')
 <style>
-@page { margin: 44mm 5.6mm 19mm 8.4mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
 
-.sheet { width: 561pt; zoom: .98; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 13pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: anywhere; }
 .sheet tr { page-break-inside: avoid; }
 

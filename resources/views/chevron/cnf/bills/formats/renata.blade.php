@@ -2,8 +2,8 @@
     Renata bill, from the sheet BIL of "RENATA PLC.xlsm".
     The sheet holds a C&F bill and a transport bill one under the other. Here a bill prints as one of them:
     the title and the blocks follow the bill, a block with no line is not printed.
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 44 mm on top for the company pad (the five empty rows of the sheet and its 19 mm margin), 19 mm below.
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
     A transport bill is the exception: the sheet has the one block TRANSPORTATION, and the imported bills hold its
     lines under other categories, so every line goes there. It totals them before the VAT line, as the sheet does.
@@ -75,13 +75,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 561)
+
 @section('styles')
 <style>
-@page { margin: 44mm 5.6mm 19mm 8.4mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 561pt; zoom: .94; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 

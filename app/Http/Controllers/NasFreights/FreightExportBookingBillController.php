@@ -22,6 +22,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBillItem;
 use App\Services\ActivityLogService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -325,9 +326,23 @@ class FreightExportBookingBillController extends Controller
 
     public function printView(PrintFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
     {
-        $bill = $freightExportBookingBill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.items', 'exportBooking.partyInvoices', 'exportBooking.documents', 'items', 'bank']);
+        $bill = $this->loadForPrint($freightExportBookingBill);
 
         return view('nas-freights.freight-export-booking-bills.print', compact('bill'));
+    }
+
+    public function downloadPdf(PrintFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)
+    {
+        $bill = $this->loadForPrint($freightExportBookingBill);
+
+        return Pdf::loadView('nas-freights.freight-export-booking-bills.print', ['bill' => $bill, 'isPdf' => true])
+            ->setPaper('a4')
+            ->download('freight-invoice-'.str_replace(['/', '\\'], '-', $bill->bill_no).'.pdf');
+    }
+
+    private function loadForPrint(NasFreightsFreightExportBookingBill $bill): NasFreightsFreightExportBookingBill
+    {
+        return $bill->load(['exportBooking.customer', 'exportBooking.overseasAgent', 'exportBooking.items', 'exportBooking.partyInvoices', 'exportBooking.documents', 'items', 'bank']);
     }
 
     public function destroy(DestroyFreightExportBookingBillRequest $request, NasFreightsFreightExportBookingBill $freightExportBookingBill)

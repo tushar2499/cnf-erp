@@ -539,6 +539,7 @@ class BillHeaderFieldsTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('parent_job_id')->nullable();
 
             foreach ([
                 'job_no', 'party_name', 'party_address', 'goods_name', 'mate_code', 'po_no', 'pack_unit', 'gross_weight_unit',

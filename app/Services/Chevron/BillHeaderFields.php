@@ -6,6 +6,7 @@ use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
@@ -42,6 +43,83 @@ final class BillHeaderFields
     /** The columns of FROM_JOB a format also takes from the job. Renata's M.A.W. number is the job's MBL/MAWB No. */
     private const FORMAT_FROM_JOB = [
         'renata' => ['bl_ref'],
+    ];
+
+    /** The job columns a bill reads, which a partial job takes from its parent when its own is blank (context/plans/094). */
+    private const JOB_FROM_PARENT = [
+        'goods_name'             => 'text',
+        'mate_code'              => 'text',
+        'po_no'                  => 'text',
+        'pack_quantity'          => 'number',
+        'gross_weight'           => 'number',
+        'net_weight'             => 'number',
+        'lc_no'                  => 'text',
+        'lca_no'                 => 'text',
+        'be_no'                  => 'text',
+        'be_date'                => 'date',
+        'hbi_hawb_no'            => 'text',
+        'invoice_no'             => 'text',
+        'invoice_date'           => 'date',
+        'bl_no'                  => 'text',
+        'mbl_mawb_no'            => 'text',
+        'bl_date'                => 'date',
+        'delivery_date'          => 'date',
+        'assessable_value'       => 'number',
+        'invoice_value_1'        => 'number',
+        'invoice_value_2'        => 'number',
+        'currency_type'          => 'text',
+        'currency_rate'          => 'number',
+        'copy_doc_received_date' => 'date',
+        'etb_date'               => 'date',
+        'arrived_date'           => 'date',
+        'berthing_date'          => 'date',
+        'no_of_container'        => 'text',
+        'duty_amount'            => 'number',
+    ];
+
+    /** The bill columns a saved bill of a partial job prints from the job when its own is blank (context/plans/094). */
+    private const BILL_FROM_PARENT = [
+        'goods_description' => 'text',
+        'mate_code'         => 'text',
+        'po_no'             => 'text',
+        'quantity'          => 'number',
+        'gross_weight'      => 'number',
+        'lc_no'             => 'text',
+        'lc_ref'            => 'text',
+        'be_no'             => 'text',
+        'be_date'           => 'date',
+        'invoice_no'        => 'text',
+        'invoice_date'      => 'date',
+        'bl_no'             => 'text',
+        'bl_ref'            => 'text',
+        'delivery_date'     => 'date',
+        'assessable_value'  => 'number',
+        'invoice_value'     => 'number',
+        'invoice_value_bdt' => 'number',
+        'currency_type'     => 'text',
+        'currency_rate'     => 'number',
+    ];
+
+    /**
+     * A blank column stays blank when this other one, printed in its place, is filled: the own number or date of the
+     * part job or of the bill must not be hidden by the parent's.
+     */
+    private const JOB_STAND_INS = [
+        'bl_no'         => 'mbl_mawb_no',
+        'mbl_mawb_no'   => 'bl_no',
+        'berthing_date' => 'etb_date',
+    ];
+
+    private const BILL_STAND_INS = [
+        'bl_no'  => 'bl_ref',
+        'bl_ref' => 'bl_no',
+    ];
+
+    /** The unit column that goes with a value taken over. */
+    private const UNITS = [
+        'pack_quantity' => 'pack_unit',
+        'quantity'      => 'quantity_unit',
+        'gross_weight'  => 'gross_weight_unit',
     ];
 
     /** The fields the check looks at, in the order of the General header table, then the fields only other formats print. */
@@ -118,8 +196,25 @@ final class BillHeaderFields
     }
 
     /**
+     * The job as a bill reads it: a copy of a partial job with the parent's values where its own are blank. Any other
+     * job comes back as it is. The copy is for showing only and is never saved.
+     */
+    public static function jobWithParentValues(ChevronJob $job): ChevronJob
+    {
+        if (! $job->isPartial() || ! $job->parent) {
+            return $job;
+        }
+
+        $shown = clone $job;
+        self::fillBlanks($shown, $job, self::JOB_FROM_PARENT, $job->parent->getAttributes(), self::JOB_STAND_INS);
+
+        return $shown;
+    }
+
+    /**
      * The bill as a print shows it: a copy with the job's values over the bill's saved ones, all of FROM_JOB for
-     * General, the columns of FORMAT_FROM_JOB for a format. The copy is for showing only and is never saved.
+     * General, the columns of FORMAT_FROM_JOB for a format. A partial job's bill also shows the job's and the parent's
+     * values where it is blank. The copy is for showing only and is never saved.
      */
     public static function withJobValues(ChevronBill $bill, ?ChevronJob $job, string $format = BillFormats::GENERAL): ChevronBill
     {
@@ -146,7 +241,59 @@ final class BillHeaderFields
             }
         }
 
+        if ($job->isPartial()) {
+            self::fillPartialBill($shown, $job);
+        }
+
         return self::mawbFirst($shown, $format);
+    }
+
+    /**
+     * The blank header columns of a partial job's bill, filled from the job and its parent. The job the print reads
+     * beside the bill is the one with the parent's values.
+     */
+    private static function fillPartialBill(ChevronBill $shown, ChevronJob $job): void
+    {
+        $shownJob = clone self::jobWithParentValues($job);
+        $source = self::copyFromJob($shownJob);
+        $source['goods_description'] = $source['goods_name'];
+
+        self::fillBlanks($shown, clone $shown, self::BILL_FROM_PARENT, $source, self::BILL_STAND_INS);
+
+        // General prints the currency from the job: the one saved on the bill comes before the parent's.
+        foreach (['currency_type' => 'text', 'currency_rate' => 'number'] as $column => $kind) {
+            if (self::isBlank($kind, $job->{$column})) {
+                $shownJob->{$column} = $shown->{$column};
+            }
+        }
+
+        $shown->setRelation('job', $shownJob);
+    }
+
+    /**
+     * Writes into `$shown` each column that `$own` leaves blank and `$source` has, with its unit.
+     *
+     * @param  array<string, string>  $columns  the kind of value by column
+     * @param  array<string, mixed>  $source
+     * @param  array<string, string>  $standIns
+     */
+    private static function fillBlanks(Model $shown, Model $own, array $columns, array $source, array $standIns): void
+    {
+        foreach ($columns as $column => $kind) {
+            if (! self::isBlank($kind, $own->{$column}) || self::isBlank($kind, $source[$column] ?? null)) {
+                continue;
+            }
+
+            if (isset($standIns[$column]) && ! self::isBlank($kind, $own->{$standIns[$column]})) {
+                continue;
+            }
+
+            $shown->{$column} = $source[$column];
+
+            if (isset(self::UNITS[$column])) {
+                $shown->{self::UNITS[$column]} = $source[self::UNITS[$column]] ?? null;
+            }
+        }
     }
 
     /**
@@ -176,7 +323,8 @@ final class BillHeaderFields
      */
     public static function check(ChevronJob $job, ?ChevronBill $bill, ?ChevronCustomer $customer = null): array
     {
-        $jobCopy = self::copyFromJob($job);
+        $shownJob = self::jobWithParentValues($job);
+        $jobCopy = self::copyFromJob($shownJob);
         $billCopy = $bill && (int) $bill->job_id === (int) $job->id ? $bill : null;
         $format = BillFormats::printedCode($customer?->bill_format);
 
@@ -194,14 +342,14 @@ final class BillHeaderFields
             ->setRelation('customer', $customer);
         $hasCustomer = $party->customer !== null;
 
-        return array_map(function (array $field) use ($job, $jobCopy, $billCopy, $party, $hasCustomer): array {
+        return array_map(function (array $field) use ($shownJob, $jobCopy, $billCopy, $party, $hasCustomer): array {
             if ($field['source'] === 'party') {
-                $fromJob = $printed = self::read($field, $job, $jobCopy, $party);
+                $fromJob = $printed = self::read($field, $shownJob, $jobCopy, $party);
             } else {
-                $fromJob = self::read($field, $job, $jobCopy, null);
+                $fromJob = self::read($field, $shownJob, $jobCopy, null);
                 $printed = $field['source'] === 'job' || ! $billCopy
                     ? $fromJob
-                    : self::read($field, $job, $jobCopy, $billCopy);
+                    : self::read($field, $shownJob, $jobCopy, $billCopy);
             }
 
             return [

@@ -55,7 +55,7 @@
 
         #billsTable tfoot td {
             background: #d4e8ff;
-            /* The Balance column's fw-semibold class reaches its total too. */
+            /* The Due column's fw-semibold class reaches its total too. */
             font-weight: 700 !important;
             position: sticky;
             bottom: 0;
@@ -70,6 +70,11 @@
             font-size: 11px;
             font-weight: 700;
             color: #12405f;
+        }
+
+        /* Digits of one width, so amounts line up down a column. */
+        #billsTable .text-end {
+            font-variant-numeric: tabular-nums;
         }
 
         /* Room for the sort arrows beside the right aligned total. */
@@ -143,19 +148,17 @@
                         <th>B/E No</th>
                         <th>Invoice No</th>
                         <th>Assessable Val</th>
-                        <th class="text-end bill-total">Sub Total<span class="head-total">Total <span
-                                    data-total="sub_total">0.00</span></span></th>
                         <th class="text-end bill-total">Net Payable<span class="head-total">Total <span
                                     data-total="net_payable">0.00</span></span></th>
                         <th class="text-end bill-total">Advance<span class="head-total">Total <span
                                     data-total="advance_amount">0.00</span></span></th>
-                        <th class="text-end bill-total">Due Amount<span class="head-total">Total <span
-                                    data-total="due_amount">0.00</span></span></th>
                         <th class="text-end bill-total">Received<span class="head-total">Total <span
                                     data-total="received_amount">0.00</span></span></th>
-                        <th class="text-end bill-total">Balance<span class="head-total">Total <span
-                                    data-total="balance">0.00</span></span></th>
-                        <th>Delivery Date</th>
+                        <th class="text-end bill-total">Settled<span class="head-total">Total <span
+                                    data-total="settled_amount">0.00</span></span></th>
+                        <th class="text-end bill-total">Due<span class="head-total">Total <span
+                                    data-total="due_amount">0.00</span></span></th>
+                        <th>Payment Status</th>
                         <th>Status</th>
                     </tr>
                     <tr>
@@ -186,19 +189,17 @@
                         <th></th>
                         <th></th>
                         <th></th>
-                        <th></th>
                     </tr>
                 </thead>
                 <tbody></tbody>
                 <tfoot>
                     <tr>
                         <td colspan="{{ $branches ? 12 : 11 }}" class="text-end">Total</td>
-                        <td class="text-end"><span data-total="sub_total">0.00</span></td>
                         <td class="text-end"><span data-total="net_payable">0.00</span></td>
                         <td class="text-end"><span data-total="advance_amount">0.00</span></td>
-                        <td class="text-end"><span data-total="due_amount">0.00</span></td>
                         <td class="text-end"><span data-total="received_amount">0.00</span></td>
-                        <td class="text-end"><span data-total="balance">0.00</span></td>
+                        <td class="text-end"><span data-total="settled_amount">0.00</span></td>
+                        <td class="text-end"><span data-total="due_amount">0.00</span></td>
                         <td colspan="2"></td>
                     </tr>
                 </tfoot>
@@ -297,12 +298,6 @@
                         className: 'text-end'
                     },
                     {
-                        data: 'sub_total_fmt',
-                        name: 'sub_total',
-                        searchable: false,
-                        className: 'text-end'
-                    },
-                    {
                         data: 'net_payable_fmt',
                         name: 'net_payable',
                         searchable: false,
@@ -315,28 +310,29 @@
                         className: 'text-end'
                     },
                     {
-                        data: 'due_amount_fmt',
-                        name: 'due_amount',
-                        searchable: false,
-                        className: 'text-end'
-                    },
-                    {
                         data: 'received_amount_fmt',
                         name: 'received_amount',
                         searchable: false,
                         className: 'text-end'
                     },
                     {
-                        data: 'balance_fmt',
-                        name: 'balance',
-                        orderable: false,
+                        data: 'settled_amount_fmt',
+                        name: 'settled_amount',
+                        searchable: false,
+                        className: 'text-end'
+                    },
+                    {
+                        data: 'due_amount_fmt',
+                        name: 'due_amount',
                         searchable: false,
                         className: 'text-end fw-semibold'
                     },
                     {
-                        data: 'delivery_date',
-                        name: 'delivery_date',
-                        searchable: false
+                        data: 'payment_status',
+                        name: 'payment_status',
+                        orderable: false,
+                        searchable: false,
+                        className: 'text-center'
                     },
                     {
                         data: 'status_badge',
@@ -351,7 +347,11 @@
                     "<'row mt-2'<'col-sm-5'i><'col-sm-7'p>>",
                 buttons: cnfListFilters.buttons({
                     format: {
-                        header: plainTitle
+                        header: plainTitle,
+                        // A space before a cell's sub-line, so it does not run into the amount.
+                        body: (data) => $.fn.dataTable.Buttons.stripData(
+                            typeof data === 'string' ? data.replace(/<div/g, ' <div') : data
+                        )
                     }
                 }),
                 language: {
@@ -398,7 +398,7 @@
                     return;
                 }
 
-                $.each(json.totals, (column, total) => $('#billsTable [data-total="' + column + '"]').text(total));
+                $.each(json.totals, (column, total) => $('#billsTable [data-total="' + column + '"]').html(total));
             });
 
             $(document).on('click', '.btn-delete', function() {

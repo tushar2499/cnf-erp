@@ -1,10 +1,11 @@
 {{--
     Beximco bill, from the sheet Bill of "Beximco CTG new.xlsm" (context/plans/035).
     The sheet has no title, so none is printed; the bill type is in the title of the browser tab.
-    Complete in itself: nothing here is shared with another format.
-    Page: A4, 33 mm on top for the company pad (the blank rows of the sheet), 10 mm below.
-    The lines are in two blocks. The block of a line is decided here by its expense head (plan 035, D16): the agency
-    commission and the documentation charge are "Non Receiptable", every other line is "Receiptable".
+    Complete in itself: only the page setup in _base is shared with another format.
+    Page: paper, margins and printed width are set in _base (plan 089).
+    The lines are in two blocks. The block of a line is the value saved on it (plan 092). A line without one is decided
+    by its expense head (plan 035, D16, the list is in BillReceiptable): the agency commission and the documentation
+    charge are "Non Receiptable", every other line is "Receiptable".
     Boxes the system has no data for (L.C.A.F is the job's, Supplier) are kept as in the sheet or left out.
 --}}
 @extends('chevron.cnf.bills.formats._base')
@@ -19,17 +20,7 @@
     $money = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d/m/Y');
 
-    $nonReceiptableHeads = ['DOCUMENTATION CHARGE', 'AGENCY COMMISSION'];
-
-    $receiptable = collect();
-    $nonReceiptable = collect();
-    foreach ($bill->items as $item) {
-        if (in_array(strtoupper(trim($item->expenseHead?->name ?? '')), $nonReceiptableHeads, true)) {
-            $nonReceiptable->push($item);
-        } else {
-            $receiptable->push($item);
-        }
-    }
+    [$receiptable, $nonReceiptable] = $bill->items->partition(fn ($item) => $item->isReceiptable('beximco'));
     $blocks = ['Receiptable Charge.' => $receiptable, 'Non Receiptable Charge.' => $nonReceiptable];
 
     // The header box shows the bill's Customs Duty rows. A bill without one shows the duty of its job.
@@ -42,13 +33,13 @@
 
 @section('title', $title.' — '.$bill->bill_no)
 
+@section('sheetWidth', 595.2)
+
 @section('styles')
 <style>
-@page { margin: 33mm 6.9mm 10mm 9.1mm; }
-
 body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 
-.sheet { width: 595.2pt; zoom: .92; border-collapse: collapse; table-layout: fixed; }
+.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sheet td { padding: 0 2pt; height: 14.4pt; vertical-align: bottom; line-height: 1.2; overflow-wrap: break-word; }
 .sheet tr { page-break-inside: avoid; }
 

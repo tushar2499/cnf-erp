@@ -2,11 +2,17 @@
 
 namespace App\Http\Requests\Chevron\Job;
 
-/** The packing lines and assessable values of the job form. A request without them is still accepted. */
+use App\Models\Chevron\ChevronCargoType;
+use App\Models\Chevron\ChevronJobCargoLine;
+use Closure;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/** The packing lines, assessable values and cargo lines of the job form. A request without them is still accepted. */
 trait ValidatesJobLines
 {
     /**
-     * @return array<string, array<int, string>>
+     * @return array<string, array<int, mixed>>
      */
     protected function lineRules(): array
     {
@@ -21,7 +27,25 @@ trait ValidatesJobLines
             'assessable_values'                    => ['sometimes', 'array', 'max:100'],
             'assessable_values.*'                  => ['array'],
             'assessable_values.*.assessable_value' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
+            'cargo_lines'                          => ['sometimes', 'array', 'max:100'],
+            'cargo_lines.*'                        => ['array'],
+            'cargo_lines.*.load_type'              => ['required', Rule::in(array_keys(ChevronJobCargoLine::LOAD_TYPES))],
+            'cargo_lines.*.cargo_type_id'          => ['nullable', 'integer', $this->typeOfItsLoadType()],
+            'cargo_lines.*.quantity'               => ['nullable', 'integer', 'min:1', 'max:999999999'],
+            'cargo_lines.*.container_no'           => ['nullable', 'string', 'max:10000'],
         ];
+    }
+
+    /** A line may only name a type of its own load type: a container type or a package type. */
+    private function typeOfItsLoadType(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) {
+            $loadType = (string) $this->input(Str::replaceLast('cargo_type_id', 'load_type', $attribute));
+
+            if (! ChevronCargoType::whereKey($value)->where('load_type', $loadType)->exists()) {
+                $fail('The selected type does not match the load type.');
+            }
+        };
     }
 
     /**
@@ -34,6 +58,10 @@ trait ValidatesJobLines
             'packings.*.gross_weight'              => 'gross weight',
             'packings.*.net_weight'                => 'net weight',
             'assessable_values.*.assessable_value' => 'assessable value',
+            'cargo_lines.*.load_type'              => 'load type',
+            'cargo_lines.*.cargo_type_id'          => 'type',
+            'cargo_lines.*.quantity'               => 'quantity',
+            'cargo_lines.*.container_no'           => 'container number',
         ];
     }
 }
