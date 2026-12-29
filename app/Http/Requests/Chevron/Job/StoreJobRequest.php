@@ -23,6 +23,7 @@ class StoreJobRequest extends FormRequest
 
         return [
             'job_category'     => ['sometimes', 'required', Rule::in(ChevronJob::categories())],
+            'supplier_id'      => ['nullable', 'integer', 'exists:chevron_suppliers,id'],
             'job_type_id'      => ['required'],
             'port_id'          => ['required'],
             'party_name'       => ['required', 'string', 'max:255'],

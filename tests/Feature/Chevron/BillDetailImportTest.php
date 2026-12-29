@@ -412,6 +412,24 @@ class BillDetailImportTest extends TestCase
         $this->assertSame(0, DB::table('chevron_bill_items')->count());
     }
 
+    public function test_a_rounded_bill_gets_its_lines_and_keeps_its_amounts(): void
+    {
+        $this->statementBill(1, '2026/000700', 950);
+        DB::table('chevron_bills')->where('id', 1)->update(['round_off' => 0.33]);
+
+        $file = $this->workbook(
+            [$this->readyBill('2026/000700', lines: 1000, advance: 0, net: 900, deduction: 100)],
+            [['2026/000700', 1, 'Welfare fund', 'welfare', 1000]],
+            [['welfare', 'WELFARE FUND', 'PORT & JETTY']],
+        );
+
+        $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk()->assertJsonPath('failed', []);
+
+        $this->assertSame(1, DB::table('chevron_bill_items')->where('bill_id', 1)->count());
+        $this->assertEquals(950, DB::table('chevron_bills')->where('id', 1)->value('net_payable'));
+        $this->assertEquals(0, DB::table('chevron_bills')->where('id', 1)->value('income_tax_cnf_com'));
+    }
+
     public function test_a_bill_whose_amount_differs_from_the_workbook_keeps_the_amount_of_the_database(): void
     {
         $this->statementBill(1, '2026/000700', 950);
@@ -1150,6 +1168,7 @@ class BillDetailImportTest extends TestCase
             $table->string('bill_no')->unique();
             $table->string('statement_bill_no')->nullable();
             $table->string('bill_type')->nullable();
+            $table->decimal('round_off', 15, 2)->nullable();
             foreach (['sub_total', 'commission_amount', 'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount'] as $column) {
                 $table->decimal($column, 15, 2)->default(0);
             }

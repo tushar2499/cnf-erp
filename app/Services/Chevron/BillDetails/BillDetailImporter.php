@@ -455,8 +455,8 @@ final class BillDetailImporter
         // Lines only: the amounts of the bill stay as they are (context/plans/078, D7).
         $linesOnly = ['outcome' => 'fill', 'message' => '', 'db' => $database, 'lines' => $lines, 'advance' => 0.0, 'deduction' => 0.0, 'rounding' => 0.0, 'lines_only' => true];
 
-        // Money was collected, or an advance, deduction or commission was entered since the statement.
-        if (abs($database['net_payable'] - $database['due_amount']) > self::EXACT || $database['advance_amount'] != 0.0 || $database['less_customs_duty_tax'] != 0.0 || $database['income_tax_cnf_com'] != 0.0 || $database['commission_amount'] != 0.0) {
+        // Money was collected, or an advance, deduction, commission or round off was entered since the statement.
+        if (abs($database['net_payable'] - $database['due_amount']) > self::EXACT || $database['advance_amount'] != 0.0 || $database['less_customs_duty_tax'] != 0.0 || $database['income_tax_cnf_com'] != 0.0 || $database['commission_amount'] != 0.0 || $database['round_off'] != 0.0) {
             return $linesOnly;
         }
 
@@ -498,7 +498,7 @@ final class BillDetailImporter
             $query->lockForUpdate();
         }
 
-        $bills = $query->get(['id', 'bill_no', 'statement_bill_no', 'bill_type', 'net_payable', 'due_amount', 'advance_amount', 'less_customs_duty_tax', 'income_tax_cnf_com', 'commission_amount', 'customer_id', 'branch_id', 'job_id', 'bill_date']);
+        $bills = $query->get(['id', 'bill_no', 'statement_bill_no', 'bill_type', 'net_payable', 'due_amount', 'advance_amount', 'less_customs_duty_tax', 'income_tax_cnf_com', 'commission_amount', 'round_off', 'customer_id', 'branch_id', 'job_id', 'bill_date']);
         $ids = $bills->pluck('id')->all();
 
         $withItems = array_flip(DB::table('chevron_bill_items')->whereIn('bill_id', $ids)->distinct()->pluck('bill_id')->all());
@@ -525,6 +525,7 @@ final class BillDetailImporter
                 'less_customs_duty_tax' => (float) $bill->less_customs_duty_tax,
                 'income_tax_cnf_com'    => (float) $bill->income_tax_cnf_com,
                 'commission_amount'     => (float) $bill->commission_amount,
+                'round_off'             => (float) $bill->round_off,
                 'customer_id'           => $bill->customer_id === null ? null : (int) $bill->customer_id,
                 'customer'              => (string) ($customers[$bill->customer_id] ?? ''),
                 'can_receive'           => $bill->customer_id !== null && $bill->branch_id !== null && $bill->job_id !== null && $bill->bill_date !== null,

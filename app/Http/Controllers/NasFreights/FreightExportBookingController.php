@@ -5,8 +5,11 @@ namespace App\Http\Controllers\NasFreights;
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
 use App\Enums\Activity\CustomerActivityEnum;
+use App\Enums\Activity\IncotermActivityEnum;
 use App\Enums\Activity\OverseasAgentActivityEnum;
+use App\Enums\Activity\PortActivityEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Enums\NasFreights\LookupTypeEnum;
 use App\Helpers\NumberHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\SearchesListColumns;
@@ -16,7 +19,9 @@ use App\Http\Requests\NasFreights\FreightExportBooking\DestroyFreightExportBooki
 use App\Http\Requests\NasFreights\FreightExportBooking\EditFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\IndexFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreCustomerRequest;
+use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreIncotermRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreOverseasAgentRequest;
+use App\Http\Requests\NasFreights\FreightExportBooking\QuickStorePortRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\ShowFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\StoreFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\UpdateFreightExportBookingRequest;
@@ -28,6 +33,7 @@ use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingBill;
 use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
 use App\Models\NasFreights\NasFreightsFreightExportBookingExpense;
+use App\Models\NasFreights\NasFreightsLookup;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -45,12 +51,19 @@ class FreightExportBookingController extends Controller
 
     public function __construct(private ActivityLogService $activityLogService) {}
 
-    private function formData(): array
+    private function formData(?NasFreightsFreightExportBooking $exportBooking = null): array
     {
         return [
-            'serviceTypes'   => NasFreightsFreightExportBooking::serviceTypes(),
+            // A saved value that left the list stays on this booking's form, so saving does not change it.
+            'serviceTypes'   => collect(NasFreightsFreightExportBooking::serviceTypes())
+                ->push($exportBooking?->service_type)->filter()->unique()->values(),
             'statuses'       => NasFreightsFreightExportBooking::statuses(),
-            'incoterms'      => ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'],
+            'incoterms'      => NasFreightsLookup::names(LookupTypeEnum::EXPORT_INCOTERM)
+                ->push($exportBooking?->incoterms)->filter()->unique()->values(),
+            'polPorts'       => NasFreightsLookup::names(LookupTypeEnum::EXPORT_POL)
+                ->push($exportBooking?->pol)->filter()->unique()->values(),
+            'podPorts'       => NasFreightsLookup::names(LookupTypeEnum::EXPORT_POD)
+                ->push($exportBooking?->pod)->filter()->unique()->values(),
             'currencies'     => ['BDT', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'INR', 'SGD', 'AUD', 'AED'],
             'weightUnits'    => ['KG', 'MT', 'LB'],
             'containerSizes' => NasFreightsContainerType::active()->pluck('name'),
@@ -212,7 +225,7 @@ class FreightExportBookingController extends Controller
             'special_handling'   => $i->special_handling,
         ])->values();
 
-        return view('nas-freights.freight-export-bookings.create', array_merge($this->formData(), [
+        return view('nas-freights.freight-export-bookings.create', array_merge($this->formData($exportBooking), [
             'exportBooking' => $exportBooking,
             'existingItems' => $existingItems,
         ]));
@@ -350,6 +363,56 @@ class FreightExportBookingController extends Controller
             'id'      => $agent->id,
             'text'    => $agent->agent_code.' — '.$agent->name.' ('.$agent->country.')',
             'message' => 'Overseas agent "'.$agent->name.'" created successfully.',
+        ]);
+    }
+
+    public function quickStoreIncoterm(QuickStoreIncotermRequest $request)
+    {
+        $incoterm = NasFreightsLookup::create([
+            'type'       => LookupTypeEnum::EXPORT_INCOTERM,
+            'name'       => $request->name,
+            'sort_order' => NasFreightsLookup::where('type', LookupTypeEnum::EXPORT_INCOTERM)->max('sort_order') + 1,
+            'is_active'  => true,
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
+        ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_LOOKUP,
+            description: IncotermActivityEnum::CREATE->value.': '.$incoterm->name,
+            subject: $incoterm,
+            additionalProperties: ['attributes' => $this->activityLogService->values($incoterm)],
+            event: IncotermActivityEnum::CREATE->name,
+        );
+
+        return response()->json([
+            'name'    => $incoterm->name,
+            'message' => 'Incoterm "'.$incoterm->name.'" created successfully.',
+        ]);
+    }
+
+    /** A new name for the POL or POD list. The booking saves the name itself, never this row's id. */
+    public function quickStorePort(QuickStorePortRequest $request)
+    {
+        $port = NasFreightsLookup::create([
+            'type'       => $request->lookupType(),
+            'name'       => $request->name,
+            'is_active'  => true,
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
+        ]);
+
+        $this->activityLogService->log(
+            logName: ActivityLogNameEnum::NAS_FREIGHTS_LOOKUP,
+            description: PortActivityEnum::CREATE->value.': '.$port->name,
+            subject: $port,
+            additionalProperties: ['attributes' => $this->activityLogService->values($port)],
+            event: PortActivityEnum::CREATE->name,
+        );
+
+        return response()->json([
+            'name'    => $port->name,
+            'message' => 'Port "'.$port->name.'" created successfully.',
         ]);
     }
 

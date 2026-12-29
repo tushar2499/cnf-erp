@@ -15,8 +15,12 @@ use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Imports export booking expenses from the accounts workbook ("Export Job EXPENSES").
@@ -26,6 +30,12 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
  *  - the system holds one expense per booking, so a booking that already has an expense is skipped whole;
  *  - a booking is imported all-or-nothing: one bad row skips the booking, and the corrected file picks it up;
  *  - a line repeated in the file (same date, employee, head, amount and note) is imported once.
+ *
+ * The accounts job number and the booking number differ in prefix, so a number that does not match exactly is matched
+ * on its last 3 digits and its partial suffix (_PJ, _PB); prefix and year are ignored. Two different jobs of the file
+ * landing on one booking are both refused.
+ *
+ * With excel=1, preview and import answer with a workbook of the rows that are not uploaded instead of JSON.
  */
 class FreightExportBookingExpenseImportController extends Controller
 {
@@ -33,8 +43,10 @@ class FreightExportBookingExpenseImportController extends Controller
 
     private const HEADER_SCAN_ROWS = 15;
 
-    /** The accounts workbook numbers jobs NF_EXDHK-2026-800038; the booking is stored as NASEXP26038. */
-    private const ACCOUNTS_SEQUENCE_BASE = 800000;
+    /** A partial job suffix, written "_PJ1" or "-PJ1". */
+    private const SUFFIX = '(?:[_-](P[A-Z]\d*))?$';
+
+    private const SKIPPED_HEADER = ['Sheet', 'Row', 'Job No', 'Date', 'Employee', 'Expense Head', 'Receiptable', 'Amount', 'Remarks', 'Status', 'Reason'];
 
     private const REQUIRED_COLUMNS = [
         'booking_no' => 'Booking No',
@@ -61,15 +73,12 @@ class FreightExportBookingExpenseImportController extends Controller
         'receiptable'     => 'receiptable',
         'amount'          => 'amount',
         'expenseamount'   => 'amount',
-        'approvedamount'  => 'approved_amount',
-        'completion'      => 'completion',
-        'status'          => 'completion',
         'note'            => 'note',
         'remarks'         => 'note',
         'remark'          => 'note',
     ];
 
-    /** Header-less workbook: SL | Booking No | Date | Employee | (Category) | Expense Head | Receiptable | Amount | Completion */
+    /** Header-less workbook: SL | Booking No | Date | Employee | (Category) | Expense Head | Receiptable | Amount | Completion (not read) */
     private const FIXED_COLUMNS = [
         'booking_no'  => 1,
         'date'        => 2,
@@ -77,10 +86,9 @@ class FreightExportBookingExpenseImportController extends Controller
         'head'        => 5,
         'receiptable' => 6,
         'amount'      => 7,
-        'completion'  => 8,
     ];
 
-    public function preview(Request $request): JsonResponse
+    public function preview(Request $request): JsonResponse|StreamedResponse
     {
         $this->validateFile($request);
 
@@ -94,10 +102,14 @@ class FreightExportBookingExpenseImportController extends Controller
             return response()->json(['message' => 'Could not read the file: '.$e->getMessage()], 422);
         }
 
+        if ($request->boolean('excel')) {
+            return $this->skippedWorkbook($analysis['groups']);
+        }
+
         return response()->json(['summary' => $analysis['summary'], 'preview' => $analysis['groups']]);
     }
 
-    public function import(Request $request): JsonResponse
+    public function import(Request $request): JsonResponse|StreamedResponse
     {
         $this->validateFile($request);
 
@@ -115,6 +127,10 @@ class FreightExportBookingExpenseImportController extends Controller
         $importable = array_values(array_filter($analysis['groups'], fn (array $group) => $group['status'] === 'new'));
 
         if ($importable === []) {
+            if ($request->boolean('excel')) {
+                return $this->skippedWorkbook($analysis['groups']);
+            }
+
             return response()->json([
                 'message'  => 'No new export booking expenses to import.',
                 'inserted' => 0,
@@ -139,6 +155,10 @@ class FreightExportBookingExpenseImportController extends Controller
         ];
 
         $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_EXPORT_BOOKING_EXPENSE, 'export booking expenses', $response, 'nas-freights');
+
+        if ($request->boolean('excel')) {
+            return $this->skippedWorkbook($this->withLateSkips($analysis['groups'], $result));
+        }
 
         return response()->json($response);
     }
@@ -281,6 +301,91 @@ class FreightExportBookingExpenseImportController extends Controller
         return $report;
     }
 
+    // ─── Workbook of rows not uploaded ───────────────────────────────────────
+
+    /**
+     * Marks bookings that another upload changed between the analysis and the save.
+     *
+     * @param  array<int, array<string, mixed>>  $groups
+     * @param  array<string, mixed>  $result  from persist()
+     * @return array<int, array<string, mixed>>
+     */
+    private function withLateSkips(array $groups, array $result): array
+    {
+        foreach (['existing' => $result['late_existing'], 'not_found' => $result['late_not_found']] as $status => $entries) {
+            $reasons = array_column($entries, 'reason', 'booking_no');
+
+            foreach ($groups as $i => $group) {
+                if (isset($reasons[$group['booking_no']])) {
+                    $groups[$i]['status'] = $status;
+                    $groups[$i]['reason'] = $reasons[$group['booking_no']];
+                }
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $groups
+     */
+    private function skippedWorkbook(array $groups): StreamedResponse
+    {
+        $labels = ['existing' => 'Already has expense', 'not_found' => 'Booking not found', 'invalid' => 'Invalid'];
+        $rows = [];
+
+        foreach ($groups as $group) {
+            foreach ($group['lines'] as $line) {
+                if ($group['status'] === 'new' && $line['duplicate_of'] === null) {
+                    continue;
+                }
+
+                $rows[] = [
+                    $line['sheet'],
+                    $line['row'],
+                    $line['booking_no'],
+                    $line['date'] ?? $line['date_text'],
+                    $line['employee'],
+                    $line['expense_head'],
+                    $line['receiptable'],
+                    $line['expense_amount'] ?? $line['amount_text'],
+                    $line['note'],
+                    $group['status'] === 'new' ? 'Repeated line' : $labels[$group['status']],
+                    match (true) {
+                        $group['status'] === 'new' => "Same as row {$line['duplicate_of']}.",
+                        $line['errors'] !== []     => implode(' ', $line['errors']),
+                        default                    => $group['reason'],
+                    },
+                ];
+            }
+        }
+
+        usort($rows, fn (array $a, array $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet()->setTitle('Not uploaded');
+
+        foreach ([self::SKIPPED_HEADER, ...$rows] as $r => $row) {
+            foreach ($row as $c => $value) {
+                // Text is written as text, so a cell starting with "=" is never run as a formula.
+                $sheet->setCellValueExplicit([$c + 1, $r + 1], $value, is_int($value) || is_float($value) ? DataType::TYPE_NUMERIC : DataType::TYPE_STRING);
+            }
+        }
+
+        $sheet->getStyle('A1:K1')->getFont()->setBold(true);
+        $sheet->freezePane('A2');
+
+        foreach (range('A', 'K') as $column) {
+            $sheet->getColumnDimension($column)->setAutoSize(true);
+        }
+
+        return response()->streamDownload(
+            fn () => (new Xlsx($spreadsheet))->save('php://output'),
+            'export-job-expenses-not-uploaded-'.now()->format('Ymd-His').'.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
     // ─── Spreadsheet parsing ─────────────────────────────────────────────────
 
     /**
@@ -397,25 +502,19 @@ class FreightExportBookingExpenseImportController extends Controller
             $amount = null;
         }
 
-        $approved = $this->amount($cell('approved_amount'));
-        if ($approved === null) {
-            if ($this->clean($cell('approved_amount')) !== null) {
-                $warnings[] = "Approved Amount '{$this->clean($cell('approved_amount'))}' is not a number; Completion was used.";
-            }
-
-            $approved = $amount !== null && strtolower((string) $this->clean($cell('completion'))) === 'done' ? $amount : 0.0;
-        }
-
         return [
             'sheet'           => $sheet,
             'row'             => $rowNo,
             'booking_no'      => $bookingNo !== null ? mb_substr($bookingNo, 0, 255) : null,
             'date'            => $date,
+            'date_text'       => $dateText,
             'employee'        => $employee,
             'expense_head'    => $head !== null ? mb_substr($head, 0, 255) : null,
             'receiptable'     => strtolower((string) $this->clean($cell('receiptable'))) === 'yes' ? 'Yes' : 'No',
             'expense_amount'  => $amount,
-            'approved_amount' => max(0.0, $approved),
+            'amount_text'     => $amountText,
+            // There is no approval step yet: what was spent is what is approved.
+            'approved_amount' => $amount ?? 0.0,
             'note'            => $this->clean($cell('note')),
             'errors'          => $errors,
             'warnings'        => $warnings,
@@ -522,12 +621,18 @@ class FreightExportBookingExpenseImportController extends Controller
     private function buildLookups(): array
     {
         $bookings = [];
+        $byDigits = [];
         foreach (NasFreightsFreightExportBooking::with('documents')->get(['id', 'export_booking_no']) as $booking) {
             $bookings[$this->bookingKey($booking->export_booking_no)][] = $booking;
+
+            if (($digits = $this->digitsKey($booking->export_booking_no)) !== null) {
+                $byDigits[$digits][] = $booking;
+            }
         }
 
         return [
             'bookings'  => $bookings,
+            'byDigits'  => $byDigits,
             'expenses'  => NasFreightsFreightExportBookingExpense::pluck('expense_no', 'booking_id')->all(),
             'heads'     => $this->headLookup(),
             'employees' => $this->employeeLookup(),
@@ -558,41 +663,59 @@ class FreightExportBookingExpenseImportController extends Controller
     }
 
     /**
-     * Exact number first, then the accounts numbering converted to the booking numbering.
+     * Exact number first, then the last 3 digits with the same partial suffix.
      *
-     * @param  array<string, array<int, NasFreightsFreightExportBooking>>  $bookings
+     * @param  array<string, mixed>  $lookups
      * @return array{booking: ?NasFreightsFreightExportBooking, matched_by: ?string, reason: ?string}
      */
-    private function resolveBooking(string $bookingNo, array $bookings): array
+    private function resolveBooking(string $bookingNo, array $lookups): array
     {
-        $candidates = ['exact' => $bookingNo];
+        $matchedBy = 'exact';
+        $found = $lookups['bookings'][$this->bookingKey($bookingNo)] ?? [];
 
-        if (($converted = $this->convertedBookingNo($bookingNo)) !== null) {
-            $candidates['converted'] = $converted;
+        if ($found === [] && ($digits = $this->digitsKey($bookingNo)) !== null) {
+            $matchedBy = 'converted';
+            $found = $lookups['byDigits'][$digits] ?? [];
         }
 
-        foreach ($candidates as $matchedBy => $candidate) {
-            $found = $bookings[$this->bookingKey($candidate)] ?? [];
-
-            if (count($found) === 1) {
-                return ['booking' => $found[0], 'matched_by' => $matchedBy, 'reason' => null];
-            }
-
-            if (count($found) > 1) {
-                return ['booking' => null, 'matched_by' => null, 'reason' => "Booking No '{$candidate}' matches several bookings."];
-            }
+        if (count($found) === 1) {
+            return ['booking' => $found[0], 'matched_by' => $matchedBy, 'reason' => null];
         }
 
-        return ['booking' => null, 'matched_by' => null, 'reason' => 'Booking not found.'];
+        $reason = $found === []
+            ? 'Booking not found.'
+            : "Booking No '{$bookingNo}' matches several bookings: ".implode(', ', array_column($found, 'export_booking_no')).'.';
+
+        return ['booking' => null, 'matched_by' => null, 'reason' => $reason];
     }
 
-    private function convertedBookingNo(string $bookingNo): ?string
+    /**
+     * Last 3 digits and partial suffix of a number ending in at least 5 digits (year and serial), else null.
+     */
+    private function digitsKey(string $bookingNo): ?string
     {
-        if (! preg_match('/^NF_EXDHK-\d{2}(\d{2})-(\d{6})(.*)$/i', trim($bookingNo), $m) || (int) $m[2] < self::ACCOUNTS_SEQUENCE_BASE) {
+        if (! preg_match('/\d{2}(\d{3})'.self::SUFFIX.'/i', $this->bookingKey($bookingNo), $m)) {
             return null;
         }
 
-        return 'NASEXP'.$m[1].str_pad((string) ((int) $m[2] - self::ACCOUNTS_SEQUENCE_BASE), 3, '0', STR_PAD_LEFT).$m[3];
+        return $m[1].'|'.strtoupper($m[2] ?? '');
+    }
+
+    /**
+     * Which job a number means, so NF_EXDHK-2026-800038 and NASEXP26038 count as one and 2025-800038 as another.
+     */
+    private function jobIdentity(string $bookingNo): string
+    {
+        $key = $this->bookingKey($bookingNo);
+        $digits = $this->digitsKey($bookingNo);
+
+        if ($digits === null) {
+            return $key;
+        }
+
+        preg_match('/20(\d{2})-\d+'.self::SUFFIX.'/i', $key, $year) || preg_match('/(\d{2})\d{3}'.self::SUFFIX.'/i', $key, $year);
+
+        return $year[1].'|'.$digits;
     }
 
     /**
@@ -630,7 +753,7 @@ class FreightExportBookingExpenseImportController extends Controller
         foreach ($lines as $line) {
             $resolved = $line['booking_no'] === null
                 ? ['booking' => null, 'matched_by' => null, 'reason' => null]
-                : $this->resolveBooking($line['booking_no'], $lookups['bookings']);
+                : $this->resolveBooking($line['booking_no'], $lookups);
             $booking = $resolved['booking'];
 
             $key = match (true) {
@@ -734,6 +857,18 @@ class FreightExportBookingExpenseImportController extends Controller
             }
         }
 
+        $jobs = [];
+        foreach ($group['lines'] as $line) {
+            if ($line['booking_no'] !== null) {
+                $jobs[$this->jobIdentity($line['booking_no'])] ??= $line['booking_no'];
+            }
+        }
+        $clash = $group['booking_id'] !== null && count($jobs) > 1;
+
+        if ($clash) {
+            $lineErrors[] = 'Different jobs '.implode(', ', $jobs)." land on booking {$group['matched_booking_no']}.";
+        }
+
         $group['status'] = match (true) {
             $group['booking_no'] === null                         => 'invalid',
             $group['booking_id'] === null                         => 'not_found',
@@ -747,9 +882,11 @@ class FreightExportBookingExpenseImportController extends Controller
             $group['reason'] = "Booking already has expense {$group['expense_no']}.";
         } elseif ($group['status'] === 'invalid') {
             $group['errors'] = $lineErrors;
-            $group['reason'] = $group['booking_no'] === null
-                ? 'Rows without a Booking No.'
-                : 'Fix the row error(s) and upload again; the booking is imported as a whole.';
+            $group['reason'] = match (true) {
+                $group['booking_no'] === null => 'Rows without a Booking No.',
+                $clash                        => end($lineErrors),
+                default                       => 'Fix the row error(s) and upload again; the booking is imported as a whole.',
+            };
         }
 
         if ($group['status'] === 'new') {

@@ -43,6 +43,10 @@ class BillHeaderFieldsTest extends TestCase
         'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'vat_rate', 'vat_amount', 'vatRateText', 'vatShares', 'sub_total',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount',
         'items', 'customer',
+        // Money of a rounded bill, not header information (plan 125)
+        'round_off', 'roundOffText',
+        // Beximco prints the job's supplier only when it has one, so it is never reported as missing (plan 113)
+        'supplier',
     ];
 
     protected function setUp(): void
@@ -401,6 +405,48 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertStringContainsString("'Filled in the job. Select the job again to load it.'", $html);
     }
 
+    // ── The Bill Format Guide links (context/plans/111) ──
+
+    public function test_the_forms_link_the_guide_of_the_customers_format_in_a_new_tab(): void
+    {
+        $job = $this->job(['customer_id' => $this->formatCustomer()->id]);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => 9]);
+        $create = app(BillController::class)->create(CreateBillRequest::create('/', 'GET'));
+        $edit = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
+        view()->share('errors', new ViewErrorBag);
+        auth()->setUser($this->userWith(['cnf.bill.print']));
+
+        $link = 'href="'.route('chevron.cnf.bills.format-guide', ['format' => 'bat']).'"';
+        $html = $edit->render();
+
+        $this->assertStringContainsString($link, $html);
+        $this->assertStringContainsString('<strong id="formatPreviewName">British American Tobacco</strong>', $html);
+        $this->assertMatchesRegularExpression('/id="formatPreviewLink" target="_blank" rel="noopener"/', $html);
+        $this->assertMatchesRegularExpression('/class="small mt-2 d-none" id="formatPreview"/', $create->render(), 'No job, no format to preview.');
+    }
+
+    public function test_the_forms_have_no_guide_link_without_the_print_permission(): void
+    {
+        $html = $this->render(app(BillController::class)->create(CreateBillRequest::create('/', 'GET')));
+
+        $this->assertStringNotContainsString('id="formatPreview"', $html);
+    }
+
+    public function test_the_bill_list_has_the_guide_button_for_a_user_who_can_print_but_not_create(): void
+    {
+        $page = app(BillController::class)->index(IndexBillRequest::create('/', 'GET'));
+        view()->share('errors', new ViewErrorBag);
+        $button = 'href="'.route('chevron.cnf.bills.format-guide').'"';
+
+        auth()->setUser($this->userWith(['cnf.bill.list', 'cnf.bill.print']));
+        $html = $page->render();
+        $this->assertStringContainsString($button, $html);
+        $this->assertStringNotContainsString('href="'.route('chevron.cnf.bills.create').'"', $html);
+
+        auth()->setUser($this->userWith(['cnf.bill.list']));
+        $this->assertStringNotContainsString($button, $page->render());
+    }
+
     // ── Helpers ──
 
     /**
@@ -420,7 +466,7 @@ class BillHeaderFieldsTest extends TestCase
         preg_match_all('/\$bill->(?!job\b)(\w+)/', $source, $fromBill);
 
         // Beximco prints No. of Cont. through these job methods (LCL, else the count).
-        $methods = array_fill_keys(['loadCase', 'containerCount', 'textContainerCount'], 'no_of_container');
+        $methods = array_fill_keys(['loadCase', 'containersBySize', 'containerCount', 'textContainerCount'], 'no_of_container');
 
         return array_values(array_unique(array_map(fn (string $name) => $methods[$name] ?? $name, [...$fromJob[1], ...$fromBill[1]])));
     }

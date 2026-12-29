@@ -1,6 +1,6 @@
 @extends('nas-freights.layouts.app')
 
-@section('title', $rfq ? 'Edit RFQ' : 'New RFQ')
+@section('title', 'Edit RFQ')
 
 @push('styles')
     <style>
@@ -70,9 +70,7 @@
     <div class="d-flex align-items-center justify-content-between mb-2">
         <div></div>
         <div class="fw-bold" style="font-size:.9rem; color:#0a4f3c;">
-            RFQ Entry @if ($rfq)
-                <span class="ms-2 badge bg-light text-dark border">{{ $rfq->rfq_no }}</span>
-            @endif
+            RFQ Entry <span class="ms-2 badge bg-light text-dark border">{{ $rfq->rfq_no }}</span>
         </div>
         <div>
             <a href="{{ route('nas-freights.rfqs.index') }}" class="btn btn-sm btn-outline-secondary">
@@ -92,12 +90,9 @@
         </div>
     @endif
 
-    <form method="POST"
-        action="{{ $rfq ? route('nas-freights.rfqs.update', $rfq->id) : route('nas-freights.rfqs.store') }}">
+    <form method="POST" action="{{ route('nas-freights.rfqs.update', $rfq->id) }}">
         @csrf
-        @if ($rfq)
-            @method('PUT')
-        @endif
+        @method('PUT')
 
         {{-- ═══ HEADER SECTION ═══ --}}
         <div class="section-card">
@@ -107,7 +102,7 @@
                     <div class="col-md-2">
                         <div class="rfq-label">RFQ No</div>
                         <input type="text" class="form-control rfq-input bg-light"
-                            value="{{ $rfq?->rfq_no ?? 'Auto Generated' }}" readonly>
+                            value="{{ $rfq->rfq_no }}" readonly>
                     </div>
                     <div class="col-md-2">
                         <div class="rfq-label">RFQ Date <span class="text-danger">*</span></div>
@@ -169,15 +164,11 @@
                 <div class="row g-2 mb-2">
                     <div class="col-md-3">
                         <div class="rfq-label">Type <span class="text-danger">*</span></div>
-                        {{-- The type of a saved RFQ never changes; a new RFQ of the other type opens its own form. --}}
-                        @if ($rfq)
-                            <input type="hidden" name="type" value="{{ $rfq->type }}">
-                        @endif
-                        <select @unless ($rfq) name="type" @endunless id="rfqType" class="form-select rfq-input" required @disabled($rfq)>
+                        {{-- The type of a saved RFQ never changes. --}}
+                        <input type="hidden" name="type" value="{{ $rfq->type }}">
+                        <select id="rfqType" class="form-select rfq-input" disabled>
                             @foreach ($types as $val => $label)
-                                <option value="{{ $val }}"
-                                    {{ old('type', $rfq?->type ?? 'export') === $val ? 'selected' : '' }}>
-                                    {{ $label }}</option>
+                                <option value="{{ $val }}" @selected($rfq->type === $val)>{{ $label }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -215,27 +206,15 @@
                 </div>
 
                 <div class="row g-2 mb-2">
-                    <div class="col-md-3">
+                    <div class="col-md-6">
                         <div class="rfq-label">Port of Loading (POL)</div>
                         <input type="text" name="pol" class="form-control rfq-input"
                             value="{{ old('pol', $rfq?->pol) }}" placeholder="e.g. Chittagong">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-6">
                         <div class="rfq-label">Port of Discharge (POD)</div>
                         <input type="text" name="pod" class="form-control rfq-input"
                             value="{{ old('pod', $rfq?->pod) }}" placeholder="e.g. Singapore">
-                    </div>
-                    <div class="col-md-3">
-                        <div class="rfq-label">Place of Receipt</div>
-                        <input type="text" name="place_of_receipt" class="form-control rfq-input"
-                            value="{{ old('place_of_receipt', $rfq?->place_of_receipt) }}"
-                            placeholder="Pre-carriage origin">
-                    </div>
-                    <div class="col-md-3">
-                        <div class="rfq-label">Place of Delivery</div>
-                        <input type="text" name="place_of_delivery" class="form-control rfq-input"
-                            value="{{ old('place_of_delivery', $rfq?->place_of_delivery) }}"
-                            placeholder="Final destination">
                     </div>
                 </div>
 
@@ -289,46 +268,44 @@
             </div>
         </div>
 
-        {{-- ═══ STATUS (edit only — inline with main form) ═══ --}}
-        @if ($rfq)
-            <div class="section-card">
-                <div class="form-header"><i class="fa fa-tasks me-1"></i> Status</div>
-                <div class="section-body">
-                    <div class="row g-3 align-items-start">
-                        <div class="col-auto">
-                            <label class="rfq-label d-block mb-1">Set Status</label>
-                            <div class="d-grid gap-1">
-                                @foreach (['Draft' => ['secondary', 'Draft'], 'Pending' => ['warning', 'Pending — Sent to Client'], 'Win' => ['success', 'Win'], 'Lose' => ['danger', 'Lose']] as $val => [$color, $label])
-                                    <div class="form-check ps-0">
-                                        <input class="form-check-input ms-0 me-2" type="radio" name="status"
-                                            id="edit_status_{{ $val }}" value="{{ $val }}"
-                                            {{ old('status', $rfq->status) === $val ? 'checked' : '' }}
-                                            onchange="document.getElementById('editLostReasonWrap').style.display=(this.value==='Lose')?'':'none'">
-                                        <label class="form-check-label" for="edit_status_{{ $val }}">
-                                            <span
-                                                class="badge bg-{{ $color }} {{ $color === 'warning' ? 'text-dark' : '' }}">{{ $val }}</span>
-                                            <span style="font-size:.73rem; color:#374151;">{{ $label }}</span>
-                                        </label>
-                                    </div>
-                                @endforeach
-                            </div>
+        {{-- ═══ STATUS (inline with main form) ═══ --}}
+        <div class="section-card">
+            <div class="form-header"><i class="fa fa-tasks me-1"></i> Status</div>
+            <div class="section-body">
+                <div class="row g-3 align-items-start">
+                    <div class="col-auto">
+                        <label class="rfq-label d-block mb-1">Set Status</label>
+                        <div class="d-grid gap-1">
+                            @foreach (['Draft' => ['secondary', 'Draft'], 'Pending' => ['warning', 'Pending — Sent to Client'], 'Win' => ['success', 'Win'], 'Lose' => ['danger', 'Lose']] as $val => [$color, $label])
+                                <div class="form-check ps-0">
+                                    <input class="form-check-input ms-0 me-2" type="radio" name="status"
+                                        id="edit_status_{{ $val }}" value="{{ $val }}"
+                                        {{ old('status', $rfq->status) === $val ? 'checked' : '' }}
+                                        onchange="document.getElementById('editLostReasonWrap').style.display=(this.value==='Lose')?'':'none'">
+                                    <label class="form-check-label" for="edit_status_{{ $val }}">
+                                        <span
+                                            class="badge bg-{{ $color }} {{ $color === 'warning' ? 'text-dark' : '' }}">{{ $val }}</span>
+                                        <span style="font-size:.73rem; color:#374151;">{{ $label }}</span>
+                                    </label>
+                                </div>
+                            @endforeach
                         </div>
-                        <div class="col-md-3" id="editLostReasonWrap"
-                            style="{{ old('status', $rfq->status) === 'Lose' ? '' : 'display:none' }};">
-                            <label class="rfq-label d-block mb-1">Lost Reason <span class="text-danger">*</span></label>
-                            <select name="lost_reason" class="form-select form-select-sm">
-                                <option value="">-- Select --</option>
-                                @foreach ($lostReasons as $reason)
-                                    <option value="{{ $reason }}"
-                                        {{ old('lost_reason', $rfq->lost_reason) === $reason ? 'selected' : '' }}>
-                                        {{ $reason }}</option>
-                                @endforeach
-                            </select>
-                        </div>
+                    </div>
+                    <div class="col-md-3" id="editLostReasonWrap"
+                        style="{{ old('status', $rfq->status) === 'Lose' ? '' : 'display:none' }};">
+                        <label class="rfq-label d-block mb-1">Lost Reason <span class="text-danger">*</span></label>
+                        <select name="lost_reason" class="form-select form-select-sm">
+                            <option value="">-- Select --</option>
+                            @foreach ($lostReasons as $reason)
+                                <option value="{{ $reason }}"
+                                    {{ old('lost_reason', $rfq->lost_reason) === $reason ? 'selected' : '' }}>
+                                    {{ $reason }}</option>
+                            @endforeach
+                        </select>
                     </div>
                 </div>
             </div>
-        @endif
+        </div>
 
         {{-- Submit --}}
         <div class="d-flex justify-content-end gap-2 mt-3 mb-4">
@@ -336,7 +313,7 @@
                 <i class="fa fa-times me-1"></i> Cancel
             </a>
             <button type="submit" class="btn btn-sm btn-success px-4">
-                <i class="fa fa-save me-1"></i> {{ $rfq ? 'Update RFQ' : 'Save RFQ' }}
+                <i class="fa fa-save me-1"></i> Update RFQ
             </button>
         </div>
 
@@ -450,18 +427,6 @@
                         results: d
                     }),
                 },
-            });
-
-            // A customer belongs to one type, so a changed Type needs a new choice.
-            $('#rfqType').on('change', function() {
-                if (this.value === 'import') {
-                    // An import RFQ has the shipment form, which is its own page.
-                    window.location.href = '{{ route('nas-freights.rfqs.create', ['type' => 'import']) }}';
-
-                    return;
-                }
-
-                $('#customerSelect').val(null).trigger('change');
             });
 
             $('#salespersonSelect').select2({

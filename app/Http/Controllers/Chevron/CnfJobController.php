@@ -27,6 +27,7 @@ use App\Models\Chevron\ChevronJobExpense;
 use App\Models\Chevron\ChevronJobType;
 use App\Models\Chevron\ChevronPort;
 use App\Models\Chevron\ChevronService;
+use App\Models\Chevron\ChevronSupplier;
 use App\Services\ActivityLogService;
 use App\Services\Chevron\RecordNumberChange;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -51,8 +52,12 @@ class CnfJobController extends Controller
 
         $cargoLines = ($job ?? new ChevronJob)->formCargoLines();
 
+        // old() first, so the supplier box keeps the choice after a failed save
+        $supplierId = old('supplier_id', $job?->supplier_id);
+
         return [
             'job'             => $job,
+            'supplier'        => $supplierId ? ChevronSupplier::find($supplierId) : null,
             'cargoLines'      => $cargoLines,
             'cargoTypes'      => $this->cargoTypeOptions($cargoLines->pluck('cargo_type_id')),
             'packingLines'    => ($job ?? new ChevronJob)->formLines('packings'),
@@ -249,7 +254,7 @@ class CnfJobController extends Controller
         abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         $this->loadPartialRelations($job);
-        $job->load(['jobType', 'port', 'customer', 'item']);
+        $job->load(['jobType', 'port', 'customer', 'item', 'supplier']);
         $packingLines = $job->formLines('packings');
         $assessableLines = $job->formLines('assessableValues');
         $cargoLines = $job->cargoLines()->with('cargoType')->get();
@@ -261,7 +266,7 @@ class CnfJobController extends Controller
     {
         abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
-        $job->load(['jobType', 'port', 'customer', 'item']);
+        $job->load(['jobType', 'port', 'customer', 'item', 'supplier']);
 
         return view('chevron.cnf.jobs.print', compact('job'));
     }
@@ -429,6 +434,24 @@ class CnfJobController extends Controller
             ]);
 
         return response()->json($results);
+    }
+
+    public function searchSuppliers(IndexJobRequest $request): JsonResponse
+    {
+        $q = (string) $request->input('q', '');
+
+        return response()->json(
+            ChevronSupplier::where('is_active', true)
+                ->where('name', 'like', '%'.$q.'%')
+                ->orderBy('name')
+                ->limit(20)
+                ->get(['id', 'name', 'address'])
+                ->map(fn (ChevronSupplier $supplier) => [
+                    'id'      => $supplier->id,
+                    'text'    => $supplier->name,
+                    'address' => $supplier->address,
+                ])
+        );
     }
 
     /**

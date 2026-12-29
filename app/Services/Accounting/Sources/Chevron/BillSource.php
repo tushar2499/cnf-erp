@@ -36,6 +36,7 @@ class BillSource extends AccountingSource
             'vat'                => ['label' => 'VAT'],
             'less_customs_duty'  => ['label' => 'Less customs duty & tax'],
             'income_tax_cnf_com' => ['label' => 'Income tax on C&F commission'],
+            'round_off'          => ['label' => 'Round off'],
             'advance_adjust'     => ['label' => 'Advance applied against bill'],
         ];
     }
@@ -68,6 +69,8 @@ class BillSource extends AccountingSource
                 ->addPart('vat', $bill->vat_amount)
                 ->addPart('less_customs_duty', $bill->less_customs_duty_tax)
                 ->addPart('income_tax_cnf_com', $bill->income_tax_cnf_com)
+                // Signed: a minus amount posts with its sides swapped (context/plans/125).
+                ->addPart('round_off', $bill->round_off ?? 0)
                 ->addPart('advance_adjust', $bill->advance_amount);
         });
     }

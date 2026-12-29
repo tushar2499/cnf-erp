@@ -7,16 +7,20 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesLookupsTable;
 use Tests\TestCase;
 
 class ExportBookingQuickCustomerTest extends TestCase
 {
+    use CreatesLookupsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->createActivityLogTable();
         $this->createSchema();
+        $this->createLookupsTable();
 
         $this->withSession([
             'active_company_id'        => 1,

@@ -9,6 +9,7 @@ use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
 use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
+use App\Models\Chevron\ChevronSupplier;
 use App\Models\User;
 use App\Services\Chevron\BillFormats;
 use App\Services\Chevron\BillHeaderFields;
@@ -124,6 +125,15 @@ class BillPrintFormatTest extends AuditTestCase
 
         $this->print($bill, ['format' => $code])->assertOk()->assertViewIs('chevron.cnf.bills.formats.'.$code);
         $this->print($bill)->assertViewIs(BillFormats::GENERAL_VIEW);
+    }
+
+    #[DataProvider('formats')]
+    public function test_every_format_says_the_goods_name_of_the_job(string $code): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-GOODS', 'branch_id' => self::BRANCH, 'goods_name' => 'COMPRI SUGAR (SUCROSE)']);
+        $bill = $this->bill($code, bill: ['job_id' => $job->id, 'goods_description' => 'OLD-GOODS']);
+
+        $this->print($bill)->assertOk()->assertSee('COMPRI SUGAR (SUCROSE)')->assertDontSee('OLD-GOODS');
     }
 
     public function test_an_unknown_format_in_the_address_is_ignored(): void
@@ -443,6 +453,18 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertSame('OLD-MAWB', $bill->fresh()->bl_ref);
     }
 
+    public function test_healthcare_prints_the_original_doc_received_date_and_never_the_copy_date(): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-DOC', 'branch_id' => self::BRANCH, 'copy_doc_received_date' => '2026-11-02']);
+        $bill = $this->bill('healthcare-group', bill: ['job_id' => $job->id]);
+
+        $this->print($bill)->assertOk()->assertDontSee('02 Nov 2026');
+
+        $job->update(['original_doc_received_date' => '2026-11-05']);
+
+        $this->print($bill)->assertOk()->assertSee('05 Nov 2026')->assertDontSee('02 Nov 2026');
+    }
+
     public function test_renata_totals_the_transport_lines_before_the_vat_line(): void
     {
         $bill = $this->bill('renata', bill: ['bill_type' => 'Transport']);
@@ -462,7 +484,7 @@ class BillPrintFormatTest extends AuditTestCase
         ])->assertDontSee('>OTHER<', false);
     }
 
-    public function test_smc_prints_its_blocks_in_order_with_transport_last(): void
+    public function test_smc_prints_its_blocks_in_order_with_miscellaneous_last(): void
     {
         $bill = $this->bill('smc', bill: ['commission_amount' => 777.77]);
 
@@ -491,10 +513,17 @@ class BillPrintFormatTest extends AuditTestCase
             $block('PORT & JETTY'), 'WHARFRENT CHARGE',
             $block('JETTY EXPENSES'), 'STAMP CHARGE',
             $block('OTHER'), 'B L CHARGE',
-            $block('MISCELLENEOUS'), 'SURVEY CHARGE', 'AGENCY COMMISSION',
             $block('TRANSPORTATION'), 'DETENTION CHARGE FOR TRAILER', 'CTG PORT  TO VALUKA BY COVERVAN', 'COVERVAN FARE',
+            $block('MISCELLENEOUS'), 'SURVEY CHARGE', 'AGENCY COMMISSION',
             'TOTAL TK.',
         ], false);
+    }
+
+    public function test_smc_starts_the_commission_label_at_the_left_like_the_other_lines(): void
+    {
+        $html = $this->print($this->bill('smc', bill: ['commission_amount' => 777.77]))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/\.commission td\.pl \{[^}]*text-align: left;/', $html);
     }
 
     public function test_renata_prints_no_minimum_when_the_commission_has_no_base(): void
@@ -522,6 +551,30 @@ class BillPrintFormatTest extends AuditTestCase
 
         $this->print($bill)->assertOk()->assertSee('AGENCY COMMISSION @ 0.50% ON INVOICE VALUE')
             ->assertDontSee('MINIMUM')->assertDontSee('MAXIMUM');
+    }
+
+    public function test_padma_prints_transport_above_miscellaneous_with_the_commission_first(): void
+    {
+        $bill = $this->bill('padma', bill: ['commission_amount' => 777.77]);
+
+        foreach ([
+            ['General', 'B L CHARGE', null],
+            ['TRANSPORTATION', 'DHAKA AIRPORT TO', 'FACTORY, SAVAR'],
+            ['JETTY EXPENSES', 'STAMP CHARGE', null],
+        ] as [$categoryName, $headName, $note]) {
+            $category = ChevronExpenseCategory::firstOrCreate(['name' => $categoryName])->id;
+            $head = ChevronExpenseHead::firstOrCreate(['name' => $headName], ['expense_category_id' => $category])->id;
+            $bill->items()->create(['expense_category_id' => $category, 'expense_head_id' => $head, 'amount' => 100, 'note' => $note]);
+        }
+
+        $block = fn (string $name) => 'class="b u">'.e($name).'<';
+
+        $this->print($bill)->assertOk()->assertSeeInOrder([
+            $block('JETTY EXPENSES'), 'STAMP CHARGE',
+            $block('TRANSPORTATION'), 'DHAKA AIRPORT TO', '(FACTORY, SAVAR)',
+            $block('MISCELLENEOUS.'), '<td colspan="2">AGENCY COMMISSION', 'B L CHARGE',
+            'TOTAL TK.',
+        ], false);
     }
 
     #[DataProvider('prints')]
@@ -790,6 +843,43 @@ class BillPrintFormatTest extends AuditTestCase
     }
 
     /**
+     * The job's Pack Unit, its typed container count, its container lines by cargo type, and what prints.
+     *
+     * @return array<string, array{0: ?string, 1: ?string, 2: list<array{0: string, 1: int}>, 3: string}>
+     */
+    public static function beximcoContainerSizes(): array
+    {
+        return [
+            'one typed line'                       => ['PLTS', null, [['40GP', 1]], "1X40'"],
+            'sizes, smallest first, kinds added'   => ['PLTS', null, [['40HC', 1], ['20GP', 2], ['40RF', 1]], "2X20' + 2X40'"],
+            'the line before the Pack Unit note'   => ['PLTS-1X20,FCL.', null, [['40GP', 1]], "1X40'"],
+            'the Pack Unit note'                   => ['PLTS-1X40,FCL.', null, [], "1X40'"],
+            'a note with two sizes'                => ['PKGS-1X20/1X40,FCL.', null, [], "1X20' + 1X40'"],
+            'a note with an inch mark'             => ['PLTS-10X40" FCL', null, [], "10X40'"],
+            'a note that agrees with the count'    => ['DRUMS-5X20,FCL.', '5', [], "5X20'"],
+            'a note that differs from the count'   => ['DRUMS-5X20,FCL.', '1', [], '1'],
+            'a note that differs from typed text'  => ['DRUMS-1X40,FCL.', '2x40', [], '2x40'],
+        ];
+    }
+
+    /**
+     * @param  list<array{0: string, 1: int}>  $lines
+     */
+    #[DataProvider('beximcoContainerSizes')]
+    public function test_beximco_no_of_cont_says_the_container_sizes(?string $unit, ?string $count, array $lines, string $expected): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-SIZE', 'branch_id' => self::BRANCH, 'pack_unit' => $unit, 'no_of_container' => $count]);
+        foreach ($lines as [$type, $quantity]) {
+            $typeId = ChevronCargoType::create(['load_type' => 'container', 'name' => $type])->id;
+            $job->cargoLines()->create(['load_type' => 'container', 'cargo_type_id' => $typeId, 'quantity' => $quantity]);
+        }
+
+        $html = $this->print($this->bill('beximco', bill: ['job_id' => $job->id]))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/No\. of Cont\.<\/td>\s*<td class="v2">'.preg_quote(e($expected), '/').'<\/td>/', $html);
+    }
+
+    /**
      * @return array<string, array{0: ?string, 1: string}>
      */
     public static function beximcoPackUnits(): array
@@ -890,9 +980,103 @@ class BillPrintFormatTest extends AuditTestCase
         $this->print($bill)->assertOk()->assertSee('Agency Commission')->assertDontSee('FIXED Commission');
     }
 
+    /**
+     * Plan 114: every print leaves 25 mm of blank paper to sign, in one block that never splits over two pages.
+     */
+    #[DataProvider('prints')]
+    public function test_every_print_leaves_the_signing_space_in_a_block_that_does_not_split(string $code): void
+    {
+        $html = $this->print($this->bill(null, customer: true), ['format' => $code])->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('/\.on-pad\s*\{[^}]*zoom:\s*([\d.]+);\s*--sign-space:\s*([\d.]+)pt;/', $html, $sheet), "{$code}: the signing space is set.");
+        $this->assertEqualsWithDelta(70.87, $sheet[1] * $sheet[2], 0.5, "{$code}: 25 mm on paper.");
+        $this->assertStringContainsString('.sign-block { break-inside: avoid;', $html);
+        $this->assertSame(1, preg_match_all('/class="[^"]*\bsign-block\b[^"]*"/', $html), "{$code}: one signature block.");
+        $this->assertStringContainsString('var(--sign-space)', $this->signatureBlock($html));
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function formatsThatGainedSignatureLines(): array
+    {
+        return ['beximco' => ['beximco'], 'nuvista' => ['nuvista'], 'everest' => ['everest'], 'bat' => ['bat']];
+    }
+
+    #[DataProvider('formatsThatGainedSignatureLines')]
+    public function test_each_signatory_has_a_line(string $code): void
+    {
+        $block = $this->signatureBlock($this->print($this->bill($code))->assertOk()->getContent());
+
+        $this->assertSame(2, substr_count($block, 'class="rule"'));
+    }
+
+    public function test_beximco_and_nuvista_sign_in_one_row(): void
+    {
+        foreach (['beximco', 'nuvista'] as $code) {
+            $block = $this->signatureBlock($this->print($this->bill($code))->assertOk()->getContent());
+
+            $this->assertMatchesRegularExpression('/CHECKED BY(?:(?!<\/tr>).)*FOR CHEVRON LINES/s', $block, $code);
+        }
+    }
+
+    public function test_general_writes_both_signature_labels_in_capitals(): void
+    {
+        $block = $this->signatureBlock($this->print($this->bill(null))->assertOk()->getContent());
+
+        $this->assertStringContainsString('PREPARED BY', $block);
+        $this->assertStringContainsString('CHECKED BY', $block);
+        $this->assertStringNotContainsString('Prepared By', $block);
+    }
+
+    private function signatureBlock(string $html): string
+    {
+        $this->assertSame(1, preg_match('/<\w+[^>]*class="[^"]*\bsign-block\b/', $html, $start, PREG_OFFSET_CAPTURE), 'The print has no signature block.');
+
+        return substr($html, $start[0][1]);
+    }
+
     private function print(ChevronBill $bill, array $query = []): TestResponse
     {
         return $this->get(route('chevron.cnf.bills.print', ['bill' => $bill->id] + $query));
+    }
+
+    public function test_beximco_names_the_supplier_of_the_job_under_the_consignee_address(): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-SUP', 'branch_id' => self::BRANCH, 'supplier_id' => $this->supplier('Delta Mills')]);
+        $bill = $this->bill('beximco', bill: ['job_id' => $job->id]);
+
+        $html = $this->print($bill)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/Supplier\/Export Name:<\/span><br><span class="b">Delta Mills<\/span>/', $html);
+        $this->assertStringContainsString('rowspan="4" class="addr text"', $html);
+        $this->assertStringNotContainsString('Delta Mills', $this->print($bill, ['format' => 'nuvista'])->getContent(), 'Only Beximco names it.');
+    }
+
+    public function test_beximco_without_a_supplier_keeps_one_address_box(): void
+    {
+        $job = ChevronJob::create(['job_no' => 'JOB-NOSUP', 'branch_id' => self::BRANCH]);
+
+        $html = $this->print($this->bill('beximco', bill: ['job_id' => $job->id]))->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('Supplier/Export Name:', $html);
+        $this->assertStringContainsString('rowspan="8" class="addr text"', $html);
+    }
+
+    public function test_beximco_bill_of_a_partial_job_takes_the_supplier_of_the_parent(): void
+    {
+        $parent = ChevronJob::create(['job_no' => 'JOB-P', 'branch_id' => self::BRANCH, 'supplier_id' => $this->supplier('Omega Traders')]);
+        $partial = ChevronJob::create(['job_no' => 'JOB-P-1', 'branch_id' => self::BRANCH]);
+        $partial->forceFill(['parent_job_id' => $parent->id])->save();
+
+        $html = $this->print($this->bill('beximco', bill: ['job_id' => $partial->id]))->assertOk()->getContent();
+
+        $this->assertStringContainsString('Omega Traders', $html);
+    }
+
+    private function supplier(string $name): int
+    {
+        return ChevronSupplier::create(['name' => $name, 'address' => 'Dock Road'])->id;
     }
 
     /**

@@ -6,6 +6,9 @@
     The page setup is the one of the Renata print, for every print: A4, 44 mm on top for the pre-printed company pad
     (the same on every page), 19 mm below, and the sheet 527.34 pt wide on paper. A print only gives the width of its
     sheet in `sheetWidth`, and the sheet is scaled to fit. No print sets a page rule or a zoom of its own.
+
+    The signing space is one number for every print too (context/plans/114): a print puts `sign-block` on its
+    signature block, so it never splits, and `var(--sign-space)` as the blank above the signature lines.
 --}}
 <!DOCTYPE html>
 <html lang="en">
@@ -14,6 +17,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>@yield('title')</title>
 @php($sheetWidth = (float) $__env->yieldContent('sheetWidth', 561))
+@php($zoom = round(527.34 / $sheetWidth, 3))
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -42,7 +46,10 @@ body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-c
 
 /* Page setup */
 @page { size: A4 portrait; margin: 44mm 5.6mm 19mm 8.4mm; }
-.on-pad { width: {{ $sheetWidth }}pt; zoom: {{ round(527.34 / $sheetWidth, 3) }}; }
+.on-pad { width: {{ $sheetWidth }}pt; zoom: {{ $zoom }}; --sign-space: {{ round(70.87 / $zoom, 2) }}pt; }
+
+/* Signature block: 25 mm of blank paper to sign (70.87 pt on paper), never split over two pages */
+.sign-block { break-inside: avoid; page-break-inside: avoid; }
 @media print {
     .no-print { display: none !important; }
 }

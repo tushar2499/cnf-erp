@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Debit Note — {{ $bill->billRefNo() }}</title>
+    <title>Invoice — {{ $bill->billRefNo() }}</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -39,6 +39,10 @@
         .note { display: grid; grid-template-columns: 43fr 21fr minmax(max-content, 11fr) minmax(max-content, 10fr) minmax(max-content, 15fr); min-height: 66mm; }
         .note > div { padding: 2px 6px; min-width: 0; overflow-wrap: break-word; }
         .note > .head { font-weight: 700; text-align: center; white-space: nowrap; padding: 2px; border-bottom: 1px solid #000; }
+        /* A foreign currency bill also shows each line in BDT: "Total" over "Freight" and "BDT", the other heads fill both rows */
+        .note.with-bdt { grid-template-columns: 36fr 19fr repeat(2, minmax(max-content, 10fr)) minmax(max-content, 12fr) minmax(max-content, 13fr); }
+        .note.with-bdt > .tall { grid-row: span 2; display: flex; align-items: center; justify-content: center; }
+        .note.with-bdt > .group { grid-column: span 2; }
         .line { border-right: 1px solid #000; }
         .shipment { grid-column: 1; }
         .money { padding-left: 12px !important; white-space: nowrap; }
@@ -255,10 +259,14 @@
 
         $licenseNo = $bill->branch?->licenseNoFor($booking->service_type);
 
-        /* The debit note is numbered and dated as the customer's invoice; the bill's own when the job has none */
-        $printedBillNo = filled($booking->customer_invoice_no)
-            ? $booking->customer_invoice_no.$bill->bill_prefix_ref
-            : $bill->billRefNo();
+        /* The print is numbered and dated as the customer's invoice; the bill's own when the job has none.
+           A Bill Ref that already starts with the invoice number is printed alone, so the number is not repeated */
+        $invoiceNo = (string) $booking->customer_invoice_no;
+        $printedBillNo = match (true) {
+            blank($invoiceNo) => $bill->billRefNo(),
+            str_starts_with((string) $bill->bill_prefix_ref, $invoiceNo) => $bill->bill_prefix_ref,
+            default => $invoiceNo.$bill->bill_prefix_ref,
+        };
         $printedDate = $booking->customer_invoice_date ?? $bill->bill_date;
 
         $bank = $bill->bank;
@@ -270,7 +278,7 @@
 
     <div class="page">
 
-        <h1 class="title">DEBIT NOTE</h1>
+        <h1 class="title">INVOICE</h1>
 
         <div class="meta">
             <div><strong>BILL NO: {{ $printedBillNo }}</strong></div>
@@ -292,33 +300,45 @@
         </div>
 
         <div class="box upper">
-            <div class="note" style="grid-template-rows: auto auto {{ str_repeat('auto ', $items->count()) }}1fr;">
+            <div @class(['note', 'with-bdt' => $isForeign]) style="grid-template-rows: auto auto {{ str_repeat('auto ', $items->count() + ($isForeign ? 1 : 0)) }}1fr;">
                 <div class="head line shipment">Shipment Details</div>
                 <div class="head" style="grid-column: 2 / -1;">Charge Details</div>
 
-                <div class="line shipment" style="grid-row: 2 / span {{ $items->count() + 2 }};">
+                <div class="line shipment" style="grid-row: 2 / span {{ $items->count() + ($isForeign ? 3 : 2) }};">
                     @foreach($shipment as $label => $value)
                         <div><strong>{{ $label }}:</strong> {{ $value }}</div>
                     @endforeach
                 </div>
 
-                <div class="head line">Description</div>
-                <div class="head line">Rate</div>
-                <div class="head line">Quantity</div>
-                <div class="head">Total Freight</div>
+                <div @class(['head', 'line', 'tall' => $isForeign])>Description</div>
+                <div @class(['head', 'line', 'tall' => $isForeign])>Rate</div>
+                <div @class(['head', 'line', 'tall' => $isForeign])>Quantity</div>
+                @if($isForeign)
+                    <div class="head group">Total</div>
+                    <div class="head line">Freight</div>
+                    <div class="head">BDT</div>
+                @else
+                    <div class="head">Total Freight</div>
+                @endif
 
                 {{-- A bill line's amount is its quantity × rate --}}
                 @foreach($items as $item)
                     <div class="line">{{ $item->name }}@if($item->note) – {{ $item->note }}@endif</div>
                     <div class="line money">{{ $money($item->rate) }}</div>
                     <div class="line qty">{{ $chargeQuantity($item) }}</div>
-                    <div class="money">{{ $money($item->amount) }}</div>
+                    <div @class(['money', 'line' => $isForeign])>{{ $money($item->amount) }}</div>
+                    @if($isForeign)
+                        <div class="money">{{ (float) $item->amount_bdt !== 0.0 ? number_format((float) $item->amount_bdt, 2) : '' }}</div>
+                    @endif
                 @endforeach
 
                 <div class="line"></div>
                 <div class="line"></div>
                 <div class="line"></div>
-                <div></div>
+                <div @class(['line' => $isForeign])></div>
+                @if($isForeign)
+                    <div></div>
+                @endif
             </div>
 
             <div class="totals">

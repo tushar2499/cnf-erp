@@ -39,7 +39,7 @@
             }
         });
 
-        // ── LC / TT / CAD numbers ──
+        // ── LC / TT / CAD / PI / PO numbers ──
         (existingPaymentRefs.length ? existingPaymentRefs : [{}]).forEach(addPaymentRefRow);
 
         $form.on('click', '.add-payment-ref', function() {
@@ -142,7 +142,8 @@
             var profit = null;
             var loss = null;
 
-            if (sell !== null) {
+            // With company buying rates there is no one buying figure, so no profit or loss.
+            if (sell !== null && !$('.buy-rate-row').length) {
                 var otherCosts = 0;
                 $('.other-cost-amount').each(function() {
                     otherCosts += numberIn($(this)) || 0;
@@ -318,7 +319,8 @@
     }
 
     function selectedMode() {
-        return $('.fb-mode:checked').val();
+        // Radio tabs on a job, a dropdown on an RFQ.
+        return $('select.fb-mode').val() || $('.fb-mode:checked').val();
     }
 
     function showMode() {
@@ -415,17 +417,17 @@
     function reindexPaymentRefs() {
         $('#paymentRefList .payment-ref-item').each(function(i) {
             var $action = $(this).find('.payment-ref-action');
-            $(this).find('.payment-ref-type').attr({ name: 'payment_refs[' + i + '][type]', 'aria-label': 'LC / TT / CAD type ' + (i + 1) });
-            $(this).find('.select2-container + .visually-hidden').text('LC / TT / CAD type ' + (i + 1));
-            $(this).find('.payment-ref-no').attr({ name: 'payment_refs[' + i + '][ref_no]', 'aria-label': 'LC / TT / CAD number ' + (i + 1) });
+            $(this).find('.payment-ref-type').attr({ name: 'payment_refs[' + i + '][type]', 'aria-label': 'LC / TT / CAD / PI / PO type ' + (i + 1) });
+            $(this).find('.select2-container + .visually-hidden').text('LC / TT / CAD / PI / PO type ' + (i + 1));
+            $(this).find('.payment-ref-no').attr({ name: 'payment_refs[' + i + '][ref_no]', 'aria-label': 'LC / TT / CAD / PI / PO number ' + (i + 1) });
 
             if (i === 0) {
                 $action.removeClass('btn-outline-danger remove-payment-ref').addClass('btn-success add-payment-ref')
-                    .attr({ title: 'Add another LC / TT / CAD number', 'aria-label': 'Add another LC / TT / CAD number' })
+                    .attr({ title: 'Add another LC / TT / CAD / PI / PO number', 'aria-label': 'Add another LC / TT / CAD / PI / PO number' })
                     .html('<i class="fa fa-plus"></i>');
             } else {
                 $action.removeClass('btn-success add-payment-ref').addClass('btn-outline-danger remove-payment-ref')
-                    .attr({ title: 'Remove number', 'aria-label': 'Remove LC / TT / CAD number ' + (i + 1) })
+                    .attr({ title: 'Remove number', 'aria-label': 'Remove LC / TT / CAD / PI / PO number ' + (i + 1) })
                     .html('<i class="fa fa-times"></i>');
             }
         });
@@ -479,7 +481,7 @@
             var $message = $('<div class="invalid-feedback d-block"></div>').attr('id', id).text(formErrors[key][0]);
             $field.addClass('is-invalid').attr({ 'aria-invalid': 'true', 'aria-describedby': id });
 
-            if (key === 'service_type') {
+            if (key === 'service_type' && $('.mode-switch').length) {
                 $('.mode-switch').append($message);
             } else if ($field.hasClass('select2-hidden-accessible')) {
                 var $container = $field.next('.select2-container').addClass('is-invalid');

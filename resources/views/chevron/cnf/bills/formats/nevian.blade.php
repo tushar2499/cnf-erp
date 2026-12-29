@@ -398,10 +398,11 @@ BIN:000002089-0102</td>
     <tr>
         <td colspan="6" style="padding-left:13.2pt">Please make all CHEQUE payable to <span class="cheque">CHEVRON LINES (C&amp;F) LTD.</span></td>
     </tr>
+    <tbody class="sign-block">
     <tr>
         <td colspan="6" style="padding-left:13.2pt">For Chevron Lines (C&amp;F) Ltd.</td>
     </tr>
-    <tr><td colspan="6" style="height:43.2pt"></td></tr>
+    <tr><td colspan="6" style="height:var(--sign-space)"></td></tr>
     <tr>
         <td colspan="2"></td>
         <td class="line"></td>
@@ -416,5 +417,6 @@ BIN:000002089-0102</td>
         <td class="sign">CHECKED BY</td>
         <td></td>
     </tr>
+    </tbody>
 </table>
 @endsection

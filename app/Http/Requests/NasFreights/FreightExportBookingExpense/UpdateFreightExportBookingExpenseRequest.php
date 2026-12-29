@@ -17,10 +17,9 @@ class UpdateFreightExportBookingExpenseRequest extends FormRequest
     {
         return [
             'date'                   => ['required', 'date'],
-            'rows'                   => ['required', 'array', 'min:1'],
+            'rows'                   => ['nullable', 'array'],
             'rows.*.expense_head_id' => ['required', 'integer', 'exists:nas_freights_expense_heads,id'],
             'rows.*.expense_amount'  => ['required', 'numeric', 'min:0'],
-            'rows.*.approved_amount' => ['nullable', 'numeric', 'min:0'],
         ];
     }
 

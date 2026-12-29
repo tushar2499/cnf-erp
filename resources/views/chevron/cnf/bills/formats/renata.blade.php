@@ -302,8 +302,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="8" style="height:56pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="8" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td class="center"><span class="rule" style="width:100pt"></span></td>
             <td colspan="3"></td>

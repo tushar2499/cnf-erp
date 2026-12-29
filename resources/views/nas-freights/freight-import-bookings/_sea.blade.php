@@ -12,6 +12,7 @@
         <i class="fa fa-ship me-1" aria-hidden="true"></i> Sea Details
     </div>
 
+    @unless ($isRfqForm ?? false)
     <div class="section-body">
         <div class="row g-2 align-items-end">
             <div class="col-12 col-sm-6 col-lg-3">
@@ -73,6 +74,7 @@
             </div>
         </div>
     </div>
+    @endunless
 
     <div class="cargo-head">
         <span><i class="fa fa-boxes me-1" aria-hidden="true"></i> Cargo / Shipment Details</span>
@@ -92,8 +94,8 @@
                     <th>Container Size / Pkg</th>
                     <th>Pkg Qty</th>
                     <th>Pkg Unit</th>
-                    <th>Container No</th>
-                    <th>Seal No</th>
+                    <th class="{{ ($isRfqForm ?? false) ? 'd-none' : '' }}">Container No</th>
+                    <th class="{{ ($isRfqForm ?? false) ? 'd-none' : '' }}">Seal No</th>
                     <th>Net Weight</th>
                     <th>Gross Weight</th>
                     <th>Wt Unit</th>
@@ -154,11 +156,11 @@
                     @endforeach
                 </select>
             </td>
-            <td class="container-only" data-label="Container No" style="min-width:120px">
+            <td class="container-only {{ ($isRfqForm ?? false) ? 'd-none' : '' }}" data-label="Container No" style="min-width:120px">
                 <input type="text" name="items[0][container_no]" class="form-control form-control-sm" maxlength="255"
                     placeholder="e.g. MSCU1234567" aria-label="Container number">
             </td>
-            <td class="container-only" data-label="Seal No" style="min-width:100px">
+            <td class="container-only {{ ($isRfqForm ?? false) ? 'd-none' : '' }}" data-label="Seal No" style="min-width:100px">
                 <input type="text" name="items[0][seal_no]" class="form-control form-control-sm" maxlength="255"
                     placeholder="e.g. SL1234567" aria-label="Seal number">
             </td>

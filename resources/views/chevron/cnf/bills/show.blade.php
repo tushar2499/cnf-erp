@@ -31,7 +31,8 @@
     $totalPayable  = round((float) $bill->total_payable, 2);
     $lessDuty      = round((float) $bill->less_customs_duty_tax, 2);
     $lessIncomeTax = round((float) $bill->income_tax_cnf_com, 2);
-    $netPayable    = round($totalPayable - $lessDuty - $lessIncomeTax, 2);
+    $roundOff      = round((float) $bill->round_off, 2);
+    $netPayable    = round($totalPayable - $lessDuty - $lessIncomeTax + $roundOff, 2);
     $advance       = round((float) $bill->advance_amount, 2);
     $dueAmount     = round((float) $bill->due_amount, 2);
     $received      = round((float) $bill->received_amount, 2);
@@ -315,6 +316,12 @@
                         <tr>
                             <td class="text-end">Less income tax C&amp;F</td>
                             <td class="num">− {{ number_format($lessIncomeTax, 2) }}</td>
+                        </tr>
+                    @endif
+                    @if ($roundOff != 0)
+                        <tr>
+                            <td class="text-end">Round off</td>
+                            <td class="num">{{ $bill->roundOffText }}</td>
                         </tr>
                     @endif
                     <tr>

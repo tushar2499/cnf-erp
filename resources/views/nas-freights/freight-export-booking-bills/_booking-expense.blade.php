@@ -24,7 +24,6 @@
                         <th style="width:32px">#</th>
                         <th>Expense Head</th>
                         <th class="text-end">Expense</th>
-                        <th class="text-end">Approved</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -43,7 +42,6 @@
                             @endif
                         </td>
                         <td class="text-end">{{ number_format($expenseItem->expense_amount, 2) }}</td>
-                        <td class="text-end">{{ number_format($expenseItem->approved_amount, 2) }}</td>
                     </tr>
                     @endforeach
                 </tbody>
@@ -51,7 +49,6 @@
                     <tr class="expense-total-row">
                         <td colspan="2" class="text-end">Total</td>
                         <td class="text-end">{{ number_format($jobExpense->total_expense_amount, 2) }}</td>
-                        <td class="text-end">{{ number_format($jobExpense->total_approved_amount, 2) }}</td>
                     </tr>
                 </tfoot>
             </table>

@@ -412,7 +412,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
     <tr><td class="fl" style="height:13.8pt"></td><td colspan="9"></td><td class="fr"></td></tr>
 
     {{-- Signatures --}}
-    <tbody class="signature">
+    <tbody class="signature sign-block">
         <tr>
             <td class="fl"></td>
             <td colspan="5" class="cap" style="border-left:1.5pt solid #000">For Chevron Lines (C&amp;F) Ltd.</td>
@@ -422,7 +422,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
         </tr>
         <tr>
             <td class="fl"></td>
-            <td colspan="5" style="height:55pt; border-left:1.5pt solid #000; border-bottom:1.5pt solid #000"></td>
+            <td colspan="5" style="height:var(--sign-space); border-left:1.5pt solid #000; border-bottom:1.5pt solid #000"></td>
             <td style="border-bottom:1.5pt solid #000"></td>
             <td colspan="3" style="border-right:1.5pt solid #000; border-bottom:1.5pt solid #000"></td>
             <td class="fr"></td>

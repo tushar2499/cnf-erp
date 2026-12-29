@@ -235,6 +235,7 @@ class CustomerController extends Controller
                 'maturity_days'          => $request->maturity_days ?? 0,
                 'created_by'             => auth()->id(),
                 'updated_by'             => auth()->id(),
+                ...$this->roundingAttributes($request),
             ]);
 
             $this->activityLogService->log(
@@ -259,6 +260,19 @@ class CustomerController extends Controller
         });
 
         return response()->json(['message' => 'Customer updated successfully.']);
+    }
+
+    /**
+     * Whether the amount of the customer's bills is rounded (context/plans/125). A request without the field
+     * changes nothing.
+     *
+     * @return array{round_bill_amount?: bool}
+     */
+    private function roundingAttributes(StoreCustomerRequest|UpdateCustomerRequest $request): array
+    {
+        return $request->has('round_bill_amount')
+            ? ['round_bill_amount' => $request->boolean('round_bill_amount')]
+            : [];
     }
 
     /**
@@ -304,6 +318,7 @@ class CustomerController extends Controller
             'security_deposit'       => $request->security_deposit ?? 0,
             'maturity_days'          => $request->maturity_days ?? 0,
             'updated_by'             => auth()->id(),
+            ...$this->roundingAttributes($request),
         ]);
 
         $this->activityLogService->log(

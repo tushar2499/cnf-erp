@@ -6,7 +6,10 @@
     It is a Select2 with a search box. The print pages do not use the app layout, so the dropdown loads jQuery and
     Select2 itself. The list opens inside the form, so it stays off the paper too. If the CDN does not load, the plain
     select still works.
+
+    The sample print of the Bill Format Guide (context/plans/111) has no saved bill to reload, so it has no dropdown.
 --}}
+@if (! ($isSample ?? false))
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
 <style>
@@ -109,3 +112,4 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 });
 </script>
+@endif

@@ -78,6 +78,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .totals tr.last td.tl, .totals tr.last td.tv { border-bottom: 1.5pt solid #000; }
 
 .sign td { font-weight: bold; vertical-align: bottom; text-align: right; }
+.sign td.center { text-align: center; }
+.rule { display: inline-block; border-top: .75pt solid #000; height: 0; }
 </style>
 @endsection
 
@@ -240,15 +242,18 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="7" style="height:50pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="7" style="height:var(--sign-space)"></td></tr>
         <tr>
-            <td colspan="6">FOR CHEVRON LINES (C&amp;F) LTD.</td>
+            <td class="center"><span class="rule" style="width:84pt"></span></td>
+            <td colspan="3"></td>
+            <td colspan="2"><span class="rule" style="width:165pt"></span></td>
             <td></td>
         </tr>
-        <tr><td colspan="7" style="height:34pt"></td></tr>
         <tr>
-            <td colspan="6" style="padding-right:60pt">CHECKED BY</td>
+            <td class="center">CHECKED BY</td>
+            <td colspan="3"></td>
+            <td colspan="2">FOR CHEVRON LINES (C&amp;F) LTD.</td>
             <td></td>
         </tr>
     </tbody>

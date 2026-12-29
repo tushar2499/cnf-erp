@@ -415,6 +415,41 @@
         color: #495057;
     }
 
+    /* RFQ only: a line under every row, and the buy and quote rows set apart from the rest. */
+    .fin-rated .fin-table tbody td,
+    .fin-rated .fin-table tbody th {
+        border-bottom-color: #dee2e6;
+    }
+
+    /* Every first cell is indented alike, so the group bar does not push its labels out of line. */
+    .fin-rated .fin-table tr> :first-child {
+        padding-left: .5rem;
+    }
+
+    .fin-rated .fin-table tr.fin-buy>* {
+        background: #e7f0fd;
+    }
+
+    .fin-rated .fin-table tr.fin-buy> :first-child {
+        box-shadow: inset 3px 0 0 #1d4ed8;
+    }
+
+    .fin-rated .fin-table tr.fin-buy>th {
+        color: #1e3a8a;
+    }
+
+    .fin-rated .fin-table tr.fin-quote>* {
+        background: #fdf3dc;
+    }
+
+    .fin-rated .fin-table tr.fin-quote> :first-child {
+        box-shadow: inset 3px 0 0 #b45309;
+    }
+
+    .fin-rated .fin-table tr.fin-quote>th {
+        color: #78350f;
+    }
+
     .fin-table tbody th label {
         margin: 0;
     }
@@ -493,6 +528,8 @@
         }
 
         .items-table .remove-item-row,
+        .fin-table .add-rate,
+        .fin-table .remove-rate,
         .fin-table .remove-other-cost {
             min-width: 44px;
             min-height: 44px;
@@ -505,6 +542,8 @@
             padding-inline: 1rem;
         }
 
+        .fin-table .add-rate,
+        .fin-table .remove-rate,
         .fin-table .remove-other-cost {
             min-width: 28px;
             padding-inline: 0;

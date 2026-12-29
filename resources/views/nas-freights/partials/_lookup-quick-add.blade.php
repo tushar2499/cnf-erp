@@ -41,6 +41,22 @@
                 can: @json((bool) auth()->user()?->hasPermission('freight.package-type.create')),
                 url: '{{ route('nas-freights.settings.package-types.store') }}',
                 title: 'New Package Type', label: 'Package type', max: 100, placeholder: 'e.g. Drum'
+            },
+            // Export booking only. No permission of its own: whoever may create or edit one may add.
+            'incoterm': {
+                can: @json((bool) (auth()->user()?->hasPermission('freight.export-booking.create') || auth()->user()?->hasPermission('freight.export-booking.edit'))),
+                url: '{{ route('nas-freights.freight-export-bookings.quick-store-incoterm') }}',
+                title: 'New Incoterm', label: 'Incoterm', max: 20, placeholder: 'e.g. DAT'
+            },
+            'pol': {
+                can: @json((bool) (auth()->user()?->hasPermission('freight.export-booking.create') || auth()->user()?->hasPermission('freight.export-booking.edit'))),
+                url: '{{ route('nas-freights.freight-export-bookings.quick-store-port', 'pol') }}',
+                title: 'New Port of Loading', label: 'Port of loading', max: 100, placeholder: 'e.g. CHITTAGONG'
+            },
+            'pod': {
+                can: @json((bool) (auth()->user()?->hasPermission('freight.export-booking.create') || auth()->user()?->hasPermission('freight.export-booking.edit'))),
+                url: '{{ route('nas-freights.freight-export-bookings.quick-store-port', 'pod') }}',
+                title: 'New Port of Discharge', label: 'Port of discharge', max: 100, placeholder: 'e.g. HAMBURG'
             }
         };
 

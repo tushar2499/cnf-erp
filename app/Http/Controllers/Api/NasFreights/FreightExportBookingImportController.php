@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Enums\NasFreights\LookupTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsFreightExportBookingDocument;
+use App\Models\NasFreights\NasFreightsLookup;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
@@ -26,7 +28,8 @@ class FreightExportBookingImportController extends Controller
 {
     public function __construct(private ActivityLogService $activityLogService) {}
 
-    private const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
+    /** Words older workbooks use for a service type: lower case word => value saved now. */
+    private const SERVICE_TYPE_ALIASES = ['fcl' => 'Sea', 'lcl' => 'Sea', 'road' => 'By Road', 'truck' => 'By Road'];
 
     private const PACKAGE_ALIASES = ['cartoon' => 'carton', 'cartoons' => 'carton', 'cartons' => 'carton', 'ctn' => 'carton', 'ctns' => 'carton'];
 
@@ -345,6 +348,7 @@ class FreightExportBookingImportController extends Controller
                 ->map(fn ($e) => ['id' => $e->id, 'key' => $this->key($e->name)])->all(),
             'packageTypes'   => NasFreightsPackageType::active()->pluck('name')->all(),
             'containerSizes' => NasFreightsContainerType::active()->pluck('name')->all(),
+            'incoterms'      => NasFreightsLookup::names(LookupTypeEnum::EXPORT_INCOTERM)->all(),
         ];
     }
 
@@ -385,18 +389,19 @@ class FreightExportBookingImportController extends Controller
 
         $salespersonId = $this->resolveSalesperson($d['salesperson'], $sheet, $lookups, $warnings);
 
-        $serviceType = $this->matchName($d['service_type'], NasFreightsFreightExportBooking::serviceTypes());
+        $serviceType = $this->matchName($d['service_type'], NasFreightsFreightExportBooking::serviceTypes())
+            ?? self::SERVICE_TYPE_ALIASES[strtolower(trim((string) $d['service_type']))]
+            ?? null;
         if ($serviceType === null) {
-            $serviceType = 'Other';
+            $serviceType = 'Others';
             if ($d['service_type'] !== null) {
-                $warnings[] = "Service '{$d['service_type']}' is not recognised; saved as 'Other'.";
+                $warnings[] = "Service '{$d['service_type']}' is not in the list; saved as 'Others'.";
             }
         }
 
-        $incoterms = $d['incoterms'] !== null ? strtoupper($d['incoterms']) : null;
-        if ($incoterms !== null && ! in_array($incoterms, self::INCOTERMS, true)) {
+        $incoterms = $this->matchName($d['incoterms'], $lookups['incoterms']);
+        if ($incoterms === null && $d['incoterms'] !== null) {
             $warnings[] = "Incoterms '{$d['incoterms']}' is not recognised; left blank.";
-            $incoterms = null;
         }
 
         $currency = $d['currency'] !== null ? strtoupper($d['currency']) : null;

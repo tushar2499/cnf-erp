@@ -131,6 +131,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 /* Document dates and signatures */
 .dates td.label { text-align: right; }
 .sign td { vertical-align: bottom; }
+.rule { display: inline-block; border-top: .75pt solid #000; height: 0; }
 </style>
 @endsection
 
@@ -349,11 +350,16 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
 </table>
 
 {{-- Signatures --}}
-<table class="sheet sign">
+<table class="sheet sign sign-block">
     <colgroup>
         <col style="width:131.4pt"><col style="width:57pt"><col style="width:18pt"><col style="width:16.2pt"><col style="width:16.8pt">
         <col style="width:75.6pt"><col style="width:86.4pt"><col style="width:62.4pt"><col style="width:57pt"><col style="width:78pt">
     </colgroup>
+    <tr><td colspan="10" style="height:var(--sign-space)"></td></tr>
+    <tr>
+        <td class="right"><span class="rule" style="width:84pt"></span></td><td colspan="4"></td>
+        <td colspan="3" class="right"><span class="rule" style="width:165pt"></span></td><td colspan="2"></td>
+    </tr>
     <tr>
         <td class="b right">CHECKED BY</td><td colspan="4"></td>
         <td colspan="3" class="b right">FOR CHEVRON LINES (C&amp;F) LTD.</td><td colspan="2"></td>

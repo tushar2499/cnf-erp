@@ -4,6 +4,7 @@
     Page: paper, margins and printed width are set in _base (plan 089).
     The block of a line is decided by its expense category, the last block takes every other line (plan 035, D16).
     A block with no line is not printed. VAT is the bill's own line or the bill's saved VAT, never calculated here.
+    TRANSPORTATION prints above the last block, and the commission is the first line of the last block (plan 118).
     The commission line says MINIMUM or MAXIMUM when it is a taka or more away from its rate on its base,
     and the label then drops the rate, as the sheet does.
 --}}
@@ -37,6 +38,7 @@
         'CUSTOMS EXPENSES' => ['CUSTOMS EXPENSE', 'CUSTOMS EXPENSES'],
         'PORT & JETTY'     => ['PORT & JETTY', 'PORT', 'PORT CHARGE', 'DEPOT CHARGE'],
         'JETTY EXPENSES'   => ['JETTY EXPENSES', 'JETTY EXPENSE', 'SHIPPING EXPENSES'],
+        'TRANSPORTATION'   => ['TRANSPORTATION'],
     ];
     $lastBlock = 'MISCELLENEOUS.';
 
@@ -195,6 +197,14 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
                 <td colspan="4" class="b u">{{ $name }}</td>
                 <td class="amount"></td>
             </tr>
+            @if ($name === $lastBlock && $hasCommission)
+            <tr>
+                <td colspan="2">{{ $commissionLabel }}</td>
+                <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
+                <td class="center"></td>
+                <td class="amount">{{ $money($bill->commission_amount) }}</td>
+            </tr>
+            @endif
             @foreach ($items as $item)
             <tr>
                 <td colspan="4">
@@ -209,14 +219,6 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
             @endforeach
             @endif
         @endforeach
-        @if ($hasCommission)
-        <tr>
-            <td colspan="2" class="right">{{ $commissionLabel }}</td>
-            <td class="base">{{ $commissionValue !== null ? $money($commissionValue) : '' }}</td>
-            <td class="center"></td>
-            <td class="amount">{{ $money($bill->commission_amount) }}</td>
-        </tr>
-        @endif
         @if ((float) $bill->vat_amount > 0)
         <tr>
             <td colspan="4">ADD VAT {{ $bill->vatRateText }}%</td>
@@ -256,8 +258,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; }
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="5" style="height:56pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="5" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td colspan="2"><div style="margin-left:79pt; width:80pt">CHECKED BY</div></td>
             <td colspan="3"><div style="margin-left:39pt; width:135pt">FOR CHEVRON LINES (C&amp;F) LTD.</div></td>

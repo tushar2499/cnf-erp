@@ -35,6 +35,7 @@ class StoreCustomerRequest extends FormRequest
             ...$this->customerPrefixRules(),
             'name'                    => ['required', 'string', 'max:255'],
             ...$this->billFormatRules(),
+            'round_bill_amount'       => ['sometimes', 'boolean'],
             'portal_password'         => ['nullable', 'string', 'min:6'],
             'portal_password_confirm' => ['nullable', 'same:portal_password'],
             'branch_id'               => ['nullable', 'exists:chevron_branches,id'],

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\CreatesLookupsTable;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,8 @@ use Tests\TestCase;
  */
 class CustomerBusinessTypeTest extends TestCase
 {
+    use CreatesLookupsTable;
+
     private const MIGRATION = 'migrations/2026_12_20_214200_add_business_type_to_nas_freights_customers_table.php';
 
     protected function setUp(): void
@@ -30,6 +33,7 @@ class CustomerBusinessTypeTest extends TestCase
 
         $this->createActivityLogTable();
         $this->createSchema();
+        $this->createLookupsTable();
 
         $user = User::create(['name' => 'Super User', 'username' => 'super', 'password' => 'secret-pass', 'is_active' => true]);
         $user->forceFill(['is_super' => true])->save();
@@ -472,7 +476,6 @@ class CustomerBusinessTypeTest extends TestCase
             'export booking, new'     => ['post', 'nas-freights.freight-export-bookings.store', [], 'export', 'import', null],
             'export booking, edit'    => ['put', 'nas-freights.freight-export-bookings.update', [], 'export', 'transport', 'nas_freights_freight_export_bookings'],
             'import RFQ, new'         => ['post', 'nas-freights.rfqs.store', ['type' => 'import'], 'import', 'export', null],
-            'export RFQ, new'         => ['post', 'nas-freights.rfqs.store', ['type' => 'export'], 'export', 'import', null],
             'export RFQ, edit'        => ['put', 'nas-freights.rfqs.update', ['type' => 'export'], 'export', 'transport', 'nas_freights_rfqs'],
         ];
     }

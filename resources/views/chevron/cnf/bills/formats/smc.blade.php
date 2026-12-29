@@ -3,7 +3,8 @@
     Complete in itself: only the page setup in _base is shared with another format.
     Page: paper, margins and printed width are set in _base (plan 089).
     The block of a line is decided by its expense category, OTHER takes every other line (plan 035, D16).
-    TRANSPORTATION prints last, and also takes the trip and trailer lines saved under General (plan 099).
+    MISCELLENEOUS prints last and TRANSPORTATION prints above it (plan 126).
+    TRANSPORTATION also takes the trip and trailer lines saved under General (plan 099).
     The commission line says MINIMUM or MAXIMUM when a limit set the amount.
 --}}
 @extends('chevron.cnf.bills.formats._base')
@@ -36,7 +37,7 @@
 
     // The blocks print in this order.
     $blocks = [];
-    foreach (['CUSTOMS', 'CUSTOMS EXPENSES', 'PORT & JETTY', 'JETTY EXPENSES', 'OTHER', 'MISCELLENEOUS', 'TRANSPORTATION'] as $name) {
+    foreach (['CUSTOMS', 'CUSTOMS EXPENSES', 'PORT & JETTY', 'JETTY EXPENSES', 'OTHER', 'TRANSPORTATION', 'MISCELLENEOUS'] as $name) {
         $blocks[$name] = collect();
     }
 
@@ -102,7 +103,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .lines td.pa { border-left: .75pt solid #000; border-top: .75pt solid #000; border-bottom: .75pt solid #000; border-right: 1.5pt solid #000; text-align: right; white-space: nowrap; }
 .lines tr.head td.pl, .lines tr.head td.pa { border-top: 1.5pt solid #000; font-weight: bold; text-align: center; }
 .commission td { border-top: .75pt solid #000; border-bottom: 1.5pt solid #000; }
-.commission td.pl { border-right: 1.5pt solid #000; border-left: 1.5pt solid #000; text-align: center; }
+.commission td.pl { border-right: 1.5pt solid #000; border-left: 1.5pt solid #000; text-align: left; }
 .commission td.base { border: 1.5pt solid #000; border-bottom: 0; text-align: right; }
 .commission td.gap { border-left: 1.5pt solid #000; border-right: .75pt solid #000; border-top: .75pt solid #000; text-align: center; }
 .commission td.pa { border-bottom: 1.5pt solid #000; }
@@ -272,8 +273,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="8" style="height:42pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="8" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td class="center"><span class="rule" style="width:84pt"></span></td>
             <td colspan="4"></td>

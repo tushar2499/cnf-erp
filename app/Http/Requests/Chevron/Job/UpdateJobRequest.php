@@ -41,6 +41,7 @@ class UpdateJobRequest extends FormRequest
                 },
             ],
             'job_type_id'      => ['required'],
+            'supplier_id'      => ['nullable', 'integer', 'exists:chevron_suppliers,id'],
             'port_id'          => ['required'],
             'party_name'       => ['required', 'string', 'max:255'],
             'goods_name'       => [$transport ? 'nullable' : 'required', 'string', 'max:255'],

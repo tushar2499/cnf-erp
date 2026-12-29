@@ -16,12 +16,14 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\CreatesFundsTable;
 use Tests\CreatesImportReceiptAllocations;
+use Tests\CreatesLookupsTable;
 use Tests\TestCase;
 
 class FreightImportBookingTest extends TestCase
 {
     use CreatesFundsTable;
     use CreatesImportReceiptAllocations;
+    use CreatesLookupsTable;
 
     protected function setUp(): void
     {
@@ -334,7 +336,7 @@ class FreightImportBookingTest extends TestCase
             $table->timestamps();
         });
 
-        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table', '2026_12_28_222658_create_nas_freights_payment_refs_table'] as $migration) {
+        foreach (['2026_11_12_111641_create_nas_freights_banks_table', '2026_12_23_150001_create_nas_freights_freight_import_booking_bills_table', '2026_12_28_222658_create_nas_freights_payment_refs_table', '2026_12_29_130113_create_nas_freights_rfq_rates_table'] as $migration) {
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
@@ -580,6 +582,69 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('40HC', $booking->items()->first()->container_size);
         $this->assertSame(1, $booking->rfq_id);
         $this->assertSame('rfq', $booking->job_source);
+    }
+
+    public function test_import_rfq_view_is_full_width_with_a_status_bar_and_no_record_info(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = NasFreightsRfq::create([
+            'rfq_no'       => 'RFQ000010',
+            'branch_id'    => 1,
+            'rfq_date'     => now()->toDateString(),
+            'type'         => 'import',
+            'service_type' => 'FCL',
+            'currency'     => 'BDT',
+            'status'       => 'Win',
+        ]);
+
+        $this->get(route('nas-freights.rfqs.show', $rfq->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Set Status', 'Update Status', 'Booking Jobs', 'Create Booking Job', 'RFQ Information', 'Booking Information'])
+            ->assertDontSee('Record Info')
+            ->assertDontSee('col-lg-8', false)
+            ->assertDontSee('col-lg-4', false);
+    }
+
+    public function test_rfq_view_shows_why_a_lose_status_was_rejected(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = NasFreightsRfq::create([
+            'rfq_no'       => 'RFQ000011',
+            'branch_id'    => 1,
+            'rfq_date'     => now()->toDateString(),
+            'type'         => 'export',
+            'service_type' => 'FCL',
+            'status'       => 'Pending',
+        ]);
+
+        $html = $this->from(route('nas-freights.rfqs.show', $rfq->id))
+            ->followingRedirects()
+            ->patch(route('nas-freights.rfqs.update-status', $rfq->id), ['status' => 'Lose'])
+            ->assertOk()
+            ->assertSee('The lost reason field is required when status is Lose.')
+            ->assertDontSee('Booking Jobs')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/value="Lose"\s+checked/', $html);
+        $this->assertStringContainsString('<div id="lostReasonWrap" style="">', $html);
+        $this->assertSame('Pending', $rfq->fresh()->status);
+    }
+
+    public function test_import_job_view_is_full_width_and_keeps_status_and_notes(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $booking = $this->createBooking(['status' => 'Confirmed', 'remarks' => 'Handle with care']);
+
+        $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))
+            ->assertOk()
+            ->assertSee('status-pill status-Confirmed', false)
+            ->assertSeeInOrder(['Common Details', 'Sea Details', 'Notes', 'Handle with care', 'Financial Summary'])
+            ->assertDontSee('Record Info')
+            ->assertDontSee('col-lg-8', false)
+            ->assertDontSee('col-lg-4', false);
     }
 
     private function createCustomer(): int
@@ -969,7 +1034,7 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('01 Oct 2026')
             ->assertSee('MAWB-1')
             ->assertSee('HAWB-1')
-            ->assertSee('LC / TT / CAD No')
+            ->assertSee('LC / TT / CAD / PI / PO No')
             ->assertSee('LC-1')
             ->assertSee('TND-1');
 
@@ -1581,6 +1646,20 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('[id$="-__add_new__"]', false);
     }
 
+    public function test_an_incoterm_added_for_export_is_not_offered_on_import_booking_or_rfq(): void
+    {
+        $this->createLookupsTable();
+        DB::table('nas_freights_lookups')->insert(['type' => 'export_incoterm', 'name' => 'DAT', 'sort_order' => 12]);
+        $this->withSession($this->sessionWithBranch());
+
+        foreach ([route('nas-freights.rfqs.create'), route('nas-freights.freight-import-bookings.create')] as $url) {
+            $this->get($url)->assertOk()
+                ->assertSee('id="fbIncoterms"', false)
+                ->assertDontSee('data-lookup="incoterm"', false)
+                ->assertDontSee('value="DAT"', false);
+        }
+    }
+
     public function test_cargo_service_type_is_asked_saved_shown_and_copied_from_the_rfq(): void
     {
         $this->withSession($this->sessionWithBranch());
@@ -1595,12 +1674,13 @@ class FreightImportBookingTest extends TestCase
         }
 
         foreach ([
-            route('nas-freights.rfqs.create'),
             route('nas-freights.freight-import-bookings.create'),
             route('nas-freights.freight-import-bookings.edit', $booking->id),
         ] as $url) {
             $this->get($url)->assertSeeInOrder(['id="fbCargoServiceType"', 'id="fbIncoterms"'], false);
         }
+        // The RFQ form asks Incoterms first (plan 110).
+        $this->get(route('nas-freights.rfqs.create'))->assertSeeInOrder(['id="fbIncoterms"', 'id="fbCargoServiceType"'], false);
 
         $this->get(route('nas-freights.freight-import-bookings.show', $booking->id))->assertSeeInOrder(['Cargo Service Type', 'Incoterms']);
         $this->get(route('nas-freights.rfqs.show', $this->savedWinRfq()->id))->assertSeeInOrder(['Cargo Service Type', 'Incoterms']);
@@ -2324,16 +2404,31 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame(0, $rfq->otherCosts()->count());
     }
 
+    private function savedExportRfq(): NasFreightsRfq
+    {
+        return NasFreightsRfq::create([
+            'rfq_no' => 'RFQ000001', 'branch_id' => 1, 'rfq_date' => '2026-12-22', 'type' => 'export', 'service_type' => 'FCL', 'status' => 'Draft',
+        ]);
+    }
+
     public function test_export_rfq_keeps_its_short_form(): void
     {
         $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedExportRfq();
 
-        $this->post(route('nas-freights.rfqs.store'), [
+        $this->get(route('nas-freights.rfqs.edit', $rfq->id))
+            ->assertOk()
+            ->assertSee('action="'.route('nas-freights.rfqs.update', $rfq->id).'"', false)
+            ->assertSee('<input type="hidden" name="type" value="export">', false)
+            ->assertSee('value="RFQ000001" readonly', false)
+            ->assertSee('Update RFQ');
+
+        $this->put(route('nas-freights.rfqs.update', $rfq->id), [
             'type'  => 'export', 'rfq_date' => '2026-12-22', 'service_type' => 'LCL', 'payment_refs' => [['type' => 'LC', 'ref_no' => 'LC-1']],
             'items' => [['item_type' => 'package', 'package_type' => 'Carton', 'hs_code' => '6109', 'commodity' => 'Shirts', 'quantity' => 3]],
         ])->assertSessionHasNoErrors();
 
-        $rfq = NasFreightsRfq::firstOrFail();
+        $rfq->refresh();
         $this->assertSame('export', $rfq->type);
         $this->assertSame('LCL', $rfq->service_type);
         $this->assertNull($rfq->lc_tt_cad_no);
@@ -2341,23 +2436,54 @@ class FreightImportBookingTest extends TestCase
         $this->assertSame('6109', $rfq->items()->first()->hs_code);
     }
 
-    public function test_rfq_create_page_follows_the_chosen_type(): void
+    public function test_rfq_create_page_is_import_only(): void
     {
+        $this->withSession($this->sessionWithBranch());
+
+        foreach ([[], ['type' => 'export']] as $query) {
+            $this->get(route('nas-freights.rfqs.create', $query))
+                ->assertOk()
+                ->assertSee('<input type="hidden" name="type" value="import">', false)
+                ->assertSee('id="paymentRefList"', false)
+                ->assertDontSee('Switch to Export RFQ')
+                ->assertDontSee('<span class="badge bg-light text-dark">Import</span>', false)
+                ->assertDontSee('name="lc_no"', false)
+                ->assertDontSee('name="tt_no"', false)
+                ->assertDontSee('name="cad_no"', false)
+                ->assertSee('id="fbBuyAmount" name="buy_amount" class="form-control text-end" step="0.001"', false);
+        }
+    }
+
+    public function test_a_new_export_rfq_is_refused(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.rfqs.store'), ['type' => 'export', 'rfq_date' => '2026-12-22'])
+            ->assertSessionHasErrors('type');
+
+        $this->assertDatabaseCount('nas_freights_rfqs', 0);
+    }
+
+    public function test_rfq_create_page_shows_the_next_number(): void
+    {
+        $this->travelTo('2026-12-28');
         $this->withSession($this->sessionWithBranch());
 
         $this->get(route('nas-freights.rfqs.create'))
             ->assertOk()
-            ->assertSee('id="paymentRefList"', false)
-            ->assertSee('Switch to Export RFQ')
-            ->assertDontSee('name="lc_no"', false)
-            ->assertDontSee('name="tt_no"', false)
-            ->assertDontSee('name="cad_no"', false)
-            ->assertSee('id="fbBuyAmount" name="buy_amount" class="form-control text-end" step="0.001"', false);
+            ->assertSee('value="RFQ260001" readonly', false);
+    }
 
-        $this->get(route('nas-freights.rfqs.create', ['type' => 'export']))
-            ->assertOk()
-            ->assertSee('id="rfqType"', false)
-            ->assertDontSee('id="paymentRefList"', false);
+    public function test_a_number_taken_after_the_create_page_opened_is_not_used_again(): void
+    {
+        $this->travelTo('2026-12-28');
+        $this->withSession($this->sessionWithBranch());
+        $this->get(route('nas-freights.rfqs.create'))->assertSee('value="RFQ260001" readonly', false);
+        $this->post(route('nas-freights.rfqs.store'), $this->importRfqPayload())
+            ->assertSessionHas('success', 'RFQ RFQ260001 created successfully.');
+
+        $this->post(route('nas-freights.rfqs.store'), $this->importRfqPayload())
+            ->assertSessionHas('success', 'RFQ RFQ260002 created successfully.');
     }
 
     public function test_import_rfq_edit_and_show_pages_show_the_saved_values(): void
@@ -2489,6 +2615,7 @@ class FreightImportBookingTest extends TestCase
         $this->get(route('nas-freights.freight-import-bookings.index'))
             ->assertOk()
             ->assertSee('RFQ / Job Type')
+            ->assertSee('New CFR Job')
             ->assertDontSee('IGM No');
 
         $rows = collect($this->get(route('nas-freights.freight-import-bookings.index'), ['X-Requested-With' => 'XMLHttpRequest'])
@@ -2552,7 +2679,7 @@ class FreightImportBookingTest extends TestCase
     public function test_opening_the_create_job_page_from_an_rfq_creates_no_job(): void
     {
         $this->withSession($this->sessionWithBranch());
-        $rfq = $this->savedWinRfq(['place_of_receipt' => 'Ningbo yard', 'place_of_delivery' => 'Gazipur factory']);
+        $rfq = $this->savedWinRfq();
 
         $this->get(route('nas-freights.rfqs.booking-jobs.create', $rfq->id))
             ->assertOk()
@@ -2561,8 +2688,6 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('action="'.route('nas-freights.rfqs.booking-jobs.store', $rfq->id).'"', false)
             ->assertSee('Back To RFQ')
             ->assertSee('RFQ Booking Job')
-            ->assertSee('Ningbo yard')
-            ->assertSee('Gazipur factory')
             ->assertSee('LC-77')
             ->assertSee('MSCU1')
             ->assertSee('type="hidden" name="customer_id"', false);
@@ -2573,7 +2698,9 @@ class FreightImportBookingTest extends TestCase
     public function test_confirming_creates_the_job_with_the_rfq_reference(): void
     {
         $this->withSession($this->sessionWithBranch());
-        $rfq = $this->savedWinRfq(['place_of_receipt' => 'Ningbo yard', 'place_of_delivery' => 'Gazipur factory']);
+        $rfq = $this->savedWinRfq();
+        // Places saved before plan 110 took the inputs off the RFQ form still reach the job.
+        $rfq->update(['place_of_receipt' => 'Ningbo yard', 'place_of_delivery' => 'Gazipur factory']);
         $other = DB::table('nas_freights_customers')->insertGetId(['customer_id' => 'CUS-0002', 'name' => 'Someone Else']);
 
         $this->confirmRfqJob($rfq, ['customer_id' => $other, 'rfq_id' => 999, 'rfq_no' => 'FORGED', 'remarks' => 'checked'])
@@ -2825,5 +2952,246 @@ class FreightImportBookingTest extends TestCase
         $this->assertNull($expense->fresh());
         $this->assertNotNull($export->fresh());
         $this->assertNotNull($other->fresh());
+    }
+
+    public function test_the_import_rfq_form_asks_the_mode_first_and_drops_the_removed_inputs(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $page = $this->get(route('nas-freights.rfqs.create'))
+            ->assertOk()
+            ->assertSeeInOrder(['id="fbServiceType"', 'id="fbIncoterms"', 'id="fbCargoServiceType"', 'id="customerSelect"'], false)
+            ->assertDontSee('class="mode-switch"', false)
+            ->assertDontSee('RFQ/Tender No')
+            ->assertSee('Tender No')
+            ->assertSee('LC / TT / CAD / PI / PO No')
+            ->assertSee('<option value="PI">PI</option>', false)
+            ->assertSee('<option value="PO">PO</option>', false)
+            ->assertSee('aria-label="Add company buying rate"', false)
+            ->assertSee('aria-label="Add company quote rate"', false)
+            ->assertSee('name="quote_amount"', false)
+            ->assertSee('fin-summary-card fin-rated', false)
+            ->assertDontSee('Buying Rates')
+            ->assertDontSee('Quote Rates')
+            ->assertSee('<td class="container-only d-none" data-label="Container No"', false)
+            ->assertSee('<td class="container-only d-none" data-label="Seal No"', false);
+
+        foreach (['place_of_receipt', 'place_of_delivery', 'customer_invoice_no', 'customer_invoice_date', 'agent_invoice_no',
+            'country_of_origin', 'mbl_mawb_no', 'hbl_hawb_no', 'vessel_name', 'voyage_no', 'move_type', 'flight_no',
+            'consignment_note_no', 'shipping_carrier_id'] as $name) {
+            $page->assertDontSee('name="'.$name.'"', false);
+        }
+
+        $this->get(route('nas-freights.rfqs.edit', $this->savedExportRfq()->id))
+            ->assertOk()
+            ->assertDontSee('name="place_of_receipt"', false)
+            ->assertDontSee('name="place_of_delivery"', false);
+
+        $this->get(route('nas-freights.freight-import-bookings.create'))
+            ->assertOk()
+            ->assertSee('class="mode-switch"', false)
+            ->assertSee('name="mbl_mawb_no"', false)
+            ->assertSee('name="customer_invoice_no"', false)
+            ->assertDontSee('id="fbServiceType"', false)
+            ->assertDontSee('id="addBuyRate"', false)
+            ->assertDontSee('name="quote_amount"', false)
+            ->assertDontSee('fin-summary-card fin-rated', false)
+            ->assertDontSee('container-only d-none', false);
+    }
+
+    public function test_saving_an_import_rfq_keeps_the_values_its_form_no_longer_has(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        $old = [
+            'place_of_receipt'    => 'Ningbo yard',
+            'customer_invoice_no' => 'INV-OLD',
+            'country_of_origin'   => 'China',
+            'mbl_mawb_no'         => 'MBL-OLD',
+        ];
+        $rfq->update($old);
+
+        $this->put(route('nas-freights.rfqs.update', $rfq->id), $this->importRfqPayload())->assertSessionHasNoErrors();
+        $rfq->refresh();
+        $this->assertSame(array_values($old), array_values($rfq->only(array_keys($old))));
+
+        // A changed mode still clears the old mode's header values, and nothing else.
+        $this->put(route('nas-freights.rfqs.update', $rfq->id), $this->importRfqPayload(['service_type' => 'Road']))->assertSessionHasNoErrors();
+        $rfq->refresh();
+        $this->assertNull($rfq->mbl_mawb_no);
+        $this->assertSame(['Ningbo yard', 'INV-OLD', 'China'], [$rfq->place_of_receipt, $rfq->customer_invoice_no, $rfq->country_of_origin]);
+    }
+
+    public function test_rfq_company_rates_are_saved_and_shown_without_a_total(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = $this->savedWinRfq([
+            'buy_amount'  => 999,
+            'buy_rates'   => [
+                ['company_name' => 'Maersk Line', 'amount' => 1000.125],
+                ['company_name' => '', 'amount' => ''],
+                ['company_name' => 'ABC Transport', 'amount' => 200],
+            ],
+            'quote_amount' => 888,
+            'quote_rates'  => [['company_name' => 'MSC', 'amount' => 1400], ['company_name' => 'CMA CGM', 'amount' => 100.5]],
+        ]);
+
+        $this->assertNull($rfq->buy_amount);
+        $this->assertNull($rfq->buy_bdt_amount);
+        $this->assertSame(
+            [['buy', 'Maersk Line'], ['buy', 'ABC Transport'], ['quote', 'MSC'], ['quote', 'CMA CGM']],
+            $rfq->rates()->get()->map(fn ($rate) => [$rate->type, $rate->company_name])->all(),
+        );
+
+        $this->get(route('nas-freights.rfqs.edit', $rfq->id))->assertOk()->assertSee('Maersk Line')->assertSee('CMA CGM');
+        // Neither side shows a total, and there is no profit without one buying figure.
+        $this->get(route('nas-freights.rfqs.show', $rfq->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Buying Rate', 'Maersk Line', 'ABC Transport', 'Quote Rate', 'MSC', 'CMA CGM', 'Selling Rate'])
+            ->assertSee('110,013.750')
+            ->assertDontSee('1,200.125')
+            ->assertDontSee('1,500.500')
+            ->assertSee('<th scope="row">Profit</th><td class="text-end">—</td><td></td><td class="text-end">—</td>', false);
+
+        $this->confirmRfqJob($rfq)->assertSessionHasNoErrors();
+        $this->assertNull(NasFreightsFreightBooking::sole()->buy_amount);
+    }
+
+    public function test_without_company_rows_an_rfq_keeps_one_buying_rate_and_one_quote_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = $this->savedWinRfq(['quote_amount' => 1400.5]);
+
+        $this->assertSame('1000.125', $rfq->buy_amount);
+        $this->assertSame([['quote', null, '1400.500']], $rfq->rates()->get()->map(fn ($rate) => [$rate->type, $rate->company_name, $rate->amount])->all());
+
+        $this->get(route('nas-freights.rfqs.edit', $rfq->id))
+            ->assertOk()
+            ->assertSee('value="1400.500"', false)
+            ->assertSee('var existingQuoteRates = [];', false);
+        $this->get(route('nas-freights.rfqs.show', $rfq->id))
+            ->assertOk()
+            ->assertSee('1,400.500')
+            ->assertSee('154,055.000');
+
+        // Company rows replace the single rate, and removing them lets it come back.
+        $this->put(route('nas-freights.rfqs.update', $rfq->id), $this->importRfqPayload([
+            'quote_amount' => 1400.5,
+            'quote_rates'  => [['company_name' => 'ONE', 'amount' => 50]],
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame(['ONE'], $rfq->rates()->pluck('company_name')->all());
+
+        $this->put(route('nas-freights.rfqs.update', $rfq->id), $this->importRfqPayload(['quote_amount' => 70]))->assertSessionHasNoErrors();
+        $this->assertSame([[null, '70.000']], $rfq->rates()->get()->map(fn ($rate) => [$rate->company_name, $rate->amount])->all());
+    }
+
+    public function test_a_company_rate_row_needs_its_name_and_amount(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.rfqs.store'), $this->importRfqPayload([
+            'buy_rates'   => [['company_name' => 'Maersk Line', 'amount' => '']],
+            'quote_rates' => [['company_name' => '', 'amount' => 5]],
+        ]))->assertSessionHasErrors(['buy_rates.0.amount', 'quote_rates.0.company_name']);
+
+        $this->assertDatabaseCount('nas_freights_rfqs', 0);
+    }
+
+    public function test_a_foreign_company_rate_needs_the_exchange_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $blank = ['exchange_rate' => '', 'buy_amount' => '', 'sell_amount' => '', 'commission_amount' => ''];
+
+        foreach ([
+            ['buy_rates' => [['company_name' => 'Maersk Line', 'amount' => 10]]],
+            ['quote_rates'  => [['company_name' => 'MSC', 'amount' => 10]]],
+            ['quote_amount' => 10],
+        ] as $rates) {
+            $this->post(route('nas-freights.rfqs.store'), $this->importRfqPayload($blank + $rates))
+                ->assertSessionHasErrors('exchange_rate');
+        }
+    }
+
+    public function test_pi_and_po_numbers_are_saved_on_an_rfq_and_its_job(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq(['payment_refs' => [['type' => 'PI', 'ref_no' => 'PI-1'], ['type' => 'PO', 'ref_no' => 'PO-2']]]);
+
+        $this->assertSame('PI: PI-1, PO: PO-2', $rfq->lc_tt_cad_no);
+
+        $this->confirmRfqJob($rfq)->assertSessionHasNoErrors();
+
+        $this->assertSame('PI: PI-1, PO: PO-2', NasFreightsFreightBooking::sole()->lc_tt_cad_no);
+    }
+
+    public function test_the_rfq_list_offers_one_status_button_and_changes_the_status(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+
+        $action = $this->getJson(route('nas-freights.rfqs.index'), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->json('data.0.action');
+
+        $this->assertSame(1, substr_count($action, 'btn-status'));
+        $this->assertStringContainsString('data-url="'.route('nas-freights.rfqs.status-info', $rfq->id).'"', $action);
+        $this->assertStringContainsString('data-update-url="'.route('nas-freights.rfqs.update-status', $rfq->id).'"', $action);
+
+        $this->patchJson(route('nas-freights.rfqs.update-status', $rfq->id), ['status' => 'Lose'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('lost_reason');
+        $this->assertSame('Win', $rfq->fresh()->status);
+
+        $this->patchJson(route('nas-freights.rfqs.update-status', $rfq->id), ['status' => 'Lose', 'lost_reason' => 'Price'])
+            ->assertOk()
+            ->assertJson(['message' => $rfq->rfq_no.': Status updated to Lose.']);
+        $this->assertSame(['Lose', 'Price'], array_values($rfq->fresh()->only(['status', 'lost_reason'])));
+
+        $this->get(route('nas-freights.rfqs.index'))
+            ->assertOk()
+            ->assertSee('id="statusModal"', false)
+            ->assertSee('Select lost reason');
+    }
+
+    public function test_the_status_popup_shows_the_rfq_and_its_next_step(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq(['buy_rates' => [['company_name' => 'Maersk Line', 'amount' => 1000]]]);
+
+        $this->get(route('nas-freights.rfqs.status-info', $rfq->id))
+            ->assertOk()
+            ->assertSee('data-status="Win"', false)
+            ->assertSee('data-job-url="'.route('nas-freights.rfqs.booking-jobs.create', $rfq->id).'"', false)
+            ->assertSee('Maersk Line')
+            ->assertSee('LC-77')
+            ->assertSee('No booking job has been made from this RFQ yet.')
+            ->assertDontSee('<html', false);
+
+        $rfq->update(['status' => 'Lose', 'lost_reason' => 'Price']);
+        $this->get(route('nas-freights.rfqs.status-info', $rfq->id))->assertOk()->assertSeeInOrder(['Lost Reason', 'Price']);
+    }
+
+    public function test_the_status_popup_of_an_export_rfq_has_no_finance_and_no_job_step(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedExportRfq();
+        $rfq->items()->create(['item_type' => 'package', 'package_type' => 'Carton', 'commodity' => 'Shirts', 'quantity' => 3]);
+
+        $this->get(route('nas-freights.rfqs.status-info', $rfq->id))
+            ->assertOk()
+            ->assertSee('data-job-url=""', false)
+            ->assertSee('Shirts')
+            ->assertDontSee('Financial Summary');
+    }
+
+    public function test_the_status_popup_needs_the_edit_permission(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        $this->actingAsUserAllowedOnly(['freight.rfq.list']);
+
+        $this->get(route('nas-freights.rfqs.status-info', $rfq->id))->assertForbidden();
     }
 }

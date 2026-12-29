@@ -23,6 +23,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\CreatesFundsTable;
@@ -37,7 +38,7 @@ class BillAdvanceTest extends TestCase
     private const TABLES = [
         'chevron_money_receipt_allocations', 'chevron_money_receipt_items', 'chevron_money_receipts',
         'chevron_bill_items', 'chevron_bills', 'chevron_jobs', 'chevron_customers',
-        'chevron_expense_heads', 'chevron_expense_categories', 'chevron_branches', 'acc_vouchers',
+        'chevron_expense_heads', 'chevron_expense_categories', 'chevron_branches', 'acc_vouchers', 'chevron_customer_commission_rules',
     ];
 
     protected function setUp(): void
@@ -631,6 +632,165 @@ class BillAdvanceTest extends TestCase
         $this->assertSame('Row: 1,500.00', $this->assertLastActivity('chevron_bill', 'DELETE', "Deleted bill: {$bill->bill_no}")->properties['old']['rows']);
     }
 
+    #[DataProvider('roundingCases')]
+    public function test_a_rounding_customers_bill_is_rounded_half_up(float $exact, float $payable, float $roundOff): void
+    {
+        $job = $this->makeJobFor($this->makeRoundingCustomer(7, 'Acme'));
+
+        $this->storeBill($this->billPayload($job, $exact, 0));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals($payable, $bill->net_payable);
+        $this->assertEquals($payable, $bill->due_amount);
+        $this->assertEquals($roundOff, $bill->round_off);
+        // Only what is paid is rounded.
+        $this->assertEquals($exact, $bill->sub_total);
+        $this->assertEquals($exact, $bill->total_payable);
+        $this->assertEquals($exact, $bill->items()->sum('amount'));
+    }
+
+    /**
+     * @return array<string, array{float, float, float}>
+     */
+    public static function roundingCases(): array
+    {
+        return [
+            'down'          => [123.12, 123.0, -0.12],
+            'up'            => [321.67, 322.0, 0.33],
+            'half goes up'  => [500.50, 501.0, 0.50],
+            'already whole' => [700.0, 700.0, 0.0],
+        ];
+    }
+
+    public function test_a_customer_without_the_setting_keeps_the_paisa(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+
+        $this->storeBill($this->billPayload($job, 123.12, 0));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertNull($bill->round_off);
+        $this->assertEquals(123.12, $bill->net_payable);
+        $this->assertEquals(123.12, $bill->due_amount);
+    }
+
+    public function test_rounding_comes_after_commission_vat_and_both_deductions(): void
+    {
+        $job = $this->makeJobFor($this->makeRoundingCustomer(7, 'Acme'));
+
+        $this->storeBill($this->billPayload($job, 1000.10, 0, [
+            'commission_rate'       => 0.35,
+            'assessable_value'      => 12345,
+            'vat_rate'              => 15,
+            'less_customs_duty_tax' => 10.05,
+            'income_tax_cnf_com'    => 1.01,
+            'rows'                  => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => 1000.10, 'apply_vat' => 1]],
+        ]));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(43.21, $bill->commission_amount);
+        $this->assertEquals(150.02, $bill->vat_amount);
+        $this->assertEquals(1193.33, $bill->total_payable);
+        $this->assertEquals(1182, $bill->net_payable);
+        $this->assertEquals(-0.27, $bill->round_off);
+    }
+
+    public function test_the_advance_may_be_the_rounded_net_payable_and_not_more(): void
+    {
+        $job = $this->makeJobFor($this->makeRoundingCustomer(7, 'Acme'));
+        $this->receiveAdvance(1000, 7);
+
+        $this->assertArrayHasKey('advance_amount', $this->storeBillExpectingErrors($this->billPayload($job, 321.67, 322.01)));
+
+        $this->storeBill($this->billPayload($job, 321.67, 322));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(0, $bill->due_amount);
+        $this->assertSame('Approved', $bill->status);
+    }
+
+    public function test_an_edit_follows_the_customers_setting_of_that_day(): void
+    {
+        $customer = $this->makeCustomer(7, 'Acme');
+        $job = $this->makeJobFor($customer);
+        $this->storeBill($this->billPayload($job, 123.12, 0));
+        $bill = ChevronBill::firstOrFail();
+
+        $customer->update(['round_bill_amount' => true]);
+        $this->updateBill($bill, $this->billPayload($job, 123.12, 0));
+
+        $this->assertEquals(123, $bill->fresh()->net_payable);
+        $this->assertEquals(-0.12, $bill->fresh()->round_off);
+
+        $customer->update(['round_bill_amount' => false]);
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 123.12, 0));
+
+        $this->assertEquals(123.12, $bill->fresh()->net_payable);
+        $this->assertNull($bill->fresh()->round_off);
+    }
+
+    public function test_a_bill_with_money_receipts_keeps_the_rounding_it_was_saved_with(): void
+    {
+        $customer = $this->makeCustomer(7, 'Acme');
+        $job = $this->makeJobFor($customer);
+        $this->storeBill($this->billPayload($job, 123.12, 0));
+        $paisa = ChevronBill::firstOrFail();
+        $this->collectOnBill($paisa, 123.12);
+
+        $customer->update(['round_bill_amount' => true]);
+        $this->updateBill($paisa->fresh(), $this->billPayload($job, 123.12, 0));
+
+        $this->assertNull($paisa->fresh()->round_off);
+        $this->assertEquals(123.12, $paisa->fresh()->due_amount);
+
+        $other = $this->makeJobFor($customer, jobNo: 'JOB-002');
+        $this->storeBill($this->billPayload($other, 321.67, 0));
+        $whole = ChevronBill::where('job_id', $other->id)->firstOrFail();
+        $this->collectOnBill($whole, 100);
+
+        $customer->update(['round_bill_amount' => false]);
+        $this->updateBill($whole->fresh(), $this->billPayload($other, 321.67, 0));
+
+        $this->assertEquals(0.33, $whole->fresh()->round_off);
+        $this->assertEquals(322, $whole->fresh()->due_amount);
+    }
+
+    public function test_advance_info_says_whether_the_bill_is_rounded(): void
+    {
+        $plain = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $whole = $this->makeJobFor($this->makeRoundingCustomer(8, 'Beta'), jobNo: 'JOB-002');
+
+        $this->assertFalse($this->advanceInfo(['job_id' => $plain->id])['round_bill_amount']);
+        $this->assertTrue($this->advanceInfo(['job_id' => $whole->id])['round_bill_amount']);
+    }
+
+    public function test_the_print_and_the_view_show_the_round_off_only_when_there_is_one(): void
+    {
+        $paisaJob = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $wholeJob = $this->makeJobFor($this->makeRoundingCustomer(8, 'Beta'), jobNo: 'JOB-002');
+        $this->storeBill($this->billPayload($paisaJob, 123.12, 0));
+        $this->storeBill($this->billPayload($wholeJob, 321.67, 0));
+        $paisa = ChevronBill::where('job_id', $paisaJob->id)->firstOrFail();
+        $whole = ChevronBill::where('job_id', $wholeJob->id)->firstOrFail();
+
+        $this->assertStringNotContainsStringIgnoringCase('round off', $this->printBill($paisa->fresh()));
+        $this->assertStringContainsStringIgnoringCase('round off', $this->printBill($whole->fresh()));
+        $this->assertStringContainsString('+0.33', $this->printBill($whole->fresh()));
+        $this->assertStringNotContainsString('PAISA', $this->printBill($whole->fresh()));
+
+        $this->actingAs($this->userWithAllPermissions());
+        $this->assertStringNotContainsStringIgnoringCase('round off', $this->showView($paisa, true)->render());
+        $this->assertStringContainsStringIgnoringCase('round off', $this->showView($whole, true)->render());
+    }
+
+    private function makeRoundingCustomer(int $id, string $name): ChevronCustomer
+    {
+        $customer = $this->makeCustomer($id, $name);
+        $customer->update(['round_bill_amount' => true]);
+
+        return $customer;
+    }
+
     private function assertLastActivity(string $module, string $event, string $description): Activity
     {
         $activity = Activity::query()->orderByDesc('id')->firstOrFail();
@@ -962,6 +1122,13 @@ class BillAdvanceTest extends TestCase
         });
 
         (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
+        (require database_path('migrations/2026_12_29_192931_add_round_off_to_chevron_bills_and_customers.php'))->up();
+        // Read by the print for the commission base.
+        Schema::create('chevron_customer_commission_rules', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('customer_id');
+            $table->unsignedSmallInteger('sort_order')->default(0);
+        });
 
         $this->createFundsTable(null);
     }

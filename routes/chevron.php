@@ -3,6 +3,7 @@
 use App\Http\Controllers\Chevron\AccountController;
 use App\Http\Controllers\Chevron\AdvanceBalanceController;
 use App\Http\Controllers\Chevron\BillController;
+use App\Http\Controllers\Chevron\BillFormatGuideController;
 use App\Http\Controllers\Chevron\BillVoucherController;
 use App\Http\Controllers\Chevron\BranchController;
 use App\Http\Controllers\Chevron\BranchSelectController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Chevron\MoneyReceiptVoucherController;
 use App\Http\Controllers\Chevron\PortController;
 use App\Http\Controllers\Chevron\ReportController;
 use App\Http\Controllers\Chevron\ServiceController;
+use App\Http\Controllers\Chevron\SupplierController;
 use Illuminate\Support\Facades\Route;
 
 // Branch selection (middleware skips these routes)
@@ -34,6 +36,7 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
     Route::prefix('jobs')->name('jobs.')->group(function () {
         Route::get('/search-customers', [CnfJobController::class, 'searchCustomers'])->name('search-customers');
         Route::get('/search-items', [CnfJobController::class, 'searchItems'])->name('search-items');
+        Route::get('/search-suppliers', [CnfJobController::class, 'searchSuppliers'])->name('search-suppliers');
         Route::get('/create', [CnfJobController::class, 'create'])->name('create');
         Route::get('/', [CnfJobController::class, 'index'])->name('index');
         Route::post('/', [CnfJobController::class, 'store'])->name('store');
@@ -97,6 +100,8 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/job-header', [BillController::class, 'jobHeader'])->name('job-header');
         Route::get('/billing-suggestion', [BillController::class, 'billingSuggestion'])->name('billing-suggestion');
         Route::post('/quick-expense-head', [BillController::class, 'quickStoreExpenseHead'])->name('expense-head.quick-store');
+        Route::get('/format-guide', [BillFormatGuideController::class, 'index'])->name('format-guide');
+        Route::get('/format-guide/{format}/sample', [BillFormatGuideController::class, 'sample'])->name('format-guide.sample');
         Route::get('/create', [BillController::class, 'create'])->name('create');
         Route::get('/', [BillController::class, 'index'])->name('index');
         Route::post('/', [BillController::class, 'store'])->name('store');
@@ -156,6 +161,13 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::post('/', [CargoTypeController::class, 'store'])->name('store');
         Route::put('/{type}', [CargoTypeController::class, 'update'])->name('update');
         Route::delete('/{type}', [CargoTypeController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('suppliers')->name('suppliers.')->group(function () {
+        Route::get('/', [SupplierController::class, 'index'])->name('index');
+        Route::post('/', [SupplierController::class, 'store'])->name('store');
+        Route::put('/{supplier}', [SupplierController::class, 'update'])->name('update');
+        Route::delete('/{supplier}', [SupplierController::class, 'destroy'])->name('destroy');
     });
 
     Route::prefix('items')->name('items.')->group(function () {

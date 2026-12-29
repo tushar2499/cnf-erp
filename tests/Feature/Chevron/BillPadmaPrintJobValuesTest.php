@@ -138,6 +138,20 @@ class BillPadmaPrintJobValuesTest extends AuditTestCase
         $this->assertStringNotContainsString('JOB-HAWB', $this->printed($bill));
     }
 
+    public function test_the_jobs_lc_and_lca_numbers_print_on_a_bill_saved_without_them(): void
+    {
+        $job = $this->job(['lc_no' => 'JOB-LC', 'lca_no' => 'JOB-LCA']);
+
+        $this->assertSame('JOB-LC / JOB-LCA', $this->lcNo($this->printed($this->bill($job))));
+    }
+
+    public function test_the_bills_lc_and_lca_numbers_print_when_the_job_has_none(): void
+    {
+        $bill = $this->bill($this->job(), ['lc_no' => 'BILL-LC', 'lc_ref' => 'BILL-LCA']);
+
+        $this->assertSame('BILL-LC / BILL-LCA', $this->lcNo($this->printed($bill)));
+    }
+
     public function test_the_header_check_shows_what_the_print_shows(): void
     {
         $job = $this->job(['po_no' => 'JOB-PO', 'hbi_hawb_no' => 'JOB-HAWB']);
@@ -184,6 +198,16 @@ class BillPadmaPrintJobValuesTest extends AuditTestCase
     private function printed(ChevronBill $bill): string
     {
         return $this->get(route('chevron.cnf.bills.print', ['bill' => $bill->id]))->assertOk()->getContent();
+    }
+
+    /**
+     * The LC No of the PADMA bill head.
+     */
+    private function lcNo(string $html): string
+    {
+        preg_match('#<span>LC No:</span>(.*?)</div>#s', $html, $match);
+
+        return trim($match[1]);
     }
 
     /**

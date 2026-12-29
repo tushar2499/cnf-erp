@@ -24,8 +24,8 @@ use Illuminate\Validation\ValidationException;
  * gets only the receivable and Sales lines. The customs duty and tax and income tax deductions are not posted: the
  * receivable and Sales carry the whole bill amount. Approved job expenses and Advance
  * receipts needed by the bill are posted with it. The heads come from the ledger head cards. The bill amount is the sum
- * of the charge rows plus the commission and the VAT. The VAT is credited to VAT Payable, not to Sales. The posted
- * voucher locks the bill.
+ * of the charge rows plus the commission, the VAT and any round off. The VAT is credited to VAT Payable, not
+ * to Sales. The posted voucher locks the bill.
  */
 class BillVoucherService extends LedgerHeadVoucherService
 {
@@ -372,13 +372,8 @@ class BillVoucherService extends LedgerHeadVoucherService
             $problems[] = 'This bill has no bill date.';
         }
 
-        $items = $bill->items()->with('expenseHead')->orderBy('id')->get()->values();
-        foreach ($items as $index => $item) {
-            // A Less E-Payment row is a deduction of the bill, so it is a minus amount by nature.
-            if ((float) $item->amount < 0 && ! $item->expenseHead?->is_less_e_payment) {
-                $problems[] = 'Row '.($index + 1).': the amount is negative. Correct it before posting.';
-            }
-        }
+        // A minus row is a deduction: it counts in the total (context/plans/109).
+        $items = $bill->items()->get();
 
         // A bill saved by its sub total has no rows to check it against.
         $rows = round((float) ($items->isEmpty() ? $bill->sub_total : $items->sum('amount')), 2);
@@ -390,7 +385,8 @@ class BillVoucherService extends LedgerHeadVoucherService
             $problems[] = 'The commission is negative. Correct it before posting.';
         }
 
-        $total = round($rows + (float) $bill->commission_amount + (float) $bill->vat_amount, 2);
+        // The round off is in the receivable too, so it equals what the customer pays.
+        $total = round($rows + (float) $bill->commission_amount + (float) $bill->vat_amount + (float) $bill->round_off, 2);
         if ($total <= 0) {
             $problems[] = 'This bill has no amount to post.';
         }

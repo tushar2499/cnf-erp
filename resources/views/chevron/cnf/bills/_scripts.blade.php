@@ -16,6 +16,19 @@
         var savedBillType = @json($bill?->bill_type);
         // Less E-Payment: for a customer of this bill format, Income Tax C&F goes into one row under Customs Duty
         var billFormat = @json($billFormat ?? null); // of the selected job's customer
+        // Whether the bill amount is rounded: the customer's setting, or what a receipted bill keeps
+        var roundsBillAmount = @json($roundsBillAmount ?? false);
+        var formatNames = @json(\App\Services\Chevron\BillFormats::assignable());
+        var formatGuideUrl = @json(route('chevron.cnf.bills.format-guide'));
+
+        // "Prints as" under the job header box (plan 111): hidden until the job's customer is known
+        function showFormatPreview(known) {
+            var code = formatNames[billFormat] ? billFormat : 'general';
+
+            $('#formatPreview').toggleClass('d-none', !known);
+            $('#formatPreviewName').text(formatNames[code] || 'General');
+            $('#formatPreviewLink').attr('href', formatGuideUrl + '?format=' + encodeURIComponent(code));
+        }
         // Per bill format: the Receipt value a row gets, and the heads that get the other one
         var receiptRules = @json($receiptRules);
         var ePaymentFormat = @json($lessEPaymentFormat);
@@ -1031,6 +1044,7 @@
             var seq = ++advanceSeq;
 
             if (!jobId) {
+                roundsBillAmount = false;
                 advanceState = emptyAdvance('idle');
                 renderAdvance();
                 return;
@@ -1043,6 +1057,8 @@
                 .done(function(d) {
                     if (seq !== advanceSeq) return;
                     billFormat = d.bill_format || null;
+                    roundsBillAmount = !!d.round_bill_amount;
+                    showFormatPreview(true);
                     refreshReceiptDefaults();
                     advanceState = {
                         status: 'ready',
@@ -1289,6 +1305,8 @@
                 loadSuggestion();
                 loadJobExpenses(d.id);
                 billFormat = null; // the previous customer's; loadAdvance brings the new one
+                roundsBillAmount = false;
+                showFormatPreview(false);
                 loadAdvance(d.id);
                 recalcAll();
             });
@@ -1886,7 +1904,7 @@
 
         // Half up to 2 places, as PHP's round() does: 1.005 is 1.01
         function round2(value) {
-            return Math.round(Number((value * 100).toPrecision(15))) / 100;
+            return Math.sign(value) * Math.round(Number((Math.abs(value) * 100).toPrecision(15))) / 100;
         }
 
         // VAT already on the bill as its own row would be charged twice
@@ -1932,9 +1950,9 @@
 
             if (hasRows) {
                 $('#rowsBody .row-amount').each(function() {
-                    subTotal += parseFloat($(this).val()) || 0;
+                    subTotal += round2(parseFloat($(this).val()) || 0);
                 });
-                subTotal += ePayment;
+                subTotal = round2(subTotal + ePayment);
                 $('#subTotal').val(subTotal.toFixed(2));
             } else {
                 subTotal = parseFloat($('#subTotal').val()) || 0;
@@ -1948,13 +1966,13 @@
             var commOn = $('#commissionOn').val();
             var commAmt;
             if (typedCommissionModes.includes(commOn)) {
-                commAmt = parseFloat($('#commissionAmount').val()) || 0;
+                commAmt = round2(parseFloat($('#commissionAmount').val()) || 0);
             } else {
                 var base = commOn === 'INVOICE VALUE' ?
                     (parseFloat($('#invoiceValueBdt').val()) || 0) :
                     (parseFloat($('#assessableValue').val()) || 0);
                 var rate = parseFloat($('#commissionRate').val()) || 0;
-                commAmt = base * rate / 100;
+                commAmt = round2(base * rate / 100);
                 $('#commissionAmount').val(commAmt.toFixed(2));
             }
 
@@ -1969,17 +1987,26 @@
             showVatDoubleNote(vatRate);
 
             // Total payable
-            var totalPayable = subTotal + commAmt + vatAmount;
+            var totalPayable = round2(subTotal + commAmt + vatAmount);
             $('#totalPayable').val(totalPayable.toFixed(2));
 
             // Net payable. Income Tax C&F that is in the Less E-Payment row is not taken off a second time.
-            var netPayable = totalPayable - lessDuty - (ePayment ? 0 : incomeTax);
+            var netPayable = round2(totalPayable - lessDuty - (ePayment ? 0 : incomeTax));
+            // Rounded as the save does it: half goes up
+            var roundOff = 0;
+            if (roundsBillAmount) {
+                var whole = Math.sign(netPayable) * Math.round(Math.abs(netPayable));
+                roundOff = round2(whole - netPayable);
+                netPayable = whole;
+            }
+            $('#roundOffRow').toggleClass('d-none', !roundsBillAmount);
+            $('#roundOff').val(roundOff.toFixed(2));
             showEPaymentNote(incomeTax, ePayment);
             $('#netPayable').val(netPayable.toFixed(2));
 
             // Due amount
             var advance = parseFloat($('#advanceAmount').val()) || 0;
-            var dueAmount = netPayable - advance;
+            var dueAmount = round2(netPayable - advance);
             $('#dueAmount').val(dueAmount.toFixed(2));
 
             // The action bar repeats the totals that scroll out of view

@@ -102,11 +102,11 @@ class BillControllerTest extends TestCase
     {
         $dataTable = \Mockery::mock();
         $dataTable->shouldReceive('addIndexColumn')->once()->andReturnSelf();
-        $dataTable->shouldReceive('editColumn')->twice()->andReturnSelf();
-        $dataTable->shouldReceive('addColumn')->times(11)->andReturnSelf();
+        $dataTable->shouldReceive('editColumn')->times(3)->andReturnSelf();
+        $dataTable->shouldReceive('addColumn')->times(12)->andReturnSelf();
         $dataTable->shouldReceive('removeColumn')->once()->with('job', 'customer', 'branch')->andReturnSelf();
         $dataTable->shouldReceive('filterColumn')->times(4)->andReturnSelf();
-        $dataTable->shouldReceive('orderColumn')->twice()->andReturnSelf();
+        $dataTable->shouldReceive('orderColumn')->times(3)->andReturnSelf();
         $dataTable->shouldReceive('withQuery')->once()->andReturnSelf();
         $dataTable->shouldReceive('rawColumns')->once()->andReturnSelf();
         $dataTable->shouldReceive('make')->once()->with(true)->andReturn(response()->json([]));

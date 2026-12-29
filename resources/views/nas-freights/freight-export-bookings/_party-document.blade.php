@@ -6,7 +6,9 @@
 --}}
 @php
     $invalid = fn (string $part, string $field) => $errors->has('party_documents.' . $index . '.' . $part . '.' . $field) ? 'is-invalid' : '';
-    $cardMessages = collect($errors->get('party_documents.' . $index . '.*'))->flatten()->unique()->all();
+    $invoiceNoKey = 'party_documents.' . $index . '.party_invoice.no';
+    $invoiceNoError = $errors->first($invoiceNoKey);
+    $cardMessages = collect($errors->get('party_documents.' . $index . '.*'))->except($invoiceNoKey)->flatten()->unique()->all();
 @endphp
 <div class="pd-card" data-party-document role="group" aria-label="Party Document {{ $number }}">
     <div class="pd-card-head">
@@ -28,12 +30,16 @@
         <input type="text" id="pd{{ $index }}PartyInvoiceNo" data-part="party_invoice" data-field="no"
             name="party_documents[{{ $index }}][party_invoice][no]"
             class="form-control fb-input {{ $invalid('party_invoice', 'no') }}" maxlength="255"
-            value="{{ $partyDocument['party_invoice']['no'] ?? '' }}" placeholder="e.g. PI-2024-0001">
+            value="{{ $partyDocument['party_invoice']['no'] ?? '' }}" placeholder="e.g. PI-2024-0001"
+            @if ($invoiceNoError) aria-invalid="true" aria-describedby="pd{{ $index }}PartyInvoiceNoError" @endif>
         <input type="date" id="pd{{ $index }}PartyInvoiceDate" data-part="party_invoice" data-field="date"
             name="party_documents[{{ $index }}][party_invoice][date]"
             class="form-control fb-input {{ $invalid('party_invoice', 'date') }}"
             value="{{ $partyDocument['party_invoice']['date'] ?? '' }}"
             aria-label="Party Invoice Date, Party Document {{ $number }}">
+        @if ($invoiceNoError)
+            <div class="invalid-feedback d-block pd-error" id="pd{{ $index }}PartyInvoiceNoError">{{ $invoiceNoError }}</div>
+        @endif
     </div>
 
     <div class="pd-grid">

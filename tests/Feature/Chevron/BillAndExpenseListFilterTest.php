@@ -120,6 +120,31 @@ class BillAndExpenseListFilterTest extends AuditTestCase
     }
 
     #[Test]
+    public function the_bill_list_shows_the_round_off_and_totals_what_was_added_and_taken_off(): void
+    {
+        $this->bill('UP', self::MAIN, '2026-12-01')->update(['round_off' => 0.33]);
+        $this->bill('DOWN', self::MAIN, '2026-12-15')->update(['round_off' => -0.12]);
+        $this->bill('WHOLE', self::MAIN, '2026-12-15')->update(['round_off' => 0]);
+        $this->bill('PAISA', self::MAIN, '2026-12-15');
+
+        $this->onBranch(self::MAIN);
+
+        $bills = 'chevron.cnf.bills.index';
+        $all = $this->rows($bills);
+        $cells = array_column($all->json('data'), 'round_off_fmt', 'bill_no');
+        ksort($cells);
+
+        $this->assertSame(['DOWN' => '-0.12', 'PAISA' => '', 'UP' => '+0.33', 'WHOLE' => '0.00'], $cells);
+        $this->assertSame('0.33', $all->json('totals.round_off_plus'));
+        $this->assertSame('-0.12', $all->json('totals.round_off_minus'));
+        $this->assertSame('0.21', $all->json('totals.round_off_net'));
+
+        $later = $this->rows($bills, ['from_date' => '2026-12-10']);
+        $this->assertSame('0.00', $later->json('totals.round_off_plus'));
+        $this->assertSame('-0.12', $later->json('totals.round_off_net'));
+    }
+
+    #[Test]
     #[DataProvider('lists')]
     public function the_branch_dropdown_and_column_show_only_on_the_main_branch(string $route): void
     {

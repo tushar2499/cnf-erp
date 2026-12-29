@@ -1,6 +1,6 @@
 # 099: SMC bill print keeps transport as the last block
 
-Status: Implemented
+Status: Implemented. Block order replaced 2026-12-29 by `126-chevron-smc-print-miscellaneous-last.md`: `MISCELLENEOUS` is last, `TRANSPORTATION` prints above it. The `General` trip line rule still applies.
 Date: 2026-12-28
 Module: Chevron
 Related: `035-chevron-customer-bill-print-formats.md` (D16 decides the block of a line)

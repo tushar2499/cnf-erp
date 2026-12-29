@@ -3,12 +3,17 @@
 namespace App\Http\Requests\NasFreights\FreightExportBooking;
 
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
+use App\Enums\NasFreights\LookupTypeEnum;
 use App\Models\NasFreights\NasFreightsCustomer;
+use App\Models\NasFreights\NasFreightsFreightExportBooking;
+use App\Models\NasFreights\NasFreightsLookup;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateFreightExportBookingRequest extends FormRequest
 {
+    use ValidatesPartyReferences;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -21,7 +26,11 @@ class UpdateFreightExportBookingRequest extends FormRequest
         return [
             'customer_id'           => ['required', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::EXPORT)],
             'booking_date'          => ['required', 'date'],
-            'service_type'          => ['required'],
+            // The booking's saved value stays valid after it left the list.
+            'service_type'          => ['required', Rule::in([...NasFreightsFreightExportBooking::serviceTypes(), $this->route('exportBooking')->service_type])],
+            'incoterms'             => ['nullable', 'string', Rule::in([...NasFreightsLookup::names(LookupTypeEnum::EXPORT_INCOTERM), $this->route('exportBooking')->incoterms])],
+            'pol'                   => ['nullable', 'string', Rule::in([...NasFreightsLookup::names(LookupTypeEnum::EXPORT_POL), $this->route('exportBooking')->pol])],
+            'pod'                   => ['nullable', 'string', Rule::in([...NasFreightsLookup::names(LookupTypeEnum::EXPORT_POD), $this->route('exportBooking')->pod])],
             'currency'              => ['nullable', 'string', 'max:10'],
             'exchange_rate'         => [
                 Rule::requiredIf(fn () => ($this->input('currency') ?: 'BDT') !== 'BDT'),
@@ -32,10 +41,10 @@ class UpdateFreightExportBookingRequest extends FormRequest
                 Rule::unique('nas_freights_freight_export_bookings', 'export_booking_no')
                     ->ignore($this->route('exportBooking')),
             ],
-            'party_bill_ref_no'                    => ['nullable', 'string', 'max:255'],
+            'party_bill_ref_no'                    => $this->partyBillRefNoRules($this->route('exportBooking')),
             'party_bill_date'                      => ['nullable', 'date'],
             'party_documents'                      => ['nullable', 'array', 'max:50'],
-            'party_documents.*.party_invoice.no'   => ['nullable', 'string', 'max:255', 'required_with:party_documents.*.party_invoice.date'],
+            'party_documents.*.party_invoice.no'   => $this->partyInvoiceNoRules($this->route('exportBooking')),
             'party_documents.*.party_invoice.date' => ['nullable', 'date'],
             'party_documents.*.export_bl.no'       => ['nullable', 'string', 'max:255'],
             'party_documents.*.export_bl.date'     => ['nullable', 'date'],
@@ -55,7 +64,7 @@ class UpdateFreightExportBookingRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['customer_id.exists' => 'The selected customer does not belong to Export.'];
+        return ['customer_id.exists' => 'The selected customer does not belong to Export.'] + $this->partyReferenceMessages();
     }
 
     /**
@@ -65,6 +74,9 @@ class UpdateFreightExportBookingRequest extends FormRequest
     {
         return [
             'export_booking_no'                    => 'Booking/Job No',
+            'service_type'                         => 'Service Type/Mode',
+            'pol'                                  => 'Port of Loading (POL)',
+            'pod'                                  => 'Port of Discharge (POD)',
             'exchange_rate'                        => 'Exchange Rate',
             'party_bill_ref_no'                    => 'Party Bill Ref No',
             'party_bill_date'                      => 'Party Bill Ref Date',

@@ -12,10 +12,8 @@
             {{-- What the RFQ holds and the job form has no input for. --}}
             @if ($isNewJob)
                 @foreach ([
-                    'RFQ Date'          => $rfq->rfq_date?->format('d M Y'),
-                    'Valid Until'       => $rfq->valid_until?->format('d M Y'),
-                    'Place of Receipt'  => $rfq->place_of_receipt,
-                    'Place of Delivery' => $rfq->place_of_delivery,
+                    'RFQ Date'    => $rfq->rfq_date?->format('d M Y'),
+                    'Valid Until' => $rfq->valid_until?->format('d M Y'),
                 ] as $label => $value)
                     <span><span class="fb-label d-inline">{{ $label }}:</span> {{ $value ?: '—' }}</span>
                 @endforeach

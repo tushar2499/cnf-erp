@@ -21,8 +21,15 @@ class ChevronCustomer extends Model
         'city', 'region', 'customer_id_reference', 'postal_code',
         'pay_type', 'portal_password', 'status', 'taxscope',
         'discount', 'commission', 'credit_limit', 'limit_days',
-        'security_deposit', 'maturity_days', 'prefix',
+        'security_deposit', 'maturity_days', 'prefix', 'round_bill_amount',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'round_bill_amount' => 'boolean',
+        ];
+    }
 
     /**
      * Every customer has a prefix of its own (context/plans/048). The customer form asks for it; the imports that make

@@ -11,6 +11,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -237,9 +239,9 @@ class FreightExportBookingExpenseImportTest extends TestCase
 
         $this->assertEquals(3500.5, $response->json('summary.importable_amount'));
         $this->assertEquals(3500.5, $response->json('preview.0.total_expense_amount'));
-        $this->assertEquals(1000, $response->json('preview.0.total_approved_amount'));
+        $this->assertEquals(3500.5, $response->json('preview.0.total_approved_amount'));
         $this->assertEquals(2500.5, $response->json('preview.0.lines.1.expense_amount'));
-        $this->assertEquals(0, $response->json('preview.0.lines.1.approved_amount'));
+        $this->assertEquals(2500.5, $response->json('preview.0.lines.1.approved_amount'));
 
         $this->assertSame(0, NasFreightsFreightExportBookingExpense::count());
         $this->assertSame(0, NasFreightsExpenseHead::count());
@@ -265,7 +267,8 @@ class FreightExportBookingExpenseImportTest extends TestCase
             ->assertJsonPath('preview.0.lines.0.note', 'by truck');
 
         $this->assertEquals(500, $response->json('preview.0.lines.0.expense_amount'));
-        $this->assertEquals(450, $response->json('preview.0.lines.0.approved_amount'));
+        // The workbook's own Approved Amount is not read while there is no approval step.
+        $this->assertEquals(500, $response->json('preview.0.lines.0.approved_amount'));
     }
 
     public function test_header_row_missing_a_required_column_is_reported(): void
@@ -300,7 +303,7 @@ class FreightExportBookingExpenseImportTest extends TestCase
         $this->assertSame(1, $expense->branch_id);
         $this->assertSame('2026-08-12', $expense->date->toDateString());
         $this->assertEquals(1058, $expense->total_expense_amount);
-        $this->assertEquals(1000, $expense->total_approved_amount);
+        $this->assertEquals(1058, $expense->total_approved_amount);
         $this->assertSame('Approved', $expense->status);
         $this->assertSame('NFFFDK07', $expense->employee->code);
         $this->assertCount(2, $expense->items);
@@ -311,11 +314,11 @@ class FreightExportBookingExpenseImportTest extends TestCase
         $this->assertSame('2026-08-14', $first->expense_date->toDateString());
         $this->assertEquals(1000, $first->approved_amount);
         $this->assertSame('No', $expense->items->last()->receiptable);
-        $this->assertEquals(0, $expense->items->last()->approved_amount);
+        $this->assertEquals(58, $expense->items->last()->approved_amount);
 
         $second = NasFreightsFreightExportBookingExpense::where('booking_no', 'NASEXP26059')->firstOrFail();
         $this->assertSame('FBE000002', $second->expense_no);
-        $this->assertSame('Draft', $second->status);
+        $this->assertSame('Approved', $second->status);
         $this->assertEquals(219480, $second->total_expense_amount);
     }
 
@@ -372,6 +375,121 @@ class FreightExportBookingExpenseImportTest extends TestCase
 
         $response->assertOk()->assertJsonPath('inserted', 1)->assertJsonPath('inserted_items', 2);
         $this->assertSame(1, NasFreightsFreightExportBookingExpense::count());
+    }
+
+    public function test_numbers_match_on_last_three_digits_whatever_the_prefix_and_year(): void
+    {
+        $this->booking('NASWEXP26072');
+        $this->booking('NASEXP25046');
+
+        $this->callImport('import/preview', [
+            'file' => $this->headerlessWorkbook([
+                $this->row('NF_EXDHK-2026-800072', '2026-08-12', null, 'KB/C', 10),
+                $this->row('NF_EXDHK-2026-800046', '2026-08-12', null, 'KB/C', 10),
+            ]),
+        ])->assertOk()
+            ->assertJsonPath('preview.0.matched_booking_no', 'NASWEXP26072')
+            ->assertJsonPath('preview.0.matched_by', 'converted')
+            ->assertJsonPath('preview.1.matched_booking_no', 'NASEXP25046');
+    }
+
+    public function test_partial_suffix_must_match_and_hyphen_equals_underscore(): void
+    {
+        $this->booking('NASEXP26280-PJ3');
+
+        $this->callImport('import/preview', [
+            'file' => $this->headerlessWorkbook([
+                $this->row('NF_EXDHK-2026-800280_PJ3', '2026-08-12', null, 'KB/C', 10),
+                $this->row('NF_EXDHK-2026-800280', '2026-08-12', null, 'KB/C', 10),
+                $this->row('NF_EXDHK-2026-800038_PJ', '2026-08-12', null, 'KB/C', 10),
+            ]),
+        ])->assertOk()
+            ->assertJsonPath('preview.0.matched_booking_no', 'NASEXP26280-PJ3')
+            ->assertJsonPath('preview.1.status', 'not_found')
+            ->assertJsonPath('preview.2.status', 'not_found');
+    }
+
+    public function test_digits_shared_by_two_bookings_match_neither_and_slash_numbers_never_match_by_digits(): void
+    {
+        $this->booking('NASEXP25090');
+        $this->booking('NASEXP26090');
+        $this->booking('NAS/TB/RENATA/01/2026');
+
+        $this->callImport('import/preview', [
+            'file' => $this->headerlessWorkbook([
+                $this->row('NF_EXDHK-2026-800090', '2026-08-12', null, 'KB/C', 10),
+                $this->row('NF_EXDHK-2026-800026', '2026-08-12', null, 'KB/C', 10),
+                $this->row('NASEXP26090', '2026-08-12', null, 'KB/C', 10),
+            ]),
+        ])->assertOk()
+            ->assertJsonPath('preview.0.status', 'not_found')
+            ->assertJsonPath('preview.0.reason', "Booking No 'NF_EXDHK-2026-800090' matches several bookings: NASEXP25090, NASEXP26090.")
+            ->assertJsonPath('preview.1.status', 'not_found')
+            ->assertJsonPath('preview.2.matched_by', 'exact');
+    }
+
+    public function test_two_different_jobs_landing_on_one_booking_are_both_refused(): void
+    {
+        $this->callImport('import', [
+            'file' => $this->headerlessWorkbook([
+                $this->row('NF_EXDHK-2025-800038', '2025-08-12', null, 'KB/C', 10),
+                $this->row('NF_EXDHK-2026-800038', '2026-08-12', null, 'KB/C', 20),
+            ]),
+        ])->assertOk()
+            ->assertJsonPath('inserted', 0)
+            ->assertJsonPath('skipped.invalid.0.reason', 'Different jobs NF_EXDHK-2025-800038, NF_EXDHK-2026-800038 land on booking NASEXP26038.');
+
+        $this->assertSame(0, NasFreightsFreightExportBookingExpense::count());
+    }
+
+    public function test_preview_excel_lists_only_rows_not_uploaded_and_writes_nothing(): void
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->setTitle('Sheet1')->fromArray([
+            $this->row('NASEXP26038', '2026-08-12', null, 'KB/C', 10),
+            $this->row('NASEXP26038', '2026-08-12', null, 'KB/C', 10),
+            $this->row('NF_EXDHK-2026-800111', '2026-08-13', self::AMRAN, null, 25),
+            $this->row('NASEXP26059', '2026-08-14', null, 'KB/C', 'abc'),
+        ], null, 'A1');
+        // Text starting with "=", not a formula.
+        $spreadsheet->getActiveSheet()->setCellValueExplicit('F3', '=1+1', DataType::TYPE_STRING);
+
+        $rows = $this->excelRows($this->callImport('import/preview', ['excel' => 1, 'file' => $this->save($spreadsheet)]));
+
+        $this->assertSame(['Sheet', 'Row', 'Job No', 'Date', 'Employee', 'Expense Head', 'Receiptable', 'Amount', 'Remarks', 'Status', 'Reason'], $rows[0]);
+        $this->assertCount(4, $rows);
+        $this->assertEquals([2, 'NASEXP26038', 'Repeated line', 'Same as row 1.'], [$rows[1][1], $rows[1][2], $rows[1][9], $rows[1][10]]);
+        $this->assertEquals([3, '2026-08-13', self::AMRAN, '=1+1', 25, 'Booking not found'], [$rows[2][1], $rows[2][3], $rows[2][4], $rows[2][5], $rows[2][7], $rows[2][9]]);
+        $this->assertEquals([4, 'abc', 'Invalid', "Amount 'abc' is not a positive number."], [$rows[3][1], $rows[3][7], $rows[3][9], $rows[3][10]]);
+        $this->assertSame(0, NasFreightsFreightExportBookingExpense::count());
+    }
+
+    public function test_import_excel_saves_and_lists_what_it_skipped(): void
+    {
+        $file = fn () => $this->headerlessWorkbook([
+            $this->row('NASEXP26038', '2026-08-12', null, 'KB/C', 10),
+            $this->row('UNKNOWN-1', '2026-08-12', null, 'KB/C', 10),
+        ]);
+
+        $first = $this->excelRows($this->callImport('import', ['excel' => 1, 'file' => $file()]));
+        $this->assertSame(['UNKNOWN-1'], array_column(array_slice($first, 1), 2));
+        $this->assertSame(1, NasFreightsFreightExportBookingExpense::count());
+
+        $second = $this->excelRows($this->callImport('import', ['excel' => 1, 'file' => $file()]));
+        $this->assertSame(['Already has expense', 'Booking not found'], array_column(array_slice($second, 1), 9));
+        $this->assertSame(1, NasFreightsFreightExportBookingExpense::count());
+    }
+
+    /**
+     * @return array<int, array<int, mixed>>
+     */
+    private function excelRows($response): array
+    {
+        $response->assertOk()->assertDownload();
+        $path = tempnam(sys_get_temp_dir(), 'skip').'.xlsx';
+        file_put_contents($path, $response->streamedContent());
+
+        return IOFactory::load($path)->getActiveSheet()->toArray(null, false, false, false);
     }
 
     public function test_same_file_uploaded_twice_never_creates_duplicate_expenses(): void

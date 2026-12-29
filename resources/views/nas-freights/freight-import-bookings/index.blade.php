@@ -58,7 +58,7 @@
     <div class="page-header">
         <h4><i class="fa fa-ship me-2 text-primary"></i> Freight Import Booking/Jobs</h4>
         <a href="{{ route('nas-freights.freight-import-bookings.create') }}" class="btn btn-sm btn-primary">
-            <i class="fa fa-plus me-1"></i> New Booking/Job
+            <i class="fa fa-plus me-1"></i> New CFR Job
         </a>
     </div>
 

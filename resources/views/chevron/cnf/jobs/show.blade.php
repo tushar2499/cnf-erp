@@ -210,6 +210,15 @@
                     <div class="info-val">{{ $job->goods_name ?: '—' }}</div>
                 </div>
                 <div class="info-cell third">
+                    <div class="info-lbl">Supplier</div>
+                    <div class="info-val">{{ $job->supplier?->name ?: '—' }}</div>
+                </div>
+                <div class="info-cell third">
+                    <div class="info-lbl">Supplier Address</div>
+                    <div class="info-val">{{ $job->supplier?->address ?: '—' }}</div>
+                </div>
+                <div class="info-cell third"></div>
+                <div class="info-cell third">
                     <div class="info-lbl">Total Pack Quantity</div>
                     <div class="info-val">{{ $job->pack_quantity ? rtrim(rtrim(number_format($job->pack_quantity, 3), '0'), '.').' '.($job->pack_unit ?? '') : '—' }}</div>
                 </div>

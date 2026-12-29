@@ -18,13 +18,16 @@ use App\Http\Requests\NasFreights\Rfq\UpdateStatusRfqRequest;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
 use App\Models\NasFreights\NasFreightsCustomer;
+use App\Models\NasFreights\NasFreightsFreightBooking;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsPackageType;
 use App\Models\NasFreights\NasFreightsRfq;
 use App\Models\NasFreights\NasFreightsRfqItem;
+use App\Models\NasFreights\NasFreightsRfqRate;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -58,8 +61,18 @@ class RfqController extends Controller
      */
     private function importFormData(?NasFreightsRfq $rfq): array
     {
+        $rates = fn (string $type, string $field): array => session()->hasOldInput()
+            ? array_values((array) old($field, []))
+            : ($rfq?->rates->where('type', $type)->whereNotNull('company_name')->values()->map->only(['company_name', 'amount'])->all() ?? []);
+        $quoteAmount = session()->hasOldInput()
+            ? old('quote_amount')
+            : $rfq?->rates->where('type', NasFreightsRfqRate::QUOTE)->whereNull('company_name')->first()?->amount;
+
         return $this->shipmentFormData($rfq) + [
             'rfq'               => $rfq,
+            'formBuyRates'      => $rates(NasFreightsRfqRate::BUY, 'buy_rates'),
+            'formQuoteRates'    => $rates(NasFreightsRfqRate::QUOTE, 'quote_rates'),
+            'formQuoteAmount'   => $quoteAmount,
             'lostReasons'       => NasFreightsRfq::lostReasons(),
             'defaultValidUntil' => now()->addDays(30)->format('Y-m-d'),
         ];
@@ -77,6 +90,8 @@ class RfqController extends Controller
                 ->when($fromDate, fn ($q) => $q->whereDate('rfq_date', '>=', $fromDate))
                 ->when($toDate, fn ($q) => $q->whereDate('rfq_date', '<=', $toDate))
                 ->latest();
+
+            $canEdit = $request->user()->hasPermission('freight.rfq.edit');
 
             return DataTables::of($query)
                 ->addIndexColumn()
@@ -96,6 +111,7 @@ class RfqController extends Controller
                 ->addColumn('action', fn ($r) => '
                     <a href="'.route('nas-freights.rfqs.show', $r->id).'" class="btn btn-sm btn-outline-info py-0 px-1" title="View"><i class="fa fa-eye"></i></a>
                     <a href="'.route('nas-freights.rfqs.edit', $r->id).'" class="btn btn-sm btn-outline-primary py-0 px-1" title="Edit"><i class="fa fa-edit"></i></a>
+                    '.($canEdit ? $this->statusButton($r) : '').'
                     <button class="btn btn-sm btn-outline-danger py-0 px-1 btn-delete"
                         data-url="'.route('nas-freights.rfqs.destroy', $r->id).'"
                         data-name="'.e($r->rfq_no).'"><i class="fa fa-trash"></i></button>')
@@ -104,24 +120,43 @@ class RfqController extends Controller
                 ->make(true);
         }
 
-        return view('nas-freights.rfqs.index');
+        return view('nas-freights.rfqs.index', ['lostReasons' => NasFreightsRfq::lostReasons()]);
     }
 
+    /**
+     * The button of a list row that opens the status popup.
+     */
+    private function statusButton(NasFreightsRfq $rfq): string
+    {
+        return '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 mx-1 btn-status"
+            data-url="'.route('nas-freights.rfqs.status-info', $rfq->id).'"
+            data-update-url="'.route('nas-freights.rfqs.update-status', $rfq->id).'" data-name="'.e($rfq->rfq_no).'"
+            title="Change status" aria-label="Change status of '.e($rfq->rfq_no).'">
+            <i class="fa fa-exchange-alt me-1" aria-hidden="true"></i>Status</button>';
+    }
+
+    /**
+     * The record shown inside the status popup.
+     */
+    public function statusInfo(EditRfqRequest $request, NasFreightsRfq $rfq)
+    {
+        $rfq->load(['customer', 'salesperson', 'items', 'otherCosts', 'rates', 'paymentRefs', 'overseasAgent', 'shippingCarrier', 'freightBookings']);
+
+        return view('nas-freights.rfqs._status-info', ['rfq' => $rfq]);
+    }
+
+    /**
+     * The RFQ number on the form is for view only: the save makes its own, so it moves on
+     * when another RFQ is saved first.
+     */
     public function create(CreateRfqRequest $request)
     {
-        if ($request->query('type') === 'export') {
-            return view('nas-freights.rfqs.create', array_merge($this->formData(), [
-                'rfq'           => null,
-                'existingItems' => [],
-            ]));
-        }
-
-        return view('nas-freights.rfqs.create-import', $this->importFormData(null));
+        return view('nas-freights.rfqs.create-import', $this->importFormData(null) + ['nextRfqNo' => NasFreightsRfq::generateRfqNo()]);
     }
 
     public function store(StoreRfqRequest $request)
     {
-        DB::transaction(function () use ($request) {
+        $rfq = DB::transaction(function () use ($request) {
             $rfq = NasFreightsRfq::create(array_merge($this->prepareData($request), [
                 'rfq_no'     => NasFreightsRfq::generateRfqNo(),
                 'created_by' => auth()->id(),
@@ -130,15 +165,17 @@ class RfqController extends Controller
             $this->saveRows($rfq, $request);
 
             $this->logActivity($rfq, RfqActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($rfq)]);
+
+            return $rfq;
         });
 
         return redirect()->route('nas-freights.rfqs.index')
-            ->with('success', 'RFQ created successfully.');
+            ->with('success', 'RFQ '.$rfq->rfq_no.' created successfully.');
     }
 
     public function show(ShowRfqRequest $request, NasFreightsRfq $rfq)
     {
-        $rfq->load(['customer', 'salesperson', 'items', 'otherCosts', 'overseasAgent', 'shippingCarrier', 'freightBookings']);
+        $rfq->load(['customer', 'salesperson', 'items', 'otherCosts', 'rates', 'overseasAgent', 'shippingCarrier', 'freightBookings']);
 
         return view('nas-freights.rfqs.show', [
             'rfq'         => $rfq,
@@ -148,7 +185,7 @@ class RfqController extends Controller
 
     public function edit(EditRfqRequest $request, NasFreightsRfq $rfq)
     {
-        $rfq->load(['items', 'otherCosts', 'overseasAgent', 'shippingCarrier', 'freightBookings']);
+        $rfq->load(['items', 'otherCosts', 'rates', 'overseasAgent', 'shippingCarrier', 'freightBookings']);
 
         if ($rfq->type === 'import') {
             return view('nas-freights.rfqs.create-import', $this->importFormData($rfq));
@@ -186,6 +223,7 @@ class RfqController extends Controller
             $rfq->items()->delete();
             $rfq->otherCosts()->delete();
             $rfq->paymentRefs()->delete();
+            $rfq->rates()->delete();
             $this->saveRows($rfq, $request);
 
             $this->logActivity($rfq, RfqActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($rfq)));
@@ -208,7 +246,11 @@ class RfqController extends Controller
 
         $this->logActivity($rfq, RfqActivityEnum::STATUS_CHANGE, $this->activityLogService->changes($rfq, $original));
 
-        return back()->with('success', 'Status updated to '.$request->status.'.');
+        $message = 'Status updated to '.$request->status.'.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $rfq->rfq_no.': '.$message])
+            : back()->with('success', $message);
     }
 
     public function destroy(DestroyRfqRequest $request, NasFreightsRfq $rfq)
@@ -301,19 +343,17 @@ class RfqController extends Controller
         $type = $existing?->type ?? $request->type;
 
         $core = [
-            'branch_id'         => session('nas_freights_branch_id'),
-            'customer_id'       => $request->customer_id ?: null,
-            'rfq_date'          => $request->rfq_date,
-            'valid_until'       => $request->valid_until ?: null,
-            'type'              => $type,
-            'place_of_receipt'  => $request->place_of_receipt ?: null,
-            'place_of_delivery' => $request->place_of_delivery ?: null,
-            'status'            => $status,
-            'lost_reason'       => $status === 'Lose' ? ($request->lost_reason ?: null) : null,
+            'branch_id'   => session('nas_freights_branch_id'),
+            'customer_id' => $request->customer_id ?: null,
+            'rfq_date'    => $request->rfq_date,
+            'valid_until' => $request->valid_until ?: null,
+            'type'        => $type,
+            'status'      => $status,
+            'lost_reason' => $status === 'Lose' ? ($request->lost_reason ?: null) : null,
         ];
 
         if ($type === 'import') {
-            return $core + $this->shipmentHeaderData($request->validated(), $existing);
+            return $core + $this->importHeaderData($request->validated(), $existing);
         }
 
         return $core + [
@@ -331,6 +371,27 @@ class RfqController extends Controller
     }
 
     /**
+     * The shipment columns of an import RFQ. Its form has no invoice, origin or mode header
+     * inputs, so those saved values are left alone. A changed mode still clears the old mode's.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function importHeaderData(array $input, ?NasFreightsRfq $existing): array
+    {
+        $data = Arr::except(
+            $this->shipmentHeaderData($input, $existing),
+            ['customer_invoice_no', 'customer_invoice_date', 'agent_invoice_no', 'country_of_origin'],
+        );
+
+        if ($existing && $existing->service_type !== $input['service_type']) {
+            return array_merge($data, array_fill_keys(NasFreightsFreightBooking::allModeFields(), null));
+        }
+
+        return Arr::except($data, NasFreightsFreightBooking::allModeFields());
+    }
+
+    /**
      * The cargo rows and other costs of the saved RFQ: the shipment form's for an import RFQ,
      * the short list for an export RFQ.
      */
@@ -341,11 +402,33 @@ class RfqController extends Controller
             $this->saveShipmentItems($rfq, $input['items'] ?? []);
             $this->saveOtherCosts($rfq, $input['other_costs'] ?? []);
             $this->savePaymentRefs($rfq, $input['payment_refs'] ?? []);
+            $this->saveRates($rfq, NasFreightsRfqRate::BUY, $input['buy_rates'] ?? []);
+            $this->saveRates($rfq, NasFreightsRfqRate::QUOTE, $input['quote_rates'] ?? []);
+            // The single Quote Rate: a row without a company.
+            $this->saveRates($rfq, NasFreightsRfqRate::QUOTE, [['amount' => $input['quote_amount'] ?? null]]);
 
             return;
         }
 
         $this->saveExportItems($rfq, $request->input('items', []));
+    }
+
+    /**
+     * A row without an amount is a blank row and is not kept.
+     *
+     * @param  array<int, array<string, mixed>>  $rates
+     */
+    private function saveRates(NasFreightsRfq $rfq, string $type, array $rates): void
+    {
+        foreach ($rates as $rate) {
+            if (isset($rate['amount'])) {
+                $rfq->rates()->create([
+                    'type'         => $type,
+                    'company_name' => $rate['company_name'] ?? null,
+                    'amount'       => $rate['amount'],
+                ]);
+            }
+        }
     }
 
     /**
@@ -381,7 +464,10 @@ class RfqController extends Controller
 
         return $this->activityLogService->values($document) + [
             'rows' => $this->activityLogService->lines($document->items()->get(), ['item_type' => '', 'container_size' => '', 'package_type' => '', 'commodity' => '', 'quantity' => 'qty', 'gross_weight' => 'weight']),
-        ] + array_filter(['other_costs' => $this->activityLogService->lines($document->otherCosts()->get(), ['description' => '', 'amount_bdt' => ''])]);
+        ] + array_filter([
+            'other_costs' => $this->activityLogService->lines($document->otherCosts()->get(), ['description' => '', 'amount_bdt' => '']),
+            'rates'       => $this->activityLogService->lines($document->rates()->get(), ['type' => '', 'company_name' => '', 'amount' => '']),
+        ]);
     }
 
     /**

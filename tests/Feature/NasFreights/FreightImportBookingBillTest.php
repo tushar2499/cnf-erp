@@ -298,7 +298,9 @@ class FreightImportBookingBillTest extends TestCase
 
         $this->get(route('nas-freights.freight-import-booking-bills.print', $partial))
             ->assertOk()
-            ->assertSee('DEBIT NOTE')
+            ->assertSee('<title>Invoice — ', false)
+            ->assertSee('<h1 class="title">INVOICE</h1>', false)
+            ->assertDontSee('DEBIT NOTE')
             ->assertSee('BILL NO: INV-5_PB')
             ->assertSee('Date: 30/11/2026')
             ->assertSee('SHIPMENT REF. NO: FIB-0001_PJ')
@@ -310,6 +312,20 @@ class FreightImportBookingBillTest extends TestCase
             ->assertSee('555000111')
             ->assertDontSee('CONSIGNEE')
             ->assertDontSee('S.B. NO');
+    }
+
+    public function test_print_does_not_repeat_the_invoice_number_typed_as_bill_ref(): void
+    {
+        $job = $this->job(['customer_invoice_no' => '26224']);
+        $this->makeBill($job);
+
+        foreach (['26224' => '26224', '26224_PB' => '26224_PB'] as $billRef => $printed) {
+            $partial = $this->makeBill($job, ['bill_prefix_ref' => (string) $billRef, 'bill_prefix_job' => '_PJ']);
+
+            $this->get(route('nas-freights.freight-import-booking-bills.print', $partial))
+                ->assertOk()
+                ->assertSee('BILL NO: '.$printed.'</strong>', false);
+        }
     }
 
     public function test_print_matches_the_sample_debit_note(): void
@@ -446,6 +462,16 @@ class FreightImportBookingBillTest extends TestCase
             'Net Weight'          => '1209.54 KGS.', 'Gross Weight' => '1389.60 KGS.',
             'Commodity'           => 'Extruded sheet', 'Shipper' => 'Cogent Trade',
         ], $this->shipmentRows($this->printedHtml($this->makeBill($job))));
+    }
+
+    public function test_print_has_no_shipper_row_when_the_job_has_no_overseas_agent(): void
+    {
+        $job = $this->job(['commodity_description' => 'Extruded sheet']);
+
+        $rows = $this->shipmentRows($this->printedHtml($this->makeBill($job)));
+
+        $this->assertArrayHasKey('Commodity', $rows);
+        $this->assertArrayNotHasKey('Shipper', $rows);
     }
 
     public function test_print_shows_the_bank_address_and_swift_code(): void
@@ -622,6 +648,40 @@ class FreightImportBookingBillTest extends TestCase
                 'Container charge', '125.00', '<div class="line qty">03</div>', '375.00',
                 'Weight charge', '2.00', '<div class="line qty">1209.5</div>', '2,419.00',
             ], false);
+    }
+
+    public function test_print_of_a_foreign_currency_bill_shows_each_line_in_bdt(): void
+    {
+        $bill = $this->makeBill($this->job(), ['currency' => 'USD', 'exchange_rate' => 125.5, 'items' => [
+            ['name' => 'Ocean Freight', 'quantity' => 1, 'rate' => 3750],
+            ['name' => 'Delivery Order', 'quantity' => 2, 'rate' => 10.5],
+            ['name' => 'Waived Charge', 'quantity' => 1, 'rate' => 0],
+        ]]);
+
+        $html = $this->printedHtml($bill);
+        preg_match_all('/<div class="money">(.*?)<\/div>/', $html, $bdtCells);
+
+        $this->assertStringContainsString('<div class="note with-bdt"', $html);
+        $this->assertSame(['Shipment Details', 'Charge Details', 'Description', 'Rate', 'Quantity', 'Total', 'Freight', 'BDT'], $this->printedHeads($html));
+        $this->assertSame(['470,625.00', '2,635.50', ''], $bdtCells[1]);
+    }
+
+    public function test_print_of_a_bdt_bill_has_no_bdt_column(): void
+    {
+        $html = $this->printedHtml($this->makeBill($this->job()));
+
+        $this->assertSame(['Shipment Details', 'Charge Details', 'Description', 'Rate', 'Quantity', 'Total Freight'], $this->printedHeads($html));
+        $this->assertStringNotContainsString('<div class="note with-bdt"', $html);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function printedHeads(string $html): array
+    {
+        preg_match_all('/<div class="head[^"]*"[^>]*>(.*?)<\/div>/', $html, $found);
+
+        return $found[1];
     }
 
     public function test_an_old_row_is_backfilled_as_one_unit_at_its_amount(): void

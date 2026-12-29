@@ -145,17 +145,30 @@ class BillGeneralPrintJobValuesTest extends AuditTestCase
 
     public function test_remarks_and_the_values_not_asked_for_come_from_the_bill(): void
     {
-        $job = $this->job(['remarks' => 'Job remark', 'goods_name' => 'Job goods', 'be_date' => '2026-02-01', 'pack_quantity' => 9]);
+        $job = $this->job(['remarks' => 'Job remark', 'be_date' => '2026-02-01', 'pack_quantity' => 9]);
 
         $cells = $this->cells($this->printed($this->bill($job, [
-            'remarks'  => 'Bill remark', 'goods_description' => 'Bill goods', 'be_date' => '2026-01-01',
-            'quantity' => 4, 'quantity_unit'                  => 'CTN',
+            'remarks'  => 'Bill remark', 'be_date' => '2026-01-01',
+            'quantity' => 4, 'quantity_unit'       => 'CTN',
         ])));
 
         $this->assertSame('Bill remark', $cells['Remarks']);
-        $this->assertSame('Bill goods', $cells['Description of Goods']);
         $this->assertSame('01 Jan 2026', $cells['B.E Date']);
         $this->assertSame('4.00 CTN', $cells['Quantity']);
+    }
+
+    public function test_description_of_goods_is_the_jobs_goods_name_else_the_bills_text(): void
+    {
+        $job = $this->job(['goods_name' => 'Job goods']);
+        $bill = $this->bill($job, ['goods_description' => 'Bill goods']);
+
+        $this->assertSame('Job goods', $this->cells($this->printed($bill))['Description of Goods']);
+        $this->assertSame('Job goods', $this->headerFields($job, $bill)['goods_description']['value']);
+
+        $job->update(['goods_name' => null]);
+
+        $this->assertSame('Bill goods', $this->cells($this->printed($bill))['Description of Goods']);
+        $this->assertSame('Bill goods', $bill->fresh()->goods_description);
     }
 
     public function test_a_customer_format_prints_the_bills_saved_values(): void

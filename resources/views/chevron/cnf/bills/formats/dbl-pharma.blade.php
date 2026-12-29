@@ -253,8 +253,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         </tr>
     </tbody>
 
-    <tbody class="sign">
-        <tr><td colspan="8" style="height:28pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="8" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td></td>
             <td colspan="2" class="line">PREPARED BY</td>

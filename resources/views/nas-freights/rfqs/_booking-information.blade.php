@@ -4,26 +4,25 @@
     $money = fn ($value) => $value !== null ? number_format((float) $value, 3) : '—';
     $date = fn ($value) => $value?->format('d M Y') ?? '—';
     $cargoColumns = $job->cargoColumnsToShow();
-    $profitAndLoss = $job->profitAndLoss();
     $currency = $job->currency ?? 'BDT';
     $details = [
         'Shipment Mode'       => $job->service_type,
         \App\Models\NasFreights\NasFreightsFreightBooking::etdLabel($job->service_type) => $date($job->etd),
         'Arrival Date / ETA'  => $date($job->eta),
-        'RFQ/Tender No'       => $job->rfq_tender_no,
-        'LC / TT / CAD No'    => $job->lc_tt_cad_no,
-        'Customer Invoice No'   => $job->customer_invoice_no,
-        'Customer Invoice Date' => $date($job->customer_invoice_date),
-        'Agent Invoice No'    => $job->agent_invoice_no,
-        'Country of Origin'   => $job->country_of_origin,
+        'Tender No'           => $job->rfq_tender_no,
+        'LC / TT / CAD / PI / PO No' => $job->lc_tt_cad_no,
         'HS Codes'            => $job->hs_codes ? implode(', ', $job->hs_codes) : null,
     ];
-    foreach ($job->modeFieldsToShow() as $field => $label) {
-        $value = $job->{$field};
-        $details[$label] = $field === 'shipping_carrier_id'
-            ? $rfq->shippingCarrier?->name
-            : ($value instanceof \Carbon\Carbon ? $date($value) : $value);
-    }
+    // The RFQ form has no container or seal number.
+    unset($cargoColumns['container_no'], $cargoColumns['seal_no']);
+    $exchangeRate = $job->exchange_rate !== null ? rtrim(rtrim(number_format((float) $job->exchange_rate, 6), '0'), '.') : '—';
+    $inBdt = fn ($amount) => $amount !== null && $job->exchange_rate !== null ? round((float) $amount * (float) $job->exchange_rate, 3) : null;
+    // A side shows its company rates, or its single rate when there are none. Nothing is added up.
+    $buyRates = $rfq->rates->where('type', \App\Models\NasFreights\NasFreightsRfqRate::BUY)->whereNotNull('company_name');
+    $quoteRates = $rfq->rates->where('type', \App\Models\NasFreights\NasFreightsRfqRate::QUOTE)->whereNotNull('company_name');
+    $quoteAmount = $rfq->rates->where('type', \App\Models\NasFreights\NasFreightsRfqRate::QUOTE)->whereNull('company_name')->first()?->amount;
+    // With company buying rates there is no one buying figure, so no profit or loss.
+    $profitAndLoss = $buyRates->isEmpty() ? $job->profitAndLoss() : null;
 @endphp
 
 <div class="section-card">
@@ -105,8 +104,23 @@
                 </tr>
             </thead>
             <tbody>
-                <tr><th scope="row">Buying Rate</th><td class="text-end">{{ $money($job->buy_amount) }}</td><td class="text-end">{{ $job->exchange_rate !== null ? rtrim(rtrim(number_format((float) $job->exchange_rate, 6), '0'), '.') : '—' }}</td><td class="text-end">{{ $money($job->buy_bdt_amount) }}</td></tr>
-                <tr><th scope="row">Selling Rate</th><td class="text-end">{{ $money($job->sell_amount) }}</td><td class="text-end">{{ $job->exchange_rate !== null ? rtrim(rtrim(number_format((float) $job->exchange_rate, 6), '0'), '.') : '—' }}</td><td class="text-end">{{ $money($job->sell_bdt_amount) }}</td></tr>
+                @if ($buyRates->isEmpty())
+                    <tr><th scope="row">Buying Rate</th><td class="text-end">{{ $money($job->buy_amount) }}</td><td class="text-end">{{ $exchangeRate }}</td><td class="text-end">{{ $money($job->buy_bdt_amount) }}</td></tr>
+                @else
+                    <tr><th scope="row" colspan="4">Buying Rate</th></tr>
+                    @foreach ($buyRates as $row)
+                        <tr><th scope="row" class="fw-normal ps-3">{{ $row->company_name }}</th><td class="text-end">{{ $money($row->amount) }}</td><td class="text-end">{{ $exchangeRate }}</td><td class="text-end">{{ $money($inBdt($row->amount)) }}</td></tr>
+                    @endforeach
+                @endif
+                @if ($quoteRates->isEmpty())
+                    <tr><th scope="row">Quote Rate</th><td class="text-end">{{ $money($quoteAmount) }}</td><td class="text-end">{{ $exchangeRate }}</td><td class="text-end">{{ $money($inBdt($quoteAmount)) }}</td></tr>
+                @else
+                    <tr><th scope="row" colspan="4">Quote Rate</th></tr>
+                    @foreach ($quoteRates as $row)
+                        <tr><th scope="row" class="fw-normal ps-3">{{ $row->company_name }}</th><td class="text-end">{{ $money($row->amount) }}</td><td class="text-end">{{ $exchangeRate }}</td><td class="text-end">{{ $money($inBdt($row->amount)) }}</td></tr>
+                    @endforeach
+                @endif
+                <tr><th scope="row">Selling Rate</th><td class="text-end">{{ $money($job->sell_amount) }}</td><td class="text-end">{{ $exchangeRate }}</td><td class="text-end">{{ $money($job->sell_bdt_amount) }}</td></tr>
                 <tr><th scope="row">Commission</th><td class="text-end">{{ $money($job->commission_amount) }}</td><td class="text-end">{{ $job->commission_exchange_rate !== null ? rtrim(rtrim(number_format((float) $job->commission_exchange_rate, 6), '0'), '.') : '—' }}</td><td class="text-end">{{ $money($job->commission_bdt_amount) }}</td></tr>
                 <tr><th scope="row">D/O Charges (BDT)</th><td></td><td></td><td class="text-end">{{ $money($job->do_charge_bdt) }}</td></tr>
                 @foreach ($job->otherCosts as $cost)

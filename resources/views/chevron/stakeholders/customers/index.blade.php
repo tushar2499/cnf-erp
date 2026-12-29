@@ -601,6 +601,13 @@
                                                     @endforeach
                                                 </select>
                                             </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="cusBillRounding">Bill amount</label>
+                                                <select id="cusBillRounding" class="form-select form-select-sm">
+                                                    <option value="0">Keep paisa (123.12)</option>
+                                                    <option value="1">Round amount (123.00)</option>
+                                                </select>
+                                            </div>
                                         </div>
                                         <div class="row g-2 mb-3">
                                             <div class="col-md-6">
@@ -1196,6 +1203,7 @@
                 $('#cusStatus').val('Active');
                 $('#cusPayType').val('Cash');
                 $('#cusBillFormat').val('').trigger('change');
+                $('#cusBillRounding').val('0');
                 $('#cusTaxscope').val('Exempted');
                 $('#cusDiscount, #cusCommission').val('0');
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
@@ -1252,6 +1260,7 @@
                     $('#cusCusIdRef').val(r.customer_id_reference);
                     $('#cusPayType').val(r.pay_type);
                     $('#cusBillFormat').val(r.bill_format || '').trigger('change');
+                    $('#cusBillRounding').val(r.round_bill_amount ? '1' : '0');
                     $('#cusTaxscope').val(r.taxscope);
                     $('#cusDiscount').val(r.discount);
                     $('#cusCommission').val(r.commission);
@@ -1382,6 +1391,7 @@
                             customer_id_reference: $('#cusCusIdRef').val(),
                             pay_type: $('#cusPayType').val(),
                             bill_format: $('#cusBillFormat').val(),
+                            round_bill_amount: $('#cusBillRounding').val(),
                             taxscope: $('#cusTaxscope').val(),
                             discount: $('#cusDiscount').val(),
                             commission: $('#cusCommission').val(),

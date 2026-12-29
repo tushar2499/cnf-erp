@@ -109,7 +109,6 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
 .signatures {
     display: flex;
     justify-content: space-between;
-    margin-top: 30px;
     font-size: 11px;
     font-weight: bold;
 }
@@ -303,10 +302,10 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
     TK IN WORD: {{ $inWords }}
 </div>
 
-<div class="signatures">
+<div class="signatures sign-block" style="padding-top:var(--sign-space)">
     <div class="sig-block">
         <div class="sig-line"></div>
-        Prepared By
+        PREPARED BY
     </div>
     <div class="sig-block">
         <div class="sig-line"></div>

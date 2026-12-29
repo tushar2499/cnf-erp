@@ -39,6 +39,7 @@ class ChevronJob extends Model
     protected $fillable = [
         'job_no', 'branch_id', 'service_id', 'job_type_id', 'job_category', 'port_id', 'country_of_origin', 'job_date',
         'customer_id', 'party_name', 'party_address',
+        'supplier_id',
         'item_id', 'goods_name', 'pack_quantity', 'pack_unit',
         'copy_doc_received_date', 'original_doc_received_date', 'eta_date',
         'hbi_hawb_no', 'hbi_hawb_date',
@@ -140,6 +141,11 @@ class ChevronJob extends Model
         return $this->belongsTo(ChevronItem::class, 'item_id');
     }
 
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(ChevronSupplier::class, 'supplier_id');
+    }
+
     public function parent()
     {
         return $this->belongsTo(self::class, 'parent_job_id');
@@ -219,6 +225,42 @@ class ChevronJob extends Model
             $label = $size[1].' Feet '.(preg_match('/RF|HR/i', $type) ? 'REEFER' : 'DRY');
             $sizes[$label] = ($sizes[$label] ?? 0) + $line->quantity;
         }
+
+        return $sizes;
+    }
+
+    /**
+     * The job's containers by size in feet, such as [20 => 2, 40 => 1], dry and reefer together (context/plans/106):
+     * from its container lines, else from the load note of its own Pack Unit ("PLTS-1X20/1X40,FCL."). Empty when
+     * neither says the sizes, and when the note's total is not the container count the job states.
+     *
+     * @return array<int, int>
+     */
+    public function containersBySize(): array
+    {
+        $this->loadMissing('cargoLines.cargoType');
+        $sizes = [];
+
+        foreach ($this->containerSizes() as $label => $count) {
+            $sizes[(int) $label] = ($sizes[(int) $label] ?? 0) + $count;
+        }
+
+        if ($sizes === []) {
+            // The saved unit: a print may show a part job with its parent's unit, and the containers are not shared.
+            preg_match_all('/(\d+)\s*X\s*(20|40|45)(?!\d)/i', (string) $this->getRawOriginal('pack_unit'), $notes, PREG_SET_ORDER);
+
+            foreach ($notes as [, $count, $size]) {
+                $sizes[(int) $size] = ($sizes[(int) $size] ?? 0) + (int) $count;
+            }
+
+            $stated = $this->containerCount() ?? $this->textContainerCount();
+
+            if ($stated !== null && (string) $stated !== (string) array_sum($sizes)) {
+                return [];
+            }
+        }
+
+        ksort($sizes);
 
         return $sizes;
     }

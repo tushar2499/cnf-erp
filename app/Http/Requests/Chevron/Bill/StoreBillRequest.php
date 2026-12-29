@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Chevron\Bill;
 
 use App\Models\Chevron\ChevronBill;
-use App\Models\Chevron\ChevronExpenseHead;
 use App\Services\Chevron\BillReceiptable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -41,11 +40,11 @@ class StoreBillRequest extends FormRequest
             'less_customs_duty_tax'      => $amount,
             'income_tax_cnf_com'         => $amount,
             'rows'                       => ['nullable', 'array'],
-            // With rows the save works it out from them, and the Less E-Payment row can put it below zero.
+            // With rows the save works it out from them, and a minus row can put it below zero.
             'sub_total'                  => (array) $this->input('rows', []) === [] ? $amount : ['nullable', 'numeric'],
             'rows.*.expense_category_id' => ['nullable', Rule::exists('chevron_expense_categories', 'id')],
             'rows.*.expense_head_id'     => ['nullable', Rule::exists('chevron_expense_heads', 'id')],
-            // A minus amount is checked in after(): only the Less E-Payment row may have one.
+            // A minus amount is a deduction, allowed on any row (context/plans/109).
             'rows.*.amount'              => ['nullable', 'numeric'],
             'rows.*.note'                => ['nullable', 'string', 'max:255'],
             'rows.*.apply_vat'           => ['nullable', 'boolean'],
@@ -108,21 +107,6 @@ class StoreBillRequest extends FormRequest
 
                 if ($ticked) {
                     $validator->errors()->add('vat_rate', 'Enter the VAT %, or untick VAT.');
-                }
-            },
-            function (Validator $validator): void {
-                $ePaymentHeadId = null;
-
-                foreach ((array) $this->input('rows', []) as $index => $row) {
-                    if (! is_array($row) || ! is_numeric($row['amount'] ?? null) || $row['amount'] >= 0) {
-                        continue;
-                    }
-
-                    $ePaymentHeadId ??= ChevronExpenseHead::lessEPayment()?->id ?? 0;
-
-                    if ((int) ($row['expense_head_id'] ?? 0) !== $ePaymentHeadId || $ePaymentHeadId === 0) {
-                        $validator->errors()->add("rows.$index.amount", 'Only a Less E-Payment row can have a minus amount.');
-                    }
                 }
             },
             function (Validator $validator): void {

@@ -216,8 +216,14 @@ class NasFreightsFreightExportBooking extends Model
         return ['Draft', 'Confirmed', 'In-Transit', 'Delivered', 'Cancelled'];
     }
 
+    /**
+     * The Service Type/Mode values a booking/job can be given. Bookings saved earlier may hold
+     * another value (FCL, Handling, Road); it stays valid for that booking only.
+     *
+     * @return array<int, string>
+     */
     public static function serviceTypes(): array
     {
-        return ['FCL', 'LCL', 'Air', 'Sea', 'Truck', 'Road', 'Handling', 'Other'];
+        return ['Air', 'Sea', 'By Road', 'Others'];
     }
 }

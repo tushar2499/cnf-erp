@@ -173,12 +173,13 @@ class LessEPaymentBillTest extends AuditTestCase
         $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->ePayment, -100], [$this->port, self::OTHER]]);
     }
 
-    public function test_a_minus_amount_on_another_head_is_rejected(): void
+    public function test_a_minus_amount_on_another_head_lowers_the_bill(): void
     {
-        $this->post(route('chevron.cnf.bills.store'), $this->payload($this->job('nuvista'), ['rows' => [$this->row($this->port, -1)]]))
-            ->assertSessionHasErrors(['rows.0.amount' => 'Only a Less E-Payment row can have a minus amount.']);
+        $rows = [$this->row($this->duty, self::DUTY), $this->row($this->port, -5000)];
+        $bill = $this->store($this->job('nuvista'), ['rows' => $rows, 'income_tax_cnf_com' => 0]);
 
-        $this->assertSame(0, ChevronBill::count());
+        $this->assertRows($bill, [[$this->duty, self::DUTY], [$this->port, -5000]]);
+        $this->assertTotals($bill, subTotal: self::DUTY - 5000, incomeTax: 0, due: self::DUTY - 5000);
     }
 
     public function test_another_bill_format_keeps_the_income_tax_as_a_deduction(): void

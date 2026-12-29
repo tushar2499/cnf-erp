@@ -77,7 +77,7 @@
         </div>
     </div>
 
-    @include('nas-freights.freight-booking-expenses._job-form', [
+    @include('nas-freights.freight-export-bookings._expense-form', [
         'formAction' => route('nas-freights.freight-export-bookings.expense.update', $exportBooking->id),
         'backUrl' => route('nas-freights.freight-export-bookings.show', $exportBooking->id),
     ])

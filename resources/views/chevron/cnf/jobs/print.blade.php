@@ -317,6 +317,14 @@ body {
             <td class="val" colspan="3">{{ $job->party_address ?: '—' }}</td>
         </tr>
         <tr>
+            <td class="lbl">Supplier</td>
+            <td class="val" colspan="3">{{ $job->supplier?->name ?: '—' }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">Supplier Address</td>
+            <td class="val" colspan="3">{{ $job->supplier?->address ?: '—' }}</td>
+        </tr>
+        <tr>
             <td class="lbl">Goods Name</td>
             <td class="val" colspan="3">{{ $job->goods_name ?: '—' }}</td>
         </tr>

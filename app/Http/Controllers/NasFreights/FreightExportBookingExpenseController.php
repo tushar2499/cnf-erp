@@ -42,7 +42,6 @@ class FreightExportBookingExpenseController extends Controller
                 'expense_head_id' => $i->expense_head_id,
                 'receiptable'     => $i->receiptable,
                 'expense_amount'  => $i->expense_amount,
-                'approved_amount' => $i->approved_amount,
                 'expense_date'    => $i->expense_date?->format('Y-m-d'),
                 'note'            => $i->note,
             ])->values()
@@ -61,8 +60,9 @@ class FreightExportBookingExpenseController extends Controller
     public function update(UpdateFreightExportBookingExpenseRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
         DB::transaction(function () use ($request, $exportBooking) {
-            $totalExpense = collect($request->rows)->sum('expense_amount');
-            $totalApproved = collect($request->rows)->sum(fn ($r) => (float) ($r['approved_amount'] ?? 0));
+            // No rows arrive when every line was removed.
+            $rows = collect($request->input('rows', []));
+            $totalExpense = $rows->sum('expense_amount');
 
             $expense = NasFreightsFreightExportBookingExpense::firstOrNew([
                 'booking_id' => $exportBooking->id,
@@ -81,9 +81,10 @@ class FreightExportBookingExpenseController extends Controller
                 'branch_id'             => session('nas_freights_branch_id'),
                 'date'                  => $request->date,
                 'total_expense_amount'  => $totalExpense,
-                'total_approved_amount' => $totalApproved,
+                // There is no approval step yet: what was spent is what is approved.
+                'total_approved_amount' => $totalExpense,
                 'remarks'               => $request->remarks,
-                'status'                => $totalApproved > 0 ? 'Approved' : 'Draft',
+                'status'                => $totalExpense > 0 ? 'Approved' : 'Draft',
                 'entry_by'              => auth()->id(),
                 'updated_by'            => auth()->id(),
             ]);
@@ -99,13 +100,13 @@ class FreightExportBookingExpenseController extends Controller
 
             $expense->items()->delete();
 
-            foreach ($request->rows as $row) {
+            foreach ($rows as $row) {
                 NasFreightsFreightBookingExpenseItem::create([
                     'freight_booking_expense_id' => $expense->id,
                     'expense_head_id'            => $row['expense_head_id'],
                     'receiptable'                => $row['receiptable'] ?? 'No',
                     'expense_amount'             => $row['expense_amount'] ?? 0,
-                    'approved_amount'            => $row['approved_amount'] ?? 0,
+                    'approved_amount'            => $row['expense_amount'] ?? 0,
                     'expense_date'               => $row['expense_date'] ?? null,
                     'note'                       => $row['note'] ?? null,
                 ]);

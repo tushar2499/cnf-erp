@@ -6,7 +6,7 @@
     The lines are in two blocks. The block of a line is the value saved on it (plan 092). A line without one is decided
     by its expense head (plan 035, D16, the list is in BillReceiptable): the agency commission and the documentation
     charge are "Non Receiptable", every other line is "Receiptable".
-    Boxes the system has no data for (L.C.A.F is the job's, Supplier) are kept as in the sheet or left out.
+    Under the consignee address, the job's supplier when it has one (context/plans/113).
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
@@ -32,9 +32,14 @@
     // QUANTITY: the job's Pack Unit without its load note ("PLT-LCL." prints as PLT), else the bill's unit.
     $packUnit = trim(Str::before((string) $bill->job?->pack_unit, '-')) ?: $bill->quantity_unit;
 
-    // No. of Cont.: the job's containers, else "LCL" for LCL cargo, else blank.
+    // No. of Cont.: the job's containers by size in feet (1X40', context/plans/106), else their count, else "LCL" for
+    // LCL cargo, else blank.
     $isLcl = str_contains(strtoupper($bill->quantity_unit.' '.$bill->quantity_remark), 'LCL') || $bill->job?->loadCase() === 'LCL';
-    $containers = $bill->job?->containerCount() ?? $bill->job?->textContainerCount() ?? ($isLcl ? 'LCL' : null);
+    $sizeText = collect($bill->job?->containersBySize())->map(fn (int $count, int $size) => $count.'X'.$size."'")->implode(' + ');
+    $containers = $sizeText ?: ($bill->job?->containerCount() ?? $bill->job?->textContainerCount() ?? ($isLcl ? 'LCL' : null));
+
+    // With a supplier the address box is two cells of four rows, so the supplier starts beside Invoice No.
+    $supplier = $bill->job?->supplier?->name;
 
     $hasCommission = (float) $bill->commission_amount > 0;
     $extraTotals = ((float) $bill->less_customs_duty_tax > 0 ? 1 : 0) + ((float) $bill->income_tax_cnf_com > 0 ? 1 : 0);
@@ -87,6 +92,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .totals tr.last td.tl, .totals tr.last td.tv { border-bottom: 1.5pt solid #000; }
 
 .sign td { font-weight: bold; vertical-align: bottom; text-align: right; }
+.sign td.center { text-align: center; }
+.rule { display: inline-block; border-top: .75pt solid #000; height: 0; }
 </style>
 @endsection
 
@@ -118,7 +125,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td></td>
     </tr>
     <tr class="f">
-        <td rowspan="8" class="addr text" style="border-top:0">{{ $bill->party_address }}</td>
+        <td rowspan="{{ $supplier ? 4 : 8 }}" class="addr text" style="border-top:0{{ $supplier ? '; border-bottom:0' : '' }}">{{ $bill->party_address }}</td>
         <td style="border:0"></td>
         <td colspan="2" class="l1">QUANTITY:</td>
         <td class="v1">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.$packUnit : '' }}</td>
@@ -147,6 +154,9 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td class="v2">{{ $date($bill->be_date) }}</td>
     </tr>
     <tr class="f">
+        @if ($supplier)
+        <td rowspan="4" class="addr text" style="border-top:0"><span class="u">Supplier/Export Name:</span><br><span class="b">{{ $supplier }}</span></td>
+        @endif
         <td style="border:0"></td>
         <td colspan="2" class="l1">Invoice No:</td>
         <td class="v1">{{ $bill->invoice_no }}</td>
@@ -249,15 +259,18 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="7" style="height:50pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="7" style="height:var(--sign-space)"></td></tr>
         <tr>
-            <td colspan="6">FOR CHEVRON LINES (C&amp;F) LTD.</td>
+            <td class="center"><span class="rule" style="width:84pt"></span></td>
+            <td colspan="3"></td>
+            <td colspan="2"><span class="rule" style="width:165pt"></span></td>
             <td></td>
         </tr>
-        <tr><td colspan="7" style="height:34pt"></td></tr>
         <tr>
-            <td colspan="6" style="padding-right:60pt">CHECKED BY</td>
+            <td class="center">CHECKED BY</td>
+            <td colspan="3"></td>
+            <td colspan="2">FOR CHEVRON LINES (C&amp;F) LTD.</td>
             <td></td>
         </tr>
     </tbody>

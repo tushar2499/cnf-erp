@@ -13,10 +13,13 @@ use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Activitylog\Models\Activity;
+use Tests\CreatesLookupsTable;
 use Tests\TestCase;
 
 class FreightExportBookingImportTest extends TestCase
 {
+    use CreatesLookupsTable;
+
     private const HEADER = [
         'Srl.', 'Booking No', 'Booking Date', 'Salesperson', 'Customer (Exporter)', 'Overseas Agent', 'Shipping Carrier',
         'Service', 'Incoterms', 'Currency', 'POL', 'POD', 'Place of Receipt', 'Place of Delivery', 'Vessel', 'Voyage No',
@@ -33,6 +36,7 @@ class FreightExportBookingImportTest extends TestCase
         $this->actingAsImportUser();
         $this->createActivityLogTable();
         $this->createCompaniesTable();
+        $this->createLookupsTable();
 
         Schema::create('nas_freights_branches', function (Blueprint $table) {
             $table->id();
@@ -467,6 +471,41 @@ class FreightExportBookingImportTest extends TestCase
             ->assertJsonValidationErrors(['rows.0.customer_id' => 'Row 1: the customer does not belong to Export.']);
 
         $this->assertSame(0, NasFreightsFreightExportBooking::count());
+    }
+
+    public function test_import_turns_old_service_words_into_the_four_service_types(): void
+    {
+        $words = ['FCL' => 'Sea', 'lcl' => 'Sea', 'Road' => 'By Road', 'TRUCK' => 'By Road', 'By Road' => 'By Road', 'Handling' => 'Others', 'Other' => 'Others', 'Courier' => 'Others', '' => 'Others'];
+        $rows = [];
+        foreach (array_keys($words) as $index => $word) {
+            $rows[] = $this->sampleRow(['Booking No' => 'SVC-'.$index, 'Service' => $word]);
+        }
+
+        $preview = $this->callImport('import/preview', ['branch_id' => 1, 'file' => $this->workbook($rows)])->assertOk()->json('preview');
+
+        $this->assertSame(array_values($words), array_column($preview, 'service_type'));
+        $this->assertContains("Service 'Handling' is not in the list; saved as 'Others'.", $preview[5]['warnings']);
+        $this->assertStringNotContainsString('Service', implode('|', $preview[0]['warnings']));
+
+        $this->callImport('import', ['branch_id' => 1, 'rows' => $preview])->assertOk()->assertJsonPath('inserted', 9);
+    }
+
+    public function test_import_reads_the_incoterms_from_the_list(): void
+    {
+        DB::table('nas_freights_lookups')->insert(['type' => 'export_incoterm', 'name' => 'DAT', 'sort_order' => 12]);
+
+        $response = $this->callImport('import/preview', [
+            'branch_id' => 1,
+            'file'      => $this->workbook([
+                $this->sampleRow(['Incoterms' => 'dat']),
+                $this->sampleRow(['Booking No' => 'NASEXP26059', 'Incoterms' => 'XYZ']),
+            ]),
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('preview.0.incoterms', 'DAT')
+            ->assertJsonPath('preview.1.incoterms', null);
+        $this->assertStringContainsString("Incoterms 'XYZ' is not recognised", implode('|', $response->json('preview.1.warnings')));
     }
 
     public function test_requests_are_validated(): void

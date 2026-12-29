@@ -252,6 +252,10 @@
             field-sizing: content;
         }
 
+        .supplier-label {
+            min-height: 1.5rem;
+        }
+
         /* Packing lines */
         .job-lines {
             min-width: 34rem;
@@ -509,6 +513,31 @@
                                 </select>
                                 <small class="text-danger d-none" id="goods_name_err">The goods name field is
                                     required.</small>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="form-label supplier-label d-flex justify-content-between align-items-end">
+                                    <label for="supplierSelect">Supplier</label>
+                                    @if (auth()->user()->hasPermission('cnf.supplier.create'))
+                                        <button type="button" class="btn btn-success btn-sm py-0 px-2 ms-1"
+                                            id="btnQuickSupplier" title="Create new supplier">
+                                            <i class="fa fa-plus" aria-hidden="true"></i> New
+                                        </button>
+                                    @endif
+                                </div>
+                                <select name="supplier_id" id="supplierSelect" class="form-select form-select-sm w-100">
+                                    {{-- Without this empty option a cleared box posts nothing and the old supplier stays --}}
+                                    <option value=""></option>
+                                    @if ($supplier)
+                                        <option value="{{ $supplier->id }}" selected>{{ $supplier->name }}</option>
+                                    @endif
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label supplier-label d-flex align-items-end"
+                                    for="supplierAddress">Supplier Address</label>
+                                {{-- Shown only: the address is the supplier's own, so the job does not post or store it --}}
+                                <textarea id="supplierAddress" class="form-control form-control-sm party-address ro-field" rows="1"
+                                    readonly tabindex="-1" placeholder="Comes from the supplier">{{ $supplier?->address }}</textarea>
                             </div>
                             <div class="col-12">
                                 <div class="table-responsive">
@@ -1159,6 +1188,10 @@
             </div>
         </div>
     </div>
+    @if (auth()->user()->hasPermission('cnf.supplier.create'))
+        @include('chevron.cnf.jobs._quick-supplier')
+    @endif
+
     @if ($job && ! $job->followsParentNumber())
         @include('chevron.cnf.jobs._change-number')
     @endif
@@ -1169,6 +1202,7 @@
     <script>
         var SEARCH_CUSTOMERS = '{{ route('chevron.cnf.jobs.search-customers') }}';
         var SEARCH_ITEMS = '{{ route('chevron.cnf.jobs.search-items') }}';
+        var SEARCH_SUPPLIERS = '{{ route('chevron.cnf.jobs.search-suppliers') }}';
         var QUICK_ITEM_STORE = '{{ route('chevron.settings.items.quick-store') }}';
 
         $(function() {
@@ -1199,6 +1233,29 @@
                 $('#partyNameHidden').val('');
                 $('#customerId').val('');
                 $('[name="party_address"]').val('');
+            });
+
+            // ── Supplier Select2 AJAX ──
+            $('#supplierSelect').select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                placeholder: 'Search supplier by name...',
+                allowClear: true,
+                ajax: {
+                    url: SEARCH_SUPPLIERS,
+                    dataType: 'json',
+                    delay: 250,
+                    data: p => ({
+                        q: p.term
+                    }),
+                    processResults: d => ({
+                        results: d
+                    }),
+                },
+            }).on('select2:select', function(e) {
+                $('#supplierAddress').val(e.params.data.address || '');
+            }).on('select2:clear', function() {
+                $('#supplierAddress').val('');
             });
 
             // ── Goods Name Select2 AJAX ──
@@ -1580,7 +1637,8 @@
             $('#jobCategorySelect').on('change', applyJobCategory);
             applyJobCategory();
 
-            $('form').not('#changeNumberForm').on('submit', function(e) {
+            // The popup forms save themselves; the job's required fields are not theirs
+            $('form').not('#changeNumberForm, #quickSupplierForm').on('submit', function(e) {
                 var valid = true;
 
                 if (!$('select[name="job_type_id"]').val()) {

@@ -96,6 +96,26 @@ class CustomerBillFormatTest extends AuditTestCase
         $this->assertSame($this->format, $properties['attributes']['bill_format'] ?? null);
     }
 
+    public function test_the_round_amount_setting_is_off_until_chosen_and_an_update_without_it_keeps_it(): void
+    {
+        $this->store('Example Co. Ltd', 'ECL')->assertOk();
+        $customer = ChevronCustomer::sole();
+        $this->assertFalse((bool) $customer->round_bill_amount);
+
+        $this->update($customer, ['round_bill_amount' => '1'])->assertOk();
+        $this->assertTrue($customer->fresh()->round_bill_amount);
+
+        $this->update($customer)->assertOk();
+        $this->assertTrue($customer->fresh()->round_bill_amount);
+
+        $this->update($customer, ['round_bill_amount' => '0'])->assertOk();
+        $this->assertFalse($customer->fresh()->round_bill_amount);
+
+        $this->get(route('chevron.stakeholders.customers.index'))
+            ->assertSee('<label class="form-label" for="cusBillRounding">Bill amount</label>', false)
+            ->assertSee("round_bill_amount: $('#cusBillRounding').val(),", false);
+    }
+
     public function test_the_customer_page_has_the_format_select_and_the_list_column(): void
     {
         $html = $this->get(route('chevron.stakeholders.customers.index'))

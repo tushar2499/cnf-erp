@@ -51,20 +51,12 @@
 
         {{-- ═══ RFQ INFORMATION: what only an RFQ has ═══ --}}
         <div class="section-card booking-info">
-            <div class="form-header d-flex justify-content-between align-items-center">
-                <span><i class="fa fa-file-signature me-1" aria-hidden="true"></i> RFQ Information</span>
-                @unless ($rfq)
-                    <span class="small">
-                        <span class="badge bg-light text-dark">Import</span>
-                        <a href="{{ route('nas-freights.rfqs.create', ['type' => 'export']) }}" class="text-white ms-2">Switch to Export RFQ</a>
-                    </span>
-                @endunless
-            </div>
+            <div class="form-header"><i class="fa fa-file-signature me-1" aria-hidden="true"></i> RFQ Information</div>
             <div class="section-body">
                 <div class="row g-2 align-items-end">
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="rfqNo">RFQ No</label>
-                        <input type="text" id="rfqNo" class="form-control fb-input bg-light" value="{{ $rfq?->rfq_no ?? 'Auto Generated' }}" readonly>
+                        <input type="text" id="rfqNo" class="form-control fb-input bg-light" value="{{ $rfq?->rfq_no ?? $nextRfqNo }}" readonly>
                     </div>
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="rfqDate">RFQ Date <span class="text-danger">*</span></label>
@@ -95,23 +87,13 @@
                             </select>
                         </div>
                     @endif
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="rfqPlaceOfReceipt">Place of Receipt</label>
-                        <input type="text" id="rfqPlaceOfReceipt" name="place_of_receipt" class="form-control fb-input" maxlength="255"
-                            value="{{ old('place_of_receipt', $rfq?->place_of_receipt) }}" placeholder="e.g. Shanghai CFS">
-                    </div>
-                    <div class="col-12 col-sm-6 col-lg-3">
-                        <label class="fb-label" for="rfqPlaceOfDelivery">Place of Delivery</label>
-                        <input type="text" id="rfqPlaceOfDelivery" name="place_of_delivery" class="form-control fb-input" maxlength="255"
-                            value="{{ old('place_of_delivery', $rfq?->place_of_delivery) }}" placeholder="e.g. Dhaka ICD">
-                    </div>
                 </div>
             </div>
         </div>
 
-        @include('nas-freights.freight-import-bookings._common', ['isRfqForm' => true])
-        @include('nas-freights.freight-import-bookings._modes')
-        @include('nas-freights.freight-import-bookings._financial')
+        @include('nas-freights.rfqs._common')
+        @include('nas-freights.freight-import-bookings._modes', ['isRfqForm' => true])
+        @include('nas-freights.freight-import-bookings._financial', ['isRfqForm' => true])
 
         <div class="d-flex justify-content-end gap-2 mt-3 mb-4">
             <a href="{{ route('nas-freights.rfqs.index') }}" class="btn btn-sm btn-outline-secondary">
@@ -128,6 +110,7 @@
 
 @push('scripts')
     @include('nas-freights.partials._lookup-quick-add')
+    @include('nas-freights.rfqs._rates-script')
     @include('nas-freights.freight-import-bookings._script')
     @include('nas-freights.freight-import-bookings._quick-add-script')
     <script>

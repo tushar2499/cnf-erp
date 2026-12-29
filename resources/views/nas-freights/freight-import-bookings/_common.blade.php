@@ -5,14 +5,11 @@
 
         <fieldset class="fb-group" aria-label="Job &amp; Parties">
             <div class="row g-2 align-items-end">
-                @unless ($isRfqForm ?? false)
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbBookingDate">Booking/Job Date <span class="text-danger">*</span></label>
                     <input type="date" id="fbBookingDate" name="booking_date" class="form-control fb-input"
                         value="{{ old('booking_date', $freightBooking?->booking_date?->format('Y-m-d') ?? $today) }}" required>
                 </div>
-                @endunless
-                @unless ($isRfqForm ?? false)
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbStatus">Status</label>
                     <select name="status" id="fbStatus" class="form-select fb-input fb-choice">
@@ -21,7 +18,6 @@
                         @endforeach
                     </select>
                 </div>
-                @endunless
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label class="fb-label" for="fbCargoServiceType">Cargo Service Type</label>
                     <select name="cargo_service_type" id="fbCargoServiceType" data-lookup="cargo" class="form-select fb-input fb-choice">
@@ -42,14 +38,14 @@
                 </div>
 
                 <div class="col-12 col-lg-6">
-                    <label class="fb-label" for="customerSelect">Customer (Importer) @unless ($isRfqForm ?? false)<span class="text-danger">*</span>@endunless</label>
+                    <label class="fb-label" for="customerSelect">Customer (Importer) <span class="text-danger">*</span></label>
                     <div class="fb-pick">
                         {{-- A job made from an RFQ keeps the RFQ's customer: the select is shown, the hidden input is sent. --}}
                         @if ($lockCustomer ?? false)
                             <input type="hidden" name="customer_id" value="{{ $selectedCustomer?->id }}">
                         @endif
                         <select @unless ($lockCustomer ?? false) name="customer_id" @endunless id="customerSelect" class="form-select fb-input" style="width:100%"
-                            @required(! ($isRfqForm ?? false)) @disabled($lockCustomer ?? false)>
+                            required @disabled($lockCustomer ?? false)>
                             @if ($selectedCustomer)
                                 <option value="{{ $selectedCustomer->id }}" selected>{{ $selectedCustomer->customer_id }} — {{ $selectedCustomer->name }}</option>
                             @endif
@@ -121,14 +117,14 @@
                     <input type="text" id="fbRfqTenderNo" name="rfq_tender_no" class="form-control fb-input" maxlength="255"
                         value="{{ old('rfq_tender_no', $freightBooking?->rfq_tender_no) }}" placeholder="e.g. TND-2026-0001">
                 </div>
-                @if (! ($isRfqForm ?? false) && $freightBooking?->rfq_no)
+                @if ($freightBooking?->rfq_no)
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbFromRfq">From RFQ</label>
                         <input type="text" id="fbFromRfq" class="form-control fb-input bg-light" value="{{ $freightBooking->rfq_no }}" readonly>
                     </div>
                 @endif
                 <div class="col-12 col-lg-6">
-                    <div class="fb-label" id="paymentRefLabel">LC / TT / CAD No</div>
+                    <div class="fb-label" id="paymentRefLabel">LC / TT / CAD / PI / PO No</div>
                     <div id="paymentRefList" class="payment-ref-list" role="group" aria-labelledby="paymentRefLabel"></div>
                 </div>
             </div>
@@ -182,22 +178,4 @@
     </div>
 </div>
 
-<template id="paymentRefTemplate">
-    <div class="input-group payment-ref-item">
-        <select class="form-select fb-input fb-choice payment-ref-type">
-            <option value="">Select type</option>
-            @foreach ($paymentRefTypes as $type)
-                <option value="{{ $type }}">{{ $type }}</option>
-            @endforeach
-        </select>
-        <input type="text" class="form-control fb-input payment-ref-no" maxlength="255" placeholder="e.g. 222826013879">
-        <button type="button" class="btn py-0 px-2 payment-ref-action"></button>
-    </div>
-</template>
-
-<template id="hsCodeTemplate">
-    <div class="input-group hs-code-item">
-        <input type="text" name="hs_codes[]" class="form-control fb-input hs-code-input" maxlength="50" placeholder="e.g. 6109.10">
-        <button type="button" class="btn py-0 px-2 hs-code-action"></button>
-    </div>
-</template>
+@include('nas-freights.freight-import-bookings._row-templates')

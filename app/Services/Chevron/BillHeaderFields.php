@@ -42,20 +42,27 @@ final class BillHeaderFields
 
     /**
      * The columns a format also takes from the job. Renata's M.A.W. number is the job's MBL/MAWB No. PADMA takes its
-     * whole shipment box (context/plans/098).
+     * whole shipment box (context/plans/098), and the LC No and LCA No of the bill head.
      */
     private const FORMAT_FROM_JOB = [
         'padma' => [
             'po_no', 'mate_code', 'quantity', 'gross_weight', 'bl_no', 'bl_ref', 'be_no', 'be_date',
-            'invoice_no', 'invoice_date',
+            'invoice_no', 'invoice_date', 'lc_no', 'lc_ref',
         ],
         'renata' => ['bl_ref'],
+    ];
+
+    /** The column every print takes from the job when the job has a value: Description of Goods is the job's Goods Name. */
+    private const EVERY_PRINT_FROM_JOB = [
+        'goods_description' => 'text',
     ];
 
     /** The kinds of the columns only a format takes from the job: General prints these from the bill. */
     private const FORMAT_ONLY_KINDS = [
         'quantity' => 'number',
         'be_date'  => 'date',
+        'lc_no'    => 'text',
+        'lc_ref'   => 'text',
     ];
 
     /** The end of a part job's number, which an HBL/HAWB No copied from the parent job can carry. */
@@ -63,6 +70,7 @@ final class BillHeaderFields
 
     /** The job columns a bill reads, which a partial job takes from its parent when its own is blank (context/plans/094). */
     private const JOB_FROM_PARENT = [
+        'supplier_id'                => 'number',
         'goods_name'                 => 'text',
         'mate_code'                  => 'text',
         'po_no'                      => 'text',
@@ -148,7 +156,7 @@ final class BillHeaderFields
             ['key' => 'lc_no', 'label' => 'L.C No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'LC No', 'printedBy' => self::every(), 'extra' => 'lc_ref'],
             ['key' => 'goods_description', 'label' => 'Description of Goods', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Goods Name', 'printedBy' => self::every(), 'copyKey' => 'goods_name', 'wide' => true],
             ['key' => 'po_no', 'label' => 'P/O No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'PO No', 'printedBy' => ['general', 'bat', 'padma', 'syngenta']],
-            ['key' => 'original_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Original Doc. Received Date', 'printedBy' => ['general']],
+            ['key' => 'original_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Original Doc. Received Date', 'printedBy' => ['general', 'healthcare-group']],
             ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'padma', 'syngenta']],
             ['key' => 'etb_date', 'label' => 'ETB Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'ETB Date', 'printedBy' => ['general', 'aristopharma', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
             ['key' => 'quantity', 'label' => 'Quantity', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Pack Quantity', 'printedBy' => self::every(), 'unit' => 'quantity_unit', 'unitDefault' => ''],
@@ -171,7 +179,7 @@ final class BillHeaderFields
             ['key' => 'hs_code', 'label' => 'HS Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'formLabel' => 'HS Code', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'lca_no', 'label' => 'L.C.A.F No', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'LCA No', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'duty_amount', 'label' => 'Customs Duty BDT', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Duty/CD @', 'printedBy' => ['beximco', 'nuvista']],
-            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'bat', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
+            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'bat', 'dbl-pharma', 'nevian', 'syngenta']],
             ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['bat', 'dbl-pharma', 'healthcare-group', 'nevian']],
             ['key' => 'berthing_date', 'label' => 'Berthing Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Berthing Date', 'printedBy' => ['nevian', 'syngenta'], 'fallback' => 'etb_date'],
         ];
@@ -230,9 +238,9 @@ final class BillHeaderFields
     }
 
     /**
-     * The bill as a print shows it: a copy with the job's values over the bill's saved ones, all of FROM_JOB for
-     * General, the columns of FORMAT_FROM_JOB for a format. A partial job's bill also shows the job's and the parent's
-     * values where it is blank. The copy is for showing only and is never saved.
+     * The bill as a print shows it: a copy with the job's values over the bill's saved ones, EVERY_PRINT_FROM_JOB for
+     * every print, all of FROM_JOB for General, the columns of FORMAT_FROM_JOB for a format. A partial job's bill also
+     * shows the job's and the parent's values where it is blank. The copy is for showing only and is never saved.
      */
     public static function withJobValues(ChevronBill $bill, ?ChevronJob $job, string $format = BillFormats::GENERAL): ChevronBill
     {
@@ -243,10 +251,14 @@ final class BillHeaderFields
         }
 
         $jobCopy = self::copyFromJob($job);
+        $jobCopy['goods_description'] = $jobCopy['goods_name'];
 
-        $columns = $format === BillFormats::GENERAL ? array_keys(self::FROM_JOB) : (self::FORMAT_FROM_JOB[$format] ?? []);
+        $columns = [
+            ...array_keys(self::EVERY_PRINT_FROM_JOB),
+            ...($format === BillFormats::GENERAL ? array_keys(self::FROM_JOB) : (self::FORMAT_FROM_JOB[$format] ?? [])),
+        ];
 
-        $kinds = self::FROM_JOB + self::FORMAT_ONLY_KINDS;
+        $kinds = self::EVERY_PRINT_FROM_JOB + self::FROM_JOB + self::FORMAT_ONLY_KINDS;
 
         foreach ($columns as $column) {
             if (self::isBlank($kinds[$column], $jobCopy[$column])) {

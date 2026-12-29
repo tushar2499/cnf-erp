@@ -43,7 +43,7 @@ class BillVoucherController extends Controller
                 ['label' => 'Customer', 'value' => $bill->party_name ?: '—'],
                 ['label' => 'Job', 'value' => $bill->job_no ?: '—'],
                 ['label' => 'Branch', 'value' => $bill->branch?->name ?? '—'],
-                ['label' => 'Bill amount', 'value' => number_format((float) $bill->total_payable, 2)],
+                ['label' => 'Bill amount', 'value' => number_format((float) $bill->total_payable + (float) $bill->round_off, 2)],
                 ['label' => 'Advance used', 'value' => number_format((float) $bill->advance_amount, 2)],
                 ['label' => 'Due', 'value' => number_format((float) $bill->due_amount, 2)],
                 ['label' => 'Receiptable cost', 'value' => number_format($preview['cost']['receiptable'], 2)],

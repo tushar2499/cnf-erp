@@ -3,7 +3,21 @@
 @section('title', 'RFQ')
 
 @push('styles')
+    @include('nas-freights.partials._detail-tokens')
     <style>
+        .status-Draft   { background: var(--nf-neutral-bg); color: var(--nf-neutral-text); }
+        .status-Pending { background: var(--nf-warning-bg); color: var(--nf-warning-text); }
+        .status-Win     { background: var(--nf-success-bg); color: var(--nf-success-text); }
+        .status-Lose    { background: var(--nf-danger-bg); color: var(--nf-danger-text); }
+
+        .status-choice .btn {
+            min-height: 44px;
+            min-width: 100px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
         #rfqsTable th,
         #rfqsTable td {
             white-space: nowrap;
@@ -158,9 +172,12 @@
             </div>
         </div>
     </div>
+
+    @include('nas-freights.rfqs._status-modal')
 @endsection
 
 @push('scripts')
+    @include('nas-freights.rfqs._status-modal-script')
     <script>
         $(function() {
             var currentStatus = '';
@@ -197,7 +214,7 @@
                         name: 'action',
                         orderable: false,
                         searchable: false,
-                        width: '90px',
+                        width: '170px',
                         className: 'text-center'
                     },
                     {
@@ -325,6 +342,11 @@
             $('#btnReset').on('click', function() {
                 $('#fromDate, #toDate').val('');
                 table.ajax.reload();
+            });
+
+            // The status popup saved: show the new status without leaving the page.
+            $(document).on('rfq:status-saved', function() {
+                table.ajax.reload(null, false);
             });
 
             $(document).on('click', '.btn-delete', function() {

@@ -317,8 +317,8 @@ TIN:861868921167</td>
     </tbody>
 
     {{-- Signatures --}}
-    <tbody class="sign">
-        <tr><td colspan="7" style="height:50pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="7" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td><span class="rule" style="width:84pt"></span></td>
             <td colspan="3"></td>

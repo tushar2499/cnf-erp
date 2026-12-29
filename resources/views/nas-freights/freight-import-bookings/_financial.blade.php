@@ -5,7 +5,7 @@
 @endphp
 
 <div class="d-flex justify-content-end mb-2">
-    <div class="fin-summary-card">
+    <div class="fin-summary-card {{ ($isRfqForm ?? false) ? 'fin-rated' : '' }}">
         <div class="form-header py-1"><i class="fa fa-exchange-alt me-1" aria-hidden="true"></i> Financial Summary</div>
         <div class="fin-summary-body">
 
@@ -47,13 +47,24 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr>
+                    <tr class="fin-buy">
                         <th scope="row"><label for="fbBuyAmount">Buying Rate</label></th>
                         <td><input type="number" id="fbBuyAmount" name="buy_amount" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 1000.250" inputmode="decimal" value="{{ $amountOf('buy_amount') }}"></td>
                         <td></td>
                         <td><output class="fin-output" id="fbBuyBdt" aria-label="Buying rate in BDT">—</output></td>
-                        <td></td>
+                        <td class="text-center">
+                            @if ($isRfqForm ?? false)
+                                <button type="button" class="btn btn-sm btn-outline-success py-0 px-1 add-rate" id="addBuyRate"
+                                    title="Add company buying rate" aria-label="Add company buying rate">
+                                    <i class="fa fa-plus" aria-hidden="true"></i>
+                                </button>
+                            @endif
+                        </td>
                     </tr>
+                    @if ($isRfqForm ?? false)
+                        @include('nas-freights.rfqs._buy-rates')
+                        @include('nas-freights.rfqs._quote-rates')
+                    @endif
                     <tr>
                         <th scope="row"><label for="fbSellAmount">Selling Rate</label></th>
                         <td><input type="number" id="fbSellAmount" name="sell_amount" class="form-control text-end" step="0.001" min="0" placeholder="e.g. 1200.500" inputmode="decimal" value="{{ $amountOf('sell_amount') }}"></td>

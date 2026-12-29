@@ -5,7 +5,7 @@ namespace App\Models\NasFreights;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * One LC, TT or CAD number of an import RFQ or a freight import booking job.
+ * One LC, TT, CAD, PI or PO number of an import RFQ or a freight import booking job.
  */
 class NasFreightsPaymentRef extends Model
 {
@@ -18,7 +18,7 @@ class NasFreightsPaymentRef extends Model
      */
     public static function types(): array
     {
-        return ['LC', 'TT', 'CAD'];
+        return ['LC', 'TT', 'CAD', 'PI', 'PO'];
     }
 
     /**

@@ -53,6 +53,8 @@ Route::prefix('rfqs')->name('rfqs.')->group(function () {
     Route::get('/{rfq}', [RfqController::class, 'show'])->name('show');
     Route::get('/{rfq}/edit', [RfqController::class, 'edit'])->name('edit');
     Route::put('/{rfq}', [RfqController::class, 'update'])->name('update');
+    // What the list's status popup shows.
+    Route::get('/{rfq}/status', [RfqController::class, 'statusInfo'])->name('status-info');
     Route::patch('/{rfq}/status', [RfqController::class, 'updateStatus'])->name('update-status');
     // A booking job of this RFQ: the first only shows the filled form, the second saves it.
     Route::get('/{rfq}/booking-jobs/create', [FreightBookingController::class, 'create'])->name('booking-jobs.create');
@@ -84,6 +86,8 @@ Route::prefix('freight-export-bookings')->name('freight-export-bookings.')->grou
     Route::get('/search-employees', [FreightExportBookingController::class, 'searchEmployees'])->name('search-employees');
     Route::get('/search-overseas-agents', [FreightExportBookingController::class, 'searchOverseasAgents'])->name('search-overseas-agents');
     Route::post('/quick-store-overseas-agent', [FreightExportBookingController::class, 'quickStoreOverseasAgent'])->name('quick-store-overseas-agent');
+    Route::post('/quick-store-incoterm', [FreightExportBookingController::class, 'quickStoreIncoterm'])->name('quick-store-incoterm');
+    Route::post('/quick-store-port/{port}', [FreightExportBookingController::class, 'quickStorePort'])->whereIn('port', ['pol', 'pod'])->name('quick-store-port');
     Route::get('/search-shipping-carriers', [FreightExportBookingController::class, 'searchShippingCarriers'])->name('search-shipping-carriers');
     Route::get('/transport/search-vehicles', [FreightExportBookingTransportController::class, 'searchVehicles'])->name('transport.search-vehicles');
     Route::get('/transport/search-suppliers', [FreightExportBookingTransportController::class, 'searchSuppliers'])->name('transport.search-suppliers');

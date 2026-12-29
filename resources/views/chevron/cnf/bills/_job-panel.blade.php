@@ -54,6 +54,18 @@
             @endforeach
 
             @include('chevron.cnf.bills._header-check')
+
+            {{-- The Bill Format Guide of the customer's print, in a new tab so the typed bill is kept (plan 111) --}}
+            @if (auth()->user()->hasPermission('cnf.bill.print'))
+                <div class="small mt-2 {{ $selectedJob ? '' : 'd-none' }}" id="formatPreview">
+                    Prints as: <strong id="formatPreviewName">{{ \App\Services\Chevron\BillFormats::name($billFormat ?? null) }}</strong>
+                    <a class="ms-2" id="formatPreviewLink" target="_blank" rel="noopener"
+                        href="{{ route('chevron.cnf.bills.format-guide', ['format' => \App\Services\Chevron\BillFormats::printedCode($billFormat ?? null)]) }}">
+                        Preview format <i class="fa fa-external-link-alt" aria-hidden="true"></i>
+                        <span class="visually-hidden">(opens in a new tab)</span>
+                    </a>
+                </div>
+            @endif
         </div>
     </section>
 

@@ -104,6 +104,14 @@ class NasFreightsRfq extends Model
     }
 
     /**
+     * The buying and quote rates of an import RFQ, both types together.
+     */
+    public function rates(): HasMany
+    {
+        return $this->hasMany(NasFreightsRfqRate::class, 'rfq_id')->orderBy('id');
+    }
+
+    /**
      * Every booking job made from this RFQ. An RFQ may have many.
      */
     public function freightBookings(): HasMany

@@ -62,7 +62,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .usd-box { border: 1.5pt solid #000 !important; text-align: center; }
 
 /* Particulars */
-.lines td.head { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; text-decoration: underline; border-top: 1.5pt solid #000; }
+.lines td.head { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; text-decoration: underline; border-top: 1.5pt solid #000; border-bottom: .75pt solid #000; }
 .lines td.head.l { border-left: 1.5pt solid #000; }
 .lines td.head.r { border-right: 1.5pt solid #000; text-align: right; white-space: nowrap; }
 .lines td.desc { border-left: 1.5pt solid #000; border-right: .75pt solid #000; border-bottom: .75pt solid #000; white-space: normal; }
@@ -161,7 +161,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td class="first">Shpt arrived:</td>
         <td class="val" colspan="4">{{ $date($bill->job?->arrived_date) }}</td>
         <td colspan="2" class="center">Document received date:</td>
-        <td class="last">{{ $date($bill->job?->copy_doc_received_date) }}</td>
+        <td class="last">{{ $date($bill->job?->original_doc_received_date) }}</td>
     </tr>
     <tr class="ref bottom small">
         <td class="first">ETB:</td>
@@ -255,8 +255,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         </tr>
     </tbody>
 
-    <tbody class="sign">
-        <tr><td colspan="8" style="height:28pt"></td></tr>
+    <tbody class="sign sign-block">
+        <tr><td colspan="8" style="height:var(--sign-space)"></td></tr>
         <tr>
             <td></td>
             <td colspan="2" class="line">PREPARED BY</td>

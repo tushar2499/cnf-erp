@@ -90,6 +90,11 @@
             align-items: center;
         }
 
+        .pd-error {
+            grid-column: 2 / -1;
+            margin-top: -.25rem;
+        }
+
         .pd-row-label {
             font-size: .72rem;
             font-weight: 600;
@@ -192,13 +197,19 @@
                     </div>
                     <div class="col-6 col-md-3 col-xl">
                         <label class="fb-label" for="fbServiceType">Service Type/Mode <span class="text-danger">*</span></label>
-                        <select id="fbServiceType" name="service_type" class="form-select fb-input" required>
+                        <select id="fbServiceType" name="service_type" required
+                            class="form-select fb-input @error('service_type') is-invalid @enderror"
+                            @error('service_type') aria-invalid="true" aria-describedby="fbServiceTypeError" @enderror>
+                            <option value="">-- Select Service Type --</option>
                             @foreach ($serviceTypes as $st)
                                 <option value="{{ $st }}"
-                                    {{ old('service_type', $exportBooking?->service_type ?? 'FCL') === $st ? 'selected' : '' }}>
+                                    {{ old('service_type', $exportBooking?->service_type) === $st ? 'selected' : '' }}>
                                     {{ $st }}</option>
                             @endforeach
                         </select>
+                        @error('service_type')
+                            <div class="invalid-feedback" id="fbServiceTypeError">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-6 col-md-3 col-xl">
                         <label class="fb-label" for="fbCurrency">Currency</label>
@@ -231,7 +242,9 @@
                     </div>
                     <div class="col-6 col-md-3 col-xl">
                         <label class="fb-label" for="fbIncoterms">Incoterms</label>
-                        <select id="fbIncoterms" name="incoterms" class="form-select fb-input">
+                        <select id="fbIncoterms" name="incoterms" data-lookup="incoterm"
+                            class="form-select fb-input @error('incoterms') is-invalid @enderror"
+                            @error('incoterms') aria-invalid="true" aria-describedby="fbIncotermsError" @enderror>
                             <option value="">-- Select --</option>
                             @foreach ($incoterms as $inc)
                                 <option value="{{ $inc }}"
@@ -239,6 +252,9 @@
                                     {{ $inc }}</option>
                             @endforeach
                         </select>
+                        @error('incoterms')
+                            <div class="invalid-feedback" id="fbIncotermsError">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-6 col-md-3 col-xl">
                         <label class="fb-label" for="fbStatus">Status</label>
@@ -344,13 +360,31 @@
                     </div>
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbPol">Port of Loading (POL)</label>
-                        <input type="text" id="fbPol" name="pol" class="form-control fb-input"
-                            value="{{ old('pol', $exportBooking?->pol) }}" placeholder="e.g. Chittagong">
+                        <select id="fbPol" name="pol" data-lookup="pol" data-placeholder="Select port of loading"
+                            class="form-select fb-input @error('pol') is-invalid @enderror" style="width:100%"
+                            @error('pol') aria-invalid="true" aria-describedby="fbPolError" @enderror>
+                            <option value=""></option>
+                            @foreach ($polPorts as $port)
+                                <option value="{{ $port }}" @selected(old('pol', $exportBooking?->pol) === $port)>{{ $port }}</option>
+                            @endforeach
+                        </select>
+                        @error('pol')
+                            <div class="invalid-feedback d-block" id="fbPolError">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbPod">Port of Discharge (POD)</label>
-                        <input type="text" id="fbPod" name="pod" class="form-control fb-input"
-                            value="{{ old('pod', $exportBooking?->pod) }}" placeholder="e.g. Singapore">
+                        <select id="fbPod" name="pod" data-lookup="pod" data-placeholder="Select port of discharge"
+                            class="form-select fb-input @error('pod') is-invalid @enderror" style="width:100%"
+                            @error('pod') aria-invalid="true" aria-describedby="fbPodError" @enderror>
+                            <option value=""></option>
+                            @foreach ($podPorts as $port)
+                                <option value="{{ $port }}" @selected(old('pod', $exportBooking?->pod) === $port)>{{ $port }}</option>
+                            @endforeach
+                        </select>
+                        @error('pod')
+                            <div class="invalid-feedback d-block" id="fbPodError">{{ $message }}</div>
+                        @enderror
                     </div>
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbPlaceOfReceipt">Place of Receipt</label>
@@ -829,6 +863,27 @@
                         results: d
                     })
                 },
+            });
+
+            // Port lists are long, so they are searchable. "Add new" is never filtered out, and it
+            // moves below the matches while typing, so Enter picks a matching port.
+            $('#fbPol, #fbPod').select2({
+                theme: 'bootstrap-5',
+                allowClear: true,
+                matcher: function(params, data) {
+                    var term = $.trim(params.term || '').toUpperCase();
+
+                    return !term || data.id === '__add_new__' || data.text.toUpperCase().indexOf(term) > -1 ? data : null;
+                },
+                sorter: function(results) {
+                    if (!$.trim($('.select2-container--open .select2-search__field').val() || '')) {
+                        return results;
+                    }
+
+                    return results.slice().sort(function(a, b) {
+                        return (a.id === '__add_new__') - (b.id === '__add_new__');
+                    });
+                }
             });
 
             reindexPartyDocuments();

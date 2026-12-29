@@ -102,6 +102,12 @@
             {{-- Beximco: says the amount is in the Less E-Payment row, or why the bill has no such row --}}
             <div class="text-muted text-end d-none" id="incomeTaxInEPayment" role="status" style="font-size:.68rem;"></div>
             <hr class="totals-divider">
+            {{-- Only for a customer whose bill amount is rounded (context/plans/125). Not posted: the server works it out again. --}}
+            <div class="totals-row {{ empty($roundsBillAmount) ? 'd-none' : '' }}" id="roundOffRow">
+                <label class="totals-label" for="roundOff">Round Off</label>
+                <input type="number" id="roundOff" class="form-control totals-input text-end" step="0.01"
+                    value="{{ number_format((float) $bill?->round_off, 2, '.', '') }}" readonly tabindex="-1">
+            </div>
             {{-- Net Payable --}}
             <div class="totals-row totals-row-net">
                 <label class="totals-label" for="netPayable">Net Payable</label>

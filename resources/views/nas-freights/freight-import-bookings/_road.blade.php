@@ -12,6 +12,7 @@
         <i class="fa fa-truck me-1" aria-hidden="true"></i> Road Details
     </div>
 
+    @unless ($isRfqForm ?? false)
     <div class="section-body">
         <div class="row g-2 align-items-end">
             <div class="col-12 col-sm-6 col-lg-3">
@@ -44,6 +45,7 @@
             </div>
         </div>
     </div>
+    @endunless
 
     <div class="cargo-head">
         <span><i class="fa fa-boxes me-1" aria-hidden="true"></i> Cargo / Shipment Details</span>

@@ -45,7 +45,7 @@ class ChevronBill extends Model
         'currency_type', 'currency_rate', 'remarks',
         'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',
         'vat_rate', 'vat_amount',
-        'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com',
+        'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'round_off',
         'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'status',
         'received_ait', 'received_vat', 'settled_amount', 'excess_amount',
     ];
@@ -108,6 +108,31 @@ class ChevronBill extends Model
                 : $job->party_name === $customer->name));
 
             return $sameParty ? $job->party_address : null;
+        });
+    }
+
+    /**
+     * What rounding adds to (plus) or takes off (minus) the net payable of a bill, so it has no paisa
+     * (context/plans/125). A half goes up.
+     */
+    public static function roundOffOf(float $netPayable): float
+    {
+        return round(round($netPayable) - $netPayable, 2);
+    }
+
+    /**
+     * The round off with its sign, as it is shown: +0.33, -0.12, 0.00. Empty for a bill that keeps paisa.
+     */
+    protected function roundOffText(): Attribute
+    {
+        return Attribute::get(function (): string {
+            if ($this->round_off === null) {
+                return '';
+            }
+
+            $amount = round((float) $this->round_off, 2);
+
+            return ($amount > 0 ? '+' : '').number_format($amount, 2);
         });
     }
 

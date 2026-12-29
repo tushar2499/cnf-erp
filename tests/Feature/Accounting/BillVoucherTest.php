@@ -147,6 +147,35 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertSame([[$this->receivableCode(), 1250.0, 0.0], [$this->salesCode(), 0.0, 1250.0]], $this->postedLines());
     }
 
+    public function test_a_bill_rounded_up_posts_the_rounded_amount_and_takes_an_advance_of_it(): void
+    {
+        $bill = $this->bill([321.67], ['round_off' => 0.33, 'net_payable' => 322, 'advance_amount' => 322, 'due_amount' => 0]);
+
+        $this->previewVoucher($bill)->assertOk()
+            ->assertJson(['problems' => []])
+            ->assertJsonPath('details.4', ['label' => 'Bill amount', 'value' => '322.00']);
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([
+            [$this->receivableCode(), 322.0, 0.0],
+            [$this->salesCode(), 0.0, 322.0],
+            [$this->advanceCode(), 322.0, 0.0],
+            [$this->receivableCode(), 0.0, 322.0],
+        ], $this->postedLines());
+    }
+
+    public function test_a_bill_rounded_down_posts_the_rounded_amount_and_the_posting_screen_reads_the_minus(): void
+    {
+        $bill = $this->bill([123.12], ['round_off' => -0.12, 'net_payable' => 123, 'due_amount' => 123]);
+
+        $this->postVoucher($bill)->assertOk();
+
+        $this->assertSame([[$this->receivableCode(), 123.0, 0.0], [$this->salesCode(), 0.0, 123.0]], $this->postedLines());
+
+        $entry = app(Chevron\BillSource::class)->entries(Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'))->sole();
+        $this->assertSame(-0.12, collect($entry->parts)->firstWhere('component', 'round_off')['amount']);
+    }
+
     public function test_vat_of_a_bill_is_credited_to_vat_payable_and_not_to_sales(): void
     {
         $bill = $this->bill([1000], ['commission_amount' => 200, 'vat_rate' => 15, 'vat_amount' => 150,
@@ -202,13 +231,19 @@ class BillVoucherTest extends AccountingTestCase
         $this->assertEquals(250, AccVoucher::firstOrFail()->total_amount);
     }
 
+    public function test_a_bill_with_a_minus_row_on_another_head_posts_its_net_amount(): void
+    {
+        $this->postVoucher($this->bill([-50, 100]))->assertOk();
+
+        $this->assertSame([[$this->receivableCode(), 50.0, 0.0], [$this->salesCode(), 0.0, 50.0]], $this->postedLines());
+    }
+
     public function test_a_bill_that_cannot_be_posted_is_refused(): void
     {
         $cases = [
             'A bill of type Advance cannot be posted, because it is not earned revenue yet.'                                                         => $this->bill([100], ['bill_type' => 'Advance']),
             'No customer is linked to this bill. Link a customer to the job, then save the bill again.'                                              => $this->bill([100], ['customer_id' => null, 'job_id' => null]),
             'This bill has no amount to post.'                                                                                                       => $this->bill([0]),
-            'Row 1: the amount is negative. Correct it before posting.'                                                                              => $this->bill([-50, 100]),
             'The advance applied (200.00) is more than the bill amount (100.00).'                                                                    => $this->bill([100], ['advance_amount' => 200]),
             'The charge rows add up to 100.00 but the sub total is 900.00. Open the bill, check the rows and save it again.'                         => $this->bill([100], ['sub_total' => 900]),
             'The advance on this bill is not linked to a customer. Open the bill and save it again.'                                                 => $this->bill([100], ['customer_id' => null, 'advance_amount' => 10]),
@@ -772,6 +807,7 @@ class BillVoucherTest extends AccountingTestCase
         $this->bill([500.5]);
         $this->bill([200], ['bill_type' => 'Advance']);
         $totals = [
+            'round_off_plus' => '0.00', 'round_off_minus' => '0.00', 'round_off_net' => '0.00',
             'net_payable'    => '1,700.50', 'advance_amount' => '300.00', 'received_amount' => '100.00',
             'settled_amount' => '0.00', 'due_amount' => '1,300.50',
         ];
@@ -1045,12 +1081,12 @@ class BillVoucherTest extends AccountingTestCase
     public function test_negative_amounts_are_rejected_when_saving(): void
     {
         $payload = ['commission_amount' => -1, 'less_customs_duty_tax' => -2, 'income_tax_cnf_com' => -3] + $this->payload(-5);
+        $errors = ['commission_amount', 'less_customs_duty_tax', 'income_tax_cnf_com'];
 
-        $this->asChevron()->post(route('chevron.cnf.bills.store'), $payload)
-            ->assertSessionHasErrors(['rows.0.amount', 'commission_amount', 'less_customs_duty_tax', 'income_tax_cnf_com']);
+        $this->asChevron()->post(route('chevron.cnf.bills.store'), $payload)->assertSessionHasErrors($errors);
 
         $bill = $this->bill([100]);
-        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $payload)->assertSessionHasErrors(['rows.0.amount']);
+        $this->asChevron()->put(route('chevron.cnf.bills.update', $bill->id), $payload)->assertSessionHasErrors($errors);
 
         $this->assertSame(1, ChevronBill::count());
         $this->assertEquals(100, $bill->fresh()->sub_total);
@@ -1450,6 +1486,7 @@ class BillVoucherTest extends AccountingTestCase
             $table->decimal('vat_rate', 5, 2)->nullable();
             $table->decimal('vat_amount', 15, 2)->default(0);
             $table->id();
+            $table->decimal('round_off', 15, 2)->nullable();
             $table->unsignedInteger('bill_serial')->nullable();
             $table->unsignedBigInteger('serial_branch_id')->nullable();
             $table->unsignedInteger('bill_year')->nullable();
