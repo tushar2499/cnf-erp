@@ -3,14 +3,18 @@
 namespace Tests\Feature\Accounting;
 
 use App\Models\Accounting\AccTransactionMapping;
+use App\Models\Company;
 use App\Services\Accounting\Sources\Chevron;
 use App\Services\Accounting\Sources\NasFreights\CustomerBillSource;
+use App\Services\Accounting\Sources\NasFreights\MoneyReceiptSource;
+use App\Services\Accounting\Sources\NasTrading\LcDutyAdvanceSource;
 use App\Services\Accounting\Sources\SourceRegistry;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The C&F posting rule sections are parked: left off the Transaction Mapping page until one of them has a saved rule.
+ * The posting rule sections of Chevron and NAS Freights are parked: left off the Transaction Mapping page until one of
+ * them has a saved rule.
  */
 class MappingParkedRulesTest extends AccountingTestCase
 {
@@ -37,7 +41,10 @@ class MappingParkedRulesTest extends AccountingTestCase
             Chevron\JobCostTransferSource::class,
             Chevron\MoneyReceiptSource::class,
             CustomerBillSource::class,
+            MoneyReceiptSource::class,
+            LcDutyAdvanceSource::class,
         ]));
+        Company::create(['name' => 'NAS Trading', 'slug' => 'nas-trading', 'type' => 'trading']);
     }
 
     /** The HTML of one company's tab. */
@@ -84,11 +91,35 @@ class MappingParkedRulesTest extends AccountingTestCase
         }
     }
 
-    public function test_other_companies_keep_their_posting_rule_sections(): void
+    public function test_the_nas_freights_tab_has_no_posting_rule_section(): void
     {
         $tab = $this->tab('nas-freights');
 
+        $this->assertStringContainsString('Ledger heads', $tab);
+        $this->assertStringNotContainsString('data-source="freights.', $tab);
+        foreach (self::RULE_WORDING as $wording) {
+            $this->assertStringNotContainsString($wording, $tab);
+        }
+    }
+
+    public function test_a_saved_nas_freights_rule_brings_back_only_its_own_section(): void
+    {
+        $rule = $this->map('freights.customer_bill', 'revenue', 'ar', 'sales');
+
+        $tab = $this->tab('nas-freights');
+
         $this->assertStringContainsString('data-source="freights.customer_bill"', $tab);
+        $this->assertStringContainsString('data-id="'.$rule->id.'"', $tab);
+        $this->assertStringContainsString('Step 2: Posting rules', $tab);
+        $this->assertStringNotContainsString('data-source="freights.money_receipt"', $tab);
+    }
+
+    /** NAS Trading has no ledger head cards, so its posting rules are all its tab has. */
+    public function test_nas_trading_keeps_its_posting_rule_sections(): void
+    {
+        $tab = $this->tab('nas-trading');
+
+        $this->assertStringContainsString('data-source="trading.lc_duty_advance"', $tab);
         $this->assertStringContainsString('Posting rules', $tab);
         $this->assertStringContainsString('Set the <b>Debit</b> and <b>Credit</b> head', $tab);
     }

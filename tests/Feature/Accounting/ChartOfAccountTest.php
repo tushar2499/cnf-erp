@@ -58,6 +58,7 @@ class ChartOfAccountTest extends TestCase
         (require database_path('migrations/2026_11_16_115343_create_acc_accounts_table.php'))->up();
         (require database_path('migrations/2026_11_24_142856_create_acc_party_ledgers_tables.php'))->up();
         (require database_path('migrations/2026_11_24_150708_widen_next_serial_on_acc_party_control_heads.php'))->up();
+        (require database_path('migrations/2026_12_29_235016_add_business_type_to_acc_party_tables.php'))->up();
     }
 
     /**

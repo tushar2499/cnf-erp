@@ -146,6 +146,7 @@ Route::prefix('bookings')->name('bookings.')->group(function () {
     Route::delete('/{booking}', [BookingController::class, 'destroy'])->name('destroy');
     Route::patch('/{booking}/confirm', [BookingController::class, 'confirm'])->name('confirm');
     Route::patch('/{booking}/reject', [BookingController::class, 'reject'])->name('reject');
+    Route::patch('/{booking}/items/{item}/status', [BookingController::class, 'updateItemStatus'])->name('items.status');
 });
 
 // Customer Bills
@@ -389,6 +390,5 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::get('/', [BankController::class, 'index'])->name('index');
         Route::post('/', [BankController::class, 'store'])->name('store');
         Route::put('/{fund}', [BankController::class, 'update'])->name('update');
-        Route::delete('/{fund}', [BankController::class, 'destroy'])->name('destroy');
     });
 });

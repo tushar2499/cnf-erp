@@ -3,14 +3,12 @@
 namespace App\Http\Controllers\Shared;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Shared\Fund\DestroyFundRequest;
 use App\Http\Requests\Shared\Fund\IndexFundRequest;
 use App\Http\Requests\Shared\Fund\SaveFundRequest;
 use App\Models\Accounting\AccFund;
 use App\Models\Company;
 use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 /**
@@ -38,7 +36,6 @@ abstract class FundController extends Controller
 
         $user = $request->user();
         $canEdit = ! $panel['permission'] || $user->hasPermission($panel['permission'].'.edit');
-        $canDelete = ! $panel['permission'] || $user->hasPermission($panel['permission'].'.delete');
 
         return DataTables::of($query)
             ->addIndexColumn()
@@ -47,7 +44,7 @@ abstract class FundController extends Controller
             ->addColumn('status_badge', fn (AccFund $fund) => $fund->is_active
                 ? '<span class="badge bg-success">Active</span>'
                 : '<span class="badge bg-secondary">Inactive</span>')
-            ->addColumn('action', fn (AccFund $fund) => $this->actions($fund, $panel, $canEdit, $canDelete))
+            ->addColumn('action', fn (AccFund $fund) => $this->actions($fund, $canEdit))
             ->rawColumns(['status_badge', 'action'])
             ->make(true);
     }
@@ -76,21 +73,6 @@ abstract class FundController extends Controller
         return response()->json(['message' => $this->noun().' updated.']);
     }
 
-    public function destroy(DestroyFundRequest $request, AccFund $fund): JsonResponse
-    {
-        if ($fund->isUsed()) {
-            return response()->json(['message' => 'This account is in use. Make it inactive instead.'], 422);
-        }
-
-        DB::transaction(function () use ($fund) {
-            $this->log('DELETE', $fund, ['old' => $this->activityLogService->values($fund)]);
-
-            $fund->delete();
-        });
-
-        return response()->json(['message' => $this->noun().' deleted.']);
-    }
-
     /**
      * How the activity log names a fund. Each panel keeps the wording it had before the tables became one.
      */
@@ -105,7 +87,7 @@ abstract class FundController extends Controller
     }
 
     /**
-     * @param  'CREATE'|'UPDATE'|'DELETE'  $action
+     * @param  'CREATE'|'UPDATE'  $action
      * @param  array<string, mixed>  $properties
      */
     private function log(string $action, AccFund $fund, array $properties): void
@@ -122,26 +104,17 @@ abstract class FundController extends Controller
         );
     }
 
-    /**
-     * @param  array<string, mixed>  $panel
-     */
-    private function actions(AccFund $fund, array $panel, bool $canEdit, bool $canDelete): string
+    /** A fund is never deleted: one that is no longer used is made inactive in the edit form. */
+    private function actions(AccFund $fund, bool $canEdit): string
     {
-        $html = '';
-
-        if ($canEdit) {
-            $values = $fund->only(['id', 'fund_type', 'account_name', 'account_no', 'account_category', 'bank_name', 'branch_name', 'bank_address', 'routing_number', 'swift_code'])
-                + ['is_active' => (int) $fund->is_active];
-            $html .= '<button type="button" class="btn btn-sm btn-outline-primary btn-edit" title="Edit" aria-label="Edit" data-fund="'.e(json_encode($values)).'">'
-                .'<i class="fa fa-edit" aria-hidden="true"></i></button> ';
+        if (! $canEdit) {
+            return '';
         }
 
-        if ($canDelete) {
-            $html .= '<button type="button" class="btn btn-sm btn-outline-danger btn-delete" title="Delete" aria-label="Delete"'
-                .' data-url="'.route($panel['route'].'.destroy', $fund->id).'" data-name="'.e(trim($fund->account_name.' '.$fund->account_no)).'">'
-                .'<i class="fa fa-trash" aria-hidden="true"></i></button>';
-        }
+        $values = $fund->only(['id', 'fund_type', 'account_name', 'account_no', 'account_category', 'bank_name', 'branch_name', 'bank_address', 'routing_number', 'swift_code'])
+            + ['is_active' => (int) $fund->is_active];
 
-        return $html;
+        return '<button type="button" class="btn btn-sm btn-outline-primary btn-edit" title="Edit" aria-label="Edit" data-fund="'.e(json_encode($values)).'">'
+            .'<i class="fa fa-edit" aria-hidden="true"></i></button>';
     }
 }

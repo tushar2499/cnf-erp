@@ -5,6 +5,7 @@ namespace App\Models\Chevron;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Concerns\HasBillCollections;
+use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\BillNumber;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -30,19 +31,41 @@ class ChevronBill extends Model
     /** The paper serials last restarted in this year. From it on, a new year does not restart them. */
     public const SERIAL_CONTINUES_FROM = 2026;
 
+    /**
+     * What a bill reads from its job: the name the prints and pages use => the job's column (context/plans/131). The bill
+     * has no such columns, so a value changed on the job shows on its bills at once.
+     */
+    public const FROM_JOB = [
+        'delivery_date'     => 'delivery_date',
+        'goods_description' => 'goods_name',
+        'mate_code'         => 'mate_code',
+        'po_no'             => 'po_no',
+        'quantity'          => 'pack_quantity',
+        'quantity_unit'     => 'pack_unit',
+        'gross_weight'      => 'gross_weight',
+        'gross_weight_unit' => 'gross_weight_unit',
+        'lc_no'             => 'lc_no',
+        'lc_ref'            => 'lca_no',
+        'be_no'             => 'be_no',
+        'be_date'           => 'be_date',
+        'invoice_no'        => 'invoice_no',
+        'invoice_ref'       => 'hbi_hawb_no',
+        'invoice_date'      => 'invoice_date',
+        'bl_no'             => 'bl_no',
+        'bl_ref'            => 'mbl_mawb_no',
+        'bl_date'           => 'bl_date',
+        'assessable_value'  => 'assessable_value',
+        'invoice_value_bdt' => 'invoice_value_2',
+        'invoice_value'     => 'invoice_value_1',
+        'currency_type'     => 'currency_type',
+        'currency_rate'     => 'currency_rate',
+    ];
+
     protected $fillable = [
         'bill_no', 'bill_serial', 'serial_branch_id', 'bill_year', 'bill_suffix', 'statement_bill_no',
-        'branch_id', 'bill_type', 'bill_date', 'delivery_date',
+        'branch_id', 'bill_type', 'bill_date',
         'job_id', 'customer_id',
-        'goods_description', 'mate_code', 'po_no',
-        'quantity', 'quantity_unit', 'quantity_remark',
-        'gross_weight', 'gross_weight_unit',
-        'lc_no', 'lc_ref', 'be_no', 'be_date',
-        'invoice_no', 'invoice_ref', 'invoice_date',
-        'bl_no', 'bl_ref', 'bl_date',
-        'opc_iv_bc_ic', 'hs_code',
-        'assessable_value', 'invoice_value_bdt', 'invoice_value',
-        'currency_type', 'currency_rate', 'remarks',
+        'quantity_remark', 'opc_iv_bc_ic', 'hs_code', 'remarks',
         'sub_total', 'commission_on', 'commission_rate', 'commission_amount', 'billing_case',
         'vat_rate', 'vat_amount',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'round_off',
@@ -53,17 +76,28 @@ class ChevronBill extends Model
     protected function casts(): array
     {
         return [
-            'bill_date'      => 'date',
-            'delivery_date'  => 'date',
-            'be_date'        => 'date',
-            'bl_date'        => 'date',
-            'invoice_date'   => 'date',
+            'bill_date' => 'date',
         ];
     }
 
     public function job()
     {
         return $this->belongsTo(ChevronJob::class, 'job_id');
+    }
+
+    /**
+     * A name of FROM_JOB reads the bill's job, a partial job with its main job's value where its own is blank
+     * (context/plans/094). Null without a job.
+     *
+     * @param  string  $key
+     */
+    public function getAttribute($key): mixed
+    {
+        if (! isset(self::FROM_JOB[$key])) {
+            return parent::getAttribute($key);
+        }
+
+        return $this->job ? BillHeaderFields::jobWithParentValues($this->job)->getAttribute(self::FROM_JOB[$key]) : null;
     }
 
     /**
@@ -263,32 +297,12 @@ class ChevronBill extends Model
     }
 
     /**
-     * MINIMUM or MAXIMUM when a limit set the commission and not its rate: the mode says so, or the amount is a
-     * taka or more off its rate on its base. Empty when the rate gave the amount, or there is nothing to compare.
+     * MINIMUM or MAXIMUM when a limit set the commission and not its rate, else empty. The saved mode says so: the
+     * amount is as billed, and the job's value it was worked out from may have changed since.
      */
     public function commissionLimit(): string
     {
-        if (in_array($this->commission_on, ['MINIMUM', 'MAXIMUM'], true)) {
-            return $this->commission_on;
-        }
-
-        $base = match ($this->commission_on) {
-            'ASSESSABLE'    => (float) $this->assessable_value,
-            'INVOICE VALUE' => (float) $this->invoice_value_bdt,
-            default         => 0.0,
-        };
-
-        if ($base <= 0 || (float) $this->commission_rate <= 0) {
-            return '';
-        }
-
-        $difference = (float) $this->commission_amount - round($base * (float) $this->commission_rate / 100, 2);
-
-        return match (true) {
-            $difference >= 1  => 'MINIMUM',
-            $difference <= -1 => 'MAXIMUM',
-            default           => '',
-        };
+        return in_array($this->commission_on, ['MINIMUM', 'MAXIMUM'], true) ? $this->commission_on : '';
     }
 
     public static function commissionOnOptions(): array

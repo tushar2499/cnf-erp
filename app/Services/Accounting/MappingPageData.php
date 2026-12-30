@@ -5,15 +5,10 @@ namespace App\Services\Accounting;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccTransactionMapping;
-use App\Models\Chevron\ChevronBill;
-use App\Models\Chevron\ChevronJobExpense;
-use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Company;
 use App\Services\Accounting\Sources\AccountingSource;
-use App\Services\Accounting\Sources\Chevron\JobCostTransferSource;
 use App\Services\Accounting\Sources\MatchOptions;
 use App\Services\Accounting\Sources\SourceRegistry;
-use Closure;
 use Illuminate\Support\Collection;
 
 /**
@@ -31,15 +26,14 @@ class MappingPageData
     ];
 
     /**
-     * Documents whose posting rules are not used for now, so the page leaves out their section. A section still shows
-     * while it has a saved rule, because that rule keeps working on the Posting screen and must stay editable.
+     * Companies whose posting rules are not used for now, so the page leaves out the sections of their documents. A
+     * section still shows while it has a saved rule, because that rule keeps working on the Posting screen and must
+     * stay editable.
      */
-    private const PARKED_RULE_SOURCES = [
-        ChevronBill::ACCOUNTING_SOURCE,
-        ChevronJobExpense::POSTING_SOURCE,
-        JobCostTransferSource::KEY,
-        ChevronMoneyReceipt::ACCOUNTING_SOURCE,
-    ];
+    private const PARKED_RULE_COMPANIES = ['chevron-lines', 'nas-freights'];
+
+    /** Companies that post from their bill, receipt and expense lists, which the card texts then explain. */
+    private const LIST_POSTING_COMPANIES = ['chevron-lines'];
 
     public function __construct(
         private SourceRegistry $registry,
@@ -68,14 +62,11 @@ class MappingPageData
             'mappings'     => $mappings,
             'matchOptions' => $this->matchOptions($sources),
 
-            // Ledger head cards, keyed by company slug except the fund cards.
-            'partyOverview' => $this->overviews($companies, AccPartyControlHead::TYPE_CUSTOMER),
+            // Ledger head cards: the setups of each company, keyed by company slug.
+            'setups' => $companies->mapWithKeys(fn (Company $company) => [$company->slug => $this->setups($company)]),
             // The Common Setup tab: fund heads are one setup for all companies.
             'fundOverview'   => $this->partyLedgers->commonFundOverview(AccPartyControlHead::TYPE_FUND),
             'contraOverview' => $this->partyLedgers->commonFundOverview(AccPartyControlHead::TYPE_FUND_CONTRA),
-            'branchOverview' => $this->overviews($companies, AccPartyControlHead::TYPE_BRANCH),
-            'branchRows'     => $this->perCompany($companies, AccPartyControlHead::TYPE_BRANCH, fn (Company $company) => $this->partyLedgers->branchRows($company)),
-            'jobCostRows'    => $this->perCompany($companies, AccPartyControlHead::TYPE_JOB_COST, fn (Company $company) => $this->jobCostLedgers->rows($company)),
 
             // Group pickers on those cards.
             'groupSuggestions' => $this->groupSuggestions($parkingGroup),
@@ -108,7 +99,7 @@ class MappingPageData
     private function ruleSources(Collection $sources, Collection $mappings): Collection
     {
         return $sources->reject(
-            fn (array $source) => in_array($source['key'], self::PARKED_RULE_SOURCES, true) && ! $mappings->has($source['key'])
+            fn (array $source) => in_array($source['company'], self::PARKED_RULE_COMPANIES, true) && ! $mappings->has($source['key'])
         );
     }
 
@@ -134,18 +125,37 @@ class MappingPageData
     }
 
     /**
-     * Run the callback for every company that keeps this kind of ledger, keyed by company slug.
+     * The ledger head cards of a company: one set, or one per business. Empty for a company without own ledgers.
+     *
+     * "key" makes the element ids unique, and "posts_from_lists" says whether the texts may speak of posting from the
+     * bill, receipt and expense lists.
+     *
+     * @return list<array{key: string, company: string, business: string, label: string, posts_from_lists: bool, customers: array<string, mixed>, branches: array<string, mixed>, branch_rows: Collection, company_ledgers: array<string, mixed>}>
      */
-    private function perCompany(Collection $companies, string $partyType, Closure $callback): Collection
+    private function setups(Company $company): array
     {
-        return $companies
-            ->filter(fn (Company $company) => PartyLedgerService::isEnabled($company->slug, $partyType))
-            ->mapWithKeys(fn (Company $company) => [$company->slug => $callback($company)]);
-    }
+        if (! PartyLedgerService::isEnabled($company->slug)) {
+            return [];
+        }
 
-    private function overviews(Collection $companies, string $partyType): Collection
-    {
-        return $this->perCompany($companies, $partyType, fn (Company $company) => $this->partyLedgers->overview($company, $partyType));
+        $setups = [];
+        foreach (PartyLedgerService::businessTypes($company->slug) ?: ['' => $company->name] as $businessType => $label) {
+            $partyLedgers = $this->partyLedgers->forBusiness($businessType);
+
+            $setups[] = [
+                'key'              => trim("{$company->slug}-{$businessType}", '-'),
+                'company'          => $company->slug,
+                'business'         => $businessType,
+                'label'            => $label,
+                'posts_from_lists' => in_array($company->slug, self::LIST_POSTING_COMPANIES, true),
+                'customers'        => $partyLedgers->overview($company, AccPartyControlHead::TYPE_CUSTOMER),
+                'branches'         => $partyLedgers->overview($company, AccPartyControlHead::TYPE_BRANCH),
+                'branch_rows'      => $partyLedgers->branchRows($company),
+                'company_ledgers'  => $this->jobCostLedgers->forBusiness($businessType)->rows($company),
+            ];
+        }
+
+        return $setups;
     }
 
     /**

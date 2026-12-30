@@ -130,8 +130,9 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('formats')]
     public function test_every_format_says_the_goods_name_of_the_job(string $code): void
     {
-        $job = ChevronJob::create(['job_no' => 'JOB-GOODS', 'branch_id' => self::BRANCH, 'goods_name' => 'COMPRI SUGAR (SUCROSE)']);
-        $bill = $this->bill($code, bill: ['job_id' => $job->id, 'goods_description' => 'OLD-GOODS']);
+        $bill = $this->bill($code, job: ['goods_name' => 'OLD-GOODS']);
+
+        $bill->job->update(['goods_name' => 'COMPRI SUGAR (SUCROSE)']);
 
         $this->print($bill)->assertOk()->assertSee('COMPRI SUGAR (SUCROSE)')->assertDontSee('OLD-GOODS');
     }
@@ -355,6 +356,28 @@ class BillPrintFormatTest extends AuditTestCase
         }
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function generalTitles(): array
+    {
+        return [
+            'C&F'       => ['C&F', 'C &amp; F BILL'],
+            'Transport' => ['Transport', 'TRANSPORT BILL'],
+            'Advance'   => ['Advance', 'ADVANCE BILL'],
+            'Others'    => ['Others', 'OTHERS BILL'],
+        ];
+    }
+
+    #[DataProvider('generalTitles')]
+    public function test_the_general_title_follows_the_bill_type(string $type, string $title): void
+    {
+        $html = $this->print($this->bill(null, bill: ['bill_type' => $type]))->assertOk()->assertViewIs(BillFormats::GENERAL_VIEW)->getContent();
+
+        $this->assertStringContainsString('<div class="bill-title">'.$title.'</div>', $html);
+        $this->assertStringContainsString('<title>'.$title.' — 0001/EXA/CTG/2026</title>', $html);
+    }
+
     #[DataProvider('formats')]
     public function test_the_title_follows_the_bill_type(string $code): void
     {
@@ -422,14 +445,14 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('prints')]
     public function test_a_slash_prints_only_when_the_value_before_it_is_there(string $code): void
     {
-        $lone = $this->bill(null, customer: true, bill: ['bl_ref' => 'HBL-7788', 'lc_ref' => 'LCAF-9911']);
+        $lone = $this->bill(null, customer: true, job: ['mbl_mawb_no' => 'HBL-7788', 'lca_no' => 'LCAF-9911']);
 
         $html = $this->print($lone, ['format' => $code])->assertOk()->getContent();
 
         $this->assertStringContainsString('HBL-7788', $html);
         $this->assertDoesNotMatchRegularExpression('#/\s*(HBL-7788|LCAF-9911)#', $html);
 
-        $lone->update(['bl_no' => 'MBL-1122', 'lc_no' => 'LC-3344']);
+        $lone->job->update(['bl_no' => 'MBL-1122', 'lc_no' => 'LC-3344']);
 
         $html = $this->print($lone, ['format' => $code])->assertOk()->getContent();
 
@@ -442,15 +465,13 @@ class BillPrintFormatTest extends AuditTestCase
 
     public function test_renata_prints_the_mbl_mawb_no_of_the_job(): void
     {
-        $job = ChevronJob::create(['job_no' => 'JOB-MAW', 'branch_id' => self::BRANCH]);
-        $bill = $this->bill('renata', bill: ['job_id' => $job->id, 'bl_ref' => 'OLD-MAWB']);
+        $bill = $this->bill('renata', job: ['mbl_mawb_no' => 'OLD-MAWB', 'bl_no' => 'BL-1122']);
 
-        $this->print($bill)->assertOk()->assertSee('OLD-MAWB');
+        $this->print($bill)->assertOk()->assertSee('OLD-MAWB')->assertDontSee('BL-1122');
 
-        $job->update(['mbl_mawb_no' => 'MAWB-4455']);
+        $bill->job->update(['mbl_mawb_no' => 'MAWB-4455']);
 
         $this->print($bill)->assertOk()->assertSee('MAWB-4455')->assertDontSee('OLD-MAWB');
-        $this->assertSame('OLD-MAWB', $bill->fresh()->bl_ref);
     }
 
     public function test_healthcare_prints_the_original_doc_received_date_and_never_the_copy_date(): void
@@ -535,19 +556,16 @@ class BillPrintFormatTest extends AuditTestCase
 
     public function test_padma_prints_its_boxes_and_the_commission_limit(): void
     {
-        $bill = $this->bill('padma', items: true, bill: [
-            'mate_code' => 'MATE-5566', 'remarks' => 'URGENT DELIVERY', 'invoice_value_bdt' => 100000,
-        ]);
+        $bill = $this->bill('padma', items: true, bill: ['remarks' => 'URGENT DELIVERY'], job: ['mate_code' => 'MATE-5566', 'invoice_value_2' => 100000]);
 
-        // 0.5% of 100,000 is 500.00
-        foreach ([777.77 => 'MINIMUM', 300 => 'MAXIMUM'] as $commission => $limit) {
-            $bill->update(['commission_amount' => $commission]);
+        foreach (['MINIMUM' => 777.77, 'MAXIMUM' => 300] as $limit => $commission) {
+            $bill->update(['commission_on' => $limit, 'commission_amount' => $commission]);
 
             $this->print($bill)->assertOk()->assertSee('MATE-5566')->assertSee('URGENT DELIVERY')
                 ->assertSee('AGENCY COMMISSION @'.$limit)->assertDontSee('@ 0.50%');
         }
 
-        $bill->update(['commission_amount' => 500]);
+        $bill->update(['commission_on' => 'INVOICE VALUE', 'commission_amount' => 500]);
 
         $this->print($bill)->assertOk()->assertSee('AGENCY COMMISSION @ 0.50% ON INVOICE VALUE')
             ->assertDontSee('MINIMUM')->assertDontSee('MAXIMUM');
@@ -580,11 +598,10 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('prints')]
     public function test_every_print_names_the_commission_limit(string $code): void
     {
-        $bill = $this->bill($code === BillFormats::GENERAL ? null : $code, items: true, bill: ['invoice_value_bdt' => 100000]);
+        $bill = $this->bill($code === BillFormats::GENERAL ? null : $code, items: true, job: ['invoice_value_2' => 100000]);
 
-        // 0.5% of 100,000 is 500.00
-        foreach ([777.77 => 'minimum', 300 => 'maximum'] as $commission => $limit) {
-            $bill->update(['commission_amount' => $commission]);
+        foreach (['minimum' => 777.77, 'maximum' => 300] as $limit => $commission) {
+            $bill->update(['commission_on' => strtoupper($limit), 'commission_amount' => $commission]);
 
             $html = $this->print($bill)->assertOk()->getContent();
 
@@ -592,7 +609,12 @@ class BillPrintFormatTest extends AuditTestCase
             $this->assertDoesNotMatchRegularExpression('/0\.50?\s*%/', $html);
         }
 
-        $bill->update(['commission_amount' => 500]);
+        $bill->update(['commission_on' => 'INVOICE VALUE', 'commission_amount' => 500]);
+
+        $this->assertDoesNotMatchRegularExpression('/commission @?(minimum|maximum)/i', $this->print($bill)->assertOk()->getContent());
+
+        // The commission stays as billed when the job's value changes later, so it is not named a limit
+        $bill->job->update(['invoice_value_2' => 900000]);
 
         $this->assertDoesNotMatchRegularExpression('/commission @?(minimum|maximum)/i', $this->print($bill)->assertOk()->getContent());
     }
@@ -600,7 +622,7 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('commissionValueFormats')]
     public function test_the_commission_line_shows_its_value_for_every_commission(string $code): void
     {
-        $bill = $this->bill($code, items: true, bill: ['assessable_value' => 654321, 'invoice_value_bdt' => 123456]);
+        $bill = $this->bill($code, items: true, job: ['assessable_value' => 654321, 'invoice_value_2' => 123456]);
         $row = function () use ($bill): string {
             preg_match('#<tr[^>]*>(?:(?!</tr>).)*?agency commission(?:(?!</tr>).)*</tr>#is', $this->print($bill)->assertOk()->getContent(), $found);
 
@@ -832,12 +854,12 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('beximcoContainers')]
     public function test_beximco_no_of_cont_says_the_containers_of_the_job_else_lcl(?string $unit, ?string $count, array $lines, string $expected): void
     {
-        $job = ChevronJob::create(['job_no' => 'JOB-BOX', 'branch_id' => self::BRANCH, 'no_of_container' => $count]);
+        $bill = $this->bill('beximco', job: ['no_of_container' => $count, 'pack_quantity' => 5, 'pack_unit' => $unit]);
         foreach ($lines as [$loadType, $quantity]) {
-            $job->cargoLines()->create(['load_type' => $loadType, 'quantity' => $quantity]);
+            $bill->job->cargoLines()->create(['load_type' => $loadType, 'quantity' => $quantity]);
         }
 
-        $html = $this->print($this->bill('beximco', bill: ['job_id' => $job->id, 'quantity' => 5, 'quantity_unit' => $unit]))->assertOk()->getContent();
+        $html = $this->print($bill)->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/No\. of Cont\.<\/td>\s*<td class="v2">'.$expected.'<\/td>/', $html);
     }
@@ -888,15 +910,14 @@ class BillPrintFormatTest extends AuditTestCase
             'the LCL note is cut'    => ['PLT-LCL.', '4.00 PLT'],
             'the FCL note is cut'    => ['PLTS-1X40,FCL.', '4.00 PLTS'],
             'a plain unit'           => ['BAGS', '4.00 BAGS'],
-            'the job without a unit' => [null, '4.00 KG'],
+            'the job without a unit' => [null, '4.00 '],
         ];
     }
 
     #[DataProvider('beximcoPackUnits')]
     public function test_beximco_quantity_says_the_pack_unit_of_the_job(?string $packUnit, string $expected): void
     {
-        $job = ChevronJob::create(['job_no' => 'JOB-QTY', 'branch_id' => self::BRANCH, 'pack_unit' => $packUnit]);
-        $bill = $this->bill('beximco', bill: ['job_id' => $job->id, 'quantity' => 4, 'quantity_unit' => 'KG', 'quantity_remark' => 'OLD-REMARK']);
+        $bill = $this->bill('beximco', bill: ['quantity_remark' => 'OLD-REMARK'], job: ['pack_quantity' => 4, 'pack_unit' => $packUnit]);
 
         $html = $this->print($bill)->assertOk()->getContent();
 
@@ -913,7 +934,7 @@ class BillPrintFormatTest extends AuditTestCase
     {
         return [
             'the job HBL'                        => ['HBL-1', null, 'HBL-1'],
-            'no HBL keeps the saved B/L'         => [null, null, 'SAVED-BL'],
+            'no HBL prints the B/L No'           => [null, null, 'JOB-BL'],
             'a _PJ number shows the parent HBL'  => ['HBL-2_PJ', 'HBL-9', 'HBL-9'],
             'a parent without HBL cuts the _PJ'  => ['HBL-2_PJ1', '', 'HBL-2'],
             'a part job without its own HBL'     => [null, 'HBL-9', 'HBL-9'],
@@ -924,24 +945,23 @@ class BillPrintFormatTest extends AuditTestCase
     #[DataProvider('beximcoHouseNumbers')]
     public function test_beximco_bill_of_lading_no_is_the_hbl_hawb_no_of_the_job(?string $own, ?string $parent, string $expected): void
     {
-        $job = ChevronJob::create(['job_no' => 'JOB-HBL', 'branch_id' => self::BRANCH, 'hbi_hawb_no' => $own, 'bl_no' => 'JOB-BL']);
+        $bill = $this->bill('beximco', job: ['job_no' => 'JOB-HBL', 'hbi_hawb_no' => $own, 'bl_no' => 'JOB-BL']);
+        $job = $bill->job;
         if ($parent !== null) {
             $parentJob = ChevronJob::create(['job_no' => 'JOB-MAIN', 'branch_id' => self::BRANCH, 'hbi_hawb_no' => $parent ?: null]);
             $job->forceFill(['parent_job_id' => $parentJob->id])->save();
         }
-        $bill = $this->bill('beximco', bill: ['job_id' => $job->id, 'bl_no' => 'SAVED-BL']);
 
         $html = $this->print($bill)->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/Bill of Lading No:<\/td>\s*<td class="v1">'.$expected.'<\/td>/', $html);
-        $this->assertStringContainsString('SAVED-BL', $this->print($bill, ['format' => 'nuvista'])->getContent(), 'Only Beximco takes the HBL.');
+        $this->assertStringContainsString('JOB-BL', $this->print($bill, ['format' => 'nuvista'])->getContent(), 'Only Beximco takes the HBL.');
 
         // The header check of the bill form says the same number, for the saved bill and for a new one.
         $saved = collect(BillHeaderFields::check($job->fresh(), $bill, $bill->customer))->keyBy('key');
         $new = collect(BillHeaderFields::check($job->fresh(), null, $bill->customer))->keyBy('key');
 
-        $this->assertSame($expected, $saved['bl_no']['value']);
-        $this->assertSame($expected === 'SAVED-BL' ? 'JOB-BL' : $expected, $new['bl_no']['value']);
+        $this->assertSame([$expected, $expected], [$saved['bl_no']['value'], $new['bl_no']['value']]);
     }
 
     public function test_printing_needs_the_print_permission(): void
@@ -1081,9 +1101,14 @@ class BillPrintFormatTest extends AuditTestCase
 
     /**
      * @param  array<string, mixed>  $bill
+     * @param  array<string, mixed>  $job  the values of the bill's own job. A bill keeps none of them (context/plans/131).
      */
-    private function bill(?string $format, bool $customer = false, bool $items = false, array $bill = []): ChevronBill
+    private function bill(?string $format, bool $customer = false, bool $items = false, array $bill = [], array $job = []): ChevronBill
     {
+        if ($job !== []) {
+            $bill['job_id'] = ChevronJob::create($job + ['job_no' => 'JOB-1', 'branch_id' => self::BRANCH])->id;
+        }
+
         $customerId = null;
         if ($format !== null || $customer) {
             $customerId = ChevronCustomer::create([

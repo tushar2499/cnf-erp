@@ -215,6 +215,10 @@ class MoneyReceiptController extends Controller
                 $billIds = $moneyReceipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->unique()->sort()->values();
                 $bills = ChevronBill::whereIn('id', $billIds)->orderBy('id')->lockForUpdate()->get();
 
+                $unusedBefore = $moneyReceipt->party_id
+                    ? ChevronMoneyReceipt::advanceUnusedOnBills((int) session('active_branch_id'), (int) $moneyReceipt->party_id)
+                    : 0.0;
+
                 $this->logActivity($moneyReceipt, MoneyReceiptActivityEnum::DELETE, ['old' => $this->activitySnapshot($moneyReceipt)]);
 
                 $moneyReceipt->allocations()->delete();
@@ -223,7 +227,11 @@ class MoneyReceiptController extends Controller
                 $bills->each->syncReceivedAmount();
 
                 if ($moneyReceipt->party_id) {
-                    if (ChevronMoneyReceipt::advanceBalance((int) session('active_branch_id'), (int) $moneyReceipt->party_id) < -0.004) {
+                    $unused = ChevronMoneyReceipt::advanceUnusedOnBills((int) session('active_branch_id'), (int) $moneyReceipt->party_id);
+
+                    // Bills may already be below zero (context/plans/135): only a delete that takes them further down
+                    // is refused. Refunds have no limit, so they do not count (context/plans/137).
+                    if ($unused < -0.004 && $unused < $unusedBefore - 0.004) {
                         throw ValidationException::withMessages([
                             'receipt' => 'Part of this advance is already adjusted against bills, so the receipt cannot be deleted.',
                         ]);
@@ -328,25 +336,26 @@ class MoneyReceiptController extends Controller
 
     /**
      * Advance balance of a customer in the active branch. When editing, `receipt_id` leaves that receipt
-     * out, so the amount it already adjusted counts as available again.
+     * out, so the amount it already adjusted counts as available again, and `balance` is never less than that.
      */
     public function partyAdvance(IndexMoneyReceiptRequest $request): JsonResponse
     {
         $partyId = $request->integer('party_id');
 
         if (! $partyId) {
-            return response()->json(['received' => 0, 'adjusted' => 0, 'balance' => 0, 'statement_url' => null]);
+            return response()->json(['received' => 0, 'adjusted' => 0, 'refunded' => 0, 'balance' => 0, 'statement_url' => null]);
         }
 
         $branchId = (int) session('active_branch_id');
         $except = $request->integer('receipt_id') ?: null;
-        $received = ChevronMoneyReceipt::advanceReceived($branchId, $partyId, $except);
-        $adjusted = ChevronMoneyReceipt::advanceAdjusted($branchId, $partyId, $except);
+        $held = $except ? (ChevronMoneyReceipt::where('branch_id', $branchId)->find($except)?->advanceHeld($partyId) ?? 0.0) : 0.0;
+        $balance = ChevronMoneyReceipt::advanceBalance($branchId, $partyId, $except);
 
         return response()->json([
-            'received'      => $received,
-            'adjusted'      => $adjusted,
-            'balance'       => round($received - $adjusted, 2),
+            'received'      => ChevronMoneyReceipt::advanceReceived($branchId, $partyId, $except),
+            'adjusted'      => ChevronMoneyReceipt::advanceAdjusted($branchId, $partyId, $except),
+            'refunded'      => ChevronMoneyReceipt::advanceRefunded($branchId, $partyId),
+            'balance'       => $held > 0 ? max($balance, $held) : $balance,
             'statement_url' => route('chevron.cnf.advance-balances.show', $partyId),
         ]);
     }
@@ -413,6 +422,8 @@ class MoneyReceiptController extends Controller
                 $previousBillIds = $receipt->allocations()->whereNotNull('bill_id')->pluck('bill_id')->all();
             }
 
+            $unusedBefore = $partyIds->mapWithKeys(fn (int $id) => [$id => ChevronMoneyReceipt::advanceUnusedOnBills($branchId, $id)]);
+
             if ($adjustmentTotal > 0) {
                 if ($type !== ChevronMoneyReceipt::TYPE_BILL) {
                     throw ValidationException::withMessages(['items' => 'Advance adjustment can only be used when collecting against bills.']);
@@ -422,7 +433,8 @@ class MoneyReceiptController extends Controller
                     throw ValidationException::withMessages(['party_name' => 'Select the party from the list to use its advance balance.']);
                 }
 
-                $available = ChevronMoneyReceipt::advanceBalance($branchId, $partyId, $receipt?->id);
+                // What the receipt already adjusts stays usable, also after a refund took the balance below zero.
+                $available = max(ChevronMoneyReceipt::advanceBalance($branchId, $partyId, $receipt?->id), $receipt?->advanceHeld($partyId) ?? 0.0);
 
                 if (round($adjustmentTotal - $available, 2) > 0) {
                     throw ValidationException::withMessages([
@@ -578,11 +590,13 @@ class MoneyReceiptController extends Controller
             $bills->each->syncReceivedAmount();
 
             foreach ($partyIds as $affectedPartyId) {
-                $balance = ChevronMoneyReceipt::advanceBalance($branchId, $affectedPartyId);
+                $unused = ChevronMoneyReceipt::advanceUnusedOnBills($branchId, $affectedPartyId);
 
-                if ($balance < -0.004) {
+                // Below zero is allowed (context/plans/135): a late advance that covers only part of it must save.
+                // Refunds have no limit, so they do not count (context/plans/137).
+                if ($unused < -0.004 && $unused < $unusedBefore[$affectedPartyId] - 0.004) {
                     throw ValidationException::withMessages([
-                        'items' => 'This change would leave the customer\'s advance balance at '.number_format($balance, 2).'. Part of the advance is already adjusted against bills.',
+                        'items' => 'This change would leave bills using '.number_format(-$unused, 2).' more advance than was received. Part of the advance is already adjusted against bills.',
                     ]);
                 }
 

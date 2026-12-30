@@ -399,6 +399,8 @@ class VoucherAndReportTest extends AccountingTestCase
         $this->actingAs($user)->get(route('admin.accounting.accounts.index'))->assertOk()->assertSee('Chart of Accounts');
         $this->actingAs($user)->get(route('admin.accounting.posting.index'))->assertOk()->assertSee('Load Entries');
 
+        // A NAS Freights section only shows while it has a rule; this one leaves the bill's other parts without one.
+        $this->map('freights.customer_bill', 'revenue', 'ar', 'sales');
         $this->map('freights.money_receipt', 'received', 'cash', 'ar', 'Cash');
         $this->actingAs($user)->get(route('admin.accounting.mappings.index'))->assertOk()
             ->assertSee('Local Logistics — Money Receipt')->assertSee('0102010001 – Cash In Hand')->assertSee('No rule yet');

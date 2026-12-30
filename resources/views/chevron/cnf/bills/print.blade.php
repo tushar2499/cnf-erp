@@ -4,7 +4,16 @@
 --}}
 @extends('chevron.cnf.bills.formats._base')
 
-@section('title', 'C & F Bill — '.$bill->bill_no)
+@php
+    $title = match ($bill->bill_type) {
+        'Transport' => 'TRANSPORT BILL',
+        'Advance'   => 'ADVANCE BILL',
+        'Others'    => 'OTHERS BILL',
+        default     => 'C & F BILL',
+    };
+@endphp
+
+@section('title', $title.' — '.$bill->bill_no)
 
 @section('sheetWidth', 527.34)
 
@@ -118,7 +127,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
 @endsection
 
 @section('content')
-<div class="bill-title">C &amp; F BILL</div>
+<div class="bill-title">{{ $title }}</div>
 
 <div class="bill-meta">
     <div class="bill-meta-left">

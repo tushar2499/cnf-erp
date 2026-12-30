@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Chevron\Customer;
 
+use App\Models\Chevron\ChevronBill;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateCustomerRequest extends FormRequest
 {
@@ -34,7 +36,8 @@ class UpdateCustomerRequest extends FormRequest
             ...$this->customerPrefixRules($this->route('customer')),
             'name'                    => ['required', 'string', 'max:255'],
             ...$this->billFormatRules(),
-            'round_bill_amount'       => ['sometimes', 'boolean'],
+            'round_bill_types'        => ['sometimes', 'nullable', 'array'],
+            'round_bill_types.*'      => ['distinct', Rule::in(ChevronBill::billTypes())],
             'portal_password'         => ['nullable', 'string', 'min:6'],
             'portal_password_confirm' => ['nullable', 'same:portal_password'],
             'branch_id'               => ['nullable', 'exists:chevron_branches,id'],

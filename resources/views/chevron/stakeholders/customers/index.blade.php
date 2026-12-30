@@ -602,11 +602,29 @@
                                                 </select>
                                             </div>
                                             <div class="col-md-6">
-                                                <label class="form-label" for="cusBillRounding">Bill amount</label>
-                                                <select id="cusBillRounding" class="form-select form-select-sm">
-                                                    <option value="0">Keep paisa (123.12)</option>
-                                                    <option value="1">Round amount (123.00)</option>
-                                                </select>
+                                                <fieldset>
+                                                    <legend class="form-label float-none fs-6 mb-1">Round bill amount for</legend>
+                                                    <div class="form-check form-check-inline">
+                                                        <input class="form-check-input" type="checkbox" id="cusRoundAll">
+                                                        <label class="form-check-label" for="cusRoundAll">All</label>
+                                                    </div>
+                                                    <div class="form-check form-check-inline">
+                                                        <input class="form-check-input cus-round-type" type="checkbox" id="cusRoundCnf" value="C&amp;F">
+                                                        <label class="form-check-label" for="cusRoundCnf">C&amp;F</label>
+                                                    </div>
+                                                    <div class="form-check form-check-inline">
+                                                        <input class="form-check-input cus-round-type" type="checkbox" id="cusRoundTransport" value="Transport">
+                                                        <label class="form-check-label" for="cusRoundTransport">Transport</label>
+                                                    </div>
+                                                    <div class="form-check form-check-inline">
+                                                        <input class="form-check-input cus-round-type" type="checkbox" id="cusRoundAdvance" value="Advance">
+                                                        <label class="form-check-label" for="cusRoundAdvance">Advance</label>
+                                                    </div>
+                                                    <div class="form-check form-check-inline">
+                                                        <input class="form-check-input cus-round-type" type="checkbox" id="cusRoundOthers" value="Others">
+                                                        <label class="form-check-label" for="cusRoundOthers">Others</label>
+                                                    </div>
+                                                </fieldset>
                                             </div>
                                         </div>
                                         <div class="row g-2 mb-3">
@@ -1190,6 +1208,35 @@
                 clearPrefixError();
             });
 
+            // Round bill amount for: the ticked bill types. "All" only ticks or clears them.
+            function roundTypes() {
+                return $('.cus-round-type:checked').map(function() {
+                    return this.value;
+                }).get();
+            }
+
+            function syncRoundAll() {
+                const ticked = roundTypes().length;
+                const all = $('.cus-round-type').length;
+                $('#cusRoundAll').prop({
+                    checked: ticked === all,
+                    indeterminate: ticked > 0 && ticked < all
+                });
+            }
+
+            function setRoundTypes(types) {
+                $('.cus-round-type').each(function() {
+                    this.checked = types.includes(this.value);
+                });
+                syncRoundAll();
+            }
+
+            $('#cusRoundAll').on('change', function() {
+                $('.cus-round-type').prop('checked', this.checked);
+                syncRoundAll();
+            });
+            $('.cus-round-type').on('change', syncRoundAll);
+
             function resetForm() {
                 $('#cusId').val('');
                 $('#cusPrefix').val('CUS-').trigger('change');
@@ -1203,7 +1250,7 @@
                 $('#cusStatus').val('Active');
                 $('#cusPayType').val('Cash');
                 $('#cusBillFormat').val('').trigger('change');
-                $('#cusBillRounding').val('0');
+                setRoundTypes([]);
                 $('#cusTaxscope').val('Exempted');
                 $('#cusDiscount, #cusCommission').val('0');
                 $('#cusCreditLimit, #cusLimitDays, #cusSecurityDeposit, #cusMaturityDays').val('0');
@@ -1260,7 +1307,7 @@
                     $('#cusCusIdRef').val(r.customer_id_reference);
                     $('#cusPayType').val(r.pay_type);
                     $('#cusBillFormat').val(r.bill_format || '').trigger('change');
-                    $('#cusBillRounding').val(r.round_bill_amount ? '1' : '0');
+                    setRoundTypes(r.round_bill_types || []);
                     $('#cusTaxscope').val(r.taxscope);
                     $('#cusDiscount').val(r.discount);
                     $('#cusCommission').val(r.commission);
@@ -1391,7 +1438,7 @@
                             customer_id_reference: $('#cusCusIdRef').val(),
                             pay_type: $('#cusPayType').val(),
                             bill_format: $('#cusBillFormat').val(),
-                            round_bill_amount: $('#cusBillRounding').val(),
+                            round_bill_types: roundTypes().length ? roundTypes() : '', // an empty list would not be sent
                             taxscope: $('#cusTaxscope').val(),
                             discount: $('#cusDiscount').val(),
                             commission: $('#cusCommission').val(),

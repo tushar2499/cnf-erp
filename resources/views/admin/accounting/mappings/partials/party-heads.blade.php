@@ -2,8 +2,7 @@
     use App\Models\Accounting\AccPartyControlHead;
     use Illuminate\Support\Str;
 
-    // $parts: party type => ['overview' => ?array, 'suggestions' => Collection], all shown in one section.
-    $parts = array_filter($parts, fn (array $part) => $part['overview'] !== null);
+    // $parts: party type => ['overview' => array, 'suggestions' => Collection], all shown in one section.
 @endphp
 
 @if($parts)
@@ -11,7 +10,7 @@
         $sectionType = array_key_first($parts);
         $isFundSection = AccPartyControlHead::isFundType($sectionType);
         $isBranch = $sectionType === AccPartyControlHead::TYPE_BRANCH;
-        $noun = $isFundSection ? 'cash and bank accounts' : ($isBranch ? 'branches' : 'customers');
+        $noun = $isFundSection ? 'cash and bank account' : ($isBranch ? 'branch' : 'customer');
         [$icon, $title, $subtitle] = match ($sectionType) {
             AccPartyControlHead::TYPE_FUND => ['fa-building-columns', 'Fund ledger heads', 'Used by all companies'],
             AccPartyControlHead::TYPE_BRANCH => ['fa-code-branch', 'Branch parking ledger head', 'For branches: job expense parked per branch'],
@@ -24,11 +23,11 @@
         $allLocked = $allRoles->every(fn (array $r) => $r['locked']);
         $columns = $allRoles->count() > 2 ? 'col-xl-4 col-lg-6' : 'col-lg-6';
     @endphp
-    <div class="card party-card map-section map-section--{{ $sectionType }}" data-company="{{ $company->slug }}" data-usage="{{ $groupUsage->toJson() }}">
+    <div class="card party-card map-section map-section--{{ $sectionType }}" data-company="{{ $setup['company'] }}" data-business="{{ $setup['business'] }}" data-usage="{{ $groupUsage->toJson() }}">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             @include('admin.accounting.mappings.partials.section-title', ['icon' => $icon, 'title' => $title, 'subtitle' => $subtitle])
             <span class="small party-summary">
-                {{ number_format($overview['total']) }} {{ $noun }}
+                {{ number_format($overview['total']) }} {{ Str::plural($noun, $overview['total']) }}
                 @if($mainHeadsSet) &middot; {{ number_format($missingTotal) }} {{ Str::plural('ledger', $missingTotal) }} missing @endif
             </span>
         </div>
@@ -39,16 +38,20 @@
                     the contra group. Mobile Banking and Others are not posted. An Advance money receipt posted from the receipt list
                     debits the account's ledger directly. In a posting rule, use <b>Per fund (auto)</b> as the Debit head.
                 @elseif($isBranch)
-                    Each branch gets its own parking ledger under this group. A job expense posted from the expense list credits
-                    the ledger of its branch{{ $hasRules ? ' and needs no posting rule' : '' }}.
-                    @if($hasRules)
+                    Each branch gets its own parking ledger under this group.
+                    @if($setup['posts_from_lists'])
+                        A job expense posted from the expense list credits the ledger of its branch{{ $hasRules ? ' and needs no posting rule' : '' }}.
+                    @endif
+                    @if($setup['posts_from_lists'] && $hasRules)
                         To record the cash given for job costs, use <b>Per branch (auto)</b> as the Debit head in a Job Expense rule.
                     @endif
                 @else
                     Each customer gets their own ledger under these groups. A new customer gets both ledgers automatically.
-                    An Advance money receipt posted from the receipt list credits the customer's advance ledger, and a bill posted
-                    from the bill list debits the receivable ledger and the advance it uses.
-                    @if($hasRules)
+                    @if($setup['posts_from_lists'])
+                        An Advance money receipt posted from the receipt list credits the customer's advance ledger, and a bill posted
+                        from the bill list debits the receivable ledger and the advance it uses.
+                    @endif
+                    @if($setup['posts_from_lists'] && $hasRules)
                         Neither needs a posting rule. In a rule, use <b>Per customer (auto)</b> as the Debit or Credit head.
                     @endif
                 @endif
@@ -65,7 +68,7 @@
                         $head = $info['head'];
                         $suggested = ! $head ? ($part['suggestions'][$role] ?? null) : null;
                         $group = $head?->group ?? $suggested;
-                        $groupId = "party-group-{$partyType}-{$company->slug}-{$role}";
+                        $groupId = "party-group-{$partyType}-{$setup['key']}-{$role}";
                         $alsoHolds = $group ? ($groupUsage->get($group->id)?->except($partyType)->values() ?? collect()) : collect();
                         // Branch parking only: its group can be created. Ledgers under another group move on save.
                         $creatable = $isBranch && ! $info['locked'] ? ($newParkingGroup ?? null) : null;
@@ -104,7 +107,7 @@
 
                             @if($isContra)
                                 <p class="small text-muted mb-2">Contra asset ledger head: a second ledger per account. Nothing is posted to it automatically.</p>
-                            @elseif($role === AccPartyControlHead::ROLE_ADVANCE)
+                            @elseif($role === AccPartyControlHead::ROLE_ADVANCE && $setup['posts_from_lists'])
                                 <p class="small text-muted mb-2">Credited by an Advance money receipt. Debited when a posted bill uses the advance.</p>
                             @endif
 
@@ -135,8 +138,8 @@
 
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
                                 <span class="small party-preview" aria-live="polite"></span>
-                                @if($info['linked'] > 0 && ! $isBranch)
-                                    <a class="btn btn-sm btn-outline-secondary" href="{{ route($isFundLedger ? 'admin.accounting.fund-ledgers.index' : 'admin.accounting.party-ledgers.index', ($isFundLedger ? [] : ['company' => $company->slug]) + ['role' => $role]) }}"
+                                @if($head && $info['linked'] > 0 && ! $isBranch)
+                                    <a class="btn btn-sm btn-outline-secondary" href="{{ route($isFundLedger ? 'admin.accounting.fund-ledgers.index' : 'admin.accounting.party-ledgers.index', ($isFundLedger ? [] : array_filter(['company' => $setup['company'], 'business' => $setup['business']])) + ['role' => $role]) }}"
                                         aria-label="View {{ number_format($info['linked']) }} {{ $meta['label'] }} ledgers">
                                         <i class="fa fa-list me-1" aria-hidden="true"></i> View ledgers
                                         <span class="badge text-bg-light border ms-1">{{ number_format($info['linked']) }}</span>

@@ -109,11 +109,13 @@ class LessEPaymentBillTest extends AuditTestCase
 
     public function test_a_bill_of_only_the_duty_row_saves_with_the_negative_sub_total_the_form_sends(): void
     {
-        $bill = $this->store($this->job('beximco'), [
-            'rows'             => [$this->row($this->duty, self::DUTY)],
-            'sub_total'        => -self::TAX,
-            'assessable_value' => 10000000,
-            'commission_rate'  => 0.1,
+        $job = $this->job('beximco');
+        $job->update(['assessable_value' => 10000000]);
+
+        $bill = $this->store($job, [
+            'rows'            => [$this->row($this->duty, self::DUTY)],
+            'sub_total'       => -self::TAX,
+            'commission_rate' => 0.1,
         ]);
 
         $this->assertTotals($bill, subTotal: -self::TAX, incomeTax: 0, due: 4749.34);

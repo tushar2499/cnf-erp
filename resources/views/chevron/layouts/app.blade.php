@@ -89,7 +89,7 @@
 
     @php
         $user               = auth()->user();
-        $cnfOpsActive       = request()->routeIs('chevron.cnf.jobs.*', 'chevron.cnf.job-expenses.*', 'chevron.cnf.bills.*', 'chevron.cnf.money-receipts.*', 'chevron.cnf.advance-balances.*');
+        $cnfOpsActive       = request()->routeIs('chevron.cnf.jobs.*', 'chevron.cnf.job-expenses.*', 'chevron.cnf.bills.*', 'chevron.cnf.money-receipts.*', 'chevron.cnf.money-refunds.*', 'chevron.cnf.advance-balances.*');
         $stakeholdersActive = request()->routeIs('chevron.stakeholders.*');
         $settingsActive     = request()->routeIs('chevron.settings.*');
 
@@ -97,7 +97,8 @@
         $canSeeJobExpense  = $user->hasPermission('cnf.job-expense.list');
         $canSeeBill        = $user->hasPermission('cnf.bill.list');
         $canSeeReceipt     = $user->hasPermission('cnf.money-receipt.list');
-        $canSeeCnfOps      = $canSeeJob || $canSeeJobExpense || $canSeeBill || $canSeeReceipt;
+        $canSeeRefund      = $user->hasPermission('cnf.money-refund.list');
+        $canSeeCnfOps      = $canSeeJob || $canSeeJobExpense || $canSeeBill || $canSeeReceipt || $canSeeRefund;
 
         $canSeeCustomer = $user->hasPermission('cnf.customer.list');
 
@@ -163,6 +164,14 @@
                class="nav-link ps-4 {{ request()->routeIs('chevron.cnf.money-receipts.*') ? 'active' : '' }}">
                 <i class="fa fa-money-bill-wave"></i> Money Receipts
             </a>
+            @endif
+            @if($canSeeRefund)
+            <a href="{{ route('chevron.cnf.money-refunds.index') }}"
+               class="nav-link ps-4 {{ request()->routeIs('chevron.cnf.money-refunds.*') ? 'active' : '' }}">
+                <i class="fa fa-rotate-left"></i> Money Refunds
+            </a>
+            @endif
+            @if($canSeeReceipt)
             <a href="{{ route('chevron.cnf.advance-balances.index') }}"
                class="nav-link ps-4 {{ request()->routeIs('chevron.cnf.advance-balances.*') ? 'active' : '' }}">
                 <i class="fa fa-wallet"></i> Advance Balances
@@ -310,6 +319,9 @@
         @if($canSeeReceipt)
         { label: 'Money Receipts',     section: 'C&F Operations',   url: '{{ route("chevron.cnf.money-receipts.index") }}',              icon: 'fa-money-bill-wave' },
         { label: 'Advance Balances',   section: 'C&F Operations',   url: '{{ route("chevron.cnf.advance-balances.index") }}',            icon: 'fa-wallet' },
+        @endif
+        @if($canSeeRefund)
+        { label: 'Money Refunds',      section: 'C&F Operations',   url: '{{ route("chevron.cnf.money-refunds.index") }}',               icon: 'fa-rotate-left' },
         @endif
         @if($canSeeJobExpenseSummary)
         { label: 'Expense Summary',    section: 'Reports',          url: '{{ route("chevron.reports.job-expense-summary") }}',           icon: 'fa-chart-line' },

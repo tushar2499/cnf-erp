@@ -6,6 +6,8 @@ Apply button (change request 2026-11-30): replaces decision 9 and the "removed" 
 
 Group locks: since 2026-11-25 a head group is locked only after voucher entries; see [007-accounting-branch-wip-parking-ledgers.md](007-accounting-branch-wip-parking-ledgers.md) section 10, which replaces the lock rules below.
 
+NAS Freights: since 2026-12-30 its customers have ledgers too, once per business. Unlike Chevron, a customer without a ledger first gets the free ledger the chart already has under its name; see [128-accounting-nas-freights-mapping-by-business.md](128-accounting-nas-freights-mapping-by-business.md).
+
 Related: [003-chevron-accounting-flow.md](003-chevron-accounting-flow.md). This plan replaces plan 003's use of the single shared ledgers `0102040000` (A/R) and `0201060000` (Advance) with one ledger per customer. The source fixes in plan 003 section 6 items 1 and 2 (money receipt split, advance adjust part) are the same work as section 7 below. Do them once.
 
 ## 1. Goal

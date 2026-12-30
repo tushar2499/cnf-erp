@@ -796,7 +796,9 @@ final class BillDetailImporter
                         $receipts++;
                     }
 
-                    $bill = (new ChevronBill)->saveWithAudit($plan['rules']->attributes($row['bill'], $again, $jobs[$again['job_id']]));
+                    $job = $jobs[$again['job_id']];
+                    $job->fillBlanksFromBill(BillDetailNewBillRules::jobValues($row['bill']));
+                    $bill = (new ChevronBill)->saveWithAudit($plan['rules']->attributes($row['bill'], $again, $job));
                     array_push($rows, ...$this->itemRows($bill->id, $row['items'], $headIds, $now));
                     $created++;
                 }

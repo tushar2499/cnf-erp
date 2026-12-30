@@ -125,7 +125,7 @@ class AccPartyControlHead extends Model
     public const RULE_HEAD_TYPES = [self::TYPE_CUSTOMER, self::TYPE_FUND, self::TYPE_BRANCH];
 
     protected $fillable = [
-        'company_id', 'party_type', 'role', 'group_account_id', 'next_serial', 'is_active', 'created_by',
+        'company_id', 'party_type', 'business_type', 'role', 'group_account_id', 'next_serial', 'is_active', 'created_by',
     ];
 
     /**
@@ -172,6 +172,15 @@ class AccPartyControlHead extends Model
             'next_serial' => 'integer',
             'is_active'   => 'boolean',
         ];
+    }
+
+    /**
+     * Whether the head belongs to one business of its company (NAS Freights: Transport, Import, Export). A posting rule
+     * cannot say which business it means, so it never uses such a head.
+     */
+    public function isForBusiness(): bool
+    {
+        return (string) $this->business_type !== '';
     }
 
     public function company(): BelongsTo

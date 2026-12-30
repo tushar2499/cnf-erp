@@ -12,7 +12,6 @@ use App\Models\Chevron\ChevronExpenseHead;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronJobCargoLine;
 use App\Models\Chevron\ChevronSupplier;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 /**
@@ -65,7 +64,7 @@ final class BillSample
             'inWords'            => str_replace('BDT ', 'BDT. ', NumberHelper::amountInWords((float) $bill->due_amount)),
             'commissionLimit'    => $bill->commissionLimit(),
             'commissionValue'    => $bill->commissionValue(null),
-            'bill'               => BillHeaderFields::withJobValues($bill, $job, $format),
+            'bill'               => BillHeaderFields::forPrint($bill, $format),
             'grouped'            => $grouped,
             'advanceCollections' => collect([$advance]),
             'activeFormat'       => $format,
@@ -242,12 +241,10 @@ final class BillSample
     }
 
     /**
-     * The bill a user would save for the job: the header copied from it, then what the bill form adds.
+     * The bill a user would save for the job: what the bill form adds. The header is read from the job.
      */
     private static function bill(ChevronJob $job, ChevronCustomer $customer): ChevronBill
     {
-        $copy = BillHeaderFields::copyFromJob($job);
-
         $items = collect(self::LINES)->map(function (array $line, int $index): ChevronBillItem {
             [$category, $head, $amount, $rate, $quantity, $hasVat] = $line;
 
@@ -271,8 +268,7 @@ final class BillSample
         $roundOff = ChevronBill::roundOffOf($net);
         $net = round($net + $roundOff, 2);
 
-        $bill = (new ChevronBill)->forceFill(Arr::except($copy, ['job_no', 'goods_name']) + [
-            'goods_description'     => $copy['goods_name'],
+        $bill = (new ChevronBill)->forceFill([
             'bill_no'               => 'SAMPLE-BILL-0001',
             'bill_type'             => ChevronBill::TYPE_CNF,
             'bill_date'             => '2026-01-21',

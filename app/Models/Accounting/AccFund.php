@@ -13,7 +13,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
 
@@ -54,20 +53,6 @@ class AccFund extends Model
             'title'      => 'Banks', 'noun'                            => 'Bank', 'color'               => 'primary',
             'log'        => ActivityLogNameEnum::NAS_TRADING_BANK, 'events' => BankActivityEnum::class,
         ],
-    ];
-
-    /** Document columns that can point at a fund: table => column. A fund in use cannot be deleted. */
-    public const REFERENCES = [
-        'chevron_money_receipt_items'                => 'fund_id',
-        'acc_statements'                             => 'fund_id',
-        'acc_statement_uploads'                      => 'fund_id',
-        'nas_freights_freight_export_booking_bills'  => 'fund_id',
-        'nas_freights_freight_import_booking_bills'  => 'fund_id',
-        'nas_freights_export_money_receipt_items'    => 'fund_id',
-        'nas_freights_import_money_receipt_items'    => 'fund_id',
-        'nas_freights_transport_money_receipt_items' => 'fund_id',
-        'nas_freights_supplier_payment_items'        => 'fund_id',
-        'nas_trading_lcs'                            => 'opening_fund_id',
     ];
 
     protected $table = 'acc_funds';
@@ -120,31 +105,5 @@ class AccFund extends Model
         $bank = $this->branch_name ? $this->bank_name.', '.$this->branch_name : $this->bank_name;
 
         return $bank.' — '.$this->account_no.' ('.$this->account_name.')';
-    }
-
-    /**
-     * A document points at this fund, or its ledger has voucher entries or a mapping rule.
-     */
-    public function isUsed(): bool
-    {
-        foreach (self::REFERENCES as $table => $column) {
-            if (Schema::hasTable($table) && DB::table($table)->where($column, $this->id)->exists()) {
-                return true;
-            }
-        }
-
-        if (! Schema::hasTable('acc_party_ledgers')) {
-            return false;
-        }
-
-        $ledgers = AccPartyLedger::whereIn('party_type', [AccPartyControlHead::TYPE_FUND, AccPartyControlHead::TYPE_FUND_CONTRA])
-            ->where('company_id', $this->company_id)
-            ->where('party_id', $this->id)
-            ->pluck('account_id');
-
-        return $ledgers->isNotEmpty() && (
-            AccVoucherLine::whereIn('account_id', $ledgers)->exists()
-            || AccTransactionMapping::whereIn('debit_account_id', $ledgers)->orWhereIn('credit_account_id', $ledgers)->exists()
-        );
     }
 }

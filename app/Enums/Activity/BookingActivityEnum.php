@@ -9,4 +9,7 @@ enum BookingActivityEnum: string
     case DELETE = 'Deleted booking';
     case CONFIRM = 'Confirmed booking';
     case REJECT = 'Rejected booking';
+    case REJECT_VAN = 'Rejected cover van of booking';
+    case REFUND_VAN = 'Refunded cover van of booking';
+    case RESTORE_VAN = 'Restored cover van of booking';
 }

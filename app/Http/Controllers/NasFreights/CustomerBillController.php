@@ -25,6 +25,7 @@ use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BookingItemStatusService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +47,10 @@ class CustomerBillController extends Controller
     use SearchesListColumns;
     use TotalsListColumns;
 
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private BookingItemStatusService $itemStatusService,
+    ) {}
 
     public function index(IndexCustomerBillRequest $request)
     {
@@ -162,7 +166,7 @@ class CustomerBillController extends Controller
 
         $capacityFilter = (string) $request->input('capacity', '');
 
-        $bookingItems = NasFreightsBookingItem::with('booking')
+        [$bookingItems, $blockedItems] = NasFreightsBookingItem::with('booking')
             ->join('nas_freights_bookings as load_booking', 'load_booking.id', '=', 'nas_freights_booking_items.booking_id')
             ->select('nas_freights_booking_items.*')
             ->whereBetween('load_booking.job_date', [$request->from_date, $request->to_date])
@@ -172,7 +176,9 @@ class CustomerBillController extends Controller
             ->get()
             ->filter(fn ($item) => ! isset($billedPairs[$item->booking_id.'_'.$item->cover_van_no]))
             ->filter(fn ($item) => NasFreightsBookingItem::capacityOverlaps($item->capacity, $capacityFilter))
-            ->values();
+            ->values()
+            ->partition(fn (NasFreightsBookingItem $item) => $item->isBillable());
+        $bookingItems = $bookingItems->values();
 
         $firstBooking = $bookingItems->first()?->booking;
 
@@ -207,6 +213,7 @@ class CustomerBillController extends Controller
 
         return response()->json([
             'items'            => $items,
+            'blocked_count'    => $blockedItems->count(),
             'customer_address' => $customerAddress,
             'delivery_type'    => $firstBooking?->sales_type ?? '',
             'tds_percent'      => (float) ($firstBooking?->tds_percent ?? 0),
@@ -236,6 +243,8 @@ class CustomerBillController extends Controller
         );
 
         DB::transaction(function () use ($request, $calc) {
+            $this->itemStatusService->refuseUnbillableRows($calc['rows']);
+
             $billNo = NasFreightsCustomerBill::generateBillNo(session('nas_freights_branch_id'), $request->delivery_type);
 
             $bill = NasFreightsCustomerBill::create([
@@ -315,6 +324,8 @@ class CustomerBillController extends Controller
         );
 
         DB::transaction(function () use ($request, $customerBill, $calc) {
+            $this->itemStatusService->refuseUnbillableRows($calc['rows']);
+
             $locked = NasFreightsCustomerBill::lockForUpdate()->findOrFail($customerBill->id);
             $receipted = $locked->allocations()->exists();
 

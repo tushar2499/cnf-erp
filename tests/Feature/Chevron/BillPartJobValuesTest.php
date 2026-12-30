@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * A partial job's bill reads the details the part job lacks from its parent (context/plans/094).
+ * A partial job's bill reads the details the part job lacks from its parent (context/plans/094, 131).
  */
 class BillPartJobValuesTest extends AuditTestCase
 {
@@ -34,6 +34,8 @@ class BillPartJobValuesTest extends AuditTestCase
         'currency_rate'   => 123.55,
         'etb_date'        => '2026-11-12',
 
+        'assessable_value'           => 1279398.12,
+        'invoice_value_2'            => 1254189.55,
         'original_doc_received_date' => '2026-11-03',
     ];
 
@@ -54,34 +56,31 @@ class BillPartJobValuesTest extends AuditTestCase
         $this->signIn('karim', 1, 'chevron-lines', 'cnf', 'active_branch_id', self::BRANCH);
     }
 
-    public function test_the_job_search_gives_a_blank_part_job_its_parents_details(): void
+    public function test_the_job_search_gives_a_blank_part_job_its_parents_values(): void
     {
-        $part = $this->partJob($this->job(self::PARENT_VALUES));
-
-        $found = $this->search($part);
+        $found = $this->search($this->partJob($this->job(self::PARENT_VALUES)));
 
         $this->assertSame('JOB-1_PJ', $found['job_no']);
-        $this->assertSame('STEAM COIL', $found['goods_name']);
-        $this->assertSame('C-1329985', $found['be_no']);
-        $this->assertSame('2026-11-10', $found['be_date']);
-        $this->assertSame('BOX', $found['quantity_unit']);
-        $this->assertSame('PARENT-MAWB', $found['bl_ref']);
+        $this->assertEquals(1279398.12, $found['assessable_value']);
+        $this->assertEquals(1254189.55, $found['invoice_value_bdt']);
     }
 
     public function test_the_part_jobs_own_details_win_over_the_parents(): void
     {
         $part = $this->partJob($this->job(self::PARENT_VALUES), [
-            'be_no' => 'C-PART', 'pack_quantity' => 3, 'pack_unit' => 'CTN', 'bl_no' => 'PART-BL',
+            'be_no'            => 'C-PART', 'pack_quantity' => 3, 'pack_unit' => 'CTN', 'bl_no' => 'PART-BL',
+            'assessable_value' => 500, 'currency_type' => 'EUR', 'currency_rate' => 140,
         ]);
 
-        $found = $this->search($part);
+        $this->assertEquals(500, $this->search($part)['assessable_value']);
 
-        $this->assertSame('C-PART', $found['be_no']);
-        $this->assertSame('CTN', $found['quantity_unit']);
-        $this->assertEquals(3, $found['quantity']);
-        $this->assertSame('PART-BL', $found['bl_no']);
-        $this->assertNull($found['bl_ref'], 'The part job has its own B/L No, so the parent gives no MAWB No.');
-        $this->assertSame('STEAM COIL', $found['goods_name']);
+        $cells = $this->cells($this->printed($this->bill($part)));
+
+        $this->assertSame('C-PART', $cells['B.E No']);
+        $this->assertSame('3.00 CTN', $cells['Quantity']);
+        $this->assertSame('PART-BL', $cells['MAWB. B.L No'], 'The part job has its own B/L No, so the parent gives no MAWB No.');
+        $this->assertSame('140.00', $cells['EUR Rate']);
+        $this->assertSame('STEAM COIL', $cells['Description of Goods']);
     }
 
     public function test_a_saved_blank_bill_of_a_part_job_prints_the_parents_details_and_stays_blank(): void
@@ -106,24 +105,22 @@ class BillPartJobValuesTest extends AuditTestCase
         $this->assertSame($before, (array) DB::table('chevron_bills')->find($bill->id));
     }
 
-    public function test_the_values_saved_on_the_bill_win_over_the_parents(): void
+    public function test_a_value_changed_on_the_parent_shows_on_the_part_jobs_bill(): void
     {
-        $bill = $this->bill($this->partJob($this->job(self::PARENT_VALUES)), [
-            'be_no'         => 'C-BILL', 'quantity' => 4, 'quantity_unit' => 'CTN', 'bl_no' => 'BILL-BL',
-            'currency_type' => 'EUR', 'currency_rate' => 140,
-        ]);
+        $parent = $this->job(self::PARENT_VALUES);
+        $bill = $this->bill($this->partJob($parent));
+        $this->assertSame('C-1329985', $this->cells($this->printed($bill))['B.E No']);
 
+        $parent->update(['be_no' => 'C-777777', 'pack_quantity' => 4, 'pack_unit' => 'CTN']);
         $cells = $this->cells($this->printed($bill));
 
-        $this->assertSame('C-BILL', $cells['B.E No']);
+        $this->assertSame('C-777777', $cells['B.E No']);
         $this->assertSame('4.00 CTN', $cells['Quantity']);
-        $this->assertSame('BILL-BL', $cells['MAWB. B.L No']);
-        $this->assertSame('140.00', $cells['EUR Rate']);
     }
 
-    public function test_a_customer_format_fills_the_blanks_but_keeps_the_bl_typed_on_the_bill(): void
+    public function test_a_customer_format_fills_the_blanks_but_keeps_the_part_jobs_own_bl_number(): void
     {
-        $bill = $this->bill($this->partJob($this->job(self::PARENT_VALUES)), ['bl_no' => '177116048691'], 'renata');
+        $bill = $this->bill($this->partJob($this->job(self::PARENT_VALUES), ['bl_no' => '177116048691']), [], 'renata');
 
         $html = $this->printed($bill);
 
@@ -154,7 +151,7 @@ class BillPartJobValuesTest extends AuditTestCase
 
         $cells = $this->cells($this->printed($this->bill($unlinked)));
 
-        $this->assertNull($this->search($unlinked)['be_no']);
+        $this->assertNull($this->search($unlinked)['assessable_value']);
         $this->assertSame('', $cells['B.E No']);
         $this->assertSame('', $cells['Description of Goods']);
     }

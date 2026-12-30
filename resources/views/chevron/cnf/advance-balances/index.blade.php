@@ -8,6 +8,7 @@
     .ab-stat { border-left: 4px solid var(--bs-secondary); }
     .ab-stat.is-received { border-left-color: var(--bs-success); }
     .ab-stat.is-adjusted { border-left-color: var(--bs-warning); }
+    .ab-stat.is-refunded { border-left-color: var(--bs-danger); }
     .ab-stat.is-balance { border-left-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
     .ab-amount { font-variant-numeric: tabular-nums; font-weight: 700; }
     #abTable th, #abTable td { white-space: nowrap; font-size: .78rem; padding: .35rem .6rem; vertical-align: middle; }
@@ -31,28 +32,34 @@
 </div>
 
 <div class="row g-3 mb-3">
-    <div class="col-md-4">
+    <div class="col-6 col-lg-3">
         <div class="card ab-stat is-received h-100"><div class="card-body py-3">
             <div class="ab-label">Advance Received</div>
             <div class="fs-4 ab-amount">BDT {{ number_format($received, 2) }}</div>
         </div></div>
     </div>
-    <div class="col-md-4">
+    <div class="col-6 col-lg-3">
         <div class="card ab-stat is-adjusted h-100"><div class="card-body py-3">
             <div class="ab-label">Adjusted Against Bills</div>
             <div class="fs-4 ab-amount">BDT {{ number_format($adjusted, 2) }}</div>
         </div></div>
     </div>
-    <div class="col-md-4">
+    <div class="col-6 col-lg-3">
+        <div class="card ab-stat is-refunded h-100"><div class="card-body py-3">
+            <div class="ab-label">Refunded</div>
+            <div class="fs-4 ab-amount">BDT {{ number_format($refunded, 2) }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
         <div class="card ab-stat is-balance h-100"><div class="card-body py-3">
             <div class="ab-label">Available Balance</div>
-            <div class="fs-4 ab-amount">BDT {{ number_format($balance, 2) }}</div>
+            <div @class(['fs-4 ab-amount', 'text-danger' => $balance < 0])>BDT {{ number_format($balance, 2) }}</div>
         </div></div>
     </div>
 </div>
 
 <div class="card">
-    <div class="card-header"><i class="fa fa-list me-2"></i> Customers with advance received</div>
+    <div class="card-header"><i class="fa fa-list me-2"></i> Customers with an advance or a refund</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table id="abTable" class="table table-hover table-striped table-bordered mb-0">
@@ -63,6 +70,7 @@
                         <th>Customer</th>
                         <th class="text-end">Advance Received</th>
                         <th class="text-end">Adjusted</th>
+                        <th class="text-end">Refunded</th>
                         <th class="text-end">Balance</th>
                         <th>Statement</th>
                     </tr>
@@ -90,6 +98,7 @@ $(function () {
             { data: 'name', name: 'chevron_customers.name' },
             { data: 'advance_received', name: 'advance_received', searchable: false, className: 'text-end' },
             { data: 'advance_adjusted', name: 'advance_adjusted', searchable: false, className: 'text-end' },
+            { data: 'advance_refunded', name: 'advance_refunded', searchable: false, className: 'text-end' },
             { data: 'balance', name: 'balance', orderable: false, searchable: false, className: 'text-end fw-semibold' },
             { data: 'action', name: 'action', orderable: false, searchable: false, className: 'text-center' }
         ],

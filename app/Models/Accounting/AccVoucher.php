@@ -3,6 +3,7 @@
 namespace App\Models\Accounting;
 
 use App\Models\Chevron\ChevronJobExpense;
+use App\Models\Chevron\ChevronMoneyRefund;
 use App\Models\Company;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\User;
@@ -35,8 +36,9 @@ class AccVoucher extends Model
      * @var array<string, string>
      */
     public const LIST_SOURCE_LABELS = [
-        ChevronJobExpense::WIP_SOURCE   => 'C&F Operation — Job Expense (Work in Process)',
-        AccStatementUpload::SOURCE_TYPE => 'Bank and cash statement upload',
+        ChevronJobExpense::WIP_SOURCE         => 'C&F Operation — Job Expense (Work in Process)',
+        AccStatementUpload::SOURCE_TYPE       => 'Bank and cash statement upload',
+        ChevronMoneyRefund::ACCOUNTING_SOURCE => 'C&F Operation — Money Refund',
     ];
 
     protected $fillable = [

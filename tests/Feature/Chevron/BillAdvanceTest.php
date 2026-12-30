@@ -14,10 +14,12 @@ use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\DestroyMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\IndexMoneyReceiptRequest;
 use App\Http\Requests\Chevron\MoneyReceipt\StoreMoneyReceiptRequest;
+use App\Http\Requests\Chevron\MoneyReceipt\UpdateMoneyReceiptRequest;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
 use App\Models\Chevron\ChevronMoneyReceipt;
+use App\Models\Chevron\ChevronMoneyRefund;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Schema\Blueprint;
@@ -88,39 +90,103 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(800, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
     }
 
-    public function test_advance_cannot_exceed_the_bills_net_payable(): void
+    public function test_money_refunded_to_the_customer_is_not_counted_as_recorded_advance(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
-        $this->receiveAdvance(5000, 7);
+        $this->receiveAdvance(1000, 7);
+        Schema::withoutForeignKeyConstraints(fn () => ChevronMoneyRefund::factory()->create([
+            'branch_id' => self::BRANCH, 'customer_id' => 7, 'fund_id' => 1, 'amount' => 600,
+        ]));
+        $this->assertEquals(400, $this->advanceInfo(['job_id' => $job->id])['available']);
 
-        $errors = $this->storeBillExpectingErrors($this->billPayload($job, 1200, 1200.01));
+        $this->storeBill($this->billPayload($job, 1200, 500));
 
-        $this->assertStringContainsString('cannot exceed the bill\'s net payable amount (1,200.00)', $errors['advance_amount'][0]);
-        $this->assertSame(0, ChevronBill::count());
-        $this->assertEquals(5000, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+        $this->assertEquals(-100, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
     }
 
-    public function test_advance_cannot_exceed_the_customers_available_balance(): void
+    public function test_advance_above_the_net_payable_leaves_the_due_below_zero(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+
+        $this->storeBill($this->billPayload($job, 1200, 1500));
+
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(1500, $bill->advance_amount);
+        $this->assertEquals(-300, $bill->due_amount);
+        $this->assertSame('Approved', $bill->status);
+        $this->assertEquals(-1500, ChevronCustomer::findOrFail(7)->advance_balance);
+
+        // Nothing was collected on it, so it stays editable and is not offered to a money receipt.
+        $this->updateBill($bill, $this->billPayload($job, 1200, 1600));
+        $this->assertEquals(-400, $bill->fresh()->due_amount);
+
+        $request = IndexMoneyReceiptRequest::create('/', 'GET', ['party_id' => 7, 'party_name' => 'Acme']);
+        $this->assertSame([], app(MoneyReceiptController::class)->partyBills($request)->getData(true)['bills']);
+
+        $html = $this->printBill($bill->fresh());
+        $this->assertStringContainsString('-400.00', $html);
+        $this->assertStringContainsString('MINUS FOUR HUNDRED', $html);
+    }
+
+    public function test_advance_may_exceed_the_recorded_balance_until_the_receipt_is_entered(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         $this->receiveAdvance(400, 7);
 
-        $errors = $this->storeBillExpectingErrors($this->billPayload($job, 1200, 500));
+        $this->storeBill($this->billPayload($job, 1200, 500));
 
-        $this->assertStringContainsString('exceeds the available advance balance of Acme (400.00)', $errors['advance_amount'][0]);
-        $this->assertSame(0, ChevronBill::count());
+        $bill = ChevronBill::firstOrFail();
+        $this->assertEquals(500, $bill->advance_amount);
+        $this->assertEquals(700, $bill->due_amount);
+        $this->assertEquals(-100, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+        $this->assertEquals(-100, ChevronCustomer::findOrFail(7)->advance_balance);
+        $this->assertEquals(0, $this->advanceInfo(['job_id' => $job->id])['available']);
     }
 
-    public function test_advance_of_another_branch_is_not_available(): void
+    public function test_advance_of_another_branch_is_not_recorded_for_the_bill(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         session(['active_branch_id' => 99]);
         $this->receiveAdvance(1000, 7);
         session(['active_branch_id' => self::BRANCH]);
+        $this->assertEquals(0, $this->advanceInfo(['job_id' => $job->id])['available']);
 
-        $errors = $this->storeBillExpectingErrors($this->billPayload($job, 1200, 100));
+        $this->storeBill($this->billPayload($job, 1200, 100));
 
-        $this->assertArrayHasKey('advance_amount', $errors);
+        $this->assertEquals(-100, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+        $this->assertEquals(1000, ChevronMoneyReceipt::advanceBalance(99, 7));
+    }
+
+    public function test_a_late_advance_receipt_saves_while_the_balance_is_still_below_zero(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $this->storeBill($this->billPayload($job, 1200, 800));
+
+        $this->receiveAdvance(500, 7);
+
+        $this->assertEquals(-300, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+        $this->assertEquals(-300, ChevronCustomer::findOrFail(7)->advance_balance);
+
+        // The bill already uses this money, so it cannot be taken away again.
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::firstOrFail());
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(1, ChevronMoneyReceipt::count());
+    }
+
+    public function test_a_bill_receipt_saves_and_deletes_while_the_advance_balance_is_below_zero(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $this->storeBill($this->billPayload($job, 1200, 800));
+
+        $this->collectOnBill(ChevronBill::firstOrFail(), 100);
+        $this->assertSame(1, ChevronMoneyReceipt::count());
+
+        $response = app(MoneyReceiptController::class)->destroy(DestroyMoneyReceiptRequest::create('/', 'DELETE'), ChevronMoneyReceipt::firstOrFail());
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(0, ChevronMoneyReceipt::count());
+        $this->assertEquals(-800, ChevronCustomer::findOrFail(7)->advance_balance);
     }
 
     public function test_negative_advance_is_rejected(): void
@@ -177,9 +243,9 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(1000, $bill->fresh()->advance_amount);
         $this->assertEquals(0, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
 
-        $errors = $this->updateBillExpectingErrors($bill->fresh(), $this->billPayload($job, 1200, 1000.01));
-        $this->assertArrayHasKey('advance_amount', $errors);
-        $this->assertEquals(1000, $bill->fresh()->advance_amount);
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 1200, 1100));
+        $this->assertEquals(1100, $bill->fresh()->advance_amount);
+        $this->assertEquals(-100, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
 
         $this->updateBill($bill->fresh(), $this->billPayload($job, 1200, 100));
         $this->assertEquals(900, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
@@ -677,10 +743,10 @@ class BillAdvanceTest extends TestCase
     public function test_rounding_comes_after_commission_vat_and_both_deductions(): void
     {
         $job = $this->makeJobFor($this->makeRoundingCustomer(7, 'Acme'));
+        $job->update(['assessable_value' => 12345]);
 
         $this->storeBill($this->billPayload($job, 1000.10, 0, [
             'commission_rate'       => 0.35,
-            'assessable_value'      => 12345,
             'vat_rate'              => 15,
             'less_customs_duty_tax' => 10.05,
             'income_tax_cnf_com'    => 1.01,
@@ -695,12 +761,10 @@ class BillAdvanceTest extends TestCase
         $this->assertEquals(-0.27, $bill->round_off);
     }
 
-    public function test_the_advance_may_be_the_rounded_net_payable_and_not_more(): void
+    public function test_the_advance_is_taken_from_the_rounded_net_payable(): void
     {
         $job = $this->makeJobFor($this->makeRoundingCustomer(7, 'Acme'));
         $this->receiveAdvance(1000, 7);
-
-        $this->assertArrayHasKey('advance_amount', $this->storeBillExpectingErrors($this->billPayload($job, 321.67, 322.01)));
 
         $this->storeBill($this->billPayload($job, 321.67, 322));
 
@@ -716,13 +780,13 @@ class BillAdvanceTest extends TestCase
         $this->storeBill($this->billPayload($job, 123.12, 0));
         $bill = ChevronBill::firstOrFail();
 
-        $customer->update(['round_bill_amount' => true]);
+        $customer->update(['round_bill_types' => ChevronBill::billTypes()]);
         $this->updateBill($bill, $this->billPayload($job, 123.12, 0));
 
         $this->assertEquals(123, $bill->fresh()->net_payable);
         $this->assertEquals(-0.12, $bill->fresh()->round_off);
 
-        $customer->update(['round_bill_amount' => false]);
+        $customer->update(['round_bill_types' => null]);
         $this->updateBill($bill->fresh(), $this->billPayload($job, 123.12, 0));
 
         $this->assertEquals(123.12, $bill->fresh()->net_payable);
@@ -737,7 +801,7 @@ class BillAdvanceTest extends TestCase
         $paisa = ChevronBill::firstOrFail();
         $this->collectOnBill($paisa, 123.12);
 
-        $customer->update(['round_bill_amount' => true]);
+        $customer->update(['round_bill_types' => ChevronBill::billTypes()]);
         $this->updateBill($paisa->fresh(), $this->billPayload($job, 123.12, 0));
 
         $this->assertNull($paisa->fresh()->round_off);
@@ -748,7 +812,7 @@ class BillAdvanceTest extends TestCase
         $whole = ChevronBill::where('job_id', $other->id)->firstOrFail();
         $this->collectOnBill($whole, 100);
 
-        $customer->update(['round_bill_amount' => false]);
+        $customer->update(['round_bill_types' => null]);
         $this->updateBill($whole->fresh(), $this->billPayload($other, 321.67, 0));
 
         $this->assertEquals(0.33, $whole->fresh()->round_off);
@@ -760,11 +824,50 @@ class BillAdvanceTest extends TestCase
         $plain = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         $whole = $this->makeJobFor($this->makeRoundingCustomer(8, 'Beta'), jobNo: 'JOB-002');
 
-        $this->assertFalse($this->advanceInfo(['job_id' => $plain->id])['round_bill_amount']);
-        $this->assertTrue($this->advanceInfo(['job_id' => $whole->id])['round_bill_amount']);
+        $this->assertSame([], $this->advanceInfo(['job_id' => $plain->id])['round_bill_types']);
+        $this->assertSame(ChevronBill::billTypes(), $this->advanceInfo(['job_id' => $whole->id])['round_bill_types']);
     }
 
-    public function test_the_print_and_the_view_show_the_round_off_only_when_there_is_one(): void
+    public function test_only_the_ticked_bill_types_of_a_customer_are_rounded(): void
+    {
+        $customer = $this->makeCustomer(7, 'Acme');
+        $customer->update(['round_bill_types' => ['Transport']]);
+        $job = $this->makeJobFor($customer);
+        $this->storeBill($this->billPayload($job, 321.67, 0, ['bill_type' => 'Transport']));
+        $this->storeBill($this->billPayload($job, 321.67, 0, ['bill_type' => 'C&F']));
+
+        $transport = ChevronBill::where('bill_type', 'Transport')->firstOrFail();
+        $this->assertEquals([322, 0.33], [$transport->net_payable, $transport->round_off]);
+
+        $cnf = ChevronBill::where('bill_type', 'C&F')->firstOrFail();
+        $this->assertEquals(321.67, $cnf->net_payable);
+        $this->assertNull($cnf->round_off);
+        $this->assertSame(['Transport'], $this->advanceInfo(['job_id' => $job->id, 'bill_id' => $cnf->id])['round_bill_types']);
+    }
+
+    public function test_an_edit_that_changes_the_bill_type_follows_the_new_type(): void
+    {
+        $customer = $this->makeCustomer(7, 'Acme');
+        $customer->update(['round_bill_types' => ['Transport']]);
+        $job = $this->makeJobFor($customer);
+        $this->storeBill($this->billPayload($job, 321.67, 0, ['bill_type' => 'C&F']));
+        $bill = ChevronBill::firstOrFail();
+
+        $this->updateBill($bill, $this->billPayload($job, 321.67, 0, ['bill_type' => 'Transport']));
+        $this->assertEquals(322, $bill->fresh()->net_payable);
+
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 321.67, 0, ['bill_type' => 'C&F']));
+        $this->assertEquals(321.67, $bill->fresh()->net_payable);
+        $this->assertNull($bill->fresh()->round_off);
+
+        // With a money receipt the bill keeps paisa, also as a Transport bill
+        $this->collectOnBill($bill->fresh(), 100);
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 321.67, 0, ['bill_type' => 'Transport']));
+        $this->assertEquals(321.67, $bill->fresh()->net_payable);
+        $this->assertSame([], $this->advanceInfo(['job_id' => $job->id, 'bill_id' => $bill->id])['round_bill_types']);
+    }
+
+    public function test_the_view_shows_the_round_off_of_a_rounded_bill_and_the_print_never_does(): void
     {
         $paisaJob = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         $wholeJob = $this->makeJobFor($this->makeRoundingCustomer(8, 'Beta'), jobNo: 'JOB-002');
@@ -774,8 +877,8 @@ class BillAdvanceTest extends TestCase
         $whole = ChevronBill::where('job_id', $wholeJob->id)->firstOrFail();
 
         $this->assertStringNotContainsStringIgnoringCase('round off', $this->printBill($paisa->fresh()));
-        $this->assertStringContainsStringIgnoringCase('round off', $this->printBill($whole->fresh()));
-        $this->assertStringContainsString('+0.33', $this->printBill($whole->fresh()));
+        $this->assertStringNotContainsStringIgnoringCase('round off', $this->printBill($whole->fresh()));
+        $this->assertStringContainsString('322.00', $this->printBill($whole->fresh()));
         $this->assertStringNotContainsString('PAISA', $this->printBill($whole->fresh()));
 
         $this->actingAs($this->userWithAllPermissions());
@@ -786,7 +889,7 @@ class BillAdvanceTest extends TestCase
     private function makeRoundingCustomer(int $id, string $name): ChevronCustomer
     {
         $customer = $this->makeCustomer($id, $name);
-        $customer->update(['round_bill_amount' => true]);
+        $customer->update(['round_bill_types' => ChevronBill::billTypes()]);
 
         return $customer;
     }
@@ -850,6 +953,80 @@ class BillAdvanceTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
+    public function test_a_missing_advance_receipt_can_be_entered_after_a_larger_refund(): void
+    {
+        $this->makeCustomer(7, 'Acme');
+        $this->refund(500, 7);
+
+        $this->receiveAdvance(200, 7);
+        $this->assertEquals(-300, ChevronCustomer::findOrFail(7)->advance_balance);
+
+        $this->receiveAdvance(800, 7);
+        $this->assertEquals(500, ChevronCustomer::findOrFail(7)->advance_balance);
+    }
+
+    public function test_a_receipt_keeps_its_advance_adjustment_after_a_larger_refund(): void
+    {
+        $this->makeCustomer(7, 'Acme');
+        $this->receiveAdvance(1000, 7);
+        $target = ChevronBill::create(['bill_no' => 'BIL000900', 'branch_id' => self::BRANCH, 'customer_id' => 7, 'party_name' => 'Acme', 'net_payable' => 500, 'due_amount' => 500]);
+        $payload = fn (int $amount) => [
+            'receipt_date' => '2026-11-18',
+            'receipt_type' => 'Bill',
+            'party_id'     => 7,
+            'party_name'   => 'Acme',
+            'pay_type'     => 'Mixed',
+            'allocations'  => [$target->id => ['bill_id' => $target->id, 'amount' => $amount]],
+            'items'        => [['payment_type' => ChevronMoneyReceipt::ADVANCE_ADJUSTMENT, 'amount' => $amount]],
+        ];
+        $this->storeReceipt($payload(300));
+        $this->refund(2000, 7);
+        $receipt = ChevronMoneyReceipt::where('receipt_type', ChevronMoneyReceipt::TYPE_BILL)->firstOrFail();
+        $shown = fn (array $query) => app(MoneyReceiptController::class)
+            ->partyAdvance(IndexMoneyReceiptRequest::create('/', 'GET', ['party_id' => 7] + $query))->getData(true)['balance'];
+
+        $this->assertEquals(-1300, $shown([]));
+        $this->assertEquals(300, $shown(['receipt_id' => $receipt->id]));
+
+        $this->updateReceipt($receipt, $payload(300));
+        $this->assertEquals(-1300, ChevronCustomer::findOrFail(7)->advance_balance);
+
+        try {
+            $this->updateReceipt($receipt->fresh(), $payload(301));
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('available advance balance (300.00)', $e->errors()['items'][0]);
+        }
+    }
+
+    public function test_a_bill_keeps_its_advance_after_a_larger_refund(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $this->receiveAdvance(1000, 7);
+        $this->storeBill($this->billPayload($job, 1200, 800));
+        $this->refund(900, 7);
+
+        $this->updateBill(ChevronBill::firstOrFail(), $this->billPayload($job, 1200, 800));
+
+        $this->assertEquals(800, ChevronBill::firstOrFail()->advance_amount);
+        $this->assertEquals(-700, ChevronCustomer::findOrFail(7)->advance_balance);
+    }
+
+    private function refund(float|int $amount, int $partyId): void
+    {
+        Schema::withoutForeignKeyConstraints(fn () => ChevronMoneyRefund::factory()->create([
+            'branch_id' => self::BRANCH, 'customer_id' => $partyId, 'fund_id' => 1, 'amount' => $amount,
+        ]));
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function updateReceipt(ChevronMoneyReceipt $receipt, array $payload): void
+    {
+        app(MoneyReceiptController::class)->update(UpdateMoneyReceiptRequest::create('/', 'PUT', $payload), $receipt);
+    }
+
     private function storeBill(array $payload): void
     {
         app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload));
@@ -924,16 +1101,16 @@ class BillAdvanceTest extends TestCase
     private function billPayload(ChevronJob $job, float|int $netPayable, float|int $advance, array $overrides = []): array
     {
         return array_merge([
-            'bill_date'        => '2026-11-18',
-            'job_id'           => $job->id,
-            'job_no'           => $job->job_no,
-            'party_name'       => $job->party_name,
-            'sub_total'        => $netPayable,
-            'commission_on'    => 'ASSESSABLE',
-            'commission_rate'  => 0,
-            'assessable_value' => 0,
-            'advance_amount'   => $advance,
-            'rows'             => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => $netPayable]],
+            'bill_date'       => '2026-11-18',
+            'job_id'          => $job->id,
+            'bill_type'       => 'C&F',
+            'job_no'          => $job->job_no,
+            'party_name'      => $job->party_name,
+            'sub_total'       => $netPayable,
+            'commission_on'   => 'ASSESSABLE',
+            'commission_rate' => 0,
+            'advance_amount'  => $advance,
+            'rows'            => [['expense_category_id' => null, 'expense_head_id' => null, 'amount' => $netPayable]],
         ], $overrides);
     }
 
@@ -1032,6 +1209,7 @@ class BillAdvanceTest extends TestCase
             $table->string('party_name')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
+            $table->decimal('assessable_value', 15, 2)->nullable();
             $table->timestamps();
         });
 
@@ -1046,18 +1224,14 @@ class BillAdvanceTest extends TestCase
             $table->string('statement_bill_no')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
-                'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
-                'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
-                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'currency_type', 'remarks',
+                'bill_no', 'bill_type', 'bill_date', 'quantity_remark', 'opc_iv_bc_ic', 'hs_code', 'remarks',
                 'commission_on', 'billing_case', 'status',
             ] as $column) {
                 $table->string($column)->nullable();
             }
 
             foreach ([
-                'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate', 'sub_total',
-                'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
+                'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
                 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',
             ] as $column) {
                 $table->decimal($column, 15, 2)->nullable()->default(0);
@@ -1123,6 +1297,7 @@ class BillAdvanceTest extends TestCase
 
         (require database_path('migrations/2026_12_24_000001_add_collection_columns_to_chevron_money_receipts_and_bills.php'))->up();
         (require database_path('migrations/2026_12_29_192931_add_round_off_to_chevron_bills_and_customers.php'))->up();
+        (require database_path('migrations/2026_12_30_132037_replace_round_bill_amount_with_bill_types_on_chevron_customers.php'))->up();
         // Read by the print for the commission base.
         Schema::create('chevron_customer_commission_rules', function (Blueprint $table) {
             $table->id();

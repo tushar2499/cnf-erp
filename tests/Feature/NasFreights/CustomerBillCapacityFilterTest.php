@@ -82,6 +82,10 @@ class CustomerBillCapacityFilterTest extends TestCase
             $table->decimal('cus_demurrage_charge', 15, 2)->nullable();
             $table->string('location_from')->nullable();
             $table->string('location_to')->nullable();
+            $table->string('status', 20)->default('Active');
+            $table->string('status_reason', 500)->nullable();
+            $table->unsignedBigInteger('status_changed_by')->nullable();
+            $table->timestamp('status_changed_at')->nullable();
             $table->timestamps();
         });
 

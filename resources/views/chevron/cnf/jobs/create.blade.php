@@ -347,7 +347,7 @@
             @endif
         </div>
         <div class="d-flex gap-2 flex-wrap">
-            @if ($job && $isOwnJob)
+            @if ($job && $job->isOpenToBranch((int) session('active_branch_id')))
                 @include('chevron.cnf.jobs._partial-job-button', ['job' => $job, 'isEditPage' => true])
             @endif
             <a href="{{ route('chevron.cnf.jobs.index') }}" class="btn btn-sm btn-outline-secondary">

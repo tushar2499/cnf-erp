@@ -3,6 +3,8 @@
 namespace App\Models\Chevron;
 
 use App\Models\Concerns\HasAuditUsers;
+use App\Services\Chevron\BillHeaderFields;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -387,8 +389,32 @@ class ChevronJob extends Model
     }
 
     /**
-     * Only the job's own branch may delete it or make a partial of it, also when the active branch is the main
-     * branch. Editing it and changing its number follow isOpenToBranch.
+     * Keeps what an uploaded paper bill says about this job in the job's blank fields (context/plans/131). A filled field
+     * is never changed, a text of only zeros and dashes says nothing, and a partial job does not repeat its main job's
+     * value.
+     *
+     * @param  array<string, ?string>  $values  texts and dates (Y-m-d) by job column
+     */
+    public function fillBlanksFromBill(array $values): void
+    {
+        $shown = BillHeaderFields::jobWithParentValues($this);
+        $filled = [];
+
+        foreach ($values as $column => $value) {
+            $value = mb_substr(trim((string) $value), 0, 255);
+            $current = $shown->{$column} instanceof CarbonInterface ? $shown->{$column}->format('Y-m-d') : trim((string) $shown->{$column});
+
+            if (blank($this->{$column}) && preg_match('/[^0\s.\-]/u', $value) === 1 && mb_strtoupper($current) !== mb_strtoupper($value)) {
+                $filled[$column] = $value;
+            }
+        }
+
+        $this->saveWithAudit($filled);
+    }
+
+    /**
+     * Only the job's own branch may delete it, also when the active branch is the main branch. Editing it,
+     * changing its number and making a partial of it follow isOpenToBranch.
      */
     public function belongsToBranch(int $branchId): bool
     {

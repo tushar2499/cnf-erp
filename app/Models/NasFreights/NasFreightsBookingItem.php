@@ -2,6 +2,7 @@
 
 namespace App\Models\NasFreights;
 
+use App\Enums\NasFreights\BookingItemStatusEnum;
 use Illuminate\Database\Eloquent\Model;
 
 class NasFreightsBookingItem extends Model
@@ -14,11 +15,38 @@ class NasFreightsBookingItem extends Model
         'qty', 'supplier_rate', 'customer_rate',
         'demurrage_days', 'cus_demurrage_charge', 'sup_demurrage_charge',
         'amount', 'location_from', 'location_to',
+        'status', 'status_reason', 'status_changed_by', 'status_changed_at',
+    ];
+
+    protected $casts = [
+        'status'            => BookingItemStatusEnum::class,
+        'status_changed_at' => 'datetime',
     ];
 
     public function booking()
     {
         return $this->belongsTo(NasFreightsBooking::class, 'booking_id');
+    }
+
+    public function currentStatus(): BookingItemStatusEnum
+    {
+        return $this->status ?? BookingItemStatusEnum::Active;
+    }
+
+    public function isBlocked(): bool
+    {
+        return $this->currentStatus() !== BookingItemStatusEnum::Active;
+    }
+
+    /** The one rule for both bills: the van is Active and its booking is not rejected. */
+    public function isBillable(): bool
+    {
+        return ! $this->isBlocked() && $this->booking?->status !== 'Rejected';
+    }
+
+    public function hasVanNo(?string $vanNo): bool
+    {
+        return mb_strtolower(trim((string) $this->cover_van_no)) === mb_strtolower(trim((string) $vanNo));
     }
 
     /**

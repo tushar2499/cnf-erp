@@ -21,13 +21,13 @@ class ChevronCustomer extends Model
         'city', 'region', 'customer_id_reference', 'postal_code',
         'pay_type', 'portal_password', 'status', 'taxscope',
         'discount', 'commission', 'credit_limit', 'limit_days',
-        'security_deposit', 'maturity_days', 'prefix', 'round_bill_amount',
+        'security_deposit', 'maturity_days', 'prefix', 'round_bill_types',
     ];
 
     protected function casts(): array
     {
         return [
-            'round_bill_amount' => 'boolean',
+            'round_bill_types' => 'array',
         ];
     }
 
@@ -220,7 +220,7 @@ class ChevronCustomer extends Model
 
     /**
      * Recalculate the stored `advance_balance` (total advance across all branches: Advance receipts minus
-     * "Advance Adjustment" rows used on Bill receipts and advance applied directly on bills). The column is maintained by the system only, so it is
+     * "Advance Adjustment" rows used on Bill receipts, advance applied directly on bills and money refunds). The column is maintained by the system only, so it is
      * deliberately not mass assignable. Call inside the transaction that changed the receipts.
      */
     public static function refreshAdvanceBalance(int $customerId): float
@@ -238,7 +238,9 @@ class ChevronCustomer extends Model
 
         $appliedOnBills = (float) ChevronBill::where('customer_id', $customerId)->sum('advance_amount');
 
-        $balance = round($received - $adjusted - $appliedOnBills, 2);
+        $refunded = (float) ChevronMoneyRefund::where('customer_id', $customerId)->sum('amount');
+
+        $balance = round($received - $adjusted - $appliedOnBills - $refunded, 2);
 
         // A recalculation is not an edit: updated_at and updated_by must keep naming the last one.
         static::whereKey($customerId)->toBase()->update(['advance_balance' => $balance]);

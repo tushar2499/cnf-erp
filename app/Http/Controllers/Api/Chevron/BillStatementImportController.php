@@ -14,7 +14,6 @@ use App\Models\Chevron\ChevronJobNumberChange;
 use App\Models\Chevron\ChevronJobTypeSeries;
 use App\Models\Company;
 use App\Services\ActivityLogService;
-use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\BillNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -534,7 +533,16 @@ class BillStatementImportController extends Controller
                         continue;
                     }
 
-                    $data = $this->billData($bill, $jobs[$bill['job_id']]);
+                    // The bill reads these from its job, so a job that lacks them takes them (context/plans/131).
+                    $jobs[$bill['job_id']]->fillBlanksFromBill([
+                        'goods_name' => $bill['goods'],
+                        'lc_no'      => $bill['lc_no'],
+                        'be_no'      => $bill['be_no'],
+                        'be_date'    => $bill['be_date'],
+                        'bl_no'      => $bill['bl_no'],
+                    ]);
+
+                    $data = $this->billData($bill);
                     ChevronBill::create($data);
                     $inserted++;
                     $amount += $data['sub_total'];
@@ -546,47 +554,20 @@ class BillStatementImportController extends Controller
     }
 
     /**
-     * The print header is copied from the job as the bill form does it. A filled statement cell wins over the job.
-     *
      * @param  array<string, mixed>  $bill
      * @return array<string, mixed>
      */
-    private function billData(array $bill, ChevronJob $job): array
+    private function billData(array $bill): array
     {
-        $header = BillHeaderFields::copyFromJob($job);
         $amount = round($bill['net'], 2);
-        $text = fn (mixed $value, int $length = 255): ?string => filled($value) ? mb_substr((string) $value, 0, $length) : null;
 
         return $this->numberColumns($bill) + [
             'statement_bill_no'     => $bill['bill_no'],
             'branch_id'             => $bill['branch_id'],
             'bill_type'             => $this->billType($bill),
             'bill_date'             => $bill['bill_date'],
-            'delivery_date'         => $header['delivery_date'],
-            'job_id'                => $job->id,
+            'job_id'                => $bill['job_id'],
             'customer_id'           => $bill['customer']->id,
-            'goods_description'     => $text($bill['goods'] ?? $header['goods_name']),
-            'mate_code'             => $header['mate_code'],
-            'po_no'                 => $header['po_no'],
-            'quantity'              => $header['quantity'] ?: null,
-            'quantity_unit'         => $header['quantity_unit'] ?: 'KG',
-            'gross_weight'          => $header['gross_weight'] ?: null,
-            'gross_weight_unit'     => $header['gross_weight_unit'],
-            'lc_no'                 => $text($bill['lc_no'] ?? $header['lc_no']),
-            'lc_ref'                => $header['lc_ref'],
-            'be_no'                 => $text($bill['be_no'] ?? $header['be_no']),
-            'be_date'               => $bill['be_date'] ?? $header['be_date'],
-            'invoice_no'            => $header['invoice_no'],
-            'invoice_ref'           => $header['invoice_ref'],
-            'invoice_date'          => $header['invoice_date'],
-            'bl_no'                 => $text($bill['bl_no'] ?? $header['bl_no']),
-            'bl_ref'                => $header['bl_ref'],
-            'bl_date'               => $header['bl_date'],
-            'assessable_value'      => $header['assessable_value'] ?: null,
-            'invoice_value'         => $header['invoice_value'] ?: null,
-            'invoice_value_bdt'     => $header['invoice_value_bdt'] ?: null,
-            'currency_type'         => $text($header['currency_type'], 10),
-            'currency_rate'         => $header['currency_rate'] ?: null,
             'remarks'               => $bill['remarks'] === [] ? null : implode('; ', $bill['remarks']),
             'sub_total'             => $amount,
             'commission_on'         => 'FIXED',

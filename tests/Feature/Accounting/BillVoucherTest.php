@@ -807,7 +807,6 @@ class BillVoucherTest extends AccountingTestCase
         $this->bill([500.5]);
         $this->bill([200], ['bill_type' => 'Advance']);
         $totals = [
-            'round_off_plus' => '0.00', 'round_off_minus' => '0.00', 'round_off_net' => '0.00',
             'net_payable'    => '1,700.50', 'advance_amount' => '300.00', 'received_amount' => '100.00',
             'settled_amount' => '0.00', 'due_amount' => '1,300.50',
         ];

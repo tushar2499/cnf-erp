@@ -4,6 +4,7 @@ namespace App\Http\Controllers\NasFreights;
 
 use App\Enums\Activity\ActivityLogNameEnum;
 use App\Enums\Activity\BookingActivityEnum;
+use App\Enums\NasFreights\BookingItemStatusEnum;
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
@@ -16,6 +17,7 @@ use App\Http\Requests\NasFreights\Booking\PrintBookingRequest;
 use App\Http\Requests\NasFreights\Booking\RejectBookingRequest;
 use App\Http\Requests\NasFreights\Booking\ShowBookingRequest;
 use App\Http\Requests\NasFreights\Booking\StoreBookingRequest;
+use App\Http\Requests\NasFreights\Booking\UpdateBookingItemStatusRequest;
 use App\Http\Requests\NasFreights\Booking\UpdateBookingRequest;
 use App\Models\Company;
 use App\Models\NasFreights\NasFreightsBooking;
@@ -29,6 +31,7 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BookingItemStatusService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +41,10 @@ class BookingController extends Controller
 {
     use TotalsListColumns;
 
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private BookingItemStatusService $itemStatusService,
+    ) {}
 
     public function index(IndexBookingRequest $request)
     {
@@ -58,7 +64,7 @@ class BookingController extends Controller
             return DataTables::of($query)
                 ->withQuery('totals', fn (Builder $filtered) => $this->listTotals(
                     (clone $filtered)->leftJoinSub(
-                        NasFreightsBookingItem::selectRaw('booking_id, SUM(amount) as item_amount')->groupBy('booking_id'),
+                        NasFreightsBookingItem::selectRaw('booking_id, SUM(CASE WHEN status IN (?, ?) THEN 0 ELSE amount END) as item_amount', BookingItemStatusEnum::blockedValues())->groupBy('booking_id'),
                         'item_totals', 'item_totals.booking_id', '=', 'nas_freights_bookings.id',
                     ),
                     [
@@ -93,7 +99,7 @@ class BookingController extends Controller
                 ->filterColumn('location_to', function ($q, $keyword) {
                     $q->whereHas('items', fn ($qi) => $qi->where('location_to', 'like', "%{$keyword}%"));
                 })
-                ->addColumn('item_amount', fn ($r) => number_format($r->items->sum('amount'), 2))
+                ->addColumn('item_amount', fn ($r) => number_format($r->items->reject->isBlocked()->sum('amount'), 2))
                 ->editColumn('job_date', fn ($r) => $r->job_date ? date('d M Y', strtotime($r->job_date)) : '—')
                 ->editColumn('delivery_date', fn ($r) => $r->delivery_date ? date('d M Y', strtotime($r->delivery_date)) : '—')
                 ->addColumn('status_badge', fn ($r) => match ($r->status) {
@@ -101,7 +107,7 @@ class BookingController extends Controller
                     'Submitted' => '<span class="badge bg-warning text-dark">SUBMITTED</span>',
                     'Rejected'  => '<span class="badge bg-danger">REJECTED</span>',
                     default     => '<span class="badge bg-secondary">DRAFT</span>',
-                })
+                }.$this->blockedVansNote($r))
                 ->addColumn('billed_badge', function ($r) {
                     $billed = NasFreightsCustomerBillItem::where('booking_id', $r->id)->exists();
 
@@ -149,13 +155,44 @@ class BookingController extends Controller
 
     public function reject(RejectBookingRequest $request, NasFreightsBooking $booking)
     {
-        $original = $booking->getRawOriginal();
+        DB::transaction(function () use ($booking) {
+            // The lock on the vans makes a bill that is being saved right now finish first.
+            $booking->items()->lockForUpdate()->get();
+            $this->itemStatusService->refuseBilledBooking($booking);
 
-        $booking->update(['status' => 'Rejected', 'updated_by' => auth()->id()]);
+            $original = $booking->getRawOriginal();
 
-        $this->logActivity($booking, BookingActivityEnum::REJECT, $this->activityLogService->changes($booking, $original));
+            $booking->update(['status' => 'Rejected', 'updated_by' => auth()->id()]);
+
+            $this->logActivity($booking, BookingActivityEnum::REJECT, $this->activityLogService->changes($booking, $original));
+        });
 
         return response()->json(['message' => 'Booking '.$booking->job_no.' rejected.']);
+    }
+
+    /** Reject, refund or restore one van. Also for an Approved booking, whose edit page is locked. */
+    public function updateItemStatus(UpdateBookingItemStatusRequest $request, NasFreightsBooking $booking, NasFreightsBookingItem $item)
+    {
+        abort_unless((int) $booking->branch_id === (int) session('nas_freights_branch_id'), 404);
+        abort_unless((int) $item->booking_id === (int) $booking->id, 404);
+
+        $status = BookingItemStatusEnum::from($request->validated('status'));
+
+        DB::transaction(function () use ($request, $booking, $item, $status) {
+            // Lock before the first read, so a bill saved a moment ago is seen.
+            $booking->items()->lockForUpdate()->get();
+            $before = $this->activitySnapshot($booking);
+
+            $this->itemStatusService->change($booking, $item, $status, $request->validated('reason'));
+
+            $this->logActivity($booking, match ($status) {
+                BookingItemStatusEnum::Rejected => BookingActivityEnum::REJECT_VAN,
+                BookingItemStatusEnum::Refunded => BookingActivityEnum::REFUND_VAN,
+                BookingItemStatusEnum::Active   => BookingActivityEnum::RESTORE_VAN,
+            }, $this->activityLogService->difference($before, $this->activitySnapshot($booking)));
+        });
+
+        return response()->json(['message' => "Cover van {$item->cover_van_no} is now {$status->value}."]);
     }
 
     public function create(CreateBookingRequest $request)
@@ -215,25 +252,7 @@ class BookingController extends Controller
                 ]);
             }
 
-            foreach ($request->items as $item) {
-                NasFreightsBookingItem::create([
-                    'booking_id'           => $booking->id,
-                    'cover_van_no'         => $item['cover_van_no'] ?? null,
-                    'challan_no'           => $item['challan_no'] ?? null,
-                    'capacity'             => $item['capacity'] ?? null,
-                    'supplier_id'          => $item['supplier_id'] ?: null,
-                    'supplier_name'        => $item['supplier_name'] ?? null,
-                    'qty'                  => $item['qty'] ?? 1,
-                    'supplier_rate'        => $item['supplier_rate'] ?? 0,
-                    'customer_rate'        => $item['customer_rate'] ?? 0,
-                    'demurrage_days'       => $item['demurrage_days'] ?? 0,
-                    'cus_demurrage_charge' => $item['cus_demurrage_charge'] ?? 0,
-                    'sup_demurrage_charge' => $item['sup_demurrage_charge'] ?? 0,
-                    'amount'               => $item['amount'] ?? 0,
-                    'location_from'        => $item['location_from'] ?? null,
-                    'location_to'          => $item['location_to'] ?? null,
-                ]);
-            }
+            $this->saveItems($booking, $request->items);
 
             $this->logActivity($booking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($booking)]);
         });
@@ -297,26 +316,7 @@ class BookingController extends Controller
                 ]);
             }
 
-            $booking->items()->delete();
-            foreach ($request->items as $item) {
-                NasFreightsBookingItem::create([
-                    'booking_id'           => $booking->id,
-                    'cover_van_no'         => $item['cover_van_no'] ?? null,
-                    'challan_no'           => $item['challan_no'] ?? null,
-                    'capacity'             => $item['capacity'] ?? null,
-                    'supplier_id'          => $item['supplier_id'] ?: null,
-                    'supplier_name'        => $item['supplier_name'] ?? null,
-                    'qty'                  => $item['qty'] ?? 1,
-                    'supplier_rate'        => $item['supplier_rate'] ?? 0,
-                    'customer_rate'        => $item['customer_rate'] ?? 0,
-                    'demurrage_days'       => $item['demurrage_days'] ?? 0,
-                    'cus_demurrage_charge' => $item['cus_demurrage_charge'] ?? 0,
-                    'sup_demurrage_charge' => $item['sup_demurrage_charge'] ?? 0,
-                    'amount'               => $item['amount'] ?? 0,
-                    'location_from'        => $item['location_from'] ?? null,
-                    'location_to'          => $item['location_to'] ?? null,
-                ]);
-            }
+            $this->saveItems($booking, $request->items ?? []);
 
             $this->logActivity($booking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($booking)));
         });
@@ -330,7 +330,10 @@ class BookingController extends Controller
 
         $booking->load(['items' => fn ($q) => $q->orderBy('id'), 'products', 'branch']);
 
-        return view('nas-freights.bookings.show', compact('booking'));
+        $canChangeVans = $booking->status !== 'Rejected' && $request->user()->hasPermission('freight.booking.reject');
+        $billNumbers = $canChangeVans ? $this->itemStatusService->billNumbers($booking) : [];
+
+        return view('nas-freights.bookings.show', compact('booking', 'canChangeVans', 'billNumbers'));
     }
 
     public function printView(PrintBookingRequest $request, NasFreightsBooking $booking)
@@ -417,10 +420,72 @@ class BookingController extends Controller
                 'location_from' => $item->location_from,
                 'location_to'   => $item->location_to,
                 'amount'        => number_format((float) $item->amount, 2),
+                'status'        => $item->currentStatus()->value,
             ])
             ->all();
 
         return json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+    }
+
+    /** "1 of 3 rejected" under the booking status, or nothing when every van is Active. */
+    private function blockedVansNote(NasFreightsBooking $booking): string
+    {
+        $counts = $booking->items
+            ->filter->isBlocked()
+            ->countBy(fn (NasFreightsBookingItem $item) => strtolower($item->currentStatus()->value));
+
+        if ($counts->isEmpty()) {
+            return '';
+        }
+
+        $text = $counts->map(fn (int $count, string $status) => "{$count} of {$booking->items->count()} {$status}")->implode(', ');
+
+        return '<div class="blocked-vans-note">'.$text.'</div>';
+    }
+
+    /**
+     * Save the posted vans by id: change the known ones, add the new ones, delete the ones taken off
+     * the form. A rejected or refunded van is never touched, and stays out of the booking amounts.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     */
+    private function saveItems(NasFreightsBooking $booking, array $rows): void
+    {
+        [$blocked, $active] = $booking->items()->lockForUpdate()->get()->keyBy('id')->partition->isBlocked();
+
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+
+            if ($blocked->has($id)) {
+                continue;
+            }
+
+            $values = [
+                'cover_van_no'         => $row['cover_van_no'] ?? null,
+                'challan_no'           => $row['challan_no'] ?? null,
+                'capacity'             => $row['capacity'] ?? null,
+                'supplier_id'          => ($row['supplier_id'] ?? null) ?: null,
+                'supplier_name'        => $row['supplier_name'] ?? null,
+                'qty'                  => $row['qty'] ?? 1,
+                'supplier_rate'        => $row['supplier_rate'] ?? 0,
+                'customer_rate'        => $row['customer_rate'] ?? 0,
+                'demurrage_days'       => $row['demurrage_days'] ?? 0,
+                'cus_demurrage_charge' => $row['cus_demurrage_charge'] ?? 0,
+                'sup_demurrage_charge' => $row['sup_demurrage_charge'] ?? 0,
+                'amount'               => $row['amount'] ?? 0,
+                'location_from'        => $row['location_from'] ?? null,
+                'location_to'          => $row['location_to'] ?? null,
+            ];
+
+            $item = $active->pull($id);
+            $item ? $item->update($values) : $booking->items()->create($values);
+        }
+
+        $active->each->delete();
+
+        if ($blocked->isNotEmpty()) {
+            $this->itemStatusService->recalculate($booking);
+        }
     }
 
     private function formData(): array
@@ -443,7 +508,12 @@ class BookingController extends Controller
     {
         $document = $document->fresh();
 
-        return $this->activityLogService->values($document) + [
+        $blockedVans = $document->items()->get()
+            ->filter->isBlocked()
+            ->map(fn (NasFreightsBookingItem $item) => "{$item->cover_van_no} {$item->currentStatus()->value}: {$item->status_reason}")
+            ->implode('; ');
+
+        return $this->activityLogService->values($document) + ($blockedVans === '' ? [] : ['blocked_vans' => $blockedVans]) + [
             'products' => $this->activityLogService->lines($document->products()->get(), ['goods_name' => '', 'qty' => 'qty', 'qty_unit' => '']),
             'rows'     => $this->activityLogService->lines($document->items()->get(), ['cover_van_no' => '', 'supplier_name' => '', 'qty' => 'qty', 'supplier_rate' => 'buy', 'customer_rate' => 'sell', 'amount' => 'amount', 'location_from' => 'from', 'location_to' => 'to']),
         ];

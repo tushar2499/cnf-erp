@@ -19,6 +19,7 @@ use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsSupplierPayment;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BookingItemStatusService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,7 +34,10 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 class ImportController extends Controller
 {
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private BookingItemStatusService $itemStatusService,
+    ) {}
 
     private array $supplierMap = [];
 
@@ -423,8 +427,9 @@ class ImportController extends Controller
         $rows = $parsed['rows'];
         $count = 0;
         $skipped = 0;
+        $blockedVans = 0;
 
-        DB::transaction(function () use ($rows, &$count, &$skipped) {
+        DB::transaction(function () use ($rows, &$count, &$skipped, &$blockedVans) {
             $receipted = $this->receiptedBillNos();
 
             foreach ($rows as $row) {
@@ -468,6 +473,12 @@ class ImportController extends Controller
                         continue;
                     }
                     foreach ($booking->items as $item) {
+                        if (! $item->setRelation('booking', $booking)->isBillable()) {
+                            $blockedVans++;
+
+                            continue;
+                        }
+
                         NasFreightsCustomerBillItem::create([
                             'bill_id'          => $bill->id,
                             'booking_id'       => $booking->id,
@@ -503,7 +514,7 @@ class ImportController extends Controller
         $this->activityLogService->logImport(ActivityLogNameEnum::NAS_FREIGHTS_CUSTOMER_BILL, 'customer bill summary', ['imported' => $count]);
 
         return redirect()->route('nas-freights.import.customer-bill-summary')
-            ->with('success', "Imported {$count} customer bill(s) successfully.".$this->skippedNote($skipped));
+            ->with('success', "Imported {$count} customer bill(s) successfully.".$this->skippedNote($skipped).($blockedVans ? " {$blockedVans} rejected or refunded cover van(s) left out." : ''));
     }
 
     /** Bill numbers with money receipts, as keys: an import must not change their money or status. */
@@ -810,6 +821,7 @@ class ImportController extends Controller
                 $totalAmount = array_sum(array_column($jobRows, '_customer_rate'));
 
                 $jobDate = $first['job_date'] ?? now()->format('Y-m-d');
+                $wasRejected = NasFreightsBooking::where('job_no', $jobNo)->value('status') === 'Rejected';
                 $booking = NasFreightsBooking::updateOrCreateWithAudit(
                     ['job_no' => $jobNo],
                     [
@@ -825,15 +837,17 @@ class ImportController extends Controller
                         'note'              => $first['note'],
                         'entry_by'          => $first['entry_by'],
                         'total_amount'      => $totalAmount,
-                        'status'            => 'Submitted',
+                        'status'            => $wasRejected ? 'Rejected' : 'Submitted',
                         'branch_id'         => 1,
                     ]
                 );
 
                 // Delete existing items so re-import always gets fresh supplier data
                 $previousRows = $this->rowsOf($booking->items());
+                $blockedVans = $booking->items()->orderBy('id')->get()->filter->isBlocked();
                 NasFreightsBookingItem::where('booking_id', $booking->id)->delete();
 
+                $hasBlockedVan = false;
                 foreach ($jobRows as $row) {
                     $item = $row['_item'];
 
@@ -851,9 +865,18 @@ class ImportController extends Controller
                         }
                     }
 
-                    NasFreightsBookingItem::create(
-                        array_merge($item, ['booking_id' => $booking->id])
+                    // A rejected or refunded van stays so when the file brings the same van number again.
+                    $blockedKey = $blockedVans->search(fn (NasFreightsBookingItem $van) => $van->hasVanNo($item['cover_van_no']));
+                    $keptStatus = $blockedKey === false ? [] : $blockedVans->pull($blockedKey)
+                        ->only(['status', 'status_reason', 'status_changed_by', 'status_changed_at']);
+
+                    $newItem = NasFreightsBookingItem::create(
+                        array_merge($item, $keptStatus, ['booking_id' => $booking->id])
                     );
+                    $hasBlockedVan = $hasBlockedVan || $newItem->isBlocked();
+                }
+                if ($hasBlockedVan) {
+                    $this->itemStatusService->recalculate($booking);
                 }
                 $this->stampWhenRowsChanged($booking, $previousRows, $this->rowsOf($booking->items()));
                 $count++;

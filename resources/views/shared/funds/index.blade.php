@@ -241,22 +241,6 @@ $(function () {
     $(document).on('click', '.btn-edit', function () { openForm($(this).data('fund')); });
     $('#fundModal').on('shown.bs.modal', function () { $('#fund_type').trigger('focus'); });
 
-    $(document).on('click', '.btn-delete', function () {
-        const url = $(this).data('url'), name = $(this).data('name');
-        Swal.fire({ title: 'Delete "' + name + '"?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#dc3545', confirmButtonText: 'Delete' })
-            .then(function (result) {
-                if (! result.isConfirmed) {
-                    return;
-                }
-                $.ajax({ url: url, method: 'DELETE', data: { _token: csrf } })
-                    .done(function (response) {
-                        Swal.fire({ icon: 'success', title: response.message, timer: 1500, showConfirmButton: false });
-                        table.ajax.reload(null, false);
-                    })
-                    .fail(function (xhr) { Swal.fire({ icon: 'error', title: xhr.responseJSON?.message || 'Delete failed.' }); });
-            });
-    });
-
     $('#fundForm').on('submit', function (event) {
         event.preventDefault();
         clearErrors();

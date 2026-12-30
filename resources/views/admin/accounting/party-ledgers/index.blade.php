@@ -12,6 +12,7 @@
 .ledger-tabs .nav-link { color: #198754; }
 .ledger-tabs .nav-link.active { background: #198754; color: #fff; }
 .ledger-tabs .nav-link:focus-visible { outline: 2px solid #198754; outline-offset: 2px; }
+.business-tabs .nav-link { border: 1px solid #198754; font-weight: 600; }
 </style>
 @endpush
 
@@ -20,24 +21,39 @@
     $info = $overview['roles'][$role];
     $head = $info['head'];
     $meta = $roles[$role];
+    $listUrl = fn (string $business, string $key) => route('admin.accounting.party-ledgers.index', array_filter(['company' => $company->slug, 'business' => $business]) + ['role' => $key]);
+    // Back to the tab this list was opened from.
+    $mappingUrl = route('admin.accounting.mappings.index').'#'.trim("{$company->slug}-{$businessType}", '-');
 @endphp
 
 <div class="page-header">
     <h4>
         <i class="fa fa-users me-2 text-success"></i> Customer ledgers
-        <small class="text-muted fs-6 ms-1">{{ $company->name }}</small>
+        <small class="text-muted fs-6 ms-1">{{ $setupName }}</small>
     </h4>
-    <a href="{{ route('admin.accounting.mappings.index') }}" class="btn btn-sm btn-outline-secondary">
+    <a href="{{ $mappingUrl }}" class="btn btn-sm btn-outline-secondary">
         <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back to Transaction Mapping
     </a>
 </div>
+
+@if($businesses)
+    <nav aria-label="{{ $company->name }} business">
+        <ul class="nav nav-pills ledger-tabs business-tabs gap-2 mb-3">
+            @foreach($businesses as $key => $label)
+                <li class="nav-item">
+                    <a class="nav-link {{ $key === $businessType ? 'active' : '' }}" @if($key === $businessType) aria-current="page" @endif href="{{ $listUrl($key, $role) }}">{{ $label }}</a>
+                </li>
+            @endforeach
+        </ul>
+    </nav>
+@endif
 
 <nav aria-label="Ledger group">
     <ul class="nav nav-pills ledger-tabs gap-1 mb-3">
         @foreach($roles as $key => $roleMeta)
             <li class="nav-item">
                 <a class="nav-link {{ $key === $role ? 'active' : '' }}" @if($key === $role) aria-current="page" @endif
-                    href="{{ route('admin.accounting.party-ledgers.index', ['company' => $company->slug, 'role' => $key]) }}">
+                    href="{{ $listUrl($businessType, $key) }}">
                     {{ $roleMeta['label'] }}
                     <span class="badge text-bg-light border ms-1">{{ number_format($overview['roles'][$key]['linked']) }}</span>
                 </a>
@@ -50,7 +66,7 @@
     <div class="alert alert-warning mb-0" role="status">
         <i class="fa fa-triangle-exclamation me-1" aria-hidden="true"></i>
         The group for <b>{{ $meta['label'] }}</b> is not set yet. Set it on
-        <a href="{{ route('admin.accounting.mappings.index') }}">Transaction Mapping</a> first; the customer ledgers are listed here once it is saved.
+        <a href="{{ $mappingUrl }}">Transaction Mapping</a> first; the customer ledgers are listed here once it is saved.
     </div>
 @else
     <div class="row g-2 mb-3">
@@ -84,7 +100,7 @@
         <div class="card-body p-2 p-md-3">
             <div class="table-responsive">
                 <table id="partyLedgerTable" class="table table-sm table-bordered table-hover mb-0 w-100">
-                    <caption class="visually-hidden">{{ $meta['label'] }} ledgers created for the customers of {{ $company->name }}</caption>
+                    <caption class="visually-hidden">{{ $meta['label'] }} ledgers created for the customers of {{ $setupName }}</caption>
                     <thead>
                         <tr>
                             <th scope="col" style="width:4rem">#</th>
@@ -146,7 +162,7 @@ $(function () {
         order: [[1, 'asc']],
         ajax: {
             url: '{{ route('admin.accounting.party-ledgers.index') }}',
-            data: function (d) { d.company = '{{ $company->slug }}'; d.role = '{{ $role }}'; },
+            data: function (d) { d.company = '{{ $company->slug }}'; d.business = '{{ $businessType }}'; d.role = '{{ $role }}'; },
         },
         columns: [
             { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false },

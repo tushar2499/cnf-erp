@@ -47,18 +47,21 @@ class MappingController extends Controller
         // Fund heads are one setup for all companies; every other card belongs to one company.
         $isCommon = AccPartyControlHead::isFundType($partyType);
         $company = $isCommon ? $partyLedgers->fundCompanies()->firstOrFail() : $this->partyCompany((string) $request->validated('company'), $partyType);
-        $before = $this->headSnapshot($company, $partyType, $jobCostLedgers);
+        $businessType = $request->businessType();
+        $partyLedgers = $partyLedgers->forBusiness($businessType);
+        $jobCostLedgers = $jobCostLedgers->forBusiness($businessType);
+        $before = $this->headSnapshot($company, $partyType, $partyLedgers, $jobCostLedgers);
 
         $message = $isCommon
             ? $saver->saveCommonFunds($partyType, $request->validated('heads'), $request->user()->id)
-            : $saver->save($company, $partyType, $request->validated('heads'), $request->user()->id);
+            : $saver->forBusiness($businessType)->save($company, $partyType, $request->validated('heads'), $request->user()->id);
 
-        $properties = $this->activityLogService->difference($before, $this->headSnapshot($company, $partyType, $jobCostLedgers));
+        $properties = $this->activityLogService->difference($before, $this->headSnapshot($company, $partyType, $partyLedgers, $jobCostLedgers));
         $properties['attributes']['result'] = $message;
 
         $this->activityLogService->log(
             logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
-            description: AccountMappingActivityEnum::LEDGER_HEADS->value.': '.($isCommon ? 'Common Setup' : $company->name).' ('.$partyType.')',
+            description: AccountMappingActivityEnum::LEDGER_HEADS->value.': '.($isCommon ? 'Common Setup' : PartyLedgerService::setupName($company, $businessType)).' ('.$partyType.')',
             additionalProperties: $properties,
             event: AccountMappingActivityEnum::LEDGER_HEADS->name,
             companyId: $isCommon ? null : $company->id,
@@ -68,20 +71,22 @@ class MappingController extends Controller
     }
 
     /**
-     * Create the missing ledgers of one batch of customers. The page calls this until "done".
+     * Give one batch of customers their missing ledgers. The page calls this until "done".
      */
     public function syncPartyLedgers(SyncPartyLedgersRequest $request, PartyLedgerService $partyLedgers): JsonResponse
     {
         $company = $this->partyCompany((string) $request->validated('company'));
+        $businessType = (string) $request->validated('business');
+        $partyLedgers = $partyLedgers->forBusiness($businessType);
         abort_if($partyLedgers->heads($company, AccPartyControlHead::TYPE_CUSTOMER)->isEmpty(), 422, 'Save the customer ledger heads first.');
 
         $batch = $partyLedgers->sync($company, AccPartyControlHead::TYPE_CUSTOMER, (int) $request->validated('after_id'));
 
-        if ($batch['created'] > 0) {
+        if ($batch['created'] + $batch['attached'] > 0) {
             $this->activityLogService->log(
                 logName: ActivityLogNameEnum::ACCOUNT_MAPPING,
-                description: AccountMappingActivityEnum::CUSTOMER_LEDGERS->value.': '.$company->name,
-                additionalProperties: ['attributes' => ['ledgers_created' => $batch['created']]],
+                description: AccountMappingActivityEnum::CUSTOMER_LEDGERS->value.': '.PartyLedgerService::setupName($company, $businessType),
+                additionalProperties: ['attributes' => array_filter(['ledgers_created' => $batch['created'], 'ledgers_attached' => $batch['attached']])],
                 event: AccountMappingActivityEnum::CUSTOMER_LEDGERS->name,
                 companyId: $company->id,
             );
@@ -137,7 +142,7 @@ class MappingController extends Controller
 
     /**
      * The active control heads of the rule's company that a group can stand for, narrowed to the picked kind.
-     * A group is a valid rule head only when exactly one is left.
+     * A group is a valid rule head only when exactly one is left. The heads of a business never count.
      *
      * @return Collection<int, AccPartyControlHead>
      */
@@ -148,7 +153,8 @@ class MappingController extends Controller
             ->when($headType, fn ($q) => $q->where('party_type', $headType))
             ->where('is_active', true)
             ->whereHas('company', fn ($q) => $q->where('slug', $companySlug))
-            ->get();
+            ->get()
+            ->reject(fn (AccPartyControlHead $head) => $head->isForBusiness());
     }
 
     private function partyCompany(string $slug, string $partyType = AccPartyControlHead::TYPE_CUSTOMER): Company
@@ -238,15 +244,15 @@ class MappingController extends Controller
     /**
      * @return array<string, string> role => "code name"
      */
-    private function headSnapshot(Company $company, string $partyType, JobCostLedgerService $jobCostLedgers): array
+    private function headSnapshot(Company $company, string $partyType, PartyLedgerService $partyLedgers, JobCostLedgerService $jobCostLedgers): array
     {
         // The job cost card stores ledgers; the other cards store a group per role.
         if ($partyType === AccPartyControlHead::TYPE_JOB_COST) {
             return $jobCostLedgers->savedLedgers($company->slug)->map(fn (AccAccount $a) => "{$a->code} {$a->name}")->all();
         }
 
-        return AccPartyControlHead::with('group')->where('company_id', $company->id)->where('party_type', $partyType)->orderBy('id')->get()
-            ->mapWithKeys(fn (AccPartyControlHead $head) => [$head->role => "{$head->group?->code} {$head->group?->name}"])
+        return $partyLedgers->heads($company, $partyType)
+            ->map(fn (AccPartyControlHead $head) => "{$head->group?->code} {$head->group?->name}")
             ->all();
     }
 

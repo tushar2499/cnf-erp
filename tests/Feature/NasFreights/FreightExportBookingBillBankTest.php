@@ -531,17 +531,6 @@ class FreightExportBookingBillBankTest extends TestCase
             ->assertSee('[Inactive]');
     }
 
-    public function test_a_bank_saved_on_a_bill_cannot_be_deleted(): void
-    {
-        $bank = AccFund::factory()->create();
-        $bill = $this->createBill($bank->id);
-
-        $this->deleteJson(route('nas-freights.settings.banks.destroy', $bank->id))->assertStatus(422);
-
-        $this->assertNotNull($bank->fresh());
-        $this->assertSame($bank->id, $bill->fresh()->fund_id);
-    }
-
     // ── Show / print ───────────────────────────────────────────────
 
     public function test_show_page_displays_the_bank(): void

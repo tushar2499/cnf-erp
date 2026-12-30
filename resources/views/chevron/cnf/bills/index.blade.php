@@ -155,10 +155,6 @@
                         <th>B/E No</th>
                         <th>Invoice No</th>
                         <th>Assessable Val</th>
-                        <th class="text-end bill-total">Round Off<span class="head-total">Plus <span
-                                    data-total="round_off_plus">0.00</span></span><span class="head-total">Minus <span
-                                    data-total="round_off_minus">0.00</span></span><span class="head-total">Net <span
-                                    data-total="round_off_net">0.00</span></span></th>
                         <th class="text-end bill-total">Net Payable<span class="head-total">Total <span
                                     data-total="net_payable">0.00</span></span></th>
                         <th class="text-end bill-total">Advance<span class="head-total">Total <span
@@ -200,16 +196,12 @@
                         <th></th>
                         <th></th>
                         <th></th>
-                        <th></th>
                     </tr>
                 </thead>
                 <tbody></tbody>
                 <tfoot>
                     <tr>
                         <td colspan="{{ $branches ? 12 : 11 }}" class="text-end">Total</td>
-                        <td class="text-end text-nowrap">Plus <span data-total="round_off_plus">0.00</span><br>Minus <span
-                                data-total="round_off_minus">0.00</span><br>Net <span
-                                data-total="round_off_net">0.00</span></td>
                         <td class="text-end"><span data-total="net_payable">0.00</span></td>
                         <td class="text-end"><span data-total="advance_amount">0.00</span></td>
                         <td class="text-end"><span data-total="received_amount">0.00</span></td>
@@ -309,12 +301,6 @@
                     {
                         data: 'assessable_value',
                         name: 'assessable_value',
-                        searchable: false,
-                        className: 'text-end'
-                    },
-                    {
-                        data: 'round_off_fmt',
-                        name: 'round_off',
                         searchable: false,
                         className: 'text-end'
                     },

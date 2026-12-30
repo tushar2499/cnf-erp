@@ -62,7 +62,7 @@ No backfill. Saved bills stay as they are until someone edits and saves them.
 - Stored at save time by the server. Never worked out again later, so a change of the customer setting does not alter old records.
 - A change on edit is kept in the bill's activity log.
 - A posted bill is locked, so its amount cannot change. A deleted bill leaves the totals.
-- **Totals:** Plus = sum of the positive values, Minus = sum of the negative values, Net = Plus + Minus.
+- **Audit totals:** no screen shows them. Plus, minus and net are sums of `chevron_bills.round_off`.
 
 ### Which rule a save uses
 
@@ -79,7 +79,7 @@ The server calculates. The browser only previews and posts no `round_off`.
 - **Customer popup, Bill Rules tab**, beside "Bill print format": select **Bill amount** with `Keep paisa (123.12)` (default) and `Round amount (123.00)`. Visible label, no extra hint text.
 - **Bill create and edit, Summary:** read-only `Round Off` row above `Net Payable`, shown only for a rounded bill, signed (`-0.12`, `0.33`). Same classes as the other total rows. "Can apply to this bill" and the advance check then use the rounded net payable.
 - **Bill view page only, not the prints (D2):** `Round off` row between the deductions and the balance, only when not zero.
-- **Bill list:** a `Round Off` column before `Net Payable`, signed, blank for a paisa bill, sortable. Its total shows Plus, Minus and Net for every bill the filters match, not only the page. The list already filters by date, branch, party and voucher, so the audit figure for a period or a customer comes from there. Export includes the column.
+- **Bill list:** no round off column or total (user removed it, 2026-12-30). The amount stays stored on each bill and shows on the bill view page.
 
 ## Phases
 
@@ -114,12 +114,13 @@ The server calculates. The browser only previews and posts no `round_off`.
 - [x] Remove the row from the General print and every format (D2 changed 2026-12-29)
 - [x] Test: no print shows the line, also for a rounded bill; words have no `PAISA`; run `BillFormatGuideTest`, `BillPrintFormatTest`, `BillPrintZeroAmountTest`
 
-### Phase 5 — Audit totals on the bill list
+### Phase 5 — Audit totals on the bill list (built, then removed 2026-12-30)
 
 - [x] `BillController@index`: `round_off` column with its sign
 - [x] `listTotals()`: Plus, Minus and Net from the filtered bills
 - [x] `bills/index.blade.php`: heading, empty filter cell, column, both total rows
 - [x] Test: cells for plus, minus, 0.00 and NULL; totals follow the date and party filters; an edit that changes `round_off` is in the activity log
+- [x] Remove the column and its totals from the bill list, controller and tests
 
 ### Phase 6 — Accounting and import guard
 
@@ -133,11 +134,11 @@ The server calculates. The browser only previews and posts no `round_off`.
 
 - [x] `vendor/bin/pint --dirty`
 - [x] Run the new test and the existing bill, customer and voucher tests
-- [ ] Browser check: customer setting, bill create, bill edit, two print formats, bill list totals
+- [ ] Browser check: customer setting, bill create, bill edit, two print formats
 
 ## Not included
 
 - Per-bill on/off switch.
 - Rounding of saved bills in bulk.
-- A separate round off report page. The bill list gives the totals.
+- A separate round off report page.
 - NAS Freights and NAS Trading bills.

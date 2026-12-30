@@ -222,7 +222,7 @@ class CnfJobController extends Controller
 
     public function storePartial(StorePartialJobRequest $request, ChevronJob $job)
     {
-        abort_if((int) $job->branch_id !== (int) session('active_branch_id'), 404);
+        abort_unless($job->isOpenToBranch((int) session('active_branch_id')), 404);
 
         if ($job->isPartial()) {
             return redirect()->route('chevron.cnf.jobs.show', $job->id)

@@ -17,6 +17,9 @@ class UpdateBookingRequest extends FormRequest
 
     public function rules(): array
     {
+        // Rejected and refunded vans are not posted, so a booking may be saved with none left to post.
+        $hasBlockedVan = $this->route('booking')->items()->get()->contains->isBlocked();
+
         return [
             'booking_prefix'        => ['required'],
             'sales_type'            => ['required'],
@@ -24,7 +27,7 @@ class UpdateBookingRequest extends FormRequest
             'customer_id'           => ['required', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::TRANSPORT)],
             'delivery_date'         => ['required', 'date'],
             'cover_van_no'          => ['required', 'string'],
-            'items'                 => ['required', 'array', 'min:1'],
+            'items'                 => $hasBlockedVan ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
             'products'              => ['nullable', 'array'],
             'products.*.goods_name' => ['nullable', 'string', 'max:255'],
         ];

@@ -39,7 +39,6 @@ use App\Http\Requests\Chevron\Service\DestroyServiceRequest;
 use App\Http\Requests\Chevron\Service\IndexServiceRequest;
 use App\Http\Requests\Chevron\Service\StoreServiceRequest;
 use App\Http\Requests\Chevron\Service\UpdateServiceRequest;
-use App\Http\Requests\Shared\Fund\DestroyFundRequest;
 use App\Http\Requests\Shared\Fund\FundRequest;
 use App\Http\Requests\Shared\Fund\IndexFundRequest;
 use App\Http\Requests\Shared\Fund\SaveFundRequest;
@@ -136,7 +135,6 @@ class SettingsRolePermissionTest extends TestCase
             [IndexFundRequest::class, 'cnf.account.list'],
             [SaveFundRequest::class, 'cnf.account.create'],
             [SaveFundRequest::class, 'cnf.account.edit'],
-            [DestroyFundRequest::class, 'cnf.account.delete'],
             // Items
             [IndexItemRequest::class, 'cnf.item.list'],
             [StoreItemRequest::class, 'cnf.item.create'],

@@ -214,14 +214,49 @@ class ChevronMoneyReceipt extends Model
     }
 
     /**
-     * Advance still available for a customer: received minus adjusted against bills.
+     * Advance paid back to a customer through money refunds (context/plans/133). Optionally ignores one refund.
      */
-    public static function advanceBalance(int $branchId, int $partyId, ?int $exceptReceiptId = null, ?int $exceptBillId = null): float
+    public static function advanceRefunded(int $branchId, int $partyId, ?int $exceptRefundId = null): float
+    {
+        return round((float) ChevronMoneyRefund::query()
+            ->where('branch_id', $branchId)
+            ->where('customer_id', $partyId)
+            ->when($exceptRefundId, fn ($q) => $q->where('id', '!=', $exceptRefundId))
+            ->sum('amount'), 2);
+    }
+
+    /**
+     * Advance still available for a customer: received minus adjusted against bills and refunded.
+     */
+    public static function advanceBalance(int $branchId, int $partyId, ?int $exceptReceiptId = null, ?int $exceptBillId = null, ?int $exceptRefundId = null): float
     {
         return round(
-            static::advanceReceived($branchId, $partyId, $exceptReceiptId) - static::advanceAdjusted($branchId, $partyId, $exceptReceiptId, $exceptBillId),
+            static::advanceReceived($branchId, $partyId, $exceptReceiptId)
+                - static::advanceAdjusted($branchId, $partyId, $exceptReceiptId, $exceptBillId)
+                - static::advanceRefunded($branchId, $partyId, $exceptRefundId),
             2
         );
+    }
+
+    /**
+     * Advance received and not yet used on a bill or a receipt. Refunds are left out: they have no limit
+     * (context/plans/137), so they must not block a change to a receipt.
+     */
+    public static function advanceUnusedOnBills(int $branchId, int $partyId): float
+    {
+        return round(static::advanceReceived($branchId, $partyId) - static::advanceAdjusted($branchId, $partyId), 2);
+    }
+
+    /**
+     * Advance of this customer that the receipt already adjusts. An edit may keep it, whatever the balance is now.
+     */
+    public function advanceHeld(int $partyId): float
+    {
+        if ($this->receipt_type !== self::TYPE_BILL || (int) $this->party_id !== $partyId) {
+            return 0.0;
+        }
+
+        return round((float) $this->items()->where('payment_type', self::ADVANCE_ADJUSTMENT)->sum('amount'), 2);
     }
 
     /**

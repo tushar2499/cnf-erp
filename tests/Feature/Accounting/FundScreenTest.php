@@ -82,7 +82,7 @@ class FundScreenTest extends AccountingTestCase
     }
 
     #[DataProvider('panels')]
-    public function test_a_fund_is_saved_with_the_panels_company_and_can_be_changed_and_deleted(string $slug): void
+    public function test_a_fund_is_saved_with_the_panels_company_and_can_be_changed(string $slug): void
     {
         $route = $this->enter($slug);
 
@@ -95,9 +95,6 @@ class FundScreenTest extends AccountingTestCase
         $this->putJson(route($route.'.update', $fund->id), $this->payload(['bank_name' => 'Sonali Bank', 'is_active' => 0]))->assertOk();
         $this->assertSame('Sonali Bank', $fund->fresh()->bank_name);
         $this->assertFalse($fund->fresh()->is_active);
-
-        $this->deleteJson(route($route.'.destroy', $fund->id))->assertOk();
-        $this->assertSame(0, AccFund::count());
     }
 
     #[DataProvider('panels')]
@@ -107,7 +104,6 @@ class FundScreenTest extends AccountingTestCase
         $other = $this->fund($slug === 'nas-trading' ? 'nas-freights' : 'nas-trading', ['account_name' => 'Theirs']);
 
         $this->putJson(route($route.'.update', $other->id), $this->payload())->assertNotFound();
-        $this->deleteJson(route($route.'.destroy', $other->id))->assertNotFound();
 
         $this->assertSame('Theirs', $other->fresh()->account_name);
     }
@@ -148,21 +144,19 @@ class FundScreenTest extends AccountingTestCase
         $this->assertSame(['Cash', '999'], [$fund->fresh()->fund_type, $fund->fresh()->routing_number]);
     }
 
-    public function test_a_fund_a_document_points_at_cannot_be_deleted(): void
+    #[DataProvider('panels')]
+    public function test_a_fund_cannot_be_deleted(string $slug): void
     {
-        $route = $this->enter('nas-freights');
-        $fund = $this->fund('nas-freights');
-        $this->getConnection()->getSchemaBuilder()->create('nas_freights_freight_export_booking_bills', function ($table) {
-            $table->id();
-            $table->unsignedBigInteger('fund_id')->nullable();
-        });
-        $this->getConnection()->table('nas_freights_freight_export_booking_bills')->insert(['fund_id' => $fund->id]);
+        $route = $this->enter($slug);
+        $fund = $this->fund($slug);
 
-        $this->deleteJson(route($route.'.destroy', $fund->id))
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'This account is in use. Make it inactive instead.');
-
+        // The fund's own address still takes an update, so a delete is refused as a wrong method.
+        $this->deleteJson(route($route.'.update', $fund->id))->assertMethodNotAllowed();
         $this->assertNotNull($fund->fresh());
+
+        $action = $this->getJson(route($route.'.index'), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('btn-edit', $action);
+        $this->assertStringNotContainsString('btn-delete', $action);
     }
 
     public function test_a_trading_lc_accepts_only_a_trading_fund(): void
@@ -176,12 +170,10 @@ class FundScreenTest extends AccountingTestCase
     public function test_a_user_without_the_permission_is_refused(): void
     {
         $user = User::factory()->create();
-        $fund = $this->fund('nas-freights');
         $route = $this->enter('nas-freights');
         $this->actingAs($user);
 
         $this->get(route($route.'.index'))->assertForbidden();
         $this->postJson(route($route.'.store'), $this->payload())->assertForbidden();
-        $this->deleteJson(route($route.'.destroy', $fund->id))->assertForbidden();
     }
 }

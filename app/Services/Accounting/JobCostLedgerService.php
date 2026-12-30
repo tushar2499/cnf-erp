@@ -17,28 +17,49 @@ use Illuminate\Validation\ValidationException;
  * The company-level ledgers (Work in Process, the two Cost of Service ledgers and Sales). Saving attaches the ledger
  * the chart already has and creates one only when the chart has none, so it never makes a duplicate. The link's
  * party id is the company id. No account is ever deleted here: they can be ledgers that existed before.
+ * NAS Freights has these once per business, under names that end with the business: "Sales A/c_Import".
  */
 class JobCostLedgerService
 {
+    /** The business this service works for; '' for a company with one setup. */
+    private string $businessType = '';
+
     public function __construct(private PartyLedgerService $partyLedgers, private SourceRegistry $registry) {}
+
+    /**
+     * The same service for one business of a company.
+     */
+    public function forBusiness(string $businessType): static
+    {
+        $service = clone $this;
+        $service->businessType = $businessType;
+        $service->partyLedgers = $this->partyLedgers->forBusiness($businessType);
+
+        return $service;
+    }
 
     /**
      * What the setup card shows per role: the saved ledger, or what saving would do.
      *
      * State: "saved"; "match" (the chart has one ledger of that name); "ambiguous" (several);
      * "inactive" (only inactive ones); "missing" (none, so saving creates one under "group").
+     * A missing ledger has the "new_code" and "new_name" it gets; "serial" is the first new serial of its group.
      *
-     * @return array<string, array{state: string, ledger: ?AccAccount, locked: bool, lock_reason: ?string, matches: int, group: ?AccAccount, serial: int}>
+     * @return array<string, array{state: string, ledger: ?AccAccount, locked: bool, lock_reason: ?string, matches: int, group: ?AccAccount, serial: int, new_code: ?string, new_name: string}>
      */
     public function rows(Company $company): array
     {
         $links = $this->links($company);
+        $heads = $this->partyLedgers->heads($company, AccPartyControlHead::TYPE_JOB_COST);
         $suggested = AccAccount::where('is_group', true)
             ->whereIn('code', array_column(AccPartyControlHead::JOB_COST_ROLES, 'suggested_code'))
             ->get()
             ->keyBy('code');
 
         $rows = [];
+        // Per group: the serial of its first new ledger, and the counter for the next one.
+        $firstSerials = [];
+        $counters = [];
         foreach (AccPartyControlHead::JOB_COST_ROLES as $role => $meta) {
             $saved = $links->get($role)?->account;
             $matches = $saved ? collect() : $this->matches($meta);
@@ -55,6 +76,15 @@ class JobCostLedgerService
             $group = $this->creationGroup($suggested->get($meta['suggested_code']), $meta['type']);
             $lockReason = $saved ? $this->lockReason($company, $saved->id) : null;
 
+            $newCode = null;
+            if ($state === 'missing' && $group) {
+                $head = $heads->get($role);
+                // As head() does on saving: the counter starts again in another group.
+                $counter = $head && (int) $head->group_account_id === $group->id ? $head->next_serial : 1;
+                [$newCode, $counters[$group->id]] = $this->partyLedgers->previewCode($group, max($counter, $counters[$group->id] ?? 1));
+                $firstSerials[$group->id] ??= (int) substr($newCode, strlen($group->code));
+            }
+
             $rows[$role] = [
                 'state'  => $state,
                 'ledger' => match ($state) {
@@ -67,7 +97,9 @@ class JobCostLedgerService
                 'lock_reason' => $lockReason,
                 'matches'     => $active->count(),
                 'group'       => $group,
-                'serial'      => $group ? (int) substr($group->nextChildCode(), strlen($group->code)) : 1,
+                'serial'      => $group ? ($firstSerials[$group->id] ?? 1) : 1,
+                'new_code'    => $newCode,
+                'new_name'    => $this->ledgerName($meta),
             ];
         }
 
@@ -196,7 +228,7 @@ class JobCostLedgerService
             $active = $matches->where('is_active', true);
 
             if ($active->count() > 1) {
-                throw $this->error($role, 'account_id', "More than one ledger is named {$meta['ledger_name']}. Pick one.");
+                throw $this->error($role, 'account_id', "More than one ledger is named {$this->ledgerName($meta)}. Pick one.");
             }
             if ($active->isEmpty() && $matches->isNotEmpty()) {
                 throw $this->error($role, 'account_id', "Ledger {$matches->first()->code} has this name but is inactive. Activate it in Chart of Accounts first.");
@@ -234,7 +266,8 @@ class JobCostLedgerService
     }
 
     /**
-     * Ledgers with exactly the role's name, ignoring case and outer spaces. "_Import" and the like never match.
+     * Ledgers with exactly the role's name, ignoring case and outer spaces. A name with the ending of a business
+     * matches for that business only.
      *
      * @param  array{ledger_name: string, type: string}  $meta
      * @return Collection<int, AccAccount>
@@ -243,9 +276,19 @@ class JobCostLedgerService
     {
         return AccAccount::where('is_group', false)
             ->where('type', $meta['type'])
-            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($meta['ledger_name'])])
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($this->ledgerName($meta))])
             ->orderBy('code')
             ->get();
+    }
+
+    /**
+     * The name a role's ledger has in the chart, e.g. "Sales A/c", or "Sales A/c_Import" for a business.
+     *
+     * @param  array{ledger_name: string}  $meta
+     */
+    private function ledgerName(array $meta): string
+    {
+        return $meta['ledger_name'].PartyLedgerService::nameEnding($this->businessType);
     }
 
     private function head(Company $company, string $role, int $groupId, ?int $userId): AccPartyControlHead
@@ -302,11 +345,14 @@ class JobCostLedgerService
         return $posted ? 'Documents are posted to the saved ledger. Cancel those vouchers first.' : null;
     }
 
+    /**
+     * Whether another company, another business or another kind of head has the ledger. One ledger has one owner.
+     */
     private function ownedElsewhere(Company $company, int $accountId): bool
     {
-        return AccPartyLedger::where('account_id', $accountId)
-            ->where(fn ($q) => $q->where('company_id', '!=', $company->id)->orWhere('party_type', '!=', AccPartyControlHead::TYPE_JOB_COST))
-            ->exists();
+        $links = AccPartyLedger::where('account_id', $accountId);
+
+        return $links->exists() && ! $links->where($this->scope($company))->exists();
     }
 
     private function error(string $role, string $field, string $message): ValidationException
@@ -315,10 +361,10 @@ class JobCostLedgerService
     }
 
     /**
-     * @return array{company_id: int, party_type: string}
+     * @return array{company_id: int, party_type: string, business_type?: string}
      */
     private function scope(Company $company): array
     {
-        return ['company_id' => $company->id, 'party_type' => AccPartyControlHead::TYPE_JOB_COST];
+        return $this->partyLedgers->scope($company, AccPartyControlHead::TYPE_JOB_COST);
     }
 }

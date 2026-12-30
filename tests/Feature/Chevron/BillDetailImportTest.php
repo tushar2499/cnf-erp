@@ -517,7 +517,7 @@ class BillDetailImportTest extends TestCase
             [],
             [['2026/000800', 1, 'Welfare fund', 'welfare', 600], ['2026/000800', 2, 'Port charge', 'port', 400]],
             [['welfare', 'WELFARE FUND', 'PORT & JETTY'], ['port', 'PORT CHARGE', 'PORT & JETTY']],
-            [$this->newBill('2026/000800', ['advance' => 300, 'be_no' => 'C-999', 'lc_no' => ''])],
+            [$this->newBill('2026/000800', ['advance' => 300, 'be_no' => 'C-999', 'be_date' => '2026-04-10', 'lc_no' => '', 'goods' => 'GOODS OF FILE'])],
         );
 
         $this->postJson(self::PREVIEW_URL, ['file' => $this->upload($path)])
@@ -549,7 +549,9 @@ class BillDetailImportTest extends TestCase
             'The serial of the statement number, in the series of the job branch.',
         );
         $this->assertEquals([1000, 1000, 0, 0, 1000, 300, 700], [$bill->sub_total, $bill->total_payable, $bill->less_customs_duty_tax, $bill->income_tax_cnf_com, $bill->net_payable, $bill->advance_amount, $bill->due_amount]);
-        $this->assertSame(['C-999', 'LC-OF-JOB', 'YARN OF JOB'], [$bill->be_no, $bill->lc_no, $bill->goods_description], 'The file wins, the job fills what the file leaves out.');
+        $job = DB::table('chevron_jobs')->find(5);
+        $this->assertSame(['C-999', 'LC-OF-JOB', 'YARN OF JOB'], [$job->be_no, $job->lc_no, $job->goods_name], 'The file fills only what the job lacks.');
+        $this->assertStringStartsWith('2026-04-10', $job->be_date);
         $this->assertEquals(1000, DB::table('chevron_bill_items')->where('bill_id', $bill->id)->sum('amount'));
 
         $this->postJson(self::IMPORT_URL, ['file' => $this->upload($path)])
@@ -1169,23 +1171,23 @@ class BillDetailImportTest extends TestCase
             $table->string('statement_bill_no')->nullable();
             $table->string('bill_type')->nullable();
             $table->decimal('round_off', 15, 2)->nullable();
-            foreach (['sub_total', 'commission_amount', 'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount'] as $column) {
+            foreach ([
+                'sub_total', 'commission_amount', 'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com',
+                'net_payable', 'advance_amount', 'due_amount',
+            ] as $column) {
                 $table->decimal($column, 15, 2)->default(0);
             }
             foreach (['bill_serial', 'serial_branch_id', 'bill_year', 'branch_id', 'job_id', 'customer_id'] as $column) {
                 $table->unsignedBigInteger($column)->nullable();
             }
             $table->string('bill_suffix', 8)->default('');
-            foreach (['bill_date', 'delivery_date', 'be_date', 'bl_date', 'invoice_date'] as $column) {
+            foreach (['bill_date'] as $column) {
                 $table->date($column)->nullable();
             }
-            foreach (['goods_description', 'mate_code', 'po_no', 'quantity_unit', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'invoice_no', 'invoice_ref', 'bl_no', 'bl_ref', 'currency_type', 'commission_on'] as $column) {
+            foreach (['commission_on'] as $column) {
                 $table->string($column)->nullable();
             }
             $table->string('status')->default('Active');
-            foreach (['quantity', 'gross_weight', 'assessable_value', 'invoice_value', 'invoice_value_bdt', 'currency_rate'] as $column) {
-                $table->decimal($column, 18, 4)->nullable();
-            }
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
             $table->timestamps();

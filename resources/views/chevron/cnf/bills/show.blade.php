@@ -49,8 +49,8 @@
         default         => $bill->commission_on.' Commission',
     };
 
-    $currencyName = $bill->job?->currency_type ?: $bill->currency_type;
-    $currencyRate = $bill->job?->currency_rate ?: $bill->currency_rate;
+    $currencyName = $bill->currency_type;
+    $currencyRate = $bill->currency_rate;
     $hasAdvanceInfo = $advance > 0 || $advanceCollections->isNotEmpty();
 @endphp
 

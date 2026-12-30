@@ -5,7 +5,6 @@ namespace App\Services\Chevron\BillDetails;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
-use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\BillNumber;
 use Illuminate\Support\Facades\DB;
 
@@ -277,7 +276,6 @@ final class BillDetailNewBillRules
     public function registerJob(array $bill, array $judged): ChevronJob
     {
         $jobNo = (string) $judged['register'];
-        $text = fn (string $value): ?string => $value !== '' ? mb_substr($value, 0, 255) : null;
 
         return (new ChevronJob)->saveWithAudit([
             'job_no'       => $jobNo,
@@ -288,6 +286,22 @@ final class BillDetailNewBillRules
             'job_date'     => $bill['be_date'] !== '' && $bill['be_date'] <= $bill['bill_date'] ? $bill['be_date'] : $bill['bill_date'],
             'customer_id'  => $judged['customer_id'],
             'party_name'   => (string) DB::table('chevron_customers')->where('id', $judged['customer_id'])->value('name'),
+            'remarks'      => ChevronJob::REGISTERED_FROM_BILL,
+            'status'       => 'Active',
+        ] + self::jobValues($bill));
+    }
+
+    /**
+     * What the file says about the job of a bill, by job column. The bill reads it from the job (context/plans/131).
+     *
+     * @param  array<string, mixed>  $bill
+     * @return array<string, ?string>
+     */
+    public static function jobValues(array $bill): array
+    {
+        $text = fn (string $value): ?string => $value !== '' ? mb_substr($value, 0, 255) : null;
+
+        return [
             'goods_name'   => $text($bill['goods']),
             'lc_no'        => $text($bill['lc_no']),
             'be_no'        => $text($bill['be_no']),
@@ -295,14 +309,11 @@ final class BillDetailNewBillRules
             'bl_no'        => $text($bill['bl_no']),
             'invoice_no'   => $text($bill['invoice_no']),
             'invoice_date' => $bill['invoice_date'] ?: null,
-            'remarks'      => ChevronJob::REGISTERED_FROM_BILL,
-            'status'       => 'Active',
-        ]);
+        ];
     }
 
     /**
-     * The columns of the new bill. The print header is copied from the job as the bill form does it, and a paper
-     * number that the file shows wins over the job, as in the statement import (plan 041).
+     * The columns of the new bill.
      *
      * @param  array<string, mixed>  $bill
      * @param  array<string, mixed>  $judged  What `judge` returned for a bill to create.
@@ -310,42 +321,16 @@ final class BillDetailNewBillRules
      */
     public function attributes(array $bill, array $judged, ChevronJob $job): array
     {
-        $header = BillHeaderFields::copyFromJob($job);
         $used = $bill['advance_type'] === BillDetailAdvanceReceipts::TYPE_ADVANCE ? min($judged['advance'], round($judged['sub_total'] - $judged['deduction'], 2)) : 0.0;
         $duty = $bill['advance_type'] === BillDetailAdvanceReceipts::TYPE_ADVANCE ? 0.0 : $judged['advance'];
-        $text = fn (mixed $value, int $length = 255): ?string => filled($value) ? mb_substr((string) $value, 0, $length) : null;
-        $first = fn (string $file, mixed $fromJob): mixed => $file !== '' ? $file : $fromJob;
 
         return $this->numberColumns($bill['bill_no'], $judged, $job) + [
             'statement_bill_no'     => $bill['bill_no'],
             'branch_id'             => $judged['branch_id'],
             'bill_type'             => $bill['bill_type'],
             'bill_date'             => $bill['bill_date'],
-            'delivery_date'         => $header['delivery_date'],
             'job_id'                => $job->id,
             'customer_id'           => $judged['customer_id'],
-            'goods_description'     => $text($first($bill['goods'], $header['goods_name'])),
-            'mate_code'             => $header['mate_code'],
-            'po_no'                 => $header['po_no'],
-            'quantity'              => $header['quantity'] ?: null,
-            'quantity_unit'         => $header['quantity_unit'] ?: 'KG',
-            'gross_weight'          => $header['gross_weight'] ?: null,
-            'gross_weight_unit'     => $header['gross_weight_unit'],
-            'lc_no'                 => $text($first($bill['lc_no'], $header['lc_no'])),
-            'lc_ref'                => $header['lc_ref'],
-            'be_no'                 => $text($first($bill['be_no'], $header['be_no'])),
-            'be_date'               => $first($bill['be_date'], $header['be_date']),
-            'invoice_no'            => $text($first($bill['invoice_no'], $header['invoice_no'])),
-            'invoice_ref'           => $header['invoice_ref'],
-            'invoice_date'          => $first($bill['invoice_date'], $header['invoice_date']),
-            'bl_no'                 => $text($first($bill['bl_no'], $header['bl_no'])),
-            'bl_ref'                => $header['bl_ref'],
-            'bl_date'               => $header['bl_date'],
-            'assessable_value'      => $header['assessable_value'] ?: null,
-            'invoice_value'         => $header['invoice_value'] ?: null,
-            'invoice_value_bdt'     => $header['invoice_value_bdt'] ?: null,
-            'currency_type'         => $text($header['currency_type'], 10),
-            'currency_rate'         => $header['currency_rate'] ?: null,
             'sub_total'             => $judged['sub_total'],
             'commission_on'         => 'FIXED',
             'commission_amount'     => 0,

@@ -17,24 +17,30 @@ use Illuminate\Support\Facades\Schema;
 use Yajra\DataTables\Facades\DataTables;
 
 /**
- * Read-only page listing the ledgers created for a company's customers under one role
- * (Accounts Receivable or Advance Receipts). The same action answers the page and its table data.
+ * Read-only page listing the ledgers of a company's customers under one role (Accounts Receivable or Advance
+ * Receipts), for one business at a time when the company is split into businesses. The same action answers the page
+ * and its table data.
  */
 class PartyLedgerController extends Controller
 {
     public function index(PartyLedgersRequest $request, PartyLedgerService $partyLedgers, PartyDirectory $directory)
     {
         $company = Company::where('slug', $request->companySlug())->firstOrFail();
+        $businessType = $request->businessType();
+        $partyLedgers = $partyLedgers->forBusiness($businessType);
         $role = $request->roleKey();
 
-        $canViewCustomer = PartyLedgerCustomerRequest::allows($request->user());
+        $canViewCustomer = PartyLedgerCustomerRequest::allows($request->user(), $company->slug);
 
         if ($request->ajax() || $request->expectsJson()) {
-            return $this->table($company, $role, $directory, $canViewCustomer);
+            return $this->table($company, $role, $partyLedgers, $directory, $canViewCustomer);
         }
 
         return view('admin.accounting.party-ledgers.index', [
             'company'         => $company,
+            'businesses'      => PartyLedgerService::businessTypes($company->slug),
+            'businessType'    => $businessType,
+            'setupName'       => PartyLedgerService::setupName($company, $businessType),
             'role'            => $role,
             'roles'           => AccPartyControlHead::ROLES,
             'overview'        => $partyLedgers->overview($company, 'customer'),
@@ -43,13 +49,15 @@ class PartyLedgerController extends Controller
     }
 
     /**
-     * The customer behind one ledger, for the preview panel: an allow-listed profile plus the customer's ledgers.
+     * The customer behind one ledger, for the preview panel: an allow-listed profile plus the customer's ledgers, in
+     * every business it works in.
      */
     public function customer(PartyLedgerCustomerRequest $request, AccPartyLedger $ledger, PartyProfile $profile): JsonResponse
     {
         $company = Company::findOrFail($ledger->company_id);
         abort_unless($ledger->party_type === 'customer' && PartyLedgerService::isEnabled($company->slug), 404);
 
+        $businesses = PartyLedgerService::businessTypes($company->slug);
         $ledgers = AccPartyLedger::with('account')
             ->where('company_id', $ledger->company_id)
             ->where('party_type', 'customer')
@@ -57,7 +65,7 @@ class PartyLedgerController extends Controller
             ->orderBy('id')
             ->get()
             ->map(fn (AccPartyLedger $link) => [
-                'role'   => AccPartyControlHead::ROLES[$link->role]['label'] ?? $link->role,
+                'role'   => (AccPartyControlHead::ROLES[$link->role]['label'] ?? $link->role).($link->isForBusiness() ? ' – '.$businesses[$link->business_type] : ''),
                 'code'   => $link->account->code,
                 'name'   => $link->account->name,
                 'active' => (bool) $link->account->is_active,
@@ -73,7 +81,7 @@ class PartyLedgerController extends Controller
         ]);
     }
 
-    private function table(Company $company, string $role, PartyDirectory $directory, bool $canViewCustomer): JsonResponse
+    private function table(Company $company, string $role, PartyLedgerService $partyLedgers, PartyDirectory $directory, bool $canViewCustomer): JsonResponse
     {
         [$partyTable] = $directory->source($company->slug, 'customer');
         $reference = Schema::hasColumn($partyTable, 'customer_id') ? 'p.customer_id' : 'l.party_id';
@@ -81,10 +89,12 @@ class PartyLedgerController extends Controller
         $query = DB::table('acc_party_ledgers as l')
             ->join('acc_accounts as a', 'a.id', '=', 'l.account_id')
             ->leftJoin("{$partyTable} as p", 'p.id', '=', 'l.party_id')
-            ->where('l.company_id', $company->id)
-            ->where('l.party_type', 'customer')
             ->where('l.role', $role)
             ->select('l.id', 'a.code', 'a.name', 'a.is_active', DB::raw("{$reference} as customer_ref"));
+
+        foreach ($partyLedgers->scope($company, 'customer') as $column => $value) {
+            $query->where("l.{$column}", $value);
+        }
 
         return DataTables::query($query)
             ->addIndexColumn()

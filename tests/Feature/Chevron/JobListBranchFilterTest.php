@@ -135,7 +135,25 @@ class JobListBranchFilterTest extends AuditTestCase
         $this->put(route('chevron.cnf.jobs.update', $job), $this->payload())->assertNotFound();
         $this->patchJson(route('chevron.cnf.jobs.number.update', $job), ['number' => 'CF_IMDK-2026-000005'])->assertNotFound();
         $this->delete(route('chevron.cnf.jobs.destroy', $job))->assertNotFound();
+        $this->post(route('chevron.cnf.jobs.partial.store', $job))->assertNotFound();
+        $this->assertDatabaseMissing('chevron_jobs', ['parent_job_id' => $job->id]);
         $this->assertDatabaseHas('chevron_jobs', ['id' => $job->id, 'branch_id' => self::MAIN, 'goods_name' => 'Cotton']);
+    }
+
+    #[Test]
+    public function the_main_branch_creates_a_partial_that_stays_in_the_jobs_own_branch(): void
+    {
+        $job = $this->job('CTG-1', self::CTG);
+
+        $this->onBranch(self::MAIN);
+
+        $response = $this->post(route('chevron.cnf.jobs.partial.store', $job))->assertSessionHasNoErrors();
+
+        $partial = ChevronJob::where('parent_job_id', $job->id)->sole();
+        $response->assertRedirect(route('chevron.cnf.jobs.edit', $partial));
+        $this->assertSame('CTG-1_PJ', $partial->job_no);
+        $this->assertSame(self::CTG, (int) $partial->branch_id);
+        $this->get(route('chevron.cnf.jobs.edit', $partial))->assertOk()->assertSee('Chittagong branch job');
     }
 
     #[Test]
@@ -153,7 +171,7 @@ class JobListBranchFilterTest extends AuditTestCase
             ->assertSee(route('chevron.cnf.jobs.show', $partial), false)
             ->assertSee(route('chevron.cnf.jobs.edit', $job), false)
             ->assertSee(route('chevron.cnf.jobs.edit', $partial), false)
-            ->assertDontSee('Create Partial Job');
+            ->assertSee('Create Partial Job');
         $this->get(route('chevron.cnf.jobs.print', $job))->assertOk();
         $this->get(route('chevron.cnf.jobs.expense-summary', $job))->assertOk();
 
@@ -167,7 +185,7 @@ class JobListBranchFilterTest extends AuditTestCase
             ->assertSee('Chittagong branch job')
             ->assertSee('Ctg Own Port')
             ->assertDontSee('Dhaka Own Port')
-            ->assertDontSee('Create Partial Job')
+            ->assertSee('Create Partial Job')
             ->assertSee('data-bs-target="#changeNumberModal"', false)
             ->assertSee('name="number" value="CTG-1"', false);
         $this->put(route('chevron.cnf.jobs.update', $job), $this->payload() + ['branch_id' => self::MAIN])

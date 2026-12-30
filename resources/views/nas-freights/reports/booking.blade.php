@@ -149,9 +149,10 @@
     {{-- Results Table --}}
     @if ($rows->isNotEmpty())
         @php
-            $totalSupplier = $rows->sum('supplier_rate');
-            $totalCustomer = $rows->sum('customer_rate');
-            $totalProfit = $rows->sum(fn($r) => $r->customer_rate - $r->supplier_rate);
+            $activeRows = $rows->reject->isBlocked();
+            $totalSupplier = $activeRows->sum('supplier_rate');
+            $totalCustomer = $activeRows->sum('customer_rate');
+            $totalProfit = $activeRows->sum(fn($r) => $r->customer_rate - $r->supplier_rate);
         @endphp
         <div class="table-responsive">
             <table class="table table-bordered table-hover report-table">
@@ -200,7 +201,9 @@
                             <td class="text-end profit-cell">{{ number_format($profit, 2) }}</td>
                             <td>{{ $b?->note }}</td>
                             <td>
-                                @if ($item->is_billed)
+                                @if ($item->isBlocked())
+                                    <span class="badge {{ $item->currentStatus()->value === 'Refunded' ? 'bg-secondary' : 'bg-danger' }}">{{ $item->currentStatus()->value }}</span>
+                                @elseif ($item->is_billed)
                                     <span class="badge bg-success">Billed</span>
                                 @else
                                     <span class="badge bg-warning text-dark">Pending</span>

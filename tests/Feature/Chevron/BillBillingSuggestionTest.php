@@ -12,6 +12,7 @@ use App\Models\Chevron\ChevronJob;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\CreatesChevronCargoTables;
@@ -305,11 +306,43 @@ class BillBillingSuggestionTest extends TestCase
         }
     }
 
+    public function test_the_values_are_the_jobs_and_never_the_ones_sent_with_the_request(): void
+    {
+        $customer = $this->acme();
+        $main = $this->job($customer);
+        $main->forceFill(['invoice_value_2' => 2000000])->save();
+        $partial = $this->job($customer);
+        $partial->forceFill(['parent_job_id' => $main->id])->save();
+
+        foreach (['the job' => $main, 'a partial job reads its main job' => $partial] as $case => $job) {
+            $this->assertEquals(5000, $this->ask(['job_id' => $job->id, 'invoice_value' => 99000000])['commission']['commission_amount'], $case);
+        }
+    }
+
     /**
+     * The commission is worked out from the job (context/plans/131), so `invoice_value` (BDT) and `assessable_value` are
+     * set on the job first.
+     *
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
      */
     private function suggest(array $query): array
+    {
+        if (isset($query['job_id'])) {
+            DB::table('chevron_jobs')->where('id', $query['job_id'])->update([
+                'invoice_value_2'  => $query['invoice_value'] ?? null,
+                'assessable_value' => $query['assessable_value'] ?? null,
+            ]);
+        }
+
+        return $this->ask(Arr::except($query, ['invoice_value', 'assessable_value']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    private function ask(array $query): array
     {
         return app(BillController::class)->billingSuggestion(IndexBillRequest::create('/', 'GET', $query))->getData(true);
     }
@@ -611,6 +644,8 @@ class BillBillingSuggestionTest extends TestCase
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('parent_job_id')->nullable();
             $table->string('no_of_container')->nullable();
+            $table->decimal('assessable_value', 15, 2)->nullable();
+            $table->decimal('invoice_value_2', 15, 2)->nullable();
             $table->timestamps();
         });
 

@@ -363,13 +363,41 @@ $(function () {
             suppliers.map(s => `<option value="${s.id}" data-name="${s.company_name}" ${s.id == selectedId ? 'selected' : ''}>${s.code} — ${s.company_name}</option>`).join('');
     }
 
+    function esc(value) {
+        return $('<i>').text(value == null ? '' : value).html();
+    }
+
+    /* A rejected or refunded van: shown only, nothing is posted and recalc() finds no amount in it */
+    function addBlockedRow(item) {
+        const money = value => (parseFloat(value) || 0).toFixed(2);
+        $('#rowsBody').append(`
+        <tr class="blocked-van">
+            <td></td>
+            <td class="sl-no text-center fw-bold"></td>
+            <td>${esc(item.cover_van_no)} <span class="badge ${item.status === 'Refunded' ? 'bg-secondary' : 'bg-danger'}">${esc(item.status).toUpperCase()}</span><div>${esc(item.status_reason)}</div></td>
+            <td>${esc(item.challan_no)}</td>
+            <td>${esc(item.capacity)}</td>
+            <td>${esc(item.supplier_name)}</td>
+            <td class="text-end">${money(item.supplier_rate)}</td>
+            <td class="text-end">${money(item.customer_rate)}</td>
+            <td class="text-end">${parseFloat(item.demurrage_days) || 0}</td>
+            <td class="text-end">${money(item.cus_demurrage_charge)}</td>
+            <td class="text-end">${money(item.sup_demurrage_charge)}</td>
+            <td class="text-end"><del>${money(item.amount)}</del></td>
+            <td>${esc(item.location_from)}</td>
+            <td>${esc(item.location_to)}</td>
+        </tr>`);
+        reindexSL();
+        recalc();
+    }
+
     function addRow(vanNo, capacity, item) {
         rowCount++;
         const sl = $('#rowsBody tr').length + 1;
         const i = item || {};
         const row = `
         <tr data-row="${rowCount}">
-            <td><button type="button" class="row-del-btn" onclick="delRow(this)"><i class="fa fa-times"></i></button></td>
+            <td><button type="button" class="row-del-btn" onclick="delRow(this)"><i class="fa fa-times"></i></button><input type="hidden" name="items[${rowCount}][id]" value="${i.id || ''}"></td>
             <td class="sl-no text-center fw-bold">${sl}</td>
             <td><input type="text" name="items[${rowCount}][cover_van_no]" class="form-control form-control-sm" value="${vanNo}" placeholder="Van No"></td>
             <td><input type="text" name="items[${rowCount}][challan_no]" class="form-control form-control-sm" value="${i.challan_no || ''}" placeholder="Challan No"></td>
@@ -402,6 +430,10 @@ $(function () {
 
     // Load existing items
     existingItems.forEach(function (item) {
+        if (item.status === 'Rejected' || item.status === 'Refunded') {
+            addBlockedRow(item);
+            return;
+        }
         addRow(item.cover_van_no || '', '', item);
     });
 

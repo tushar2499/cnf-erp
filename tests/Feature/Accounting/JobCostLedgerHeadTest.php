@@ -92,6 +92,42 @@ class JobCostLedgerHeadTest extends AccountingTestCase
         ]);
     }
 
+    /** The company ledger card of the Chevron tab. */
+    private function chevronCard(): string
+    {
+        $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
+
+        // Cut before the dialog: the page script under it names the same classes and values.
+        $tab = explode('id="tab-', explode('id="mappingModal"', explode('id="tab-chevron-lines"', $html)[1])[0])[0];
+
+        return explode('class="card job-cost-card', $tab)[1];
+    }
+
+    public function test_a_card_with_every_ledger_in_the_chart_offers_no_new_one(): void
+    {
+        $ledgers = [...array_values($this->chartLedgers()), $this->acc['sales'], $this->acc['vat']];
+
+        $card = $this->chevronCard();
+
+        foreach ($ledgers as $ledger) {
+            $this->assertStringContainsString('<option value="'.$ledger->id.'" selected>'.$ledger->code.' – '.$ledger->name.'</option>', $card);
+        }
+        $this->assertStringNotContainsString('value="new"', $card);
+        $this->assertStringNotContainsString('job-cost-group', $card);
+    }
+
+    public function test_without_its_standard_group_a_head_asks_for_one(): void
+    {
+        AccAccount::where('code', '050101')->update(['code' => '050199']);
+
+        $card = $this->chevronCard();
+
+        // Both Cost of Service heads; Work in Process still has its group, so its new ledger is offered.
+        $this->assertSame(2, substr_count($card, 'form-select form-select-sm job-cost-group'));
+        $this->assertSame(1, substr_count($card, '<option value="new" selected>'));
+        $this->assertStringContainsString('<option value="new" selected>0102100001 – '.self::WIP.'</option>', $card);
+    }
+
     public function test_saving_attaches_the_ledgers_the_chart_already_has_and_creates_none(): void
     {
         $ledgers = $this->chartLedgers();
@@ -125,6 +161,12 @@ class JobCostLedgerHeadTest extends AccountingTestCase
     {
         $this->account('0102100011', 'Without Job No. Work in Process', '010210', 4, 'asset');
         $this->account('0501010018', self::COSS.'_Import', '050101', 4, 'expense');
+
+        // The card shows the codes before saving.
+        $card = $this->chevronCard();
+        foreach (['0102100012 – '.self::WIP, '0501010019 – '.self::COSS, '0501010020 – '.self::COSS_NON] as $text) {
+            $this->assertStringContainsString('<option value="new" selected>'.$text.'</option>', $card);
+        }
 
         $this->save()->assertOk()->assertJsonPath('message', 'Company ledger heads saved. 3 new ledgers created.');
 
@@ -346,9 +388,10 @@ class JobCostLedgerHeadTest extends AccountingTestCase
     {
         $this->actingAs($this->superUser())
             ->postJson(route('admin.accounting.mappings.party-heads.save'), [
-                'company' => 'nas-freights', 'party_type' => 'job_cost', 'heads' => ['wip' => ['group_account_id' => $this->group('010210')]],
+                'company' => 'nas-trading', 'party_type' => 'job_cost', 'heads' => ['wip' => ['group_account_id' => $this->group('010210')]],
             ])
-            ->assertStatus(422);
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['company']);
 
         $this->assertSame(0, AccPartyControlHead::count());
     }

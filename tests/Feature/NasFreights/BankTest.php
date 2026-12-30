@@ -237,17 +237,6 @@ class BankTest extends TestCase
             ->assertJsonValidationErrors('account_no');
     }
 
-    public function test_destroy_deletes_bank(): void
-    {
-        $bank = AccFund::factory()->create();
-
-        $this->deleteJson(route('nas-freights.settings.banks.destroy', $bank->id))
-            ->assertOk()
-            ->assertJsonPath('message', 'Bank deleted.');
-
-        $this->assertDatabaseMissing('acc_funds', ['id' => $bank->id]);
-    }
-
     public function test_banks_require_permission(): void
     {
         $bank = AccFund::factory()->create();
@@ -262,7 +251,6 @@ class BankTest extends TestCase
         $this->get(route('nas-freights.settings.banks.index'))->assertForbidden();
         $this->post(route('nas-freights.settings.banks.store'), $this->payload())->assertForbidden();
         $this->put(route('nas-freights.settings.banks.update', $bank->id), $this->payload())->assertForbidden();
-        $this->delete(route('nas-freights.settings.banks.destroy', $bank->id))->assertForbidden();
 
         $this->assertDatabaseHas('acc_funds', ['id' => $bank->id]);
     }

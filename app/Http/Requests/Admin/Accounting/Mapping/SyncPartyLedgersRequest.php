@@ -17,14 +17,18 @@ class SyncPartyLedgersRequest extends FormRequest
     }
 
     /**
-     * "after_id" is the last customer of the previous batch; empty starts from the oldest customer.
+     * "after_id" is the last customer of the previous batch; empty starts from the oldest customer. "business" is only
+     * for a company that is split into businesses.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
+        $businesses = array_keys(PartyLedgerService::businessTypes((string) $this->input('company')));
+
         return [
             'company'  => ['required', 'string', Rule::in(PartyLedgerService::companySlugs('customer'))],
+            'business' => $businesses === [] ? ['prohibited'] : ['required', 'string', Rule::in($businesses)],
             'after_id' => ['nullable', 'integer', 'min:0'],
         ];
     }

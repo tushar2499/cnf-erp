@@ -3,33 +3,7 @@
     $selectedJobId = old('job_id', $bill?->job_id);
     // The saved bill shows its own party while the job is unchanged; another job shows its own
     $selectedParty = $bill && (int) $bill->job_id === (int) $selectedJobId ? $bill->party_name : ($selectedJob?->customer?->name ?? $selectedJob?->party_name);
-
-    // Filled from the selected job and saved with the bill as its own copy. Shown in the print header block (#headerCheck).
-    $jobFields = [
-        'delivery_date'     => ['deliveryDate', old('delivery_date', $bill?->delivery_date?->format('Y-m-d'))],
-        'goods_description' => ['goodsDesc', old('goods_description', $bill?->goods_description)],
-        'mate_code'         => ['mateCode', old('mate_code', $bill?->mate_code)],
-        'po_no'             => ['poNo', old('po_no', $bill?->po_no)],
-        'quantity'          => ['quantity', old('quantity', $bill?->quantity)],
-        'quantity_unit'     => ['quantityUnit', old('quantity_unit', $bill?->quantity_unit ?? 'KG')],
-        'gross_weight'      => ['grossWeight', old('gross_weight', $bill?->gross_weight)],
-        'gross_weight_unit' => ['grossWeightUnit', old('gross_weight_unit', $bill?->gross_weight_unit)],
-        'lc_no'             => ['lcNo', old('lc_no', $bill?->lc_no)],
-        'lc_ref'            => ['lcRef', old('lc_ref', $bill?->lc_ref)],
-        'be_no'             => ['beNo', old('be_no', $bill?->be_no)],
-        'be_date'           => ['beDate', old('be_date', $bill?->be_date?->format('Y-m-d'))],
-        'invoice_no'        => ['invoiceNo', old('invoice_no', $bill?->invoice_no)],
-        'invoice_ref'       => ['invoiceRef', old('invoice_ref', $bill?->invoice_ref)],
-        'invoice_date'      => ['invoiceDate', old('invoice_date', $bill?->invoice_date?->format('Y-m-d'))],
-        'invoice_value'     => ['invoiceValue', old('invoice_value', $bill?->invoice_value)],
-        'currency_type'     => ['currencyType', old('currency_type', $bill?->job?->currency_type ?? $bill?->currency_type)],
-        'currency_rate'     => ['currencyRate', old('currency_rate', $bill?->job?->currency_rate ?? $bill?->currency_rate)],
-        'invoice_value_bdt' => ['invoiceValueBdt', old('invoice_value_bdt', $bill?->invoice_value_bdt)],
-        'assessable_value'  => ['assessableValue', old('assessable_value', $assessableValue ?? $bill?->assessable_value)],
-        'bl_no'             => ['blNo', old('bl_no', $bill?->bl_no)],
-        'bl_ref'            => ['blRef', old('bl_ref', $bill?->bl_ref)],
-        'bl_date'           => ['blDate', old('bl_date', $bill?->bl_date?->format('Y-m-d'))],
-    ];
+    $billedJob = $selectedJob ? \App\Services\Chevron\BillHeaderFields::jobWithParentValues($selectedJob) : null;
 @endphp
 
 <div class="bill-pane">
@@ -46,12 +20,10 @@
                     </option>
                 @endif
             </select>
-            {{-- For the script only: the bill keeps no job number of its own --}}
+            {{-- For the script only, so not posted: the bill keeps no value of its job (plan 131) --}}
             <input type="hidden" id="jobNo" value="{{ $selectedJob?->job_no }}">
-
-            @foreach ($jobFields as $name => [$id, $value])
-                <input type="hidden" name="{{ $name }}" id="{{ $id }}" value="{{ $value }}">
-            @endforeach
+            <input type="hidden" id="assessableValue" value="{{ $billedJob?->assessable_value }}">
+            <input type="hidden" id="invoiceValueBdt" value="{{ $billedJob?->invoice_value_2 }}">
 
             @include('chevron.cnf.bills._header-check')
 

@@ -30,6 +30,14 @@ class SavePartyHeadsRequest extends FormRequest
     }
 
     /**
+     * The business the heads are for; '' for fund heads and for a company with one setup.
+     */
+    public function businessType(): string
+    {
+        return (string) $this->validated('business');
+    }
+
+    /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
@@ -40,6 +48,7 @@ class SavePartyHeadsRequest extends FormRequest
             'company' => AccPartyControlHead::isFundType($this->partyType())
                 ? ['nullable', 'string']
                 : ['required', 'string', Rule::in(PartyLedgerService::companySlugs($this->partyType()))],
+            'business'   => $this->businessRules(),
             'heads'      => ['required', 'array'],
         ];
 
@@ -68,6 +77,18 @@ class SavePartyHeadsRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * A company that is split into businesses has heads per business, so its cards must name one.
+     *
+     * @return array<mixed>
+     */
+    private function businessRules(): array
+    {
+        $businesses = AccPartyControlHead::isFundType($this->partyType()) ? [] : PartyLedgerService::businessTypes((string) $this->input('company'));
+
+        return $businesses === [] ? ['prohibited'] : ['required', 'string', Rule::in(array_keys($businesses))];
     }
 
     public function attributes(): array

@@ -65,6 +65,11 @@
             white-space: nowrap;
         }
 
+        #bookingsTable .blocked-vans-note {
+            margin-top: 2px;
+            color: #b02a37;
+        }
+
         /* The customer name opens the panel of its booking */
         #bookingsTable .customer-toggle {
             display: inline-flex;
@@ -383,12 +388,15 @@
                     var from = clean(i.location_from),
                         to = clean(i.location_to);
                     var route = (from || to) ? esc(from || '—') + ' &rarr; ' + esc(to || '—') : '—';
+                    var blocked = i.status === 'Rejected' || i.status === 'Refunded';
+                    var badge = blocked ? ' <span class="badge ' + (i.status === 'Refunded' ? 'bg-secondary' : 'bg-danger') + '">' + esc(i.status.toUpperCase()) + '</span>' : '';
+                    var amount = blocked ? '<del>' + esc(i.amount) + '</del>' : esc(i.amount);
                     return '<tr><td class="text-end">' + (n + 1) + '</td>' +
-                        '<td>' + esc(clean(i.cover_van_no) || '—') + '</td>' +
+                        '<td>' + esc(clean(i.cover_van_no) || '—') + badge + '</td>' +
                         '<td>' + esc(clean(i.capacity) || '—') + '</td>' +
                         '<td>' + esc(clean(i.supplier_name) || '—') + '</td>' +
                         '<td>' + route + '</td>' +
-                        '<td class="text-end">' + esc(i.amount) + '</td></tr>';
+                        '<td class="text-end">' + amount + '</td></tr>';
                 }).join('') || '<tr><td colspan="6" class="text-muted">No cover vans on this booking.</td></tr>';
 
                 return '<div class="item-panel" id="booking-items-' + esc(row.id) + '" role="region" aria-label="Cover vans of ' + esc(clean(row.job_no)) + '">' +
@@ -773,9 +781,9 @@
                                     });
                                     reloadKeepingPanels();
                                 })
-                                .fail(() => Swal.fire({
+                                .fail(xhr => Swal.fire({
                                     icon: 'error',
-                                    title: 'Action failed.'
+                                    title: xhr.responseJSON?.message || 'Action failed.'
                                 }));
                         }
                     });

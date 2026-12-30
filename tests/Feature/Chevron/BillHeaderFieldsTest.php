@@ -174,16 +174,20 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame('12 Nov 2026', $both['value']);
     }
 
-    public function test_job_fields_always_come_from_the_live_job_and_copy_fields_from_the_bills_own_copy(): void
+    public function test_the_values_of_the_job_are_read_live_and_the_typed_ones_from_the_bill(): void
     {
-        $job = $this->job(['be_no' => 'BE-NEW', 'etb_date' => '2026-11-10', 'party_name' => 'Job Party']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'be_no' => 'BE-SAVED']);
+        $job = $this->job(['be_no' => 'BE-1', 'etb_date' => '2026-11-10', 'party_name' => 'Job Party']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'hs_code' => '3004.90.99']);
         $rows = $this->rows($job, $bill, $this->formatCustomer());
 
-        $this->assertSame('BE-SAVED', $rows['be_no']['value']);
-        $this->assertSame('BE-NEW', $rows['be_no']['job_value']);
+        $this->assertSame('BE-1', $rows['be_no']['value']);
         $this->assertSame('Job Party', $rows['party_name']['value']);
-        $this->assertSame('10 Nov 2026', $rows['etb_date']['value'], 'A field the print reads from the job does not read the bill.');
+        $this->assertSame('10 Nov 2026', $rows['etb_date']['value']);
+        $this->assertSame('3004.90.99', $rows['hs_code']['value']);
+
+        $job->update(['be_no' => 'BE-2']);
+
+        $this->assertSame('BE-2', $this->rows($job, $bill->fresh())['be_no']['value']);
     }
 
     public function test_the_party_of_a_new_and_a_saved_bill_comes_from_the_customer_not_the_job(): void
@@ -210,40 +214,38 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame('Party Address', $rows['party_address']['job_label']);
     }
 
-    public function test_a_bill_of_another_job_is_not_used_as_the_copy(): void
+    public function test_a_bill_of_another_job_is_not_read(): void
     {
-        $job = $this->job(['be_no' => 'BE-NEW']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id + 100, 'be_no' => 'BE-OTHER']);
+        $job = $this->job(['be_no' => 'BE-1']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id + 100, 'hs_code' => 'HS-OTHER']);
+        $rows = $this->rows($job, $bill);
 
-        $this->assertSame('BE-NEW', $this->rows($job, $bill)['be_no']['value']);
+        $this->assertSame('BE-1', $rows['be_no']['value']);
+        $this->assertFalse($rows['hs_code']['filled']);
     }
 
-    public function test_a_value_the_job_has_but_the_saved_bill_lacks_is_told_apart_from_one_that_is_empty_everywhere(): void
+    public function test_a_value_the_job_has_is_filled_and_one_it_lacks_is_missing(): void
     {
         $job = $this->job(['be_no' => 'BE-1']);
         $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id]);
         $rows = $this->rows($job, $bill, $this->formatCustomer());
 
-        $this->assertFalse($rows['be_no']['filled']);
-        $this->assertTrue($rows['be_no']['job_filled']);
+        $this->assertTrue($rows['be_no']['filled']);
         $this->assertFalse($rows['po_no']['filled']);
-        $this->assertFalse($rows['po_no']['job_filled']);
+        $this->assertArrayNotHasKey('job_filled', $rows['be_no'], 'The bill has no value of its own to compare with the job.');
     }
 
-    public function test_the_job_copy_has_the_keys_and_values_of_the_job_search(): void
+    public function test_the_job_search_gives_only_what_the_form_works_with(): void
     {
         $job = $this->job([
-            'party_name' => 'Example', 'goods_name' => 'Goods', 'pack_quantity' => 5, 'pack_unit' => 'CTN', 'be_date' => '2026-11-04',
-            'lca_no'     => 'LCA', 'mbl_mawb_no' => 'MBL', 'hbi_hawb_no' => 'HBL', 'invoice_value_1' => 10, 'invoice_value_2' => 1100, 'assessable_value' => 500,
+            'party_name' => 'Example', 'goods_name' => 'Goods', 'be_date' => '2026-11-04', 'invoice_value_1' => 10, 'invoice_value_2' => 1100, 'assessable_value' => 500,
         ]);
 
         $found = app(BillController::class)->searchJobs(IndexBillRequest::create('/', 'GET', ['q' => 'JOB-1']))->getData(true);
 
-        $this->assertCount(1, $found);
-        $this->assertSame($job->id, $found[0]['id']);
-        $this->assertSame('JOB-1 — Example', $found[0]['text']);
-        unset($found[0]['id'], $found[0]['text']);
-        $this->assertSame(json_decode(json_encode(BillHeaderFields::copyFromJob($job)), true), $found[0]);
+        $this->assertEquals([[
+            'id' => $job->id, 'text' => 'JOB-1 — Example', 'job_no' => 'JOB-1', 'assessable_value' => 500, 'invoice_value_bdt' => 1100,
+        ]], $found);
     }
 
     // ── The route ──
@@ -317,36 +319,36 @@ class BillHeaderFieldsTest extends TestCase
         $this->assertSame(200, app(BillController::class)->jobHeader($this->headerRequest(['job_id' => $other->id]))->status());
     }
 
-    public function test_the_route_checks_the_saved_copy_of_the_bill_being_edited(): void
+    public function test_the_route_reads_what_is_typed_on_the_bill_being_edited(): void
     {
         $customer = $this->formatCustomer();
-        $job = $this->job(['be_no' => 'BE-NEW']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id, 'be_no' => 'BE-SAVED']);
+        $job = $this->job(['be_no' => 'BE-1']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id, 'hs_code' => 'HS-SAVED']);
 
-        $field = fn (array $data): array => collect($data['fields'])->firstWhere('key', 'be_no');
+        $value = fn (string $key, ChevronJob $of, ChevronBill $edited): ?string => collect($this->header(['job_id' => $of->id, 'bill_id' => $edited->id])['fields'])
+            ->firstWhere('key', $key)['value'];
 
-        $edited = $this->header(['job_id' => $job->id, 'bill_id' => $bill->id]);
-        $this->assertSame('BE-SAVED', $field($edited)['value']);
-        $this->assertSame('BE-NEW', $field($edited)['job_value']);
+        $this->assertSame('HS-SAVED', $value('hs_code', $job, $bill));
+        $this->assertSame('BE-1', $value('be_no', $job, $bill));
 
-        // Another job was chosen on the form: the job gives the copy
+        // Another job was chosen on the form
         $second = $this->job(['job_no' => 'JOB-2', 'be_no' => 'BE-SECOND']);
-        $this->assertSame('BE-SECOND', $field($this->header(['job_id' => $second->id, 'bill_id' => $bill->id]))['value']);
+        $this->assertSame('BE-SECOND', $value('be_no', $second, $bill));
 
         // A bill of another branch is not read
-        $foreign = ChevronBill::create(['bill_no' => 'B2', 'branch_id' => self::BRANCH + 1, 'job_id' => $job->id, 'be_no' => 'BE-FOREIGN']);
-        $this->assertSame('BE-NEW', $field($this->header(['job_id' => $job->id, 'bill_id' => $foreign->id]))['value']);
+        $foreign = ChevronBill::create(['bill_no' => 'B2', 'branch_id' => self::BRANCH + 1, 'job_id' => $job->id, 'hs_code' => 'HS-FOREIGN']);
+        $this->assertNull($value('hs_code', $job, $foreign));
     }
 
     public function test_the_job_of_a_bill_of_this_branch_is_read_even_when_the_job_is_in_another_branch(): void
     {
         $customer = $this->formatCustomer();
         $job = $this->job(['branch_id' => self::BRANCH + 1, 'be_no' => 'BE-1']);
-        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id, 'be_no' => 'BE-SAVED']);
+        $bill = ChevronBill::create(['bill_no' => 'B1', 'branch_id' => self::BRANCH, 'job_id' => $job->id, 'customer_id' => $customer->id]);
 
         $data = $this->header(['job_id' => $job->id, 'bill_id' => $bill->id]);
 
-        $this->assertSame('BE-SAVED', collect($data['fields'])->firstWhere('key', 'be_no')['value']);
+        $this->assertSame('BE-1', collect($data['fields'])->firstWhere('key', 'be_no')['value']);
     }
 
     public function test_the_format_of_the_edited_bills_own_customer_is_used(): void
@@ -388,21 +390,22 @@ class BillHeaderFieldsTest extends TestCase
                 $this->assertStringNotContainsString($removed, $html, "The block has no {$removed}.");
             }
             $this->assertStringContainsString('var jobHeaderUrl = "'.str_replace('/', '\/', route('chevron.cnf.bills.job-header')).'";', $html);
-            // The job values stay hidden inputs; the card no longer repeats them as a short list
+            // The form sends no value of the job, and the card does not repeat them as a short list
             $this->assertStringNotContainsString('data-info=', $html);
-            $this->assertStringContainsString('type="hidden" name="mate_code"', $html);
+            $this->assertStringNotContainsString('name="mate_code"', $html);
         }
     }
 
-    public function test_choosing_a_job_fills_the_bill_and_then_asks_for_the_header_check(): void
+    public function test_choosing_a_job_loads_its_rules_and_then_asks_for_the_header_check(): void
     {
         $html = $this->render(app(BillController::class)->create(CreateBillRequest::create('/', 'GET')));
 
-        // The job values are filled by the select handler itself, as before the block existed
-        $this->assertStringContainsString("\$('#beNo').val(d.be_no || '');\n", $html);
+        // The two values the commission is worked out from are filled by the select handler itself
+        $this->assertStringContainsString("\$('#assessableValue').val(d.assessable_value || '');\n", $html);
+        $this->assertStringContainsString("\$('#invoiceValueBdt').val(d.invoice_value_bdt || '');\n", $html);
         $this->assertStringContainsString("\$('#advanceAmount').val('0.00'); // advance belongs to the previous job's customer\n                loadBillRules(d.id);\n                loadHeaderCheck(d.id, null);", $html);
-        // A saved bill whose copy lacks a value the job has is pointed at the job select, the one place that loads it
-        $this->assertStringContainsString("'Filled in the job. Select the job again to load it.'", $html);
+        // The bill has no copy that could lack a value of the job
+        $this->assertStringNotContainsString('Select the job again to load it.', $html);
     }
 
     // ── The Bill Format Guide links (context/plans/111) ──
@@ -480,8 +483,7 @@ class BillHeaderFieldsTest extends TestCase
     }
 
     /**
-     * A customer with a print format of its own: its bills print their saved values, not the job's
-     * (context/plans/053).
+     * A customer with a print format of its own.
      */
     private function formatCustomer(): ChevronCustomer
     {
@@ -618,13 +620,10 @@ class BillHeaderFieldsTest extends TestCase
             $table->unsignedInteger('bill_serial')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
-                'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
-                'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
-                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'currency_type', 'remarks',
-                'commission_on', 'billing_case', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
-                'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
-                'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',
+                'bill_no', 'bill_type', 'bill_date', 'quantity_remark', 'opc_iv_bc_ic', 'hs_code', 'remarks',
+                'commission_on', 'billing_case', 'status', 'sub_total', 'commission_rate', 'commission_amount',
+                'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount',
+                'due_amount', 'received_amount',
             ] as $column) {
                 $table->text($column)->nullable();
             }

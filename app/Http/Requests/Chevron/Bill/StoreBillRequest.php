@@ -30,8 +30,6 @@ class StoreBillRequest extends FormRequest
             'opc_iv_bc_ic'               => $entry,
             'hs_code'                    => $entry,
             'advance_amount'             => $amount,
-            'assessable_value'           => $amount,
-            'invoice_value_bdt'          => $amount,
             'billing_case'               => ['nullable', 'string', 'max:100'],
             'commission_on'              => ['nullable', Rule::in(ChevronBill::commissionOnOptions())],
             'commission_rate'            => $amount,

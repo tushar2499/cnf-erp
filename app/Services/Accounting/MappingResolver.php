@@ -240,10 +240,12 @@ class MappingResolver
      */
     private function heads(): Collection
     {
-        // Only rule head types: a contra head can share any group and is never meant by a rule.
+        // Only rule head types: a contra head can share any group and is never meant by a rule. Neither is the head of a
+        // business, because a rule cannot say which business it means.
         return $this->heads ??= AccPartyControlHead::where('is_active', true)
             ->whereIn('party_type', AccPartyControlHead::RULE_HEAD_TYPES)
             ->get()
+            ->reject(fn (AccPartyControlHead $head) => $head->isForBusiness())
             ->keyBy(fn ($h) => "{$h->company_id}|{$h->group_account_id}|{$h->party_type}");
     }
 
@@ -254,6 +256,7 @@ class MappingResolver
     {
         return $this->partyLedgers ??= AccPartyLedger::with('account')
             ->get()
+            ->reject(fn (AccPartyLedger $ledger) => $ledger->isForBusiness())
             ->keyBy(fn ($l) => "{$l->company_id}|{$l->party_type}|{$l->party_id}|{$l->role}");
     }
 

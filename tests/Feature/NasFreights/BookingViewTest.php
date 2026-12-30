@@ -113,6 +113,10 @@ class BookingViewTest extends TestCase
             $table->decimal('amount', 15, 2)->default(0);
             $table->string('location_from')->nullable();
             $table->string('location_to')->nullable();
+            $table->string('status', 20)->default('Active');
+            $table->string('status_reason', 500)->nullable();
+            $table->unsignedBigInteger('status_changed_by')->nullable();
+            $table->timestamp('status_changed_at')->nullable();
             $table->timestamps();
         });
 
@@ -131,7 +135,28 @@ class BookingViewTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('bill_id')->nullable();
             $table->unsignedBigInteger('booking_id')->nullable();
+            $table->unsignedBigInteger('booking_item_id')->nullable();
+            $table->string('item_code')->nullable();
             $table->timestamps();
+        });
+
+        Schema::create('nas_freights_supplier_bill_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('bill_id')->nullable();
+            $table->unsignedBigInteger('booking_id')->nullable();
+            $table->unsignedBigInteger('booking_item_id')->nullable();
+            $table->string('item_code')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_customer_bills', function (Blueprint $table) {
+            $table->id();
+            $table->string('bill_no')->nullable();
+        });
+
+        Schema::create('nas_freights_supplier_bills', function (Blueprint $table) {
+            $table->id();
+            $table->string('pay_order_no')->nullable();
         });
     }
 

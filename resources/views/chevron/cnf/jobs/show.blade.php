@@ -127,10 +127,7 @@
         @endif
     </div>
     <div class="d-flex gap-2 flex-wrap">
-        @php
-            $isOwnJob = $job->belongsToBranch((int) session('active_branch_id'));
-        @endphp
-        @if ($isOwnJob)
+        @if ($job->isOpenToBranch((int) session('active_branch_id')))
             @include('chevron.cnf.jobs._partial-job-button', ['job' => $job])
         @endif
         <a href="{{ route('chevron.cnf.jobs.print', $job->id) }}" target="_blank" class="btn btn-sm btn-outline-dark">

@@ -310,6 +310,10 @@ class PartialJobTest extends TestCase
     #[Test]
     public function store_partial_returns_not_found_for_another_branch(): void
     {
+        Schema::create('chevron_branches', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_main')->default(false);
+        });
         $parent = $this->createJob('JOB-A', ['branch_id' => 6]);
 
         $this->expectException(NotFoundHttpException::class);

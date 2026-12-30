@@ -108,6 +108,13 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.delete', 'sorting_order' => 43],
             ['company_id' => 1, 'module' => 'Money Receipts', 'name' => 'cnf.money-receipt.post-voucher', 'sorting_order' => 44],
 
+            // Money Refunds
+            ['company_id' => 1, 'module' => 'Money Refunds', 'name' => 'cnf.money-refund.list', 'sorting_order' => 45],
+            ['company_id' => 1, 'module' => 'Money Refunds', 'name' => 'cnf.money-refund.create', 'sorting_order' => 46],
+            ['company_id' => 1, 'module' => 'Money Refunds', 'name' => 'cnf.money-refund.edit', 'sorting_order' => 47],
+            ['company_id' => 1, 'module' => 'Money Refunds', 'name' => 'cnf.money-refund.delete', 'sorting_order' => 48],
+            ['company_id' => 1, 'module' => 'Money Refunds', 'name' => 'cnf.money-refund.post-voucher', 'sorting_order' => 49],
+
             // Customers
             ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.list', 'sorting_order' => 50],
             ['company_id' => 1, 'module' => 'Customers', 'name' => 'cnf.customer.view', 'sorting_order' => 51],
@@ -155,7 +162,6 @@ class PermissionSeeder extends Seeder
             ['company_id' => 1, 'module' => 'Accounts', 'name' => 'cnf.account.list', 'sorting_order' => 120],
             ['company_id' => 1, 'module' => 'Accounts', 'name' => 'cnf.account.create', 'sorting_order' => 121],
             ['company_id' => 1, 'module' => 'Accounts', 'name' => 'cnf.account.edit', 'sorting_order' => 122],
-            ['company_id' => 1, 'module' => 'Accounts', 'name' => 'cnf.account.delete', 'sorting_order' => 123],
 
             // Settings: Expense Categories
             ['company_id' => 1, 'module' => 'Expense Categories', 'name' => 'cnf.expense-category.list', 'sorting_order' => 130],
@@ -348,7 +354,6 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.list', 'sorting_order' => 250],
             ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.create', 'sorting_order' => 251],
             ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.edit', 'sorting_order' => 252],
-            ['company_id' => 2, 'module' => 'Banks', 'name' => 'freight.bank.delete', 'sorting_order' => 253],
 
             // Data Upload (bulk uploads of transport data)
             ['company_id' => 2, 'module' => 'Data Upload', 'name' => 'freight.import.bookings', 'sorting_order' => 260],
@@ -456,7 +461,6 @@ class PermissionSeeder extends Seeder
             ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.view', 'sorting_order' => 121],
             ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.create', 'sorting_order' => 122],
             ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.edit', 'sorting_order' => 123],
-            ['company_id' => 3, 'module' => 'Banks', 'name' => 'banks.delete', 'sorting_order' => 124],
 
             // Importers
             ['company_id' => 3, 'module' => 'Importers', 'name' => 'importers.list', 'sorting_order' => 130],

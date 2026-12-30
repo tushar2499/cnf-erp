@@ -107,10 +107,12 @@ class ReportController extends Controller
             $b = $item->booking;
             $loc = trim(($item->location_from ?? '').($item->location_to ? ' - '.$item->location_to : ''));
             $profit = $item->customer_rate - $item->supplier_rate;
-            $ts += $item->supplier_rate;
-            $tc += $item->customer_rate;
-            $tp += $profit;
-            $sheet->fromArray([$i + 1, $b?->job_no, $b?->job_date?->format('d M Y'), $b?->entry_by, $b?->sales_person_name, $b?->customer_name, $item->supplier_name, $item->cover_van_no, $item->challan_no ?? '', $loc, (float) $item->supplier_rate, (float) $item->customer_rate, (float) $profit, $b?->note, $item->is_billed ? 'Billed' : 'Pending', $item->bill_no ?? ''], null, 'A'.$row);
+            if (! $item->isBlocked()) {
+                $ts += $item->supplier_rate;
+                $tc += $item->customer_rate;
+                $tp += $profit;
+            }
+            $sheet->fromArray([$i + 1, $b?->job_no, $b?->job_date?->format('d M Y'), $b?->entry_by, $b?->sales_person_name, $b?->customer_name, $item->supplier_name, $item->cover_van_no, $item->challan_no ?? '', $loc, (float) $item->supplier_rate, (float) $item->customer_rate, (float) $profit, $b?->note, $item->isBlocked() ? $item->currentStatus()->value : ($item->is_billed ? 'Billed' : 'Pending'), $item->bill_no ?? ''], null, 'A'.$row);
 
             foreach (['K', 'L', 'M'] as $c) {
                 $sheet->getStyle($c.$row)->getNumberFormat()->setFormatCode('#,##0.00');

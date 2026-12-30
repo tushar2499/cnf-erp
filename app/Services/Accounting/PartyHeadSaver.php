@@ -17,6 +17,18 @@ class PartyHeadSaver
     ) {}
 
     /**
+     * The same saver for the cards of one business of a company.
+     */
+    public function forBusiness(string $businessType): static
+    {
+        $saver = clone $this;
+        $saver->partyLedgers = $this->partyLedgers->forBusiness($businessType);
+        $saver->jobCostLedgers = $this->jobCostLedgers->forBusiness($businessType);
+
+        return $saver;
+    }
+
+    /**
      * @param  array<string, array<string, mixed>>  $heads  Validated input, keyed by role.
      * @return string The success message.
      */

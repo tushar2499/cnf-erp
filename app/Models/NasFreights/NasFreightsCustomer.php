@@ -42,6 +42,33 @@ class NasFreightsCustomer extends Model
     }
 
     /**
+     * The customers that work in a business: its own, and an old one without a type that already has records there.
+     * Narrower than forBusiness(), which offers every customer without a type.
+     */
+    public function scopeWorkingIn(Builder $query, CustomerBusinessTypeEnum $type): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->where('business_type', $type->value)
+            ->orWhere(fn (Builder $untyped) => $untyped
+                ->whereNull('business_type')
+                ->where(function (Builder $used) use ($type): void {
+                    foreach ($this->recordsOfBusiness($type) as $records) {
+                        $used->orWhereIn('id', $records->select('customer_id'));
+                    }
+                })));
+    }
+
+    /**
+     * The businesses this customer works in, by the same rule as workingIn().
+     *
+     * @return list<CustomerBusinessTypeEnum>
+     */
+    public function businessTypes(): array
+    {
+        return $this->business_type ? [$this->business_type] : $this->businessTypesInUse();
+    }
+
+    /**
      * The validation rule for a customer id on a record of one business. Same customers as forBusiness().
      */
     public static function existsForBusiness(CustomerBusinessTypeEnum $type): Exists

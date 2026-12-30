@@ -22,6 +22,7 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierBillItem;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BookingItemStatusService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -36,7 +37,10 @@ class SupplierBillController extends Controller
 
     private const PAYMENT_ORDER_VIEW = 'nas_freights_transport_supplier_payment_order_view';
 
-    public function __construct(private ActivityLogService $activityLogService) {}
+    public function __construct(
+        private ActivityLogService $activityLogService,
+        private BookingItemStatusService $itemStatusService,
+    ) {}
 
     public function index(IndexSupplierBillRequest $request)
     {
@@ -110,7 +114,7 @@ class SupplierBillController extends Controller
             ->flip()
             ->toArray();
 
-        $items = NasFreightsBookingItem::with('booking')
+        [$bookingItems, $blockedItems] = NasFreightsBookingItem::with('booking')
             ->join('nas_freights_bookings as load_booking', 'load_booking.id', '=', 'nas_freights_booking_items.booking_id')
             ->select('nas_freights_booking_items.*')
             ->whereBetween('load_booking.job_date', [$request->from_date, $request->to_date])
@@ -119,6 +123,9 @@ class SupplierBillController extends Controller
             ->orderBy('nas_freights_booking_items.id')
             ->get()
             ->filter(fn ($item) => ! isset($billedPairs[$item->booking_id.'_'.$item->cover_van_no]))
+            ->partition(fn (NasFreightsBookingItem $item) => $item->isBillable());
+
+        $items = $bookingItems
             ->values()
             ->map(function ($item) {
                 $b = $item->booking;
@@ -145,13 +152,15 @@ class SupplierBillController extends Controller
                 ];
             });
 
-        return response()->json(['items' => $items]);
+        return response()->json(['items' => $items, 'blocked_count' => $blockedItems->count()]);
     }
 
     public function store(StoreSupplierBillRequest $request)
     {
 
         DB::transaction(function () use ($request) {
+            $this->itemStatusService->refuseUnbillableRows($request->items);
+
             $total = collect($request->items)->sum('line_amount');
 
             $bill = NasFreightsSupplierBill::create([
@@ -239,6 +248,8 @@ class SupplierBillController extends Controller
         }
 
         DB::transaction(function () use ($request, $supplierBill) {
+            $this->itemStatusService->refuseUnbillableRows($request->items);
+
             $before = $this->activitySnapshot($supplierBill);
 
             $total = collect($request->items)->sum('line_amount');

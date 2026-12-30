@@ -18,8 +18,12 @@ $(function () {
     }
 
     // A group that is not saved yet can already hold ledgers, so its next free code is read from the server.
+    // The businesses of a company suggest the same groups, so each group is asked for once.
+    const nextCodes = {};
+
     function loadNextSerial($role, groupId) {
-        $.get('{{ route('admin.accounting.accounts.next-code') }}', { parent_id: groupId }).done(function (r) {
+        nextCodes[groupId] = nextCodes[groupId] || $.get('{{ route('admin.accounting.accounts.next-code') }}', { parent_id: groupId });
+        nextCodes[groupId].done(function (r) {
             const prefix = String($role.attr('data-prefix') || '');
             if (!r.code.startsWith(prefix)) { return; }
 
@@ -88,7 +92,7 @@ $(function () {
         $card.find('.party-apply-status').text(unsaved ? 'Save the changed group first.' : '');
     }
 
-    // Create the ledgers of existing customers, one batch per request.
+    // Give existing customers their ledgers, one batch per request.
     $('.btn-party-apply').on('click', function () {
         const $card = $(this).closest('.party-card');
         const $buttons = $card.find('.btn-party-save, .btn-party-apply');
@@ -96,21 +100,28 @@ $(function () {
         const missing = parseInt($(this).attr('data-missing'), 10) || 0;
         const reload = function () { location.reload(); };
         let created = 0;
+        let attached = 0;
         let errors = [];
 
-        function step(afterId) {
-            $status.text('Creating ledgers… ' + created + ' of ' + missing);
+        // Ledgers that were in the chart already are counted apart, so the admin sees that none was made twice.
+        function result() {
+            return created + (created === 1 ? ' ledger created' : ' ledgers created') + (attached ? ', ' + attached + ' taken from the chart.' : '.');
+        }
 
-            $.post('{{ route('admin.accounting.mappings.party-heads.sync') }}', { _token: partyCsrf, company: $card.data('company'), after_id: afterId })
+        function step(afterId) {
+            $status.text('Creating ledgers… ' + (created + attached) + ' of ' + missing);
+
+            $.post('{{ route('admin.accounting.mappings.party-heads.sync') }}', { _token: partyCsrf, company: $card.data('company'), business: $card.data('business'), after_id: afterId })
                 .done(function (r) {
                     created += r.created;
+                    attached += r.attached;
                     errors = errors.concat(r.errors);
                     if (!r.done) { step(r.last_id); return; }
 
                     $status.text('');
                     Swal.fire({
                         icon: errors.length ? 'warning' : 'success',
-                        title: created + (created === 1 ? ' ledger created.' : ' ledgers created.'),
+                        title: result(),
                         text: errors.slice(0, 5).join(' | '),
                     }).then(reload);
                 })
@@ -119,14 +130,14 @@ $(function () {
                     Swal.fire({
                         icon: 'error',
                         title: xhr.responseJSON?.message || 'Something went wrong.',
-                        text: created + ' ledgers were created before this.',
+                        text: 'Before this: ' + result(),
                     }).then(reload);
                 });
         }
 
         Swal.fire({
             title: 'Create ' + missing + (missing === 1 ? ' ledger?' : ' ledgers?'),
-            text: 'Every customer without a ledger gets one under the saved groups.',
+            text: 'Every customer without a ledger gets one under the saved groups.' + ($card.data('business') ? ' A ledger the chart already has for the customer is used first.' : ''),
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: 'Yes, create',
@@ -189,7 +200,7 @@ $(function () {
                     return;
                 }
 
-                $.post(saveUrl, { _token: partyCsrf, company: $card.data('company'), party_type: types[index], heads: heads[types[index]] })
+                $.post(saveUrl, { _token: partyCsrf, company: $card.data('company'), business: $card.data('business'), party_type: types[index], heads: heads[types[index]] })
                     .done(function (r) { saved.push(r.message); step(index + 1); })
                     .fail(function (xhr) {
                         $btn.prop('disabled', false);
@@ -212,21 +223,40 @@ $(function () {
         }).then(function (res) { if (res.isConfirmed) { send(); } });
     });
 
-    // Job cost card: attach the ledger the chart has, or create one under a group.
+    // Job cost card: attach the ledger the chart has, or create the one it does not have.
     function renderJobCost($card) {
         const creating = {};
 
         $card.find('.job-cost-role').each(function () {
             const $role = $(this);
+            const $ledger = $role.find('.job-cost-ledger');
             const state = $role.attr('data-state');
-            const value = String($role.find('.job-cost-ledger').val() || '');
+            const value = String($ledger.val() || '');
             const isCurrent = value === String($role.attr('data-ledger') || '');
             const code = esc($role.attr('data-code') || '');
             let status = ['fa-link', 'text-success-emphasis', 'Saving attaches this ledger.'];
             let isNew = false;
             const warn = function (text) { return ['fa-triangle-exclamation', 'text-warning-emphasis', text]; };
 
-            if (value && isCurrent && state === 'saved') {
+            // The code a new ledger of this head gets: new ledgers above it in the same group take theirs first.
+            const prefix = String($role.attr('data-prefix') || '');
+            const serial = (parseInt($role.attr('data-serial'), 10) || 1) + (creating[prefix] || 0);
+            const newCode = prefix + String(serial).padStart(10 - prefix.length, '0');
+            const newName = $role.attr('data-new-name');
+            const newText = newName ? newCode + ' – ' + newName : '';
+            $role.attr('data-new-text', newText);
+
+            if (value === 'new') {
+                creating[prefix] = (creating[prefix] || 0) + 1;
+                status = ['fa-plus', 'text-primary-emphasis', 'Not in the chart of accounts yet. Saving creates it.'];
+
+                // Select2 keeps the first text of an option, so a changed code needs a new option.
+                const $option = $ledger.find('option[value="new"]');
+                if ($option.text() !== newText) {
+                    $option.replaceWith(new Option(newText, 'new', true, true));
+                    $ledger.trigger('change.select2');
+                }
+            } else if (value && isCurrent && state === 'saved') {
                 status = $role.attr('data-inactive-ledger') === '1'
                     ? warn('This ledger is inactive, so nothing can be posted to it.')
                     : ['fa-circle-check', 'text-success-emphasis', 'Saved ledger.'];
@@ -239,17 +269,14 @@ $(function () {
             } else if (!value && state === 'match') {
                 status[2] = 'The chart already has this ledger (' + code + '). Saving attaches it.';
             } else if (!value && state === 'missing') {
+                // Only without the head's standard group: otherwise the new ledger is picked already.
                 isNew = true;
-                const prefix = String($role.attr('data-prefix') || '');
 
                 if (!prefix) {
                     status = warn('Pick a group for the new ledger.');
                 } else {
-                    // Two new ledgers under one group get consecutive codes.
-                    const offset = creating[prefix] || 0;
-                    const serial = (parseInt($role.attr('data-serial'), 10) || 1) + offset;
-                    creating[prefix] = offset + 1;
-                    status = ['fa-plus', 'text-primary-emphasis', 'Not in the chart. Saving creates <code>' + esc(prefix + String(serial).padStart(10 - prefix.length, '0')) + '</code>'];
+                    creating[prefix] = (creating[prefix] || 0) + 1;
+                    status = ['fa-plus', 'text-primary-emphasis', 'Not in the chart. Saving creates <code>' + esc(newCode) + '</code>'];
                 }
             }
 
@@ -269,15 +296,24 @@ $(function () {
         $card.find('.job-cost-ledger:not(:disabled)').each(function () {
             const $select = $(this);
 
+            const $role = $select.closest('.job-cost-role');
+
             $select.select2({
                 theme: 'bootstrap-5',
                 placeholder: 'Search ledger code or name…',
-                allowClear: $select.closest('.job-cost-role').attr('data-state') !== 'saved',
+                // Clearing a suggested new ledger would not stop Save from creating it.
+                allowClear: $role.attr('data-state') !== 'saved' && !$role.attr('data-new-name'),
                 ajax: {
                     url: '{{ route('admin.accounting.accounts.ledgers') }}',
                     delay: 300,
                     data: function (params) { return { q: params.term, type: $select.data('type') }; },
-                    processResults: function (data) { return data; },
+                    processResults: function (data) {
+                        // The suggested new ledger stays on offer after another one was picked.
+                        const newText = $role.attr('data-new-text');
+                        if (newText) { data.results.unshift({ id: 'new', text: newText }); }
+
+                        return data;
+                    },
                 },
             }).on('change', function () {
                 clearErrors($card);
@@ -312,13 +348,17 @@ $(function () {
     $('.btn-job-cost-save').on('click', function () {
         const $card = $(this).closest('.job-cost-card');
         const $btn = $(this);
-        const data = { _token: partyCsrf, company: $card.data('company'), party_type: 'job_cost', heads: {} };
+        const data = { _token: partyCsrf, company: $card.data('company'), business: $card.data('business'), party_type: 'job_cost', heads: {} };
         clearErrors($card);
 
         $card.find('.job-cost-role').each(function () {
-            data.heads[$(this).data('role')] = {
-                account_id: $(this).find('.job-cost-ledger').val() || '',
-                group_account_id: $(this).find('.job-cost-group').val() || '',
+            const $role = $(this);
+            const ledger = $role.find('.job-cost-ledger').val() || '';
+
+            data.heads[$role.data('role')] = {
+                // "new" is the suggested ledger: the server creates it under the head's group.
+                account_id: ledger === 'new' ? '' : ledger,
+                group_account_id: $role.find('.job-cost-group').val() || $role.attr('data-group') || '',
             };
         });
 
@@ -339,7 +379,8 @@ $(function () {
                     const isGroup = parts[2] === 'group_account_id';
                     if (isGroup) { $role.find('.job-cost-new').removeClass('d-none'); }
 
-                    const $el = $role.find(isGroup ? '.job-cost-group' : '.job-cost-ledger');
+                    // A head with its standard group has no group field, so the message goes under the ledger.
+                    const $el = $role.find(isGroup && $role.find('.job-cost-group').length ? '.job-cost-group' : '.job-cost-ledger');
                     const $anchor = $el.hasClass('select2-hidden-accessible') ? $el.next('.select2') : $el;
                     $el.addClass('is-invalid');
                     $anchor.after('<div class="invalid-feedback d-block" role="alert">' + esc(messages[0]) + '</div>');

@@ -8,6 +8,7 @@
         .info-val { font-size: .83rem; font-weight: 500; overflow-wrap: anywhere; }
         .view-table th { background: #1a6b60; color: #fff; font-size: .75rem; padding: .35rem .5rem; white-space: nowrap; }
         .view-table td { font-size: .78rem; padding: .35rem .5rem; white-space: nowrap; vertical-align: middle; }
+        .view-table .van-reason { white-space: normal; min-width: 140px; max-width: 240px; overflow-wrap: anywhere; }
         .view-table tfoot td { background: #e8f4f1; font-weight: 700; font-size: .8rem; }
     </style>
 @endpush
@@ -39,6 +40,7 @@
             'Delivery Address' => $booking->delivery_address,
             'Note' => $booking->note,
         ];
+        $activeItems = $booking->items->reject->isBlocked();
         $summary = [
             'TDS Section' => $booking->tds_section ?: '—',
             'TDS (' . $money($booking->tds_percent) . '%)' => $money($booking->tds_amount),
@@ -119,6 +121,10 @@
                     <tr>
                         <th>SL</th>
                         <th>Cover Van No</th>
+                        <th>Status</th>
+                        @if ($canChangeVans)
+                            <th>Action</th>
+                        @endif
                         <th>Challan No</th>
                         <th>Capacity</th>
                         <th>Supplier</th>
@@ -137,6 +143,39 @@
                         <tr>
                             <td>{{ $loop->iteration }}</td>
                             <td>{{ $item->cover_van_no ?: '—' }}</td>
+                            <td>
+                                @if ($item->isBlocked())
+                                    <span class="badge {{ $item->currentStatus()->value === 'Refunded' ? 'bg-secondary' : 'bg-danger' }}">{{ strtoupper($item->currentStatus()->value) }}</span>
+                                    <div class="van-reason">{{ $item->status_reason }}</div>
+                                @else
+                                    <span class="badge bg-success">ACTIVE</span>
+                                @endif
+                            </td>
+                            @if ($canChangeVans)
+                                <td>
+                                    @if ($item->isBlocked())
+                                        <button type="button" class="btn btn-sm btn-outline-success btn-van-restore"
+                                            data-url="{{ route('nas-freights.bookings.items.status', [$booking->id, $item->id]) }}"
+                                            data-van="{{ $item->cover_van_no ?: '—' }}"
+                                            aria-label="Restore cover van {{ $item->cover_van_no }}">Restore</button>
+                                    @elseif ($billNumbers[$item->id] ?? [])
+                                        <div class="van-reason">On bill {{ implode(', ', $billNumbers[$item->id]) }}</div>
+                                    @else
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-danger btn-van-block" data-status="Rejected"
+                                                data-url="{{ route('nas-freights.bookings.items.status', [$booking->id, $item->id]) }}"
+                                                data-van="{{ $item->cover_van_no ?: '—' }}" data-supplier="{{ $item->supplier_name ?: '—' }}"
+                                                data-amount="{{ $money($item->amount) }}"
+                                                aria-label="Reject cover van {{ $item->cover_van_no }}">Reject</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary btn-van-block" data-status="Refunded"
+                                                data-url="{{ route('nas-freights.bookings.items.status', [$booking->id, $item->id]) }}"
+                                                data-van="{{ $item->cover_van_no ?: '—' }}" data-supplier="{{ $item->supplier_name ?: '—' }}"
+                                                data-amount="{{ $money($item->amount) }}"
+                                                aria-label="Refund cover van {{ $item->cover_van_no }}">Refund</button>
+                                        </div>
+                                    @endif
+                                </td>
+                            @endif
                             <td>{{ $item->challan_no ?: '—' }}</td>
                             <td>{{ $item->capacity ?: '—' }}</td>
                             <td>{{ $item->supplier_name ?: '—' }}</td>
@@ -145,23 +184,23 @@
                             <td class="text-end">{{ (float) $item->demurrage_days }}</td>
                             <td class="text-end">{{ $money($item->cus_demurrage_charge) }}</td>
                             <td class="text-end">{{ $money($item->sup_demurrage_charge) }}</td>
-                            <td class="text-end">{{ $money($item->amount) }}</td>
+                            <td class="text-end">@if ($item->isBlocked())<del>{{ $money($item->amount) }}</del>@else{{ $money($item->amount) }}@endif</td>
                             <td>{{ $item->location_from ?: '—' }}</td>
                             <td>{{ $item->location_to ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="13" class="text-muted">No cover vans on this booking.</td></tr>
+                        <tr><td colspan="{{ $canChangeVans ? 15 : 14 }}" class="text-muted">No cover vans on this booking.</td></tr>
                     @endforelse
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="5" class="text-end">Total</td>
-                        <td class="text-end">{{ $money($booking->items->sum('supplier_rate')) }}</td>
-                        <td class="text-end">{{ $money($booking->items->sum('customer_rate')) }}</td>
+                        <td colspan="{{ $canChangeVans ? 7 : 6 }}" class="text-end">Total</td>
+                        <td class="text-end">{{ $money($activeItems->sum('supplier_rate')) }}</td>
+                        <td class="text-end">{{ $money($activeItems->sum('customer_rate')) }}</td>
                         <td></td>
-                        <td class="text-end">{{ $money($booking->items->sum('cus_demurrage_charge')) }}</td>
-                        <td class="text-end">{{ $money($booking->items->sum('sup_demurrage_charge')) }}</td>
-                        <td class="text-end">{{ $money($booking->items->sum('amount')) }}</td>
+                        <td class="text-end">{{ $money($activeItems->sum('cus_demurrage_charge')) }}</td>
+                        <td class="text-end">{{ $money($activeItems->sum('sup_demurrage_charge')) }}</td>
+                        <td class="text-end">{{ $money($activeItems->sum('amount')) }}</td>
                         <td colspan="2"></td>
                     </tr>
                 </tfoot>
@@ -188,4 +227,8 @@
     </div>
 
     @include('shared.audit._info', ['record' => $booking])
+
+    @if ($canChangeVans)
+        @include('nas-freights.bookings._van-status-modal')
+    @endif
 @endsection

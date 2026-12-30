@@ -120,28 +120,17 @@ class BillAndExpenseListFilterTest extends AuditTestCase
     }
 
     #[Test]
-    public function the_bill_list_shows_the_round_off_and_totals_what_was_added_and_taken_off(): void
+    public function the_bill_list_has_no_round_off_column_or_total(): void
     {
         $this->bill('UP', self::MAIN, '2026-12-01')->update(['round_off' => 0.33]);
-        $this->bill('DOWN', self::MAIN, '2026-12-15')->update(['round_off' => -0.12]);
-        $this->bill('WHOLE', self::MAIN, '2026-12-15')->update(['round_off' => 0]);
-        $this->bill('PAISA', self::MAIN, '2026-12-15');
 
         $this->onBranch(self::MAIN);
 
-        $bills = 'chevron.cnf.bills.index';
-        $all = $this->rows($bills);
-        $cells = array_column($all->json('data'), 'round_off_fmt', 'bill_no');
-        ksort($cells);
+        $list = $this->rows('chevron.cnf.bills.index');
 
-        $this->assertSame(['DOWN' => '-0.12', 'PAISA' => '', 'UP' => '+0.33', 'WHOLE' => '0.00'], $cells);
-        $this->assertSame('0.33', $all->json('totals.round_off_plus'));
-        $this->assertSame('-0.12', $all->json('totals.round_off_minus'));
-        $this->assertSame('0.21', $all->json('totals.round_off_net'));
-
-        $later = $this->rows($bills, ['from_date' => '2026-12-10']);
-        $this->assertSame('0.00', $later->json('totals.round_off_plus'));
-        $this->assertSame('-0.12', $later->json('totals.round_off_net'));
+        $this->assertArrayNotHasKey('round_off_fmt', $list->json('data.0'));
+        $this->assertArrayNotHasKey('round_off_net', $list->json('totals'));
+        $this->get(route('chevron.cnf.bills.index'))->assertOk()->assertDontSee('Round Off');
     }
 
     #[Test]

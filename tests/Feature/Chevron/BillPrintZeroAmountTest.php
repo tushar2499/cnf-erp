@@ -48,11 +48,13 @@ class BillPrintZeroAmountTest extends AuditTestCase
     {
         // As MySQL returns a stored zero: text that PHP reads as filled.
         $zero = [
-            'quantity'          => '0.000', 'gross_weight' => '0.000', 'assessable_value' => '0.00', 'invoice_value' => '0.00',
-            'invoice_value_bdt' => '0.00', 'currency_rate' => '0.0000', 'commission_rate' => '0.00', 'commission_amount' => '0.00',
-            'vat_amount'        => '0.00', 'less_customs_duty_tax' => '0.00', 'income_tax_cnf_com' => '0.00', 'advance_amount' => '0.00',
+            'commission_rate'       => '0.00', 'commission_amount' => '0.00', 'vat_amount' => '0.00',
+            'less_customs_duty_tax' => '0.00', 'income_tax_cnf_com' => '0.00', 'advance_amount' => '0.00',
         ];
-        $job = $this->job(['net_weight' => '0.000', 'duty_amount' => '0.00', 'currency_rate' => '0.0000']);
+        $job = $this->job([
+            'pack_quantity'   => '0.000', 'gross_weight' => '0.000', 'net_weight' => '0.000', 'assessable_value' => '0.00',
+            'invoice_value_1' => '0.00', 'invoice_value_2' => '0.00', 'currency_rate' => '0.0000', 'duty_amount' => '0.00',
+        ]);
 
         foreach (self::BILL_TYPES as $type) {
             $bill = $this->bill($job, ['bill_type' => $type] + $zero);
@@ -105,10 +107,12 @@ class BillPrintZeroAmountTest extends AuditTestCase
             'assessable_value'  => ['1279398.12', '1,279,398.12'],
             'invoice_value_bdt' => ['1254189.55', '1,254,189.55'],
         ];
-        $job = $this->job(['currency_rate' => '123.5500']);
+        $job = $this->job(array_combine(
+            array_map(fn (string $key) => ChevronBill::FROM_JOB[$key], array_keys($values)),
+            array_column($values, 0),
+        ));
         // Some prints show the invoice value in BDT only as the base of the commission.
-        $commission = ['commission_on' => 'INVOICE VALUE', 'commission_rate' => '0.50', 'commission_amount' => '6270.95'];
-        $bill = $this->bill($job, $commission + array_map(fn (array $value) => $value[0], $values));
+        $bill = $this->bill($job, ['commission_on' => 'INVOICE VALUE', 'commission_rate' => '0.50', 'commission_amount' => '6270.95']);
         $this->line($bill, 'TRANSPORT CHARGE', '500.00', ['rate' => '250.00', 'qty' => '2.000']);
         $fields = collect(BillHeaderFields::fields())->keyBy('key');
 

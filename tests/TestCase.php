@@ -29,6 +29,11 @@ abstract class TestCase extends BaseTestCase
                 $table->timestamps();
             });
         }
+
+        // Every Chevron advance balance subtracts the refunds (context/plans/133).
+        if (! Schema::hasTable('chevron_money_refunds')) {
+            (require database_path('migrations/2026_12_30_122744_create_chevron_money_refunds_table.php'))->up();
+        }
     }
 
     /**

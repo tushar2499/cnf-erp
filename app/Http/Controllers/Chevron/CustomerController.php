@@ -12,6 +12,7 @@ use App\Http\Requests\Chevron\Customer\ShowCustomerRequest;
 use App\Http\Requests\Chevron\Customer\StoreCustomerRequest;
 use App\Http\Requests\Chevron\Customer\SuggestPrefixCustomerRequest;
 use App\Http\Requests\Chevron\Customer\UpdateCustomerRequest;
+use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronExpenseCategory;
@@ -263,16 +264,20 @@ class CustomerController extends Controller
     }
 
     /**
-     * Whether the amount of the customer's bills is rounded (context/plans/125). A request without the field
-     * changes nothing.
+     * The bill types whose amount is rounded for the customer (context/plans/134), null for none. A request without
+     * the field changes nothing.
      *
-     * @return array{round_bill_amount?: bool}
+     * @return array{round_bill_types?: list<string>|null}
      */
     private function roundingAttributes(StoreCustomerRequest|UpdateCustomerRequest $request): array
     {
-        return $request->has('round_bill_amount')
-            ? ['round_bill_amount' => $request->boolean('round_bill_amount')]
-            : [];
+        if (! $request->has('round_bill_types')) {
+            return [];
+        }
+
+        $types = array_intersect(ChevronBill::billTypes(), (array) $request->input('round_bill_types'));
+
+        return ['round_bill_types' => array_values($types) ?: null];
     }
 
     /**

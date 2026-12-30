@@ -210,6 +210,7 @@
 
 {{-- ── Items Table ── --}}
 <div class="bill-panel">
+    <div id="blockedVansLine" class="text-danger fw-semibold px-3 py-2" role="status" hidden></div>
     <div style="overflow-x:auto">
         <table class="table table-bordered table-hover mb-0" id="rowsTable">
             <thead>
@@ -481,6 +482,8 @@ $('#btnLoadData').on('click', function () {
         },
     })
     .done(function (r) {
+        $('#blockedVansLine').prop('hidden', !r.blocked_count)
+            .text(r.blocked_count === 1 ? '1 van not loaded: rejected or refunded' : r.blocked_count + ' vans not loaded: rejected or refunded');
         $('#rowsBody').empty();
         rowIdx = 0;
         if (r.customer_address && !$('#fldBillAddress').val()) {

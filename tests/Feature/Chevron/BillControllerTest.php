@@ -102,11 +102,11 @@ class BillControllerTest extends TestCase
     {
         $dataTable = \Mockery::mock();
         $dataTable->shouldReceive('addIndexColumn')->once()->andReturnSelf();
-        $dataTable->shouldReceive('editColumn')->times(3)->andReturnSelf();
-        $dataTable->shouldReceive('addColumn')->times(12)->andReturnSelf();
+        $dataTable->shouldReceive('editColumn')->times(2)->andReturnSelf();
+        $dataTable->shouldReceive('addColumn')->times(14)->andReturnSelf();
         $dataTable->shouldReceive('removeColumn')->once()->with('job', 'customer', 'branch')->andReturnSelf();
-        $dataTable->shouldReceive('filterColumn')->times(4)->andReturnSelf();
-        $dataTable->shouldReceive('orderColumn')->times(3)->andReturnSelf();
+        $dataTable->shouldReceive('filterColumn')->times(6)->andReturnSelf();
+        $dataTable->shouldReceive('orderColumn')->times(6)->andReturnSelf();
         $dataTable->shouldReceive('withQuery')->once()->andReturnSelf();
         $dataTable->shouldReceive('rawColumns')->once()->andReturnSelf();
         $dataTable->shouldReceive('make')->once()->with(true)->andReturn(response()->json([]));
@@ -164,14 +164,14 @@ class BillControllerTest extends TestCase
             'assessable_value_bdt' => 13579.50,
         ]);
         $bill = ChevronBill::create([
-            'bill_no'          => 'BIL000001',
-            'job_id'           => $job->id,
-            'assessable_value' => 13579.50,
+            'bill_no' => 'BIL000001',
+            'job_id'  => $job->id,
         ]);
 
         $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
 
-        $this->assertEquals(123.45, $view->getData()['assessableValue']);
+        $this->assertEquals(123.45, $view->getData()['selectedJob']->assessable_value);
+        $this->assertEquals(123.45, $view->getData()['bill']->assessable_value);
     }
 
     public function test_updating_a_bill_redirects_to_the_bill_list(): void
@@ -220,8 +220,6 @@ class BillControllerTest extends TestCase
         $bill = ChevronBill::create([
             'bill_no'               => 'BIL000001',
             'job_id'                => $job->id,
-            'currency_type'         => 'BDT',
-            'currency_rate'         => 999,
             'commission_amount'     => 0,
             'total_payable'         => 1000,
             'less_customs_duty_tax' => 250,
@@ -233,7 +231,6 @@ class BillControllerTest extends TestCase
 
         $this->assertStringContainsString('USD Rate', $html);
         $this->assertStringContainsString('110.00', $html);
-        $this->assertStringNotContainsString('999.00', $html);
         $this->assertStringContainsString('LESS CUSTOMS DUTY', $html);
         $this->assertStringContainsString('TOTAL', $html);
         $this->assertStringNotContainsString('MISCELLANEOUS', $html);
@@ -243,8 +240,7 @@ class BillControllerTest extends TestCase
     {
         $bill = ChevronBill::create([
             'bill_no'           => 'BIL000001',
-            'currency_type'     => 'USD',
-            'currency_rate'     => 150,
+            'job_id'            => ChevronJob::create(['job_no' => 'JOB-001', 'currency_type' => 'USD'])->id,
             'commission_amount' => 0,
             'total_payable'     => 100,
             'due_amount'        => 100,
@@ -297,14 +293,9 @@ class BillControllerTest extends TestCase
             $table->id();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date', 'job_id',
-                'goods_description', 'mate_code', 'po_no',
-                'quantity', 'quantity_unit', 'quantity_remark', 'gross_weight', 'gross_weight_unit',
-                'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no', 'invoice_ref', 'invoice_date',
-                'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'assessable_value', 'invoice_value_bdt', 'invoice_value',
-                'currency_type', 'currency_rate', 'remarks', 'sub_total', 'commission_on', 'billing_case',
-                'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
-                'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'status',
+                'bill_no', 'bill_type', 'bill_date', 'job_id', 'quantity_remark', 'opc_iv_bc_ic', 'hs_code', 'remarks',
+                'sub_total', 'commission_on', 'billing_case', 'commission_rate', 'commission_amount', 'total_payable',
+                'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'status',
             ] as $column) {
                 $table->text($column)->nullable();
             }

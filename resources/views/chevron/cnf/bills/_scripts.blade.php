@@ -16,8 +16,8 @@
         var savedBillType = @json($bill?->bill_type);
         // Less E-Payment: for a customer of this bill format, Income Tax C&F goes into one row under Customs Duty
         var billFormat = @json($billFormat ?? null); // of the selected job's customer
-        // Whether the bill amount is rounded: the customer's setting, or what a receipted bill keeps
-        var roundsBillAmount = @json($roundsBillAmount ?? false);
+        // The bill types whose amount is rounded: the customer's setting, or what a receipted bill keeps
+        var roundedBillTypes = @json($roundedBillTypes ?? []);
         var formatNames = @json(\App\Services\Chevron\BillFormats::assignable());
         var formatGuideUrl = @json(route('chevron.cnf.bills.format-guide'));
 
@@ -193,10 +193,9 @@
             setHeaderOpen(false);
         }
 
-        // Where a missing field is filled: the job form, or the job already has it and only this bill's copy lacks it
+        // The form where a missing field is filled
         function headerWhere(field) {
             if (field.customer_label) return 'Customer form: ' + field.customer_label;
-            if (field.source === 'bill' && field.job_filled) return 'Filled in the job. Select the job again to load it.';
             if (field.form_label) return 'Bill Information: ' + field.form_label;
             if (field.job_label) return 'Job form: ' + field.job_label;
             return 'Not on the job form.';
@@ -271,7 +270,7 @@
             $('#headerList').empty().append($list).removeClass('d-none');
         }
 
-        // jobId empty hides the block. forBillId is the bill being edited, so its saved copy is checked, not the job's.
+        // jobId empty hides the block. forBillId is the bill being edited, so what is typed on it is checked too.
         // options.keepOpen leaves the block as it is.
         function loadHeaderCheck(jobId, forBillId, options) {
             var settings = options || {};
@@ -796,9 +795,7 @@
                     job_id: jobId,
                     bill_type: $('#billType').val() || '',
                     'case': $('#billingCase').val() || '',
-                    auto_case: autoFillRule && !caseTouched ? 1 : 0,
-                    invoice_value: $('#invoiceValueBdt').val(),
-                    assessable_value: $('#assessableValue').val()
+                    auto_case: autoFillRule && !caseTouched ? 1 : 0
                 })
                 .done(function(data) {
                     if (seq !== suggestSeq) return;
@@ -1044,7 +1041,7 @@
             var seq = ++advanceSeq;
 
             if (!jobId) {
-                roundsBillAmount = false;
+                roundedBillTypes = [];
                 advanceState = emptyAdvance('idle');
                 renderAdvance();
                 return;
@@ -1057,7 +1054,7 @@
                 .done(function(d) {
                     if (seq !== advanceSeq) return;
                     billFormat = d.bill_format || null;
-                    roundsBillAmount = !!d.round_bill_amount;
+                    roundedBillTypes = d.round_bill_types || [];
                     showFormatPreview(true);
                     refreshReceiptDefaults();
                     advanceState = {
@@ -1149,15 +1146,20 @@
             } else if (s.status === 'ready') {
                 if (value < 0) {
                     error = 'Advance cannot be negative.';
+                } else if (!s.customerId && value - s.available > 0.004) {
+                    error = 'No customer advance is available for this job.';
                 } else if (value - Math.max(net, 0) > 0.004) {
-                    error = 'Advance cannot exceed the net payable (BDT ' + money(net) + ').';
+                    // A linked customer's advance has no limit: these two only say what saving it does
+                    warning = warning || 'BDT ' + money(value - Math.max(net, 0)) +
+                        ' more than the bill. Due will be negative.';
                 } else if (value - s.available > 0.004) {
-                    error = s.customerId ?
-                        'Only BDT ' + money(s.available) + ' of advance is available for this customer.' :
-                        'No customer advance is available for this job.';
+                    warning = warning || 'BDT ' + money(value - s.available) +
+                        ' more than the recorded advance. Enter the bank receipt later.';
+                } else if (advanceCap() > 0) {
+                    hint = 'Recorded advance usable on this bill: BDT ' + money(advanceCap()) + '.';
                 } else {
-                    hint = advanceCap() > 0 ?
-                        'You can apply up to BDT ' + money(advanceCap()) + ' on this bill.' :
+                    hint = s.customerId && s.available <= 0 ?
+                        'No advance is recorded. You can still enter the amount collected.' :
                         'No advance available to apply.';
                 }
             }
@@ -1275,29 +1277,8 @@
             }).on('select2:select', function(e) {
                 var d = e.params.data;
                 $('#jobNo').val(d.job_no || '');
-                $('#deliveryDate').val(d.delivery_date || '');
-                $('#goodsDesc').val(d.goods_name || '');
-                $('#mateCode').val(d.mate_code || '');
-                $('#poNo').val(d.po_no || '');
-                $('#quantity').val(d.quantity || '');
-                $('#quantityUnit').val(d.quantity_unit || 'KG');
-                $('#grossWeight').val(d.gross_weight || '');
-                $('#grossWeightUnit').val(d.gross_weight_unit || '');
-                $('#lcNo').val(d.lc_no || '');
-                $('#lcRef').val(d.lc_ref || '');
-                $('#beNo').val(d.be_no || '');
-                $('#beDate').val(d.be_date || '');
                 $('#assessableValue').val(d.assessable_value || '');
-                $('#invoiceNo').val(d.invoice_no || '');
-                $('#invoiceRef').val(d.invoice_ref || '');
-                $('#invoiceDate').val(d.invoice_date || '');
                 $('#invoiceValueBdt').val(d.invoice_value_bdt || '');
-                $('#blNo').val(d.bl_no || '');
-                $('#blRef').val(d.bl_ref || '');
-                $('#blDate').val(d.bl_date || '');
-                $('#invoiceValue').val(d.invoice_value || '');
-                $('#currencyType').val(d.currency_type || '');
-                $('#currencyRate').val(d.currency_rate || '');
                 $('#advanceAmount').val('0.00'); // advance belongs to the previous job's customer
                 loadBillRules(d.id);
                 loadHeaderCheck(d.id, null);
@@ -1305,7 +1286,7 @@
                 loadSuggestion();
                 loadJobExpenses(d.id);
                 billFormat = null; // the previous customer's; loadAdvance brings the new one
-                roundsBillAmount = false;
+                roundedBillTypes = [];
                 showFormatPreview(false);
                 loadAdvance(d.id);
                 recalcAll();
@@ -1448,6 +1429,7 @@
                     refreshRule();
                     refreshCustomerCharges();
                 }
+                recalcAll(); // the type decides whether the amount is rounded
             });
             $('#billingCase').on('change', function(e) {
                 // Only the user's own choice stops the page from picking the case
@@ -1487,7 +1469,8 @@
             // Less duty, income tax, advance change
             $('#lessDutyTax, #incomeTax, #advanceAmount').on('input', recalcAll);
 
-            // Advance: quick fills, limit to what the bill can use on blur, block submit when over the limit
+            // Advance: quick fills, block submit on an error. A linked customer's amount is kept as typed; only a
+            // job with no customer is limited on blur.
             $('#useJobAdvance').on('click', function() {
                 setAdvance(Math.min(advanceState.jobAdvance, advanceCap()));
             });
@@ -1496,9 +1479,9 @@
             });
             $('#advanceAmount').on('change', function() {
                 var value = parseFloat($(this).val()) || 0;
-                var cap = advanceCap();
+                var cap = advanceState.available;
 
-                if (advanceState.status === 'ready' && value - cap > 0.004) {
+                if (advanceState.status === 'ready' && !advanceState.customerId && value - cap > 0.004) {
                     $(this).val(cap.toFixed(2));
                     recalcAll();
                     validateAdvance('Limited to BDT ' + money(cap) + ', the most this bill can use.');
@@ -1994,6 +1977,7 @@
             var netPayable = round2(totalPayable - lessDuty - (ePayment ? 0 : incomeTax));
             // Rounded as the save does it: half goes up
             var roundOff = 0;
+            var roundsBillAmount = roundedBillTypes.indexOf($('#billType').val()) !== -1;
             if (roundsBillAmount) {
                 var whole = Math.sign(netPayable) * Math.round(Math.abs(netPayable));
                 roundOff = round2(whole - netPayable);

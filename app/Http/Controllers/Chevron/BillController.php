@@ -106,8 +106,9 @@ class BillController extends Controller
 
             $query = ChevronBill::with([
                 'postedVoucher:id,source_id,source_type,voucher_no',
-                // Job No and Party Name are read from these.
-                'job:id,job_no,customer_id,party_name',
+                // Job No, Party Name and the job's values are read from these.
+                'job:id,job_no,parent_job_id,customer_id,party_name,be_no,invoice_no,assessable_value',
+                'job.parent:id,be_no,invoice_no,assessable_value',
                 'customer:id,name',
                 'branch:id,name',
             ])
@@ -118,9 +119,10 @@ class BillController extends Controller
             $dataTable = DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('bill_date', fn ($r) => $r->bill_date?->format('d M Y') ?? '—')
-                ->editColumn('assessable_value', fn ($r) => $r->assessable_value === null ? '—' : number_format((float) $r->assessable_value, 2))
+                ->addColumn('be_no', fn ($r) => $r->be_no)
+                ->addColumn('invoice_no', fn ($r) => $r->invoice_no)
+                ->addColumn('assessable_value', fn ($r) => $r->assessable_value === null ? '—' : number_format((float) $r->assessable_value, 2))
                 ->editColumn('advance_amount', fn ($r) => number_format((float) $r->advance_amount, 2))
-                ->addColumn('round_off_fmt', fn ($r) => $r->round_off_text)
                 ->addColumn('net_payable_fmt', fn ($r) => number_format($r->net_payable, 2))
                 ->addColumn('received_amount_fmt', fn ($r) => CollectionCell::received($r, false))
                 ->addColumn('settled_amount_fmt', fn ($r) => number_format((float) $r->settled_amount, 2))
@@ -151,6 +153,11 @@ class BillController extends Controller
                     ->orderBy(ChevronJob::select('job_no')->whereColumn('chevron_jobs.id', 'chevron_bills.job_id'), $direction))
                 ->filterColumn('party_name', fn (Builder $builder, string $keyword) => $this->filterByPartyName($builder, $keyword))
                 ->orderColumn('party_name', fn (Builder $builder, string $direction) => $this->orderByPartyName($builder, $direction))
+                ->filterColumn('be_no', fn (Builder $builder, string $keyword) => $this->filterByJobValue($builder, 'be_no', $keyword))
+                ->filterColumn('invoice_no', fn (Builder $builder, string $keyword) => $this->filterByJobValue($builder, 'invoice_no', $keyword))
+                ->orderColumn('be_no', fn (Builder $builder, string $direction) => $this->orderByJobValue($builder, 'be_no', $direction))
+                ->orderColumn('invoice_no', fn (Builder $builder, string $direction) => $this->orderByJobValue($builder, 'invoice_no', $direction))
+                ->orderColumn('assessable_value', fn (Builder $builder, string $direction) => $this->orderByJobValue($builder, 'assessable_value', $direction))
                 ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered))
                 ->rawColumns(['status_badge', 'voucher', 'action', 'received_amount_fmt', 'payment_status']);
 
@@ -173,8 +180,7 @@ class BillController extends Controller
             'selectedJob'         => $selectedJob,
             'bill'                => null,
             'billFormat'          => $this->billCustomer($selectedJob, null)?->bill_format,
-            'roundsBillAmount'    => $this->roundsBillAmount($this->billCustomer($selectedJob, null), null),
-            'assessableValue'     => null,
+            'roundedBillTypes'    => $this->roundedBillTypes($this->billCustomer($selectedJob, null), null),
             'existingRows'        => [],
         ]));
     }
@@ -191,8 +197,8 @@ class BillController extends Controller
         // Two saves of one series at once can deadlock, and the loser runs again.
         DB::transaction(function () use ($request) {
             $entry = $this->billEntry($request);
-            $rounds = $this->roundsBillAmount($entry['customer'], null);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax'], $this->workingBranch(null), $rounds), $request);
+            $rounds = in_array($request->bill_type, $this->roundedBillTypes($entry['customer'], null), true);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry, $this->workingBranch(null), $rounds), $request);
 
             $bill = ChevronBill::create(array_merge(
                 $data,
@@ -235,10 +241,9 @@ class BillController extends Controller
             'selectedJob'             => $selectedJob,
             'bill'                    => $bill,
             'billFormat'              => $billFormat,
-            'roundsBillAmount'        => $this->roundsBillAmount($this->billCustomer($selectedJob, $bill), $bill),
+            'roundedBillTypes'        => $this->roundedBillTypes($this->billCustomer($selectedJob, $bill), $bill),
             'incomeTaxValue'          => $entry['incomeTax'],
             'savedEPaymentAmount'     => $entry['ePayment'] ? (float) $entry['ePayment']->amount : null,
-            'assessableValue'         => $bill->job?->assessable_value ?? $bill->assessable_value,
             'existingRows'            => $existingRows,
         ]));
     }
@@ -250,8 +255,8 @@ class BillController extends Controller
         $lockReason = DB::transaction(function () use ($request, $bill) {
             $previousCustomerId = $bill->customer_id;
             $entry = $this->billEntry($request, $bill);
-            $rounds = $this->roundsBillAmount($entry['customer'], $bill);
-            $data = $this->reserveAdvance($this->prepareData($request, $entry['rows'], $entry['incomeTax'], $this->workingBranch($bill), $rounds, $bill), $request, $bill);
+            $rounds = in_array($request->bill_type, $this->roundedBillTypes($entry['customer'], $bill), true);
+            $data = $this->reserveAdvance($this->prepareData($request, $entry, $this->workingBranch($bill), $rounds, $bill), $request, $bill);
 
             // Voucher posting takes the same row lock.
             $bill = ChevronBill::lockForUpdate()->findOrFail($bill->id);
@@ -260,7 +265,8 @@ class BillController extends Controller
                 return $reason;
             }
 
-            if (round($data['due_amount'] - $bill->coveredAmount(), 2) < 0) {
+            // Without money collected the due may be below zero: the advance is above the bill.
+            if ($bill->coveredAmount() > 0 && round($data['due_amount'] - $bill->coveredAmount(), 2) < 0) {
                 throw ValidationException::withMessages([
                     'advance_amount' => 'Due amount cannot be lower than '.number_format($bill->coveredAmount(), 2).', already received through money receipts.',
                 ]);
@@ -369,7 +375,7 @@ class BillController extends Controller
         return view('chevron.cnf.bills.show', [
             'bill'               => $bill,
             'grouped'            => $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER'),
-            'inWords'            => NumberHelper::amountInWords((float) $bill->due_amount),
+            'inWords'            => $this->dueInWords($bill),
             'advanceCollections' => $bill->advanceCollections(),
             'receiptCollections' => $bill->receiptCollections()->map(fn (array $row) => $row + [
                 'can_open' => $canOpenReceipts && ($opensAllReceipts || $row['branch_id'] === $branchId),
@@ -388,7 +394,7 @@ class BillController extends Controller
 
         $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
-        $inWords = str_replace('BDT ', 'BDT. ', NumberHelper::amountInWords((float) $bill->due_amount));
+        $inWords = str_replace('BDT ', 'BDT. ', $this->dueInWords($bill));
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
 
         $customerFormat = BillFormats::printedCode($bill->customer?->bill_format);
@@ -400,8 +406,8 @@ class BillController extends Controller
             : null;
         $commissionValue = $bill->commissionValue($ruleBase);
 
-        // General, and some fields of a format, print the job's value where the job has it (context/plans/053).
-        $bill = BillHeaderFields::withJobValues($bill, $bill->job, $activeFormat);
+        // The job as this print shows it (context/plans/131)
+        $bill = BillHeaderFields::forPrint($bill, $activeFormat);
 
         // Beximco names the job's supplier under the consignee address (context/plans/113). Loaded from the job as
         // shown, so a partial job's bill gets the parent's supplier where its own is blank.
@@ -436,7 +442,7 @@ class BillController extends Controller
 
     /**
      * Customer advance for the bill form: what was collected for the selected job, the customer's total
-     * advance balance and how much of it this bill may use. When editing, `bill_id` hands the bill's own
+     * advance balance and how much of it is recorded for this bill. When editing, `bill_id` hands the bill's own
      * advance back so it can be re-applied.
      */
     public function advanceInfo(IndexBillRequest $request): JsonResponse
@@ -454,7 +460,7 @@ class BillController extends Controller
             'customer_id'         => $customer?->id,
             'customer_name'       => $customer?->name,
             'bill_format'         => $customer?->bill_format,
-            'round_bill_amount'   => $this->roundsBillAmount($customer, $bill),
+            'round_bill_types'    => $this->roundedBillTypes($customer, $bill),
             'job_collections'     => $jobCollections->map(fn (array $row) => [
                 'date'        => $row['receipt_date']?->format('d-M-Y'),
                 'receipt_no'  => $row['receipt_no'],
@@ -510,7 +516,7 @@ class BillController extends Controller
      * The fixed charges are added by a button, and the bill save takes what is on the form. A charge per container is
      * worked out here from the job's containers (context/plans/093), which the answer also names.
      *
-     * Query: `job_id`, `bill_type`, `case`, `auto_case`, `invoice_value` (BDT) and `assessable_value`.
+     * Query: `job_id`, `bill_type`, `case` and `auto_case`. The values are the job's (context/plans/131).
      */
     public function billingSuggestion(IndexBillRequest $request): JsonResponse
     {
@@ -529,11 +535,13 @@ class BillController extends Controller
             ] + ($job ? $this->jobContainers($request, $job) : ['containers' => null, 'container_text' => null, 'job_url' => null, 'job_locked' => null]));
         }
 
+        $billedJob = BillHeaderFields::jobWithParentValues($job);
+
         $answer = $this->billingRules->suggest(
             $customer,
             $request->filled('case') ? (string) $request->input('case') : null,
-            $this->numberOrNull($request->input('invoice_value')),
-            $this->numberOrNull($request->input('assessable_value')),
+            $this->numberOrNull($billedJob->invoice_value_2),
+            $this->numberOrNull($billedJob->assessable_value),
             $request->boolean('auto_case'),
             $job->containerCount(),
             // FCL and LCL are cases of the C&F bill. A Transport bill's case is a place the user picks.
@@ -624,25 +632,23 @@ class BillController extends Controller
                 ->orWhereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $name)))
             ->limit(20)
             ->get([
-                'id', 'job_no', 'parent_job_id', 'party_name', 'customer_id',
-                'goods_name', 'mate_code', 'po_no',
-                'pack_quantity', 'pack_unit',
-                'gross_weight', 'gross_weight_unit',
-                'lc_no', 'lca_no',
-                'be_no', 'be_date',
-                'hbi_hawb_no', 'invoice_no', 'invoice_date',
-                'mbl_mawb_no', 'bl_no', 'bl_date',
-                'assessable_value', 'invoice_value_1', 'invoice_value_2',
-                'currency_type', 'currency_rate', 'delivery_date',
+                'id', 'job_no', 'parent_job_id', 'party_name', 'customer_id', 'assessable_value', 'invoice_value_2',
             ]);
 
-        return response()->json($jobs->map(fn ($j) => [
-            'id'   => $j->id,
-            // The name the bill will print (context/plans/044).
-            'text' => $j->job_no.' — '.($j->customer?->name ?? $j->party_name),
-            // A partial job's blank details are its parent's (context/plans/094).
-            ...BillHeaderFields::copyFromJob(BillHeaderFields::jobWithParentValues($j)),
-        ]));
+        return response()->json($jobs->map(function (ChevronJob $job): array {
+            // A partial job's blank values are its parent's (context/plans/094).
+            $billed = BillHeaderFields::jobWithParentValues($job);
+
+            return [
+                'id'                => $job->id,
+                // The name the bill will print (context/plans/044).
+                'text'              => $job->job_no.' — '.($job->customer?->name ?? $job->party_name),
+                'job_no'            => $job->job_no,
+                // What the form works the commission out from
+                'assessable_value'  => $billed->assessable_value,
+                'invoice_value_bdt' => $billed->invoice_value_2,
+            ];
+        }));
     }
 
     /**
@@ -650,7 +656,7 @@ class BillController extends Controller
      * headers of the bill prints show, what each one would print, and which are blank. The customer's print format
      * is named so the form can mark what that format prints.
      *
-     * Query: `job_id`, and `bill_id` when editing, so the bill's own saved copy is checked instead of the job's.
+     * Query: `job_id`, and `bill_id` when editing, so what is typed on the bill and its customer are checked too.
      */
     public function jobHeader(IndexBillRequest $request): JsonResponse
     {
@@ -875,8 +881,9 @@ class BillController extends Controller
     }
 
     /**
-     * Advance this bill may draw: the customer's balance in the bill's branch (the bill's own advance counts as
-     * available again). Without a linked customer only advance already entered by hand on an old bill stays valid.
+     * Recorded advance this bill can draw on: the customer's balance in the bill's branch (the bill's own advance
+     * counts as available again). Without a linked customer only advance already entered by hand on an old bill stays
+     * valid, and that is the limit.
      */
     private function availableAdvance(?int $customerId, ?ChevronBill $bill): float
     {
@@ -906,9 +913,8 @@ class BillController extends Controller
     }
 
     /**
-     * Checks the job against the bill's branch, then the advance on a bill against the customer's balance and the
-     * bill's net payable, and links the bill to its customer. Locks the customer rows first, the same order money
-     * receipts use.
+     * Checks the job against the bill's branch and the advance on the bill, and links the bill to its customer. Locks
+     * the customer rows first, the same order money receipts use.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -923,28 +929,32 @@ class BillController extends Controller
         $this->lockCustomers([$bill?->customer_id, $customer?->id]);
 
         $advance = (float) $data['advance_amount'];
-        $netPayable = max((float) $data['net_payable'], 0.0);
-        $available = $this->availableAdvance($customer?->id, $bill);
 
+        // No upper limit: an advance above the net payable leaves the due below zero (context/plans/135).
         if ($advance < 0) {
             throw ValidationException::withMessages(['advance_amount' => 'Advance amount cannot be negative.']);
         }
 
-        if (round($advance - $netPayable, 2) > 0) {
+        // A linked customer may use more than is recorded: the bank advance is entered later, and the balance stays
+        // below zero until then (context/plans/135). Without a customer no later receipt could be matched.
+        if (! $customer && round($advance - $this->availableAdvance(null, $bill), 2) > 0) {
             throw ValidationException::withMessages([
-                'advance_amount' => 'Advance ('.number_format($advance, 2).') cannot exceed the bill\'s net payable amount ('.number_format($netPayable, 2).').',
-            ]);
-        }
-
-        if (round($advance - $available, 2) > 0) {
-            throw ValidationException::withMessages([
-                'advance_amount' => $customer
-                ? 'Advance ('.number_format($advance, 2).') exceeds the available advance balance of '.$customer->name.' ('.number_format($available, 2).').'
-                : 'Advance can only be applied from a customer\'s advance balance, and this job has no linked customer.',
+                'advance_amount' => 'Advance can only be applied from a customer\'s advance balance, and this job has no linked customer.',
             ]);
         }
 
         return $data + ['customer_id' => $customer?->id];
+    }
+
+    /**
+     * The due amount in words. The words drop the sign, so a due below zero is marked.
+     */
+    private function dueInWords(ChevronBill $bill): string
+    {
+        $due = (float) $bill->due_amount;
+        $words = NumberHelper::amountInWords($due);
+
+        return $due < 0 ? str_replace('BDT ', 'BDT MINUS ', $words) : $words;
     }
 
     /**
@@ -1054,7 +1064,7 @@ class BillController extends Controller
     /**
      * The rows and Income Tax C&F the bill is saved with (see LessEPayment).
      *
-     * @return array{rows: array<int, array<string, mixed>>, incomeTax: float, customer: ?ChevronCustomer}
+     * @return array{rows: array<int, array<string, mixed>>, incomeTax: float, customer: ?ChevronCustomer, job: ?ChevronJob}
      */
     private function billEntry(Request $request, ?ChevronBill $bill = null): array
     {
@@ -1067,30 +1077,39 @@ class BillController extends Controller
             (float) $request->income_tax_cnf_com,
             $customer,
             $bill,
-        ) + ['customer' => $customer];
+        ) + ['customer' => $customer, 'job' => $job];
     }
 
     /**
-     * Whether the bill amount is rounded (context/plans/125): the customer's setting. A bill with money
-     * receipts keeps what it was saved with, so what is due stays in step with what is collected.
+     * The bill types this bill is rounded for (context/plans/134): the customer's setting. A bill with money receipts
+     * keeps what it was saved with, whatever its type, so what is due stays in step with what is collected.
+     *
+     * @return list<string>
      */
-    private function roundsBillAmount(?ChevronCustomer $customer, ?ChevronBill $bill): bool
+    private function roundedBillTypes(?ChevronCustomer $customer, ?ChevronBill $bill): array
     {
-        $setting = (bool) $customer?->round_bill_amount;
+        $types = $customer?->round_bill_types ?? [];
+        $keepsPaisa = $bill?->round_off === null;
 
-        if (! $bill || $setting === ($bill->round_off !== null)) {
-            return $setting;
+        // Nothing to keep: a new bill, or a bill in paisa of a customer without the setting
+        if (! $bill || ($keepsPaisa && $types === []) || ! $bill->allocations()->exists()) {
+            return $types;
         }
 
-        return $bill->allocations()->exists() ? ! $setting : $setting;
+        return $keepsPaisa ? [] : ChevronBill::billTypes();
     }
 
     /**
-     * @param  array<int, array<string, mixed>>  $rows
+     * The columns the bill is saved with. It keeps no value of its job (context/plans/131): the commission is worked out
+     * from what the job has now.
+     *
+     * @param  array{rows: array<int, array<string, mixed>>, incomeTax: float, customer: ?ChevronCustomer, job: ?ChevronJob}  $entry
      * @return array<string, mixed>
      */
-    private function prepareData(Request $request, array $rows, float $incomeTax, int $branchId, bool $rounds, ?ChevronBill $bill = null): array
+    private function prepareData(Request $request, array $entry, int $branchId, bool $rounds, ?ChevronBill $bill = null): array
     {
+        ['rows' => $rows, 'incomeTax' => $incomeTax] = $entry;
+        $job = $entry['job'] ? BillHeaderFields::jobWithParentValues($entry['job']) : null;
 
         // With rows, worked out from them as they are saved: the browser's sub total is not trusted. A bill without
         // rows is saved by the typed sub total.
@@ -1099,13 +1118,11 @@ class BillController extends Controller
         : round((float) collect($rows)->sum(fn (array $row) => $this->rowAmount($row)), 2);
         $commRate = (float) $request->commission_rate;
         $commOn = $request->commission_on ?? 'ASSESSABLE';
-        $assessable = (float) $request->assessable_value;
-        $invoiceBdt = (float) $request->invoice_value_bdt;
 
         if (in_array($commOn, ChevronBill::typedAmountCommissionModes(), true)) {
             $commAmt = round((float) $request->commission_amount, 2);
         } else {
-            $base = $commOn === 'INVOICE VALUE' ? $invoiceBdt : $assessable;
+            $base = (float) ($commOn === 'INVOICE VALUE' ? $job?->invoice_value_2 : $job?->assessable_value);
             $commAmt = round($base * $commRate / 100, 2);
         }
 
@@ -1128,33 +1145,10 @@ class BillController extends Controller
         return [
             'bill_type'             => $request->bill_type,
             'bill_date'             => $request->bill_date,
-            'delivery_date'         => $request->delivery_date ?: null,
             'job_id'                => $request->job_id ?: null,
-            'goods_description'     => $request->goods_description,
-            'mate_code'             => $request->mate_code,
-            'po_no'                 => $request->po_no,
-            'quantity'              => $request->quantity ?: null,
-            'quantity_unit'         => $request->quantity_unit ?: 'KG',
             'quantity_remark'       => $request->quantity_remark,
-            'gross_weight'          => $request->gross_weight ?: null,
-            'gross_weight_unit'     => $request->gross_weight_unit,
-            'lc_no'                 => $request->lc_no,
-            'lc_ref'                => $request->lc_ref,
-            'be_no'                 => $request->be_no,
-            'be_date'               => $request->be_date ?: null,
-            'invoice_no'            => $request->invoice_no,
-            'invoice_ref'           => $request->invoice_ref,
-            'invoice_date'          => $request->invoice_date ?: null,
-            'bl_no'                 => $request->bl_no,
-            'bl_ref'                => $request->bl_ref,
-            'bl_date'               => $request->bl_date ?: null,
             'opc_iv_bc_ic'          => $request->opc_iv_bc_ic,
             'hs_code'               => $request->hs_code,
-            'assessable_value'      => $assessable ?: null,
-            'invoice_value_bdt'     => $invoiceBdt ?: null,
-            'invoice_value'         => $request->invoice_value ?: null,
-            'currency_type'         => $request->currency_type ?: null,
-            'currency_rate'         => $request->currency_rate ?: null,
             'remarks'               => $request->remarks,
             'sub_total'             => $subTotal,
             'billing_case'          => filled($request->billing_case) ? trim((string) $request->billing_case) : null,
@@ -1194,7 +1188,7 @@ class BillController extends Controller
     /**
      * Totals of every bill the list filters match, not only the page on screen.
      *
-     * @return array{round_off_plus: string, round_off_minus: string, round_off_net: string, net_payable: string, advance_amount: string, received_amount: string, settled_amount: string, due_amount: string}
+     * @return array{net_payable: string, advance_amount: string, received_amount: string, settled_amount: string, due_amount: string}
      */
     private function listTotals(Builder $filtered): array
     {
@@ -1202,9 +1196,6 @@ class BillController extends Controller
         $sumSql = [
             ...array_map(fn (string $column) => "SUM({$column}) as {$column}", $columns),
             'SUM('.ChevronBill::COVERED_SQL.') as covered',
-            // What rounding added and took off, for an audit (context/plans/125).
-            'SUM(CASE WHEN round_off > 0 THEN round_off ELSE 0 END) as round_off_plus',
-            'SUM(CASE WHEN round_off < 0 THEN round_off ELSE 0 END) as round_off_minus',
         ];
 
         // The filtered query still has the list's order and page offset.
@@ -1215,9 +1206,6 @@ class BillController extends Controller
         $sums = array_map(fn ($sum) => (float) $sum, (array) $row);
 
         return [
-            'round_off_plus'  => number_format($sums['round_off_plus'], 2),
-            'round_off_minus' => number_format($sums['round_off_minus'], 2),
-            'round_off_net'   => number_format(round($sums['round_off_plus'] + $sums['round_off_minus'], 2), 2),
             'net_payable'     => number_format($sums['net_payable'], 2),
             'advance_amount'  => number_format($sums['advance_amount'], 2),
             // Money with its AIT and VAT lines, as a row's cell shows it.
@@ -1268,6 +1256,34 @@ class BillController extends Controller
             (SELECT name FROM chevron_customers WHERE chevron_customers.id = chevron_bills.customer_id),
             (SELECT party_name FROM chevron_jobs WHERE chevron_jobs.id = chevron_bills.job_id)
         ) '.($direction === 'asc' ? 'asc' : 'desc'));
+    }
+
+    /**
+     * The list's filter on a value of the job, as the column shows it: the job's own, else on a partial job the main
+     * job's (context/plans/131).
+     */
+    private function filterByJobValue(Builder $query, string $column, string $keyword): void
+    {
+        $like = "%{$keyword}%";
+
+        $query->whereHas('job', fn (Builder $job) => $job
+            ->where($column, 'like', $like)
+            ->orWhere(fn (Builder $partial) => $partial
+                ->where(fn (Builder $own) => $own->whereNull($column)->orWhere($column, ''))
+                ->whereHas('parent', fn (Builder $parent) => $parent->where($column, 'like', $like))));
+    }
+
+    /**
+     * The list's sort on a value of the job, by the same value the column shows.
+     */
+    private function orderByJobValue(Builder $query, string $column, string $direction): void
+    {
+        $query->orderByRaw("(
+            SELECT COALESCE(NULLIF(own_job.{$column}, ''), main_job.{$column})
+            FROM chevron_jobs own_job
+            LEFT JOIN chevron_jobs main_job ON main_job.id = own_job.parent_job_id
+            WHERE own_job.id = chevron_bills.job_id
+        ) ".($direction === 'asc' ? 'asc' : 'desc'));
     }
 
     /**

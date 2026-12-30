@@ -46,9 +46,8 @@ class BillShipmentFieldsTest extends AuditTestCase
             $this->assertMatchesRegularExpression('/<input type="text" name="'.$name.'"[^>]*placeholder="e\.g\. /', $html);
         }
 
-        // B/L No stays a hidden copy of the job's. The container count is not part of the form at all.
-        $this->assertSame(1, substr_count($html, 'name="bl_no"'));
-        $this->assertStringContainsString('<input type="hidden" name="bl_no" id="blNo"', $html);
+        // B/L No and the container count are the job's, so neither is part of the form
+        $this->assertStringNotContainsString('name="bl_no"', $html);
         $this->assertStringNotContainsString('name="no_of_container"', $html);
     }
 
@@ -74,13 +73,13 @@ class BillShipmentFieldsTest extends AuditTestCase
         }
     }
 
-    public function test_the_job_search_gives_the_jobs_bl_no_to_the_bill_form(): void
+    public function test_the_bill_form_shows_the_jobs_bl_no_in_the_header_check(): void
     {
-        $this->job(['bl_no' => 'MAEU778899']);
+        $job = $this->job(['bl_no' => 'MAEU778899']);
 
-        $this->getJson(route('chevron.cnf.bills.search-jobs', ['q' => 'JOB']))
-            ->assertOk()
-            ->assertJsonPath('0.bl_no', 'MAEU778899');
+        $fields = $this->getJson(route('chevron.cnf.bills.job-header', ['job_id' => $job->id]))->assertOk()->json('fields');
+
+        $this->assertSame('MAEU778899', collect($fields)->firstWhere('key', 'bl_no')['value']);
     }
 
     public function test_an_entry_over_255_characters_is_rejected(): void
@@ -153,9 +152,9 @@ class BillShipmentFieldsTest extends AuditTestCase
     #[DataProvider('everyPrintFormat')]
     public function test_each_print_shows_the_values_it_has_boxes_for(string $format, bool $hasContainerBox, bool $hasEntryBoxes): void
     {
-        $job = $this->job(['no_of_container' => '4217']);
+        $job = $this->job(['no_of_container' => '4217', 'bl_no' => 'MAEU778899']);
 
-        $html = $this->printed($this->bill($job, self::ENTRIES + ['bl_no' => 'MAEU778899']), $format);
+        $html = $this->printed($this->bill($job, self::ENTRIES), $format);
 
         $this->assertStringContainsString('MAEU778899', $html);
         $this->assertSame($hasContainerBox, str_contains($html, '4217'), 'Container count');

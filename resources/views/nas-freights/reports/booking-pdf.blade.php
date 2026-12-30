@@ -112,9 +112,10 @@
 <body>
 
     @php
-        $totalSupplier = $rows->sum('supplier_rate');
-        $totalCustomer = $rows->sum('customer_rate');
-        $totalProfit = $rows->sum(fn($r) => $r->customer_rate - $r->supplier_rate);
+        $activeRows = $rows->reject->isBlocked();
+        $totalSupplier = $activeRows->sum('supplier_rate');
+        $totalCustomer = $activeRows->sum('customer_rate');
+        $totalProfit = $activeRows->sum(fn($r) => $r->customer_rate - $r->supplier_rate);
         $statusLabel = request('status') ? request('status') . ' ' : '';
         $coName = $company?->name ?? 'NAS Freights And Logistics Ltd.';
     @endphp
@@ -185,7 +186,7 @@
                     <td class="r">{{ number_format($item->customer_rate, 2) }}</td>
                     <td class="r">{{ number_format($profit, 2) }}</td>
                     <td>{{ $b?->note }}</td>
-                    <td class="c">{{ $item->is_billed ? 'Billed' : 'Pending' }}</td>
+                    <td class="c">{{ $item->isBlocked() ? $item->currentStatus()->value : ($item->is_billed ? 'Billed' : 'Pending') }}</td>
                     <td>{{ $item->bill_no ?? '—' }}</td>
                     </tr>
             @endforeach

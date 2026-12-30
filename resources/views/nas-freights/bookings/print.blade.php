@@ -399,8 +399,10 @@
         $items = $booking->items;
         $products = $booking->products;
 
-        $subTotal = (float) $items->sum('amount');
-        $totalDemAmt = (float) $items->sum('cus_demurrage_charge');
+        // A rejected or refunded van is printed with its status and stays out of the totals.
+        $activeItems = $items->reject->isBlocked();
+        $subTotal = (float) $activeItems->sum('amount');
+        $totalDemAmt = (float) $activeItems->sum('cus_demurrage_charge');
         $tdsAmount = (float) $booking->tds_amount;
         $vatAmount = (float) $booking->vat_amount;
         $aitAmount = (float) $booking->ait_amount;
@@ -590,7 +592,7 @@
                 @forelse ($items as $i => $item)
                     <tr>
                         <td class="c">{{ $i + 1 }}</td>
-                        <td>{{ $item->cover_van_no ?: '—' }}</td>
+                        <td>{{ $item->cover_van_no ?: '—' }}{{ $item->isBlocked() ? ' ('.$item->currentStatus()->value.')' : '' }}</td>
                         <td>{{ $item->challan_no ?: '—' }}</td>
                         <td>{{ $item->capacity ?: '—' }}</td>
                         <td>{{ $item->supplier_name ?: '—' }}</td>
@@ -599,7 +601,7 @@
                         <td class="r">{{ number_format((float) $item->customer_rate, 2) }}</td>
                         <td class="c">{{ (float) $item->demurrage_days > 0 ? rtrim(rtrim(number_format((float) $item->demurrage_days, 2), '0'), '.') : '—' }}</td>
                         <td class="r">{{ (float) $item->cus_demurrage_charge > 0 ? number_format((float) $item->cus_demurrage_charge, 2) : '—' }}</td>
-                        <td class="r">{{ number_format((float) $item->amount, 2) }}</td>
+                        <td class="r">@if ($item->isBlocked())<del>{{ number_format((float) $item->amount, 2) }}</del>@else{{ number_format((float) $item->amount, 2) }}@endif</td>
                     </tr>
                 @empty
                     <tr class="empty-row">

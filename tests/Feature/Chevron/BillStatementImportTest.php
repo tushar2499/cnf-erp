@@ -92,13 +92,29 @@ class BillStatementImportTest extends TestCase
             $this->assertEquals(0, $bill->{$column}, $column);
         }
         $this->assertSame(['FIXED', 'Active'], [$bill->commission_on, $bill->status]);
-        // A filled statement cell wins over the job, an empty one takes the job's value.
-        $this->assertSame(['XL-LC', 'JOB-BE', 'Job goods', 'CTN'], [$bill->lc_no, $bill->be_no, $bill->goods_description, $bill->quantity_unit]);
+        // The bill reads its job: a filled field stays, the blank B/E Date took the statement's (context/plans/131).
+        $this->assertSame(['JOB-LC', 'JOB-BE', 'Job goods', 'CTN'], [$bill->lc_no, $bill->be_no, $bill->goods_description, $bill->quantity_unit]);
         $this->assertSame('2026-02-07', $bill->be_date->toDateString());
         $this->assertEquals(12, $bill->quantity);
         $this->assertSame('First part; 04-01-2026', $bill->remarks);
         $this->assertSame(1, (int) $bill->created_by);
         $this->assertSame(0, ChevronBillItem::count());
+    }
+
+    public function test_the_import_fills_only_the_blank_fields_of_the_job(): void
+    {
+        $this->job(11, 'CF_IMCTG-2025-000002', ['party_name' => 'RENATA PLC.', 'customer_id' => 7, 'be_no' => 'JOB-BE']);
+        $file = $this->workbook(ctg: [$this->row('2025/0002', 'IMPORT', '2026/001448', 500, [
+            'LC Number'          => 'XL-LC', 'HBL/MAWB No' => 'XL-BL', 'Bill Of Entry No' => 'XL-BE',
+            'Bill Of Entry Date' => '07.02.2026', 'DESCRIPTION OF GOODS:' => 'XL goods',
+        ])]);
+
+        $this->postJson(self::IMPORT_URL, ['file' => $file])->assertOk()->assertJsonPath('inserted_bills', 1);
+
+        $job = ChevronJob::findOrFail(11);
+        $this->assertSame(['XL-LC', 'XL-BL', 'JOB-BE', 'XL goods'], [$job->lc_no, $job->bl_no, $job->be_no, $job->goods_name]);
+        $this->assertSame('2026-02-07', $job->be_date->toDateString());
+        $this->assertSame('XL-LC', ChevronBill::sole()->lc_no);
     }
 
     public function test_statement_job_numbers_find_the_erp_jobs_of_every_sheet(): void
@@ -418,11 +434,8 @@ class BillStatementImportTest extends TestCase
             $table->string('bill_suffix', 8)->default('');
 
             foreach ([
-                'bill_type', 'bill_date', 'delivery_date', 'goods_description', 'mate_code',
-                'po_no', 'quantity', 'quantity_unit', 'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date',
-                'invoice_no', 'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'assessable_value', 'invoice_value_bdt',
-                'invoice_value', 'currency_type', 'currency_rate', 'remarks', 'sub_total', 'commission_on', 'commission_amount',
-                'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'status',
+                'bill_type', 'bill_date', 'remarks', 'sub_total', 'commission_on', 'commission_amount', 'total_payable',
+                'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'status',
             ] as $column) {
                 $table->text($column)->nullable();
             }

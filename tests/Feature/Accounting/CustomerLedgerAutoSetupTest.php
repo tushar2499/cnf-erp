@@ -152,13 +152,9 @@ class CustomerLedgerAutoSetupTest extends AccountingTestCase
         $this->app->instance(SourceRegistry::class, new SourceRegistry([Chevron\MoneyReceiptSource::class]));
         $this->partyHeads();
         $this->fundHeads();
-        // The company card suggests the chart's Sales and VAT ledgers until saved; this test is about the group cards.
-        $this->acc['sales']->delete();
-        $this->acc['vat']->delete();
 
-        $this->actingAs($this->superUser())
-            ->get(route('admin.accounting.mappings.index'))
-            ->assertOk()
-            ->assertDontSee('Suggested, not saved yet');
+        $html = $this->actingAs($this->superUser())->get(route('admin.accounting.mappings.index'))->assertOk()->getContent();
+
+        $this->assertGroupCardsSuggestNothing($html);
     }
 }

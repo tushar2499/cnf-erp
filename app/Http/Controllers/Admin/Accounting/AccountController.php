@@ -234,6 +234,7 @@ class AccountController extends Controller
     /**
      * "Per customer (auto)" heads of the company, one "Per fund (auto)" head and the "Per branch (auto)" head, pinned
      * above the ledgers in the mapping rule pickers. The fund head is only offered for amount parts received in a fund account.
+     * The heads of a business are left out, because a rule cannot say which business it means.
      *
      * @return Collection<int, array<string, mixed>>
      */
@@ -247,7 +248,8 @@ class AccountController extends Controller
             ->where('is_active', true)
             ->whereHas('company', fn ($q) => $q->where('slug', $request->input('company')))
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->reject(fn (AccPartyControlHead $head) => $head->isForBusiness());
 
         // The id carries the kind of head, because several kinds can share one group.
         $optionId = fn (AccPartyControlHead $head) => "{$head->group_account_id}:{$head->party_type}";

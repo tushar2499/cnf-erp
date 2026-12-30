@@ -8,7 +8,9 @@ use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Company;
+use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\User;
+use App\Services\Accounting\PartyLedgerService;
 use App\Services\Accounting\Sources\NasFreights;
 use App\Services\Accounting\Sources\SourceRegistry;
 use Illuminate\Database\Schema\Blueprint;
@@ -18,7 +20,7 @@ use Tests\TestCase;
 
 /**
  * The full migration chain is MySQL-only, so each test builds just the tables it needs:
- * users, companies, the accounting tables and two NAS Freights source tables.
+ * users, companies, the accounting tables, two NAS Freights source tables and its customers and branches.
  */
 abstract class AccountingTestCase extends TestCase
 {
@@ -102,10 +104,13 @@ abstract class AccountingTestCase extends TestCase
             $table->timestamps();
         });
 
+        $this->createNasFreightsPartyTables();
+
         (require database_path('migrations/2026_11_16_115343_create_acc_accounts_table.php'))->up();
         (require database_path('migrations/2026_11_16_120303_create_acc_vouchers_and_mappings_tables.php'))->up();
         (require database_path('migrations/2026_11_24_142856_create_acc_party_ledgers_tables.php'))->up();
         (require database_path('migrations/2026_11_24_150708_widen_next_serial_on_acc_party_control_heads.php'))->up();
+        (require database_path('migrations/2026_12_29_235016_add_business_type_to_acc_party_tables.php'))->up();
         (require database_path('migrations/2026_11_25_125251_add_head_types_to_acc_transaction_mappings_table.php'))->up();
 
         Schema::create('chevron_branches', function (Blueprint $table) {
@@ -153,6 +158,59 @@ abstract class AccountingTestCase extends TestCase
         Company::create(['name' => 'Chevron Lines', 'slug' => 'chevron-lines', 'type' => 'cnf']);
 
         $this->buildChart();
+    }
+
+    /**
+     * The branches and customers of NAS Freights, and the records that show in which business a customer without a
+     * type works. The mapping page counts them for the Transport, Import and Export tabs.
+     */
+    private function createNasFreightsPartyTables(): void
+    {
+        Schema::create('nas_freights_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            foreach (['code', 'address', 'phone', 'sea_license_no', 'air_license_no', 'road_license_no'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_customers', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->string('business_type', 20)->nullable();
+            $table->string('customer_id')->nullable();
+            $table->string('name');
+            foreach (['id_prefix', 'customer_group', 'mushak_customer_name', 'owner_name', 'address', 'mushak_address', 'phone', 'fax', 'mobile',
+                'email', 'sales_person', 'customer_account', 'vat_id', 'identity_type', 'tin_bin_nid', 'contact_person_details', 'country',
+                'division', 'district', 'city', 'region', 'customer_id_reference', 'postal_code', 'pay_type', 'portal_password', 'taxscope',
+                'prefix'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->string('status')->default('Active');
+            foreach (['discount', 'commission', 'credit_limit', 'security_deposit'] as $column) {
+                $table->decimal($column, 15, 2)->default(0);
+            }
+            $table->integer('limit_days')->default(0);
+            $table->integer('maturity_days')->default(0);
+            $table->timestamps();
+        });
+
+        foreach (['nas_freights_bookings', 'nas_freights_freight_bookings', 'nas_freights_freight_export_bookings'] as $name) {
+            Schema::create($name, function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('customer_id')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        Schema::create('nas_freights_rfqs', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->string('type');
+            $table->timestamps();
+        });
     }
 
     private function buildChart(): void
@@ -266,6 +324,51 @@ abstract class AccountingTestCase extends TestCase
     }
 
     /**
+     * @param  ?string  $business  "transport", "import" or "export"; null for an old customer without a type
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function freightsCustomer(string $name = 'ABC Garments', ?string $business = 'import', array $overrides = []): NasFreightsCustomer
+    {
+        return NasFreightsCustomer::create($overrides + ['name' => $name, 'business_type' => $business]);
+    }
+
+    /**
+     * A NAS Freights customer saved without the observer, so it has no ledgers and no groups were set up for it.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function freightsCustomerWithoutLedger(string $name = 'ABC Garments', ?string $business = 'import', array $overrides = []): NasFreightsCustomer
+    {
+        return NasFreightsCustomer::withoutEvents(fn () => $this->freightsCustomer($name, $business, $overrides));
+    }
+
+    /**
+     * Set the customer ledger heads of one NAS Freights business: Receivable under 010204, Advance under 020106.
+     */
+    protected function freightsHeads(string $business): void
+    {
+        $group = fn (string $code) => ['group_account_id' => AccAccount::where('code', $code)->firstOrFail()->id];
+
+        app(PartyLedgerService::class)->forBusiness($business)
+            ->saveHeads($this->freights, 'customer', ['receivable' => $group('010204'), 'advance' => $group('020106')], null);
+    }
+
+    /**
+     * A ledger that was in the chart of accounts long before anything was set up.
+     */
+    protected function oldChartLedger(string $code, string $name, bool $active = true): AccAccount
+    {
+        $group = AccAccount::where('code', substr($code, 0, 6))->firstOrFail();
+        $ledger = AccAccount::create([
+            'parent_id' => $group->id, 'code' => $code, 'name' => $name, 'level' => AccAccount::LEVEL_LEDGER,
+            'type'      => $group->type, 'nature' => $group->nature, 'is_group' => false, 'is_active' => $active,
+        ]);
+        $ledger->forceFill(['created_at' => now()->subMonth()])->saveQuietly();
+
+        return $ledger;
+    }
+
+    /**
      * The shared fund table of all companies, plus the fund_id column on the document tables that exist by now.
      */
     protected function fundsTable(): void
@@ -376,6 +479,20 @@ abstract class AccountingTestCase extends TestCase
     protected function ledgerIdOf(string $partyType, string $role): int
     {
         return (int) DB::table('acc_party_ledgers')->where('party_type', $partyType)->where('role', $role)->orderBy('id')->value('account_id');
+    }
+
+    /**
+     * The group cards (customer, fund, branch) suggest a group until it is saved. The company ledger cards have their
+     * own suggestions, so they are left out.
+     */
+    protected function assertGroupCardsSuggestNothing(string $html): void
+    {
+        $cards = array_filter(explode('class="card ', $html), fn (string $card) => str_starts_with($card, 'party-card'));
+
+        $this->assertNotEmpty($cards);
+        foreach ($cards as $card) {
+            $this->assertStringNotContainsString('Suggested, not saved yet', $card);
+        }
     }
 
     protected function superUser(): User

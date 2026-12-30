@@ -247,7 +247,6 @@ class BillEntryFormTest extends TestCase
         $this->assertStringContainsString('function findBillRowByHead', $html);
         $this->assertStringContainsString('data-add-label', $html);
         $this->assertStringNotContainsString('canAddExpense', $html);
-        $this->assertStringContainsString('name="bl_date" id="blDate"', $html);
         $this->assertStringContainsString('name="rows[0][amount]"', $html);
         $this->assertStringNotContainsString('rows[0][rate]', $html);
         $this->assertStringNotContainsString('rows[0][qty]', $html);
@@ -303,19 +302,22 @@ class BillEntryFormTest extends TestCase
         $this->assertStringContainsString("\$('#headerTitle').text(data.job.job_no)", $edit);
     }
 
-    public function test_the_bill_form_keeps_the_job_values_the_assessable_value_is_the_jobs_own_bdt_value(): void
+    public function test_the_bill_form_sends_no_value_of_the_job(): void
     {
         $html = $this->renderCreate();
 
-        foreach (['assessable_value', 'invoice_value', 'invoice_value_bdt', 'currency_rate'] as $name) {
-            $this->assertStringContainsString('type="hidden" name="'.$name.'"', $html);
+        foreach (array_keys(ChevronBill::FROM_JOB) as $name) {
+            $this->assertStringNotContainsString('name="'.$name.'"', $html);
         }
 
+        // For the script only: the two values the commission is worked out from
+        $this->assertStringContainsString('<input type="hidden" id="assessableValue"', $html);
+        $this->assertStringContainsString('<input type="hidden" id="invoiceValueBdt"', $html);
         // The job's own assessable value is already BDT; the double-converted column is never read.
         $this->assertStringNotContainsString('assessable_value_bdt', $html);
     }
 
-    public function test_the_bill_form_hides_shipment_details_but_still_submits_them(): void
+    public function test_the_bill_form_shows_no_shipment_details(): void
     {
         $html = $this->renderCreate();
         $hiddenLabels = [
@@ -325,10 +327,6 @@ class BillEntryFormTest extends TestCase
 
         foreach ($hiddenLabels as $label) {
             $this->assertStringNotContainsString('<dt>'.$label.'</dt>', $html);
-        }
-
-        foreach (['mate_code', 'quantity', 'lc_no', 'assessable_value', 'invoice_value_bdt', 'delivery_date'] as $name) {
-            $this->assertStringContainsString('type="hidden" name="'.$name.'"', $html);
         }
     }
 
@@ -359,10 +357,8 @@ class BillEntryFormTest extends TestCase
 
     public function test_the_edit_form_loads_the_saved_rows_and_job_information(): void
     {
-        $bill = ChevronBill::create([
-            'bill_no'  => 'BIL000001', 'branch_id' => self::BRANCH, 'job_id' => 10,
-            'bl_no'    => 'BL-77', 'bl_date' => '2026-11-04',
-        ]);
+        ChevronJob::findOrFail(10)->update(['assessable_value' => 1279398.12, 'invoice_value_2' => 1254189.55]);
+        $bill = ChevronBill::create(['bill_no' => 'BIL000001', 'branch_id' => self::BRANCH, 'job_id' => 10]);
         $bill->items()->create(['expense_category_id' => 1, 'expense_head_id' => 2, 'amount' => 100, 'rate' => 10, 'qty' => 10]);
 
         $view = app(BillController::class)->edit(EditBillRequest::create('/', 'GET'), $bill);
@@ -374,7 +370,8 @@ class BillEntryFormTest extends TestCase
 
         $html = $this->render($view);
 
-        $this->assertStringContainsString('name="bl_date" id="blDate" value="2026-11-04"', $html);
+        $this->assertStringContainsString('id="assessableValue" value="1279398.12"', $html);
+        $this->assertStringContainsString('id="invoiceValueBdt" value="1254189.55"', $html);
         // The job is shown with its number and party; the bill form sends neither.
         $this->assertStringContainsString('JOB-10 — ABC Traders', $html);
         $this->assertStringContainsString('type="hidden" id="jobNo" value="JOB-10"', $html);
@@ -638,7 +635,7 @@ class BillEntryFormTest extends TestCase
         $create = $this->renderCreate();
 
         // The page asks the server to pick the case only on a new bill, and only until the user has chosen a case for the job.
-        $this->assertStringContainsString('auto_case: autoFillRule && !caseTouched ? 1 : 0,', $create);
+        $this->assertStringContainsString('auto_case: autoFillRule && !caseTouched ? 1 : 0', $create);
         $this->assertStringContainsString("if (e.originalEvent) {\n                    caseTouched = true;", str_replace("\r\n", "\n", $create));
 
         $reset = substr($create, strpos($create, 'function resetCases'));
@@ -652,8 +649,9 @@ class BillEntryFormTest extends TestCase
 
     public function test_the_billing_case_is_saved_trimmed_and_never_changes_the_typed_commission(): void
     {
+        ChevronJob::findOrFail(10)->update(['invoice_value_2' => 100000]);
         $payload = array_merge($this->payload([['expense_category_id' => 1, 'expense_head_id' => 1, 'amount' => 1000]]), [
-            'commission_on' => 'INVOICE VALUE', 'commission_rate' => 2, 'invoice_value_bdt' => 100000,
+            'commission_on' => 'INVOICE VALUE', 'commission_rate' => 2,
         ]);
 
         app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $payload + ['billing_case' => '  Machine ']));
@@ -1148,13 +1146,10 @@ class BillEntryFormTest extends TestCase
             $table->string('statement_bill_no')->nullable();
 
             foreach ([
-                'bill_no', 'bill_type', 'bill_date', 'delivery_date',
-                'goods_description', 'mate_code', 'po_no', 'quantity', 'quantity_unit', 'quantity_remark',
-                'gross_weight', 'gross_weight_unit', 'lc_no', 'lc_ref', 'be_no', 'be_date', 'invoice_no',
-                'invoice_ref', 'invoice_date', 'bl_no', 'bl_ref', 'bl_date', 'opc_iv_bc_ic', 'hs_code', 'currency_type', 'remarks',
-                'commission_on', 'billing_case', 'status', 'assessable_value', 'invoice_value_bdt', 'invoice_value', 'currency_rate',
-                'sub_total', 'commission_rate', 'commission_amount', 'total_payable', 'less_customs_duty_tax',
-                'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount', 'received_amount',
+                'bill_no', 'bill_type', 'bill_date', 'quantity_remark', 'opc_iv_bc_ic', 'hs_code', 'remarks',
+                'commission_on', 'billing_case', 'status', 'sub_total', 'commission_rate', 'commission_amount',
+                'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount',
+                'due_amount', 'received_amount',
             ] as $column) {
                 $table->text($column)->nullable();
             }

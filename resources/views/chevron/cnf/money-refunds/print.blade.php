@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Money Refund — {{ $moneyRefund->refund_no }}</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; background: #f1f3f5; }
+
+.toolbar { display: flex; gap: 8px; justify-content: center; padding: 10px; }
+.toolbar button { padding: 7px 20px; font-size: 13px; cursor: pointer; border-radius: 4px; border: 1px solid #1d3b63; background: #fff; color: #1d3b63; }
+.toolbar button.primary { background: #1d3b63; color: #fff; }
+.toolbar button:focus-visible { outline: 2px solid #1d3b63; outline-offset: 2px; }
+
+.page { width: 210mm; min-height: 280mm; margin: 0 auto 16px; padding: 12mm 14mm; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
+
+/* Letterhead */
+.letterhead { display: flex; align-items: center; gap: 14px; padding-bottom: 8px; border-bottom: 3px solid #1d3b63; }
+.logo, .logo-default { width: 58px; height: 58px; flex: none; }
+.logo { object-fit: contain; }
+.logo-default { background: #1d3b63; color: #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
+.co-name { font-size: 18px; font-weight: 700; color: #1d3b63; letter-spacing: .3px; }
+.co-line { font-size: 9.5px; color: #444; margin-top: 2px; }
+
+.doc-title { text-align: center; font-size: 15px; font-weight: 700; letter-spacing: 2px; margin: 12px 0 10px; text-transform: uppercase; }
+
+/* Meta */
+.meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.meta .block { flex: 1; min-width: 0; border: 1px solid #c9ced6; border-radius: 3px; padding: 8px 10px; overflow-wrap: anywhere; }
+.meta .lbl { font-size: 8.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #666; }
+.meta .val { font-size: 12px; font-weight: 700; margin-top: 2px; }
+.meta table { width: 100%; border-collapse: collapse; }
+.meta td { padding: 1.5px 0; vertical-align: top; }
+.meta td:first-child { width: 32%; color: #555; }
+
+/* Amount */
+.amount { border: 2px solid #1d3b63; border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; text-align: center; }
+.amount .big { font-size: 22px; font-weight: 700; color: #1d3b63; letter-spacing: .5px; }
+.amount .words { font-size: 10.5px; font-style: italic; margin-top: 3px; }
+
+.note { margin-top: 10px; font-size: 10px; color: #333; overflow-wrap: anywhere; }
+.note strong { color: #000; }
+
+/* Signatures */
+.signatures { display: flex; justify-content: space-between; gap: 24px; }
+.sig { flex: 1; text-align: center; font-size: 10px; font-weight: 700; padding-top: 25mm; }
+.sig .line { border-top: 1px solid #000; margin: 0 14px 4px; }
+
+.footer { margin-top: 18px; padding-top: 6px; border-top: 1px solid #c9ced6; display: flex; justify-content: space-between; font-size: 8.5px; color: #777; }
+
+@media print {
+    body { background: #fff; }
+    .toolbar { display: none !important; }
+    .page { width: 100%; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+    @page { size: A4 portrait; margin: 12mm 14mm; }
+    .signatures, .amount { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+@php
+    $branch  = $moneyRefund->branch;
+    $account = $moneyRefund->account;
+    $coName  = $company?->name ?? 'Chevron Lines (C&F) Ltd.';
+    $address = $branch?->address ?: $company?->address;
+    $phone   = $branch?->phone ?: $company?->phone;
+@endphp
+
+<div class="toolbar">
+    <button type="button" class="primary" onclick="window.print()">Print</button>
+    <button type="button" onclick="window.close()">Close</button>
+</div>
+
+<div class="page">
+
+    {{-- Letterhead --}}
+    <div class="letterhead">
+        @if ($company?->logo)
+            <img class="logo" src="{{ asset('storage/'.$company->logo) }}" alt="{{ $coName }} logo">
+        @else
+            <div class="logo-default" aria-hidden="true">{{ strtoupper(mb_substr($coName, 0, 2)) }}</div>
+        @endif
+        <div>
+            <div class="co-name">{{ $coName }}</div>
+            @if ($branch)
+                <div class="co-line"><strong>{{ $branch->name }}</strong>@if ($address) — {{ $address }}@endif</div>
+            @elseif ($address)
+                <div class="co-line">{{ $address }}</div>
+            @endif
+            @if ($phone || $company?->email)
+                <div class="co-line">
+                    @if ($phone) Phone: {{ $phone }} @endif
+                    @if ($phone && $company?->email) &nbsp;|&nbsp; @endif
+                    @if ($company?->email) Email: {{ $company->email }} @endif
+                </div>
+            @endif
+        </div>
+    </div>
+
+    <div class="doc-title">Money Refund</div>
+
+    <div class="meta">
+        <div class="block">
+            <div class="lbl">Refunded to</div>
+            <div class="val">{{ $moneyRefund->customer_name }}</div>
+        </div>
+        <div class="block">
+            <table>
+                <tr><td>Refund No</td><td><strong>{{ $moneyRefund->refund_no }}</strong></td></tr>
+                <tr><td>Date</td><td>{{ $moneyRefund->refund_date->format('d M Y') }}</td></tr>
+                <tr><td>Branch</td><td>{{ $branch?->name ?? '—' }}</td></tr>
+                <tr><td>Paid From</td><td>{{ $account?->account_no ?? '—' }}{{ $account?->account_name ? ' — '.$account->account_name : '' }}</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="amount">
+        <div class="big">BDT {{ number_format((float) $moneyRefund->amount, 2) }}</div>
+        <div class="words">( {{ $amountInWords }} )</div>
+    </div>
+
+    @if (filled($moneyRefund->note))
+        <div class="note"><strong>Note:</strong> {{ $moneyRefund->note }}</div>
+    @endif
+
+    <div class="signatures">
+        <div class="sig"><div class="line"></div>Prepared By</div>
+        <div class="sig"><div class="line"></div>Approved By</div>
+        <div class="sig"><div class="line"></div>Received By</div>
+    </div>
+
+    <div class="footer">
+        <span>Printed on {{ now()->format('d M Y, h:i A') }}</span>
+        <span>{{ $moneyRefund->refund_no }}</span>
+    </div>
+</div>
+
+</body>
+</html>

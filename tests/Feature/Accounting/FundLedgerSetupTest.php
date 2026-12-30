@@ -245,7 +245,7 @@ class FundLedgerSetupTest extends AccountingTestCase
             ->assertJsonValidationErrors(['party_type']);
 
         $this->actingAs($this->superUser())
-            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-freights', 'party_type' => 'customer']))
+            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-trading', 'party_type' => 'customer']))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['company']);
 
@@ -278,15 +278,13 @@ class FundLedgerSetupTest extends AccountingTestCase
         $this->fundHeads();
         $this->chevronFund('Cash', 'Petty Cash');
         $this->chevronFund('Mobile Banking', 'bKash Wallet');
-        // The company card suggests the chart's Sales and VAT ledgers until saved; this test is about the fund card.
-        $this->acc['sales']->delete();
-        $this->acc['vat']->delete();
 
-        $this->actingAs($this->superUser())
+        $response = $this->actingAs($this->superUser())
             ->get(route('admin.accounting.mappings.index'))
-            ->assertOk()
-            ->assertDontSee('Suggested, not saved yet')
-            ->assertSee('2 cash and bank accounts')
+            ->assertOk();
+
+        $this->assertGroupCardsSuggestNothing($response->getContent());
+        $response->assertSee('2 cash and bank accounts')
             ->assertSee('1 ledger missing')
             ->assertDontSee('Accounts and their ledgers')
             ->assertDontSee('Set the group first')

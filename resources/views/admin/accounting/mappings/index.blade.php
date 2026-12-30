@@ -23,6 +23,13 @@
 .map-section--fund { --accent: #146c43; --tint: #e7f4ed; }
 .map-section--branch { --accent: #a34a00; --tint: #fdf0e4; }
 .map-section--job_cost { --accent: #087990; --tint: #e3f4f8; }
+
+/* The businesses inside a company tab. */
+.business-tabs { gap: .5rem; margin-bottom: 1.25rem; }
+.business-tabs .nav-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid #198754; color: #198754; font-weight: 600; }
+.business-tabs .nav-link:not(.active):hover { background: #e7f4ed; }
+.business-tabs .nav-link.active { background: #198754; color: #fff; }
+.business-tabs .nav-link:focus-visible { outline: 2px solid #146c43; outline-offset: 2px; }
 </style>
 @endpush
 
@@ -40,6 +47,7 @@
         ? 'Per '.$groupKind($account, $type).' (auto) – '.$groupLabel($account, $type).' ('.$account->code.')'
         : $account->code.' – '.$account->name;
     $headValue = fn ($account, $type) => $account->is_group ? $account->id.':'.$groupKind($account, $type) : $account->id;
+    $businessIcon = fn ($business) => ['transport' => 'fa-truck', 'import' => 'fa-ship', 'export' => 'fa-plane-departure'][$business] ?? 'fa-briefcase';
 @endphp
 
 <div class="page-header">
@@ -48,13 +56,13 @@
 
 <ul class="nav nav-tabs" role="tablist">
     <li class="nav-item" role="presentation">
-        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-common" type="button" role="tab">
+        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-common" data-tab-key="common" type="button" role="tab">
             <i class="fa fa-layer-group me-1" aria-hidden="true"></i> Common Setup
         </button>
     </li>
-    @foreach($companies as $i => $company)
+    @foreach($companies as $company)
         <li class="nav-item" role="presentation">
-            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-{{ $company->slug }}" type="button" role="tab">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-{{ $company->slug }}" data-tab-key="{{ $company->slug }}" type="button" role="tab">
                 {{ $company->name }}
             </button>
         </li>
@@ -64,35 +72,44 @@
 <div class="tab-content border border-top-0 rounded-bottom bg-white p-3">
     <div class="tab-pane fade show active" id="tab-common" role="tabpanel">
         {{-- Own and contra ledgers both belong to the Cash and Bank accounts, so they share one section. --}}
-        @include('admin.accounting.mappings.partials.party-heads', ['company' => (object) ['slug' => 'common', 'name' => 'Common Setup'], 'hasRules' => false, 'parts' => [
+        @include('admin.accounting.mappings.partials.party-heads', ['setup' => ['key' => 'common', 'company' => 'common', 'business' => '', 'posts_from_lists' => true], 'hasRules' => false, 'parts' => [
             'fund' => ['overview' => $fundOverview, 'suggestions' => $groupSuggestions['fund']],
             'fund_contra' => ['overview' => $contraOverview, 'suggestions' => $groupSuggestions['fund_contra']],
         ]])
     </div>
-    @foreach($companies as $i => $company)
+    @foreach($companies as $company)
         <div class="tab-pane fade" id="tab-{{ $company->slug }}" role="tabpanel">
             @php
                 // A tab without a posting rule section has no second step, and its cards say nothing about rules.
                 $companyRuleSources = $ruleSources->where('company', $company->slug);
                 $hasRules = $companyRuleSources->isNotEmpty();
+                $companySetups = $setups[$company->slug];
             @endphp
-            @if(isset($partyOverview[$company->slug]))
-                <div class="map-group">
-                    <h5><i class="fa fa-sitemap me-1" aria-hidden="true"></i> {{ $hasRules ? 'Step 1: Ledger heads' : 'Ledger heads' }}</h5>
-                    <p>Where each kind of ledger lives in the chart of accounts.{{ $hasRules ? ' Set these first.' : '' }}</p>
+            @if(count($companySetups) > 1)
+                <ul class="nav nav-pills business-tabs" role="tablist" aria-label="{{ $company->name }} business">
+                    @foreach($companySetups as $setup)
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link {{ $loop->first ? 'active' : '' }}" id="pill-{{ $setup['key'] }}" data-bs-toggle="pill" data-bs-target="#business-{{ $setup['key'] }}"
+                                data-tab-key="{{ $setup['key'] }}" type="button" role="tab" aria-controls="business-{{ $setup['key'] }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}">
+                                <i class="fa {{ $businessIcon($setup['business']) }} me-2" aria-hidden="true"></i>{{ $setup['label'] }}
+                            </button>
+                        </li>
+                    @endforeach
+                </ul>
+                <div class="tab-content">
+                    @foreach($companySetups as $setup)
+                        <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="business-{{ $setup['key'] }}" role="tabpanel" aria-labelledby="pill-{{ $setup['key'] }}">
+                            @include('admin.accounting.mappings.partials.ledger-heads')
+                        </div>
+                    @endforeach
                 </div>
+            @elseif($companySetups)
+                @include('admin.accounting.mappings.partials.ledger-heads', ['setup' => $companySetups[0]])
             @endif
-            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
-                'customer' => ['overview' => $partyOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['customer']],
-            ]])
-            @include('admin.accounting.mappings.partials.party-heads', ['parts' => [
-                'branch' => ['overview' => $branchOverview[$company->slug] ?? null, 'suggestions' => $groupSuggestions['branch']],
-            ], 'branchRows' => $branchRows[$company->slug] ?? collect()])
-            @include('admin.accounting.mappings.partials.job-cost-heads', ['company' => $company, 'rows' => $jobCostRows[$company->slug] ?? null, 'canEdit' => $canEdit])
 
             @if($hasRules)
-                <div class="map-group {{ isset($partyOverview[$company->slug]) ? 'mt-4' : '' }}">
-                    <h5><i class="fa fa-shuffle me-1" aria-hidden="true"></i> {{ isset($partyOverview[$company->slug]) ? 'Step 2: Posting rules' : 'Posting rules' }}</h5>
+                <div class="map-group {{ $companySetups ? 'mt-4' : '' }}">
+                    <h5><i class="fa fa-shuffle me-1" aria-hidden="true"></i> {{ $companySetups ? 'Step 2: Posting rules' : 'Posting rules' }}</h5>
                     <p>The Debit and Credit head of every amount, one section for each document.</p>
                 </div>
                 <div class="alert alert-light border small">
@@ -191,7 +208,7 @@
     @endforeach
 </div>
 
-@includeWhen($partyOverview->isNotEmpty(), 'admin.accounting.mappings.partials.party-heads-script')
+@include('admin.accounting.mappings.partials.party-heads-script')
 
 {{-- Rule modal --}}
 <div class="modal fade" id="mappingModal" tabindex="-1" aria-labelledby="mappingModalLabel" aria-hidden="true">
@@ -251,6 +268,26 @@
 const csrf = $('meta[name="csrf-token"]').attr('content');
 const sources = @json($sources->keyBy('key'));
 const matchOptions = @json($matchOptions);
+
+// The open tab is kept in the address, so a save, a reload, a bookmark and the ledger list all come back to it.
+$(function () {
+    const tabOf = function (key) {
+        return document.querySelector('[data-tab-key="' + CSS.escape(key) + '"]');
+    };
+
+    $('[data-tab-key]').on('shown.bs.tab', function () {
+        // A company tab with businesses in it stands for the business that is open.
+        const business = document.querySelector(this.dataset.bsTarget + ' [data-tab-key].active');
+        history.replaceState(null, '', '#' + (business || this).dataset.tabKey);
+    });
+
+    const wanted = tabOf(location.hash.slice(1));
+    if (!wanted) { return; }
+
+    const companyPane = wanted.closest('.tab-pane');
+    if (companyPane) { bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#' + companyPane.id + '"]')).show(); }
+    bootstrap.Tab.getOrCreateInstance(wanted).show();
+});
 
 $(function () {
     $('.account-select').select2({

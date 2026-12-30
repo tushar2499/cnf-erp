@@ -13,27 +13,12 @@ use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Audit\AuditTestCase;
 
 /**
- * The General bill print shows the job's value where the job has one, else the value saved on the bill. The customer
- * formats keep printing the bill's saved values (context/plans/053).
+ * The General bill print and the header check show the job's values. A bill keeps none of its own, so a value changed
+ * on the job shows on the next print (context/plans/131).
  */
 class BillGeneralPrintJobValuesTest extends AuditTestCase
 {
     private const BRANCH = 6;
-
-    private const BILL_VALUES = [
-        'po_no'             => 'BILL-PO',
-        'mate_code'         => 'BILL-MATE',
-        'gross_weight'      => 5,
-        'gross_weight_unit' => 'KG',
-        'bl_no'             => 'BILL-BL',
-        'bl_ref'            => 'BILL-MAWB',
-        'be_no'             => 'BILL-BE',
-        'delivery_date'     => '2026-01-05',
-        'invoice_no'        => 'BILL-INV',
-        'invoice_date'      => '2026-01-06',
-        'invoice_value'     => 100,
-        'invoice_value_bdt' => 11000,
-    ];
 
     private const JOB_VALUES = [
         'po_no'             => 'JOB-PO',
@@ -51,20 +36,7 @@ class BillGeneralPrintJobValuesTest extends AuditTestCase
         'etb_date'          => '2026-02-09',
     ];
 
-    private const PRINTED_FROM_BILL = [
-        'P/O No'            => 'BILL-PO',
-        'Mate Code'         => 'BILL-MATE',
-        'Weight'            => '5.00 KG',
-        'MAWB. B.L No'      => 'BILL-BL',
-        'B.E No'            => 'BILL-BE',
-        'Delivery Date'     => '05 Jan 2026',
-        'Invoice No'        => 'BILL-INV',
-        'Invoice Date'      => '06 Jan 2026',
-        'Invoice Value'     => '100.00',
-        'Invoice Value BDT' => '11,000.00',
-    ];
-
-    private const PRINTED_FROM_JOB = [
+    private const PRINTED = [
         'P/O No'            => 'JOB-PO',
         'Mate Code'         => 'JOB-MATE',
         'Weight'            => '12.50 MT',
@@ -90,106 +62,103 @@ class BillGeneralPrintJobValuesTest extends AuditTestCase
         $this->signIn('karim', 1, 'chevron-lines', 'cnf', 'active_branch_id', self::BRANCH);
     }
 
-    public function test_the_job_value_prints_in_place_of_the_bills_saved_one(): void
+    public function test_the_print_shows_the_values_of_the_job(): void
     {
-        $bill = $this->bill($this->job(self::JOB_VALUES), self::BILL_VALUES);
+        $cells = $this->cells($this->printed($this->bill($this->job(self::JOB_VALUES))));
 
-        $cells = $this->cells($this->printed($bill));
-
-        $this->assertEquals(self::PRINTED_FROM_JOB, array_intersect_key($cells, self::PRINTED_FROM_JOB));
+        $this->assertEquals(self::PRINTED, array_intersect_key($cells, self::PRINTED));
         $this->assertSame('09 Feb 2026', $cells['ETB Date']);
     }
 
-    public function test_a_value_typed_on_the_job_prints_on_a_bill_saved_without_it(): void
+    public function test_a_value_changed_on_the_job_shows_on_the_next_print(): void
     {
-        $bill = $this->bill($this->job(self::JOB_VALUES));
+        $job = $this->job();
+        $bill = $this->bill($job);
+        $this->assertSame('', $this->cells($this->printed($bill))['B.E No']);
 
+        $job->update(self::JOB_VALUES);
         $cells = $this->cells($this->printed($bill));
+        $this->assertEquals(self::PRINTED, array_intersect_key($cells, self::PRINTED));
 
-        $this->assertEquals(self::PRINTED_FROM_JOB, array_intersect_key($cells, self::PRINTED_FROM_JOB));
+        $job->update(['be_no' => 'C-999999', 'gross_weight' => 20]);
+        $cells = $this->cells($this->printed($bill));
+        $this->assertSame(['C-999999', '20.00 MT'], [$cells['B.E No'], $cells['Weight']]);
     }
 
-    public function test_the_bills_value_prints_when_the_job_has_none(): void
+    public function test_a_blank_or_zero_value_of_the_job_prints_blank(): void
     {
         $job = $this->job(['po_no' => '   ', 'gross_weight' => 0, 'invoice_value_1' => 0]);
 
-        $cells = $this->cells($this->printed($this->bill($job, self::BILL_VALUES)));
+        $cells = $this->cells($this->printed($this->bill($job)));
 
-        $this->assertEquals(self::PRINTED_FROM_BILL, array_intersect_key($cells, self::PRINTED_FROM_BILL));
+        foreach (['P/O No', 'Weight', 'Invoice Value'] as $label) {
+            $this->assertSame('', $cells[$label], $label);
+        }
     }
 
-    public function test_a_value_neither_has_stays_blank(): void
+    public function test_a_value_the_job_lacks_stays_blank(): void
     {
         $cells = $this->cells($this->printed($this->bill($this->job())));
 
-        foreach (array_keys(self::PRINTED_FROM_JOB) as $label) {
+        foreach (array_keys(self::PRINTED) as $label) {
             $this->assertSame('', $cells[$label], $label);
         }
     }
 
     public function test_a_saved_weight_of_zero_prints_blank(): void
     {
-        $cells = $this->cells($this->printed($this->bill($this->job(), ['gross_weight' => '0.000', 'gross_weight_unit' => 'KG'])));
+        $job = $this->job(['gross_weight' => '0.000', 'gross_weight_unit' => 'KG']);
 
-        $this->assertSame('', $cells['Weight']);
+        $this->assertSame('', $this->cells($this->printed($this->bill($job)))['Weight']);
     }
 
-    public function test_a_weight_taken_from_the_job_does_not_keep_the_bills_unit(): void
+    public function test_a_weight_without_a_unit_prints_in_kg(): void
     {
         $job = $this->job(['gross_weight' => 30]);
 
-        $cells = $this->cells($this->printed($this->bill($job, ['gross_weight' => 5, 'gross_weight_unit' => 'MT'])));
-
-        $this->assertSame('30.00 KG', $cells['Weight']);
+        $this->assertSame('30.00 KG', $this->cells($this->printed($this->bill($job)))['Weight']);
     }
 
-    public function test_remarks_and_the_values_not_asked_for_come_from_the_bill(): void
+    public function test_remarks_come_from_the_bill_and_never_from_the_job(): void
     {
-        $job = $this->job(['remarks' => 'Job remark', 'be_date' => '2026-02-01', 'pack_quantity' => 9]);
+        $job = $this->job(['remarks' => 'Job remark', 'be_date' => '2026-02-01', 'pack_quantity' => 9, 'pack_unit' => 'CTN']);
 
-        $cells = $this->cells($this->printed($this->bill($job, [
-            'remarks'  => 'Bill remark', 'be_date' => '2026-01-01',
-            'quantity' => 4, 'quantity_unit'       => 'CTN',
-        ])));
+        $cells = $this->cells($this->printed($this->bill($job, ['remarks' => 'Bill remark'])));
 
         $this->assertSame('Bill remark', $cells['Remarks']);
-        $this->assertSame('01 Jan 2026', $cells['B.E Date']);
-        $this->assertSame('4.00 CTN', $cells['Quantity']);
+        $this->assertSame('01 Feb 2026', $cells['B.E Date']);
+        $this->assertSame('9.00 CTN', $cells['Quantity']);
     }
 
-    public function test_description_of_goods_is_the_jobs_goods_name_else_the_bills_text(): void
+    public function test_description_of_goods_is_the_jobs_goods_name(): void
     {
         $job = $this->job(['goods_name' => 'Job goods']);
-        $bill = $this->bill($job, ['goods_description' => 'Bill goods']);
+        $bill = $this->bill($job);
 
         $this->assertSame('Job goods', $this->cells($this->printed($bill))['Description of Goods']);
         $this->assertSame('Job goods', $this->headerFields($job, $bill)['goods_description']['value']);
 
         $job->update(['goods_name' => null]);
 
-        $this->assertSame('Bill goods', $this->cells($this->printed($bill))['Description of Goods']);
-        $this->assertSame('Bill goods', $bill->fresh()->goods_description);
+        $this->assertSame('', $this->cells($this->printed($bill))['Description of Goods']);
+        $this->assertFalse($this->headerFields($job, $bill)['goods_description']['filled']);
     }
 
-    public function test_a_customer_format_prints_the_bills_saved_values(): void
+    public function test_a_customer_format_prints_the_jobs_values(): void
     {
-        $bill = $this->bill($this->job(self::JOB_VALUES), self::BILL_VALUES, 'bat');
+        $html = $this->printed($this->bill($this->job(self::JOB_VALUES), [], 'bat'));
 
-        $html = $this->printed($bill);
-
-        $this->assertStringContainsString('BILL-PO', $html);
-        $this->assertStringContainsString('BILL-BL', $html);
-        $this->assertStringNotContainsString('JOB-PO', $html);
-        $this->assertStringNotContainsString('JOB-BL', $html);
+        $this->assertStringContainsString('JOB-PO', $html);
+        $this->assertStringContainsString('JOB-BL', $html);
     }
 
     public function test_general_chosen_in_the_address_takes_the_job_values_for_any_customer(): void
     {
-        $bill = $this->bill($this->job(self::JOB_VALUES), self::BILL_VALUES, 'bat');
+        $bill = $this->bill($this->job(self::JOB_VALUES), [], 'bat');
 
         $cells = $this->cells($this->printed($bill, 'general'));
 
-        $this->assertEquals(self::PRINTED_FROM_JOB, array_intersect_key($cells, self::PRINTED_FROM_JOB));
+        $this->assertEquals(self::PRINTED, array_intersect_key($cells, self::PRINTED));
     }
 
     public function test_general_prints_the_original_doc_received_date_and_never_the_copy_date(): void
@@ -206,38 +175,32 @@ class BillGeneralPrintJobValuesTest extends AuditTestCase
         $this->assertFalse($this->headerFields($job, $bill)['original_doc_received_date']['filled']);
     }
 
-    public function test_printing_changes_nothing_on_the_saved_bill(): void
+    public function test_printing_changes_nothing_on_the_saved_bill_or_job(): void
     {
-        $bill = $this->bill($this->job(self::JOB_VALUES), self::BILL_VALUES);
-        $before = (array) DB::table('chevron_bills')->find($bill->id);
+        $job = $this->job(self::JOB_VALUES);
+        $bill = $this->bill($job);
+        $saved = fn (): array => [(array) DB::table('chevron_bills')->find($bill->id), (array) DB::table('chevron_jobs')->find($job->id)];
+        $before = $saved();
 
         $this->printed($bill);
 
-        $this->assertSame($before, (array) DB::table('chevron_bills')->find($bill->id));
+        $this->assertSame($before, $saved());
     }
 
-    public function test_the_header_check_shows_what_the_general_print_shows(): void
+    public function test_the_header_check_shows_what_every_print_shows(): void
     {
         $job = $this->job(self::JOB_VALUES);
-        $bill = $this->bill($job, ['be_no' => 'BILL-BE']);
+        $bill = $this->bill($job, [], 'bat');
 
         $fields = $this->headerFields($job, $bill);
 
         $this->assertSame('C-826105', $fields['be_no']['value']);
         $this->assertSame('JOB-PO', $fields['po_no']['value']);
         $this->assertTrue($fields['po_no']['filled']);
-    }
 
-    public function test_the_header_check_of_a_customer_format_shows_the_bills_saved_values(): void
-    {
-        $job = $this->job(self::JOB_VALUES);
-        $bill = $this->bill($job, ['be_no' => 'BILL-BE'], 'bat');
+        $bill->customer->update(['bill_format' => null]);
 
-        $fields = $this->headerFields($job, $bill);
-
-        $this->assertSame('BILL-BE', $fields['be_no']['value']);
-        $this->assertFalse($fields['po_no']['filled']);
-        $this->assertTrue($fields['po_no']['job_filled']);
+        $this->assertSame($fields, $this->headerFields($job, $bill), 'General shows the same values.');
     }
 
     /**

@@ -177,7 +177,7 @@ class PartyLedgerSetupTest extends AccountingTestCase
     public function test_company_without_party_ledgers_is_rejected(): void
     {
         $this->actingAs($this->superUser())
-            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-freights']))
+            ->postJson(route('admin.accounting.mappings.party-heads.save'), $this->payload(['company' => 'nas-trading']))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['company']);
     }
@@ -271,7 +271,7 @@ class PartyLedgerSetupTest extends AccountingTestCase
         $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'chevron-lines'])
             ->assertStatus(422)
             ->assertJsonPath('message', 'Save the customer ledger heads first.');
-        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'nas-freights'])
+        $this->postJson(route('admin.accounting.mappings.party-heads.sync'), ['company' => 'nas-trading'])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['company']);
 
@@ -377,7 +377,7 @@ class PartyLedgerSetupTest extends AccountingTestCase
     {
         $this->partyHeads();
 
-        $this->ledgerList(['company' => 'nas-freights'])->assertStatus(422)->assertJsonValidationErrors(['company']);
+        $this->ledgerList(['company' => 'nas-trading'])->assertStatus(422)->assertJsonValidationErrors(['company']);
         $this->ledgerList(['role' => 'payable'])->assertStatus(422)->assertJsonValidationErrors(['role']);
 
         $user = User::factory()->create();

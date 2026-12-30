@@ -114,6 +114,12 @@ class CustomerBusinessTypeTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('nas_freights_booking_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('booking_id')->nullable();
+            $table->string('status')->nullable();
+        });
+
         Schema::create('nas_freights_suppliers', function (Blueprint $table) {
             $table->id();
             $table->string('code')->nullable();

@@ -2,14 +2,15 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Models\Accounting\AccAccount;
 use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccPartyControlHead;
 use App\Models\Accounting\AccPartyLedger;
 use App\Models\Accounting\AccTransactionMapping;
 use App\Models\Accounting\AccVoucherLine;
-use App\Models\Chevron\ChevronBranch;
 use App\Models\Company;
+use App\Models\NasFreights\NasFreightsCustomer;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -24,6 +25,7 @@ use Throwable;
  * group set for a company and role. Ledger code = group code + serial, e.g. 020106 + 0001 = 0201060001.
  * A customer has one ledger per role; a fund has one ledger, under the role of its account type, and a second
  * one under Contra Assets (party type "fund_contra"); a branch has one parking ledger.
+ * NAS Freights has all of this once per business: forBusiness() gives the service for one of them.
  * Every method is safe to repeat.
  */
 class PartyLedgerService
@@ -31,16 +33,71 @@ class PartyLedgerService
     /** Companies whose parties get their own ledgers: company slug => party types. */
     public const ENABLED = [
         'chevron-lines' => ['customer', 'fund', 'fund_contra', 'branch', 'job_cost'],
-        'nas-freights'  => ['fund', 'fund_contra'],
+        'nas-freights'  => ['customer', 'fund', 'fund_contra', 'branch', 'job_cost'],
         'nas-trading'   => ['fund', 'fund_contra'],
     ];
 
     /** Branches are not parties either, for the same reason. */
     private const BRANCH_SOURCES = [
         'chevron-lines' => ['chevron_branches', 'name'],
+        'nas-freights'  => ['nas_freights_branches', 'name'],
     ];
 
-    public function __construct(private PartyDirectory $parties) {}
+    /** The business this service works for; '' for a company with one setup. */
+    private string $businessType = '';
+
+    public function __construct(private PartyDirectory $parties, private ChartLedgerMatcher $chartLedgers = new ChartLedgerMatcher) {}
+
+    /**
+     * The businesses that each have their own heads and ledgers: business type => label. Empty for a company with one
+     * setup.
+     *
+     * @return array<string, string>
+     */
+    public static function businessTypes(string $companySlug): array
+    {
+        if ($companySlug !== 'nas-freights') {
+            return [];
+        }
+
+        $labels = [];
+        foreach (CustomerBusinessTypeEnum::cases() as $type) {
+            $labels[$type->value] = $type->label();
+        }
+
+        return $labels;
+    }
+
+    /**
+     * The company, with the business when the setup is for one: "NAS Freights – Import".
+     */
+    public static function setupName(Company $company, string $businessType): string
+    {
+        $business = self::businessTypes($company->slug)[$businessType] ?? null;
+
+        return $business ? "{$company->name} – {$business}" : $company->name;
+    }
+
+    /**
+     * The end of every ledger name of a business. The chart already names its Import and Export ledgers this way.
+     */
+    public static function nameEnding(?string $businessType): string
+    {
+        $type = CustomerBusinessTypeEnum::tryFrom((string) $businessType);
+
+        return $type ? "_{$type->label()}" : '';
+    }
+
+    /**
+     * The same service for one business of a company, with its own heads and ledgers. Funds stay common to all.
+     */
+    public function forBusiness(string $businessType): static
+    {
+        $service = clone $this;
+        $service->businessType = $businessType;
+
+        return $service;
+    }
 
     public static function isEnabled(string $companySlug, string $partyType = 'customer'): bool
     {
@@ -134,12 +191,23 @@ class PartyLedgerService
     public function heads(Company $company, string $partyType): Collection
     {
         return AccPartyControlHead::with('group')
-            ->where('company_id', $company->id)
-            ->where('party_type', $partyType)
+            ->where($this->scope($company, $partyType))
             ->where('is_active', true)
             ->orderBy('id')
             ->get()
             ->keyBy('role');
+    }
+
+    /**
+     * The code a new ledger of the group would get, and the counter after it. Nothing is created.
+     *
+     * @return array{0: string, 1: int}
+     */
+    public function previewCode(AccAccount $group, int $counter = 1): array
+    {
+        $head = (new AccPartyControlHead(['group_account_id' => $group->id]))->setRelation('group', $group);
+
+        return $this->nextCode($head, $counter);
     }
 
     /**
@@ -172,7 +240,7 @@ class PartyLedgerService
                 continue;
             }
 
-            $existing = AccPartyControlHead::where(['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role])->first();
+            $existing = AccPartyControlHead::where($this->scope($company, $partyType))->where('role', $role)->first();
             $sameGroup = $existing && (int) $existing->group_account_id === $group->id;
 
             $blocker = $this->groupBlocker($company, $partyType, $role, $group, $existing);
@@ -197,7 +265,7 @@ class PartyLedgerService
             $before = $this->heads($company, $partyType);
 
             foreach ($plans as $role => $values) {
-                $head = AccPartyControlHead::firstOrNew(['company_id' => $company->id, 'party_type' => $partyType, 'role' => $role]);
+                $head = AccPartyControlHead::firstOrNew($this->scope($company, $partyType) + ['role' => $role]);
                 $head->fill($values + ['is_active' => true]);
                 if (! $head->exists) {
                     $head->created_by = $userId;
@@ -275,7 +343,8 @@ class PartyLedgerService
     }
 
     /**
-     * The party's ledger for this head; created under the head's group when it does not exist yet.
+     * The party's ledger for this head. When it has none yet, a customer of a business gets the free ledger the chart
+     * already has for it; everyone else gets a new one under the head's group.
      */
     public function ensure(AccPartyControlHead $head, int $partyId, ?string $partyName): AccAccount
     {
@@ -294,30 +363,10 @@ class PartyLedgerService
                 return $existing->account;
             }
 
-            [$code, $nextSerial] = $this->nextCode($locked, $locked->next_serial);
-            $group = $locked->group;
-            $isBranch = $locked->party_type === AccPartyControlHead::TYPE_BRANCH;
-            // A fund's own ledger is a cash/bank ledger (listed in the cash and bank books). Its contra ledger is not, or the
-            // books would show every account twice. Funds, branches and job cost are not parties, so they carry no party type.
-            $isJobCost = $locked->party_type === AccPartyControlHead::TYPE_JOB_COST;
-            $account = AccAccount::create([
-                'parent_id'    => $group->id,
-                'code'         => $code,
-                'name'         => $this->ledgerName($partyName, $partyId, $isBranch ? AccPartyControlHead::BRANCH_ROLES[$locked->role]['label'] : null),
-                'level'        => AccAccount::LEVEL_LEDGER,
-                'type'         => $group->type,
-                'nature'       => $group->nature,
-                'is_group'     => false,
-                'is_cash_bank' => $locked->party_type === AccPartyControlHead::TYPE_FUND,
-                'party_type'   => AccPartyControlHead::isFundType($locked->party_type) || $isBranch || $isJobCost ? null : $locked->party_type,
-                'is_active'    => true,
-                'created_by'   => auth()->id(),
-                'updated_by'   => auth()->id(),
-            ]);
+            $account = $this->chartLedger($locked, $partyName)?->saveWithAudit(['party_type' => $locked->party_type])
+                ?? $this->createLedger($locked, $partyId, $partyName);
 
-            AccPartyLedger::create([
-                'company_id' => $locked->company_id,
-                'party_type' => $locked->party_type,
+            AccPartyLedger::create($this->ownerOf($locked) + [
                 'party_id'   => $partyId,
                 'role'       => $locked->role,
                 'account_id' => $account->id,
@@ -325,17 +374,58 @@ class PartyLedgerService
                 'updated_by' => auth()->id(),
             ]);
 
-            $locked->update(['next_serial' => $nextSerial]);
-
             return $account;
         });
+    }
+
+    /**
+     * The free ledger the chart already has for a customer of a business. Chevron's customers are never matched by name.
+     */
+    private function chartLedger(AccPartyControlHead $head, ?string $partyName): ?AccAccount
+    {
+        if (! $head->isForBusiness() || $head->party_type !== AccPartyControlHead::TYPE_CUSTOMER) {
+            return null;
+        }
+
+        return $this->chartLedgers->find((int) $head->group_account_id, (string) $partyName, self::nameEnding($head->business_type));
+    }
+
+    /**
+     * A new ledger under the head's group. The caller holds the lock on the group's heads.
+     */
+    private function createLedger(AccPartyControlHead $head, int $partyId, ?string $partyName): AccAccount
+    {
+        [$code, $nextSerial] = $this->nextCode($head, $head->next_serial);
+        $group = $head->group;
+        $isBranch = $head->party_type === AccPartyControlHead::TYPE_BRANCH;
+        // A fund's own ledger is a cash/bank ledger (listed in the cash and bank books). Its contra ledger is not, or the
+        // books would show every account twice. Funds, branches and job cost are not parties, so they carry no party type.
+        $isJobCost = $head->party_type === AccPartyControlHead::TYPE_JOB_COST;
+        $account = AccAccount::create([
+            'parent_id'    => $group->id,
+            'code'         => $code,
+            'name'         => $this->ledgerName($partyName, $partyId, $isBranch ? AccPartyControlHead::BRANCH_ROLES[$head->role]['label'] : null, $head->business_type),
+            'level'        => AccAccount::LEVEL_LEDGER,
+            'type'         => $group->type,
+            'nature'       => $group->nature,
+            'is_group'     => false,
+            'is_cash_bank' => $head->party_type === AccPartyControlHead::TYPE_FUND,
+            'party_type'   => AccPartyControlHead::isFundType($head->party_type) || $isBranch || $isJobCost ? null : $head->party_type,
+            'is_active'    => true,
+            'created_by'   => auth()->id(),
+            'updated_by'   => auth()->id(),
+        ]);
+
+        $head->update(['next_serial' => $nextSerial]);
+
+        return $account;
     }
 
     public function rename(Company $company, string $partyType, int $partyId, ?string $partyName): void
     {
         foreach ($this->links($company, $partyType, $partyId) as $link) {
             $prefix = $partyType === AccPartyControlHead::TYPE_BRANCH ? AccPartyControlHead::BRANCH_ROLES[$link->role]['label'] : null;
-            $link->account->saveWithAudit(['name' => $this->ledgerName($partyName, $partyId, $prefix)]);
+            $link->account->saveWithAudit(['name' => $this->ledgerName($partyName, $partyId, $prefix, $link->business_type)]);
         }
     }
 
@@ -345,19 +435,55 @@ class PartyLedgerService
     public function retire(Company $company, string $partyType, int $partyId): void
     {
         foreach ($this->links($company, $partyType, $partyId) as $link) {
-            DB::transaction(function () use ($link) {
-                $account = $link->account;
+            if ($this->ledgerInUse($link->account_id)) {
+                $link->account->saveWithAudit(['is_active' => false]);
 
-                if ($this->ledgerInUse($account->id)) {
-                    $account->saveWithAudit(['is_active' => false]);
+                continue;
+            }
 
-                    return;
-                }
-
-                $link->delete();
-                $account->delete();
-            });
+            $this->removeUnused($link);
         }
+    }
+
+    /**
+     * A customer that moved to another business loses the ledgers nobody used in this one. A ledger with entries stays
+     * as it is, because its balance still has to be settled.
+     */
+    public function leaveBusiness(Company $company, string $partyType, int $partyId): void
+    {
+        foreach ($this->links($company, $partyType, $partyId) as $link) {
+            if (! $this->ledgerInUse($link->account_id)) {
+                $this->removeUnused($link);
+            }
+        }
+    }
+
+    /**
+     * Drop the link and its unused ledger. A ledger a business took over from the chart is only unlinked.
+     */
+    private function removeUnused(AccPartyLedger $link): void
+    {
+        DB::transaction(function () use ($link) {
+            $account = $link->account;
+            $link->delete();
+
+            if (! $this->cameFromChart($link, $account)) {
+                $account->delete();
+            }
+        });
+    }
+
+    /**
+     * Whether the ledger was in the chart before a business took it over. Such a ledger is older than its link; one
+     * that this service made was made together with its link.
+     */
+    private function cameFromChart(AccPartyLedger $link, AccAccount $account): bool
+    {
+        if (! $link->isForBusiness()) {
+            return false;
+        }
+
+        return ! $account->created_at || ! $link->created_at || $account->created_at->lt($link->created_at->subMinute());
     }
 
     /**
@@ -427,9 +553,9 @@ class PartyLedgerService
     public function ensureBranch(Company $company, int $branchId): ?AccAccount
     {
         $head = $this->heads($company, AccPartyControlHead::TYPE_BRANCH)->get(AccPartyControlHead::ROLE_PARKING);
-        $branch = $head ? ChevronBranch::find($branchId) : null;
+        $branch = $head ? $this->partyQuery($company, AccPartyControlHead::TYPE_BRANCH)->where('p.id', $branchId)->first() : null;
 
-        return $branch ? $this->ensure($head, $branch->id, $branch->name) : null;
+        return $branch ? $this->ensure($head, (int) $branch->id, $branch->name) : null;
     }
 
     /**
@@ -442,9 +568,9 @@ class PartyLedgerService
     {
         $before = $this->linkCount($company, AccPartyControlHead::TYPE_BRANCH);
 
-        foreach (ChevronBranch::orderBy('id')->pluck('id') as $branchId) {
+        foreach ($this->partyQuery($company, AccPartyControlHead::TYPE_BRANCH)->orderBy('p.id')->get() as $branch) {
             try {
-                $this->ensureBranch($company, $branchId);
+                $this->ensureBranch($company, (int) $branch->id);
             } catch (Throwable $e) {
                 report($e);
             }
@@ -575,12 +701,14 @@ class PartyLedgerService
     }
 
     /**
+     * A rule never uses the heads of a business, so saving those moves no rule.
+     *
      * @param  array<int, int>  $replaced  old group id => new group id
      * @param  Collection<int, int>  $held  the groups that still have a head of this kind
      */
     private function repointRules(string $partyType, array $replaced, Collection $held): void
     {
-        if (! in_array($partyType, AccPartyControlHead::RULE_HEAD_TYPES, true)) {
+        if ($this->businessType !== '' || ! in_array($partyType, AccPartyControlHead::RULE_HEAD_TYPES, true)) {
             return;
         }
 
@@ -645,7 +773,7 @@ class PartyLedgerService
     /**
      * Every branch with its parking ledger (if it has one), for the setup card.
      *
-     * @return Collection<int, array{branch: ChevronBranch, ledger: ?AccAccount}>
+     * @return Collection<int, array{branch: object{id: int, name: string}, ledger: ?AccAccount}>
      */
     public function branchRows(Company $company): Collection
     {
@@ -654,8 +782,8 @@ class PartyLedgerService
             ->get()
             ->keyBy('party_id');
 
-        return ChevronBranch::orderBy('id')->get()
-            ->map(fn (ChevronBranch $branch) => ['branch' => $branch, 'ledger' => $links->get($branch->id)?->account]);
+        return $this->partyQuery($company, AccPartyControlHead::TYPE_BRANCH)->orderBy('p.id')->get()
+            ->map(fn (object $branch) => ['branch' => $branch, 'ledger' => $links->get($branch->id)?->account]);
     }
 
     /**
@@ -684,7 +812,7 @@ class PartyLedgerService
      */
     private function setUpHead(Company $company, string $partyType, string $role): ?AccPartyControlHead
     {
-        $scope = ['company_id' => $company->id, 'party_type' => $partyType];
+        $scope = $this->scope($company, $partyType);
         if (AccPartyControlHead::where($scope)->where('role', $role)->exists()) {
             return null;
         }
@@ -897,7 +1025,7 @@ class PartyLedgerService
     }
 
     /**
-     * @return array{processed: int, created: int, errors: list<string>, last_id: int, done: bool}
+     * @return array{processed: int, created: int, attached: int, errors: list<string>, last_id: int, done: bool}
      */
     private function syncFunds(Company $company, string $partyType, int $afterId, int $limit): array
     {
@@ -918,6 +1046,7 @@ class PartyLedgerService
         return [
             'processed' => $funds->count(),
             'created'   => $this->linkCount($company, $partyType) - $before,
+            'attached'  => 0,
             'errors'    => $errors,
             'last_id'   => $funds->isEmpty() ? $afterId : (int) $funds->last()->id,
             'done'      => $funds->count() < $limit,
@@ -925,9 +1054,10 @@ class PartyLedgerService
     }
 
     /**
-     * Create the missing ledgers for one batch of parties (oldest first), then report where to continue.
+     * Give one batch of parties (oldest first) their missing ledgers, then report where to continue. "attached" counts
+     * the ledgers that were in the chart already.
      *
-     * @return array{processed: int, created: int, errors: list<string>, last_id: int, done: bool}
+     * @return array{processed: int, created: int, attached: int, errors: list<string>, last_id: int, done: bool}
      */
     public function sync(Company $company, string $partyType, int $afterId = 0, int $limit = 100): array
     {
@@ -935,20 +1065,21 @@ class PartyLedgerService
             return $this->syncFunds($company, $partyType, $afterId, $limit);
         }
 
-        [$table, $column] = $this->source($company, $partyType);
-
-        $rows = DB::table($table)
-            ->where('id', '>', $afterId)
-            ->orderBy('id')
+        $rows = $this->partyQuery($company, $partyType)
+            ->where('p.id', '>', $afterId)
+            ->orderBy('p.id')
             ->limit($limit)
-            ->get(['id', "{$column} as name"]);
+            ->get();
 
-        $before = $this->linkCount($company, $partyType);
+        $linkCount = fn (): int => AccPartyLedger::where($this->scope($company, $partyType))->whereIn('party_id', $rows->pluck('id'))->count();
+        $before = $linkCount();
+        $created = 0;
         $errors = [];
 
         foreach ($rows as $row) {
             try {
-                $this->ensureAll($company, $partyType, (int) $row->id, $row->name);
+                $ledgers = $this->ensureAll($company, $partyType, (int) $row->id, $row->name);
+                $created += count(array_filter($ledgers, fn (AccAccount $ledger) => $ledger->wasRecentlyCreated));
             } catch (Throwable $e) {
                 if (count($errors) < 20) {
                     $errors[] = "#{$row->id} {$row->name}: {$e->getMessage()}";
@@ -958,7 +1089,8 @@ class PartyLedgerService
 
         return [
             'processed' => $rows->count(),
-            'created'   => $this->linkCount($company, $partyType) - $before,
+            'created'   => $created,
+            'attached'  => $linkCount() - $before - $created,
             'errors'    => $errors,
             'last_id'   => $rows->isEmpty() ? $afterId : (int) $rows->last()->id,
             'done'      => $rows->count() < $limit,
@@ -982,19 +1114,19 @@ class PartyLedgerService
     }
 
     /**
-     * What a sync would create: counts plus the codes the first parties would get.
+     * What a sync would do: counts plus the codes the first parties would get, of a new ledger or of one that is
+     * already in the chart.
      *
      * @return array{total: int, roles: array<string, array{linked: int, missing: int}>, to_create: int, sample: list<array{party_id: int, name: string, codes: array<string, string>}>}
      */
     public function preview(Company $company, string $partyType, int $sampleSize = 10): array
     {
-        [$table, $column] = $this->source($company, $partyType);
         $heads = $this->heads($company, $partyType);
         $status = $this->status($company, $partyType);
 
         $sample = [];
         if ($heads->isNotEmpty() && ! AccPartyControlHead::isFundType($partyType)) {
-            $parties = DB::table("{$table} as p")
+            $parties = $this->partyQuery($company, $partyType)
                 ->where(function ($q) use ($company, $partyType, $heads) {
                     foreach ($heads->keys() as $role) {
                         $q->orWhereNotExists($this->hasLedger($company, $partyType, $role));
@@ -1002,7 +1134,7 @@ class PartyLedgerService
                 })
                 ->orderBy('p.id')
                 ->limit($sampleSize)
-                ->get(['p.id', "p.{$column} as name"]);
+                ->get();
 
             $serials = $heads->map(fn ($head) => $head->next_serial)->all();
             foreach ($parties as $party) {
@@ -1010,7 +1142,14 @@ class PartyLedgerService
                 foreach ($heads as $role => $head) {
                     $exists = AccPartyLedger::where($this->scope($company, $partyType))
                         ->where('role', $role)->where('party_id', $party->id)->exists();
-                    if (! $exists) {
+                    if ($exists) {
+                        continue;
+                    }
+
+                    $chartLedger = $this->chartLedger($head, $party->name);
+                    if ($chartLedger) {
+                        $codes[$role] = $chartLedger->code;
+                    } else {
                         [$codes[$role], $serials[$role]] = $this->nextCode($head, $serials[$role]);
                     }
                 }
@@ -1063,24 +1202,36 @@ class PartyLedgerService
     }
 
     /**
-     * A branch ledger is prefixed with what it is for, e.g. "Job In Work in Process Parking_Head Office".
+     * A branch ledger is prefixed with what it is for, and a ledger of a business ends with that business, e.g.
+     * "Job In Work in Process Parking_Head Office_Import".
      */
-    private function ledgerName(?string $partyName, int $partyId, ?string $prefix = null): string
+    private function ledgerName(?string $partyName, int $partyId, ?string $prefix = null, ?string $businessType = null): string
     {
         $name = trim((string) $partyName);
         $name = $name === '' ? "Party #{$partyId}" : $name;
+        $ending = self::nameEnding($businessType);
 
-        return Str::limit($prefix ? "{$prefix}_{$name}" : $name, 250, '');
+        return Str::limit($prefix ? "{$prefix}_{$name}" : $name, 250 - strlen($ending), '').$ending;
     }
 
     private function link(AccPartyControlHead $head, int $partyId): ?AccPartyLedger
     {
-        return AccPartyLedger::with('account')->where([
-            'company_id' => $head->company_id,
-            'party_type' => $head->party_type,
-            'party_id'   => $partyId,
-            'role'       => $head->role,
-        ])->first();
+        return AccPartyLedger::with('account')
+            ->where($this->ownerOf($head))
+            ->where('party_id', $partyId)
+            ->where('role', $head->role)
+            ->first();
+    }
+
+    /**
+     * The scope() a head was saved in, for the links under it.
+     *
+     * @return array{company_id: int, party_type: string, business_type?: string}
+     */
+    private function ownerOf(AccPartyControlHead $head): array
+    {
+        return ['company_id' => $head->company_id, 'party_type' => $head->party_type]
+            + ($head->isForBusiness() ? ['business_type' => $head->business_type] : []);
     }
 
     /**
@@ -1100,11 +1251,34 @@ class PartyLedgerService
     }
 
     /**
-     * @return array{company_id: int, party_type: string}
+     * What every head and link of this service has in common. A company that is split into businesses also names the
+     * business, so without one it has no heads at all and nothing can end up in the wrong business. Funds are one
+     * setup for all companies and never belong to a business.
+     *
+     * @return array{company_id: int, party_type: string, business_type?: string}
      */
-    private function scope(Company $company, string $partyType): array
+    public function scope(Company $company, string $partyType): array
     {
-        return ['company_id' => $company->id, 'party_type' => $partyType];
+        $isSplit = self::businessTypes($company->slug) !== [] && ! AccPartyControlHead::isFundType($partyType);
+
+        return ['company_id' => $company->id, 'party_type' => $partyType] + ($isSplit ? ['business_type' => $this->businessType] : []);
+    }
+
+    /**
+     * The parties of the company as table "p", with their id and name. A business has only the customers that work in
+     * it; every branch belongs to every business.
+     */
+    private function partyQuery(Company $company, string $partyType): Builder
+    {
+        [$table, $column] = $this->source($company, $partyType);
+        $query = DB::table("{$table} as p")->select('p.id', "p.{$column} as name");
+
+        $businessType = $this->scope($company, $partyType)['business_type'] ?? '';
+        if ($partyType === AccPartyControlHead::TYPE_CUSTOMER && $businessType !== '') {
+            $query->whereIn('p.id', NasFreightsCustomer::workingIn(CustomerBusinessTypeEnum::from($businessType))->select('id'));
+        }
+
+        return $query;
     }
 
     private function missingQuery(Company $company, string $partyType, string $role): Builder
@@ -1113,12 +1287,12 @@ class PartyLedgerService
     }
 
     /**
-     * The parties (alias p) that belong to a role: every customer, but only the funds of the role's account type.
+     * The parties (alias p) that belong to a role: every customer of partyQuery(), but only the funds of the role's
+     * account type.
      */
     private function roleQuery(Company $company, string $partyType, string $role): Builder
     {
-        [$table] = $this->source($company, $partyType);
-        $query = DB::table("{$table} as p");
+        $query = $this->partyQuery($company, $partyType);
         if (AccPartyControlHead::isFundType($partyType)) {
             $query->where('p.company_id', $company->id);
         }
@@ -1136,11 +1310,10 @@ class PartyLedgerService
      */
     private function totalParties(Company $company, string $partyType): int
     {
-        [$table] = $this->source($company, $partyType);
-        $query = DB::table($table);
+        $query = $this->partyQuery($company, $partyType);
 
         if (AccPartyControlHead::isFundType($partyType)) {
-            $query->where('company_id', $company->id)->whereIn('fund_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
+            $query->where('p.company_id', $company->id)->whereIn('p.fund_type', array_column(AccPartyControlHead::FUND_ROLES, 'fund_type'));
         }
 
         return $query->count();
@@ -1155,9 +1328,11 @@ class PartyLedgerService
             $q->select(DB::raw(1))
                 ->from('acc_party_ledgers as l')
                 ->whereColumn('l.party_id', 'p.id')
-                ->where('l.company_id', $company->id)
-                ->where('l.party_type', $partyType)
                 ->where('l.role', $role);
+
+            foreach ($this->scope($company, $partyType) as $column => $value) {
+                $q->where("l.{$column}", $value);
+            }
         };
     }
 

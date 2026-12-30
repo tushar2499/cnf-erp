@@ -19,6 +19,8 @@ use App\Http\Controllers\Chevron\JobExpenseVoucherController;
 use App\Http\Controllers\Chevron\JobTypeController;
 use App\Http\Controllers\Chevron\MoneyReceiptController;
 use App\Http\Controllers\Chevron\MoneyReceiptVoucherController;
+use App\Http\Controllers\Chevron\MoneyRefundController;
+use App\Http\Controllers\Chevron\MoneyRefundVoucherController;
 use App\Http\Controllers\Chevron\PortController;
 use App\Http\Controllers\Chevron\ReportController;
 use App\Http\Controllers\Chevron\ServiceController;
@@ -85,6 +87,21 @@ Route::prefix('cnf')->name('cnf.')->group(function () {
         Route::get('/{moneyReceipt}', [MoneyReceiptController::class, 'show'])->name('show');
         Route::put('/{moneyReceipt}', [MoneyReceiptController::class, 'update'])->name('update');
         Route::delete('/{moneyReceipt}', [MoneyReceiptController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::prefix('money-refunds')->name('money-refunds.')->group(function () {
+        Route::get('/search-parties', [MoneyRefundController::class, 'searchParties'])->name('search-parties');
+        Route::get('/party-advance', [MoneyRefundController::class, 'partyAdvance'])->name('party-advance');
+        Route::get('/create', [MoneyRefundController::class, 'create'])->name('create');
+        Route::get('/', [MoneyRefundController::class, 'index'])->name('index');
+        Route::post('/', [MoneyRefundController::class, 'store'])->name('store');
+        Route::get('/{moneyRefund}/edit', [MoneyRefundController::class, 'edit'])->name('edit');
+        Route::get('/{moneyRefund}/print', [MoneyRefundController::class, 'printView'])->name('print');
+        Route::get('/{moneyRefund}/voucher/view', [MoneyRefundVoucherController::class, 'view'])->name('voucher.view');
+        Route::get('/{moneyRefund}/voucher', [MoneyRefundVoucherController::class, 'preview'])->name('voucher.preview');
+        Route::post('/{moneyRefund}/voucher', [MoneyRefundVoucherController::class, 'store'])->name('voucher.store');
+        Route::put('/{moneyRefund}', [MoneyRefundController::class, 'update'])->name('update');
+        Route::delete('/{moneyRefund}', [MoneyRefundController::class, 'destroy'])->name('destroy');
     });
 
     Route::prefix('advance-balances')->name('advance-balances.')->group(function () {
@@ -204,7 +221,6 @@ Route::prefix('settings')->name('settings.')->group(function () {
         Route::get('/', [AccountController::class, 'index'])->name('index');
         Route::post('/', [AccountController::class, 'store'])->name('store');
         Route::put('/{fund}', [AccountController::class, 'update'])->name('update');
-        Route::delete('/{fund}', [AccountController::class, 'destroy'])->name('destroy');
     });
 
     Route::prefix('expense-categories')->name('expense-categories.')->group(function () {

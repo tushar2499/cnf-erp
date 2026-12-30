@@ -65,7 +65,6 @@ Route::prefix('banks')->name('banks.')->group(function () {
     Route::get('/', [BankController::class, 'index'])->name('index');
     Route::post('/', [BankController::class, 'store'])->name('store');
     Route::put('/{fund}', [BankController::class, 'update'])->name('update');
-    Route::delete('/{fund}', [BankController::class, 'destroy'])->name('destroy');
 });
 
 // Importers

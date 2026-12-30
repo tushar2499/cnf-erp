@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chevron;
 
+use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Services\Chevron\BillFormats;
 use Illuminate\Database\Schema\Blueprint;
@@ -100,20 +101,35 @@ class CustomerBillFormatTest extends AuditTestCase
     {
         $this->store('Example Co. Ltd', 'ECL')->assertOk();
         $customer = ChevronCustomer::sole();
-        $this->assertFalse((bool) $customer->round_bill_amount);
+        $this->assertNull($customer->round_bill_types);
 
-        $this->update($customer, ['round_bill_amount' => '1'])->assertOk();
-        $this->assertTrue($customer->fresh()->round_bill_amount);
+        $this->update($customer, ['round_bill_types' => ['Transport']])->assertOk();
+        $this->assertSame(['Transport'], $customer->fresh()->round_bill_types);
 
         $this->update($customer)->assertOk();
-        $this->assertTrue($customer->fresh()->round_bill_amount);
+        $this->assertSame(['Transport'], $customer->fresh()->round_bill_types);
 
-        $this->update($customer, ['round_bill_amount' => '0'])->assertOk();
-        $this->assertFalse($customer->fresh()->round_bill_amount);
+        $this->update($customer, ['round_bill_types' => ['Transport', 'C&F']])->assertOk();
+        $this->assertSame(['C&F', 'Transport'], $customer->fresh()->round_bill_types);
 
-        $this->get(route('chevron.stakeholders.customers.index'))
-            ->assertSee('<label class="form-label" for="cusBillRounding">Bill amount</label>', false)
-            ->assertSee("round_bill_amount: $('#cusBillRounding').val(),", false);
+        $this->update($customer, ['round_bill_types' => ChevronBill::billTypes()])->assertOk();
+        $this->assertSame(ChevronBill::billTypes(), $customer->fresh()->round_bill_types);
+
+        $this->update($customer, ['round_bill_types' => ['Import']])->assertJsonValidationErrors('round_bill_types.0');
+        $this->assertSame(ChevronBill::billTypes(), $customer->fresh()->round_bill_types);
+
+        // What the form sends when nothing is ticked
+        $this->update($customer, ['round_bill_types' => ''])->assertOk();
+        $this->assertNull($customer->fresh()->round_bill_types);
+    }
+
+    public function test_the_customer_page_has_a_checkbox_for_every_bill_type(): void
+    {
+        $page = $this->get(route('chevron.stakeholders.customers.index'))->assertSee('Round bill amount for')->assertSee('id="cusRoundAll"', false);
+
+        foreach (ChevronBill::billTypes() as $type) {
+            $page->assertSee('value="'.e($type).'">', false);
+        }
     }
 
     public function test_the_customer_page_has_the_format_select_and_the_list_column(): void
