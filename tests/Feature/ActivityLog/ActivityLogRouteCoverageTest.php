@@ -122,6 +122,7 @@ class ActivityLogRouteCoverageTest extends TestCase
         'NasFreights\BillItemDescriptionController@store',
         'NasFreights\BillItemDescriptionController@update',
         'NasFreights\BookingController@confirm',
+        'NasFreights\BookingController@correctItem',
         'NasFreights\BookingController@destroy',
         'NasFreights\BookingController@reject',
         'NasFreights\BookingController@store',

@@ -47,6 +47,17 @@ class NasFreightsBooking extends Model
         return $this->hasMany(NasFreightsBookingProduct::class, 'booking_id');
     }
 
+    /**
+     * Show-page URL for a bill row; null when this user cannot open the booking
+     */
+    public function openUrl(): ?string
+    {
+        $canOpen = (int) $this->branch_id === (int) session('nas_freights_branch_id')
+            && auth()->user()?->hasPermission('freight.booking.view');
+
+        return $canOpen ? route('nas-freights.bookings.show', $this) : null;
+    }
+
     public static function generateJobNo(int $branchId): string
     {
         $branch = NasFreightsBranch::find($branchId);

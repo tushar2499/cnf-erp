@@ -73,12 +73,12 @@ class BillAdvanceTest extends TestCase
         $this->assertSame(7, (int) $bill->customer_id);
         $this->assertEquals(500, $bill->advance_amount);
         $this->assertEquals(700, $bill->due_amount);
-        $this->assertSame('Submitted', $bill->status);
+        $this->assertSame('Active', $bill->status);
         $this->assertEquals(500, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
         $this->assertEquals(500, ChevronCustomer::findOrFail(7)->advance_balance);
     }
 
-    public function test_advance_covering_the_whole_bill_approves_it(): void
+    public function test_advance_covering_the_whole_bill_keeps_it_active(): void
     {
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         $this->receiveAdvance(2000, 7);
@@ -86,8 +86,41 @@ class BillAdvanceTest extends TestCase
         $this->storeBill($this->billPayload($job, 1200, 1200));
 
         $this->assertEquals(0, ChevronBill::firstOrFail()->due_amount);
-        $this->assertSame('Approved', ChevronBill::firstOrFail()->status);
+        $this->assertSame('Active', ChevronBill::firstOrFail()->status);
         $this->assertEquals(800, ChevronMoneyReceipt::advanceBalance(self::BRANCH, 7));
+    }
+
+    public function test_a_bill_with_receipts_cannot_move_to_another_job(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $other = $this->makeJobFor($this->makeCustomer(8, 'Other'), jobNo: 'JOB-002');
+        $this->storeBill($this->billPayload($job, 1200, 0));
+        $bill = ChevronBill::firstOrFail();
+        $this->collectOnBill($bill, 300);
+
+        $errors = $this->updateBillExpectingErrors($bill->fresh(), $this->billPayload($other, 1200, 0));
+
+        $this->assertArrayHasKey('job_id', $errors);
+        $this->assertSame($job->id, (int) $bill->fresh()->job_id);
+
+        // The same job can still be saved.
+        $this->updateBill($bill->fresh(), $this->billPayload($job, 1300, 0));
+        $this->assertEquals(1300, $bill->fresh()->net_payable);
+    }
+
+    public function test_the_migration_sets_old_bill_statuses_to_active(): void
+    {
+        $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
+        $this->storeBill($this->billPayload($job, 1200, 500));
+        ChevronBill::query()->update(['status' => 'Submitted']);
+        $migration = require database_path('migrations/2026_12_30_145534_set_chevron_bill_statuses_to_active.php');
+
+        $migration->up();
+        $migration->up();
+        $this->assertSame('Active', ChevronBill::firstOrFail()->status);
+
+        $migration->down();
+        $this->assertSame('Submitted', ChevronBill::firstOrFail()->status);
     }
 
     public function test_money_refunded_to_the_customer_is_not_counted_as_recorded_advance(): void
@@ -95,7 +128,7 @@ class BillAdvanceTest extends TestCase
         $job = $this->makeJobFor($this->makeCustomer(7, 'Acme'));
         $this->receiveAdvance(1000, 7);
         Schema::withoutForeignKeyConstraints(fn () => ChevronMoneyRefund::factory()->create([
-            'branch_id' => self::BRANCH, 'customer_id' => 7, 'fund_id' => 1, 'amount' => 600,
+            'branch_id' => self::BRANCH, 'customer_id' => 7, 'amount' => 600,
         ]));
         $this->assertEquals(400, $this->advanceInfo(['job_id' => $job->id])['available']);
 
@@ -113,7 +146,7 @@ class BillAdvanceTest extends TestCase
         $bill = ChevronBill::firstOrFail();
         $this->assertEquals(1500, $bill->advance_amount);
         $this->assertEquals(-300, $bill->due_amount);
-        $this->assertSame('Approved', $bill->status);
+        $this->assertSame('Active', $bill->status);
         $this->assertEquals(-1500, ChevronCustomer::findOrFail(7)->advance_balance);
 
         // Nothing was collected on it, so it stays editable and is not offered to a money receipt.
@@ -770,7 +803,7 @@ class BillAdvanceTest extends TestCase
 
         $bill = ChevronBill::firstOrFail();
         $this->assertEquals(0, $bill->due_amount);
-        $this->assertSame('Approved', $bill->status);
+        $this->assertSame('Active', $bill->status);
     }
 
     public function test_an_edit_follows_the_customers_setting_of_that_day(): void
@@ -1015,7 +1048,7 @@ class BillAdvanceTest extends TestCase
     private function refund(float|int $amount, int $partyId): void
     {
         Schema::withoutForeignKeyConstraints(fn () => ChevronMoneyRefund::factory()->create([
-            'branch_id' => self::BRANCH, 'customer_id' => $partyId, 'fund_id' => 1, 'amount' => $amount,
+            'branch_id' => self::BRANCH, 'customer_id' => $partyId, 'amount' => $amount,
         ]));
     }
 

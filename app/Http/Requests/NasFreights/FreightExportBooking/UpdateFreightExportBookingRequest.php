@@ -7,6 +7,7 @@ use App\Enums\NasFreights\LookupTypeEnum;
 use App\Models\NasFreights\NasFreightsCustomer;
 use App\Models\NasFreights\NasFreightsFreightExportBooking;
 use App\Models\NasFreights\NasFreightsLookup;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -40,6 +41,7 @@ class UpdateFreightExportBookingRequest extends FormRequest
                 'sometimes', 'required', 'string', 'max:255',
                 Rule::unique('nas_freights_freight_export_bookings', 'export_booking_no')
                     ->ignore($this->route('exportBooking')),
+                $this->partialNumberRule($this->route('exportBooking')),
             ],
             'party_bill_ref_no'                    => $this->partyBillRefNoRules($this->route('exportBooking')),
             'party_bill_date'                      => ['nullable', 'date'],
@@ -65,6 +67,41 @@ class UpdateFreightExportBookingRequest extends FormRequest
     public function messages(): array
     {
         return ['customer_id.exists' => 'The selected customer does not belong to Export.'] + $this->partyReferenceMessages();
+    }
+
+    /**
+     * A partial job's number follows its parent's. A parent's new number must also leave a free number for
+     * each of its partial jobs.
+     */
+    private function partialNumberRule(NasFreightsFreightExportBooking $booking): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($booking): void {
+            if (! is_string($value) || $value === $booking->export_booking_no) {
+                return;
+            }
+
+            if ($booking->isPartial()) {
+                $fail('A partial job number cannot be changed. Change the parent job number.');
+
+                return;
+            }
+
+            $renames = $booking->partialRenames($value);
+
+            if ($renames->unique()->count() !== $renames->count()) {
+                $fail('Two partial jobs would get the same number.');
+
+                return;
+            }
+
+            $taken = NasFreightsFreightExportBooking::whereIn('export_booking_no', $renames->values())
+                ->whereKeyNot([$booking->id, ...$renames->keys()])
+                ->value('export_booking_no');
+
+            if ($taken !== null) {
+                $fail("Partial job number {$taken} is already used.");
+            }
+        };
     }
 
     /**

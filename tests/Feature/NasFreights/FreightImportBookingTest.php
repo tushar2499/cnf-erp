@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Activitylog\Models\Activity;
 use Tests\CreatesFundsTable;
 use Tests\CreatesImportReceiptAllocations;
 use Tests\CreatesLookupsTable;
@@ -2665,6 +2666,183 @@ class FreightImportBookingTest extends TestCase
      *
      * @param  array<string, mixed>  $override
      */
+    private function updateJob(NasFreightsFreightBooking $job, array $overrides): TestResponse
+    {
+        return $this->put(route('nas-freights.freight-import-bookings.update', $job->id), $this->payload($overrides));
+    }
+
+    private function assertJobLink(NasFreightsFreightBooking $job, ?NasFreightsRfq $rfq, string $source): void
+    {
+        $job->refresh();
+
+        $this->assertSame([$rfq?->id, $rfq?->rfq_no, $source], [$job->rfq_id === null ? null : (int) $job->rfq_id, $job->rfq_no, $job->job_source]);
+    }
+
+    public function test_a_job_is_linked_to_an_rfq_moved_to_another_and_unlinked(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $first = $this->savedWinRfq();
+        $second = $this->savedWinRfq();
+        $second->update(['customer_id' => null]);
+        $job = $this->createBooking(['customer_id' => $this->createCustomer(), 'job_source' => 'cfr']);
+        $number = $job->freight_booking_no;
+
+        $this->updateJob($job, ['pol' => 'Colombo', 'rfq_id' => $first->id])->assertSessionHasNoErrors();
+        $this->assertJobLink($job, $first, 'rfq');
+        // Link only: the RFQ's Shanghai and its cargo row never reach the job.
+        $this->assertSame(['Colombo', $number, 0], [$job->pol, $job->freight_booking_no, $job->items()->count()]);
+        $logged = Activity::where('event', 'UPDATE')->latest('id')->firstOrFail();
+        $this->assertSame($first->rfq_no, $logged->properties['attributes']['rfq_no']);
+
+        $this->updateJob($job, ['rfq_id' => $second->id])->assertSessionHasNoErrors();
+        $this->assertJobLink($job, $second, 'rfq');
+
+        $this->updateJob($job, ['rfq_id' => ''])->assertSessionHasNoErrors();
+        $this->assertJobLink($job, null, 'cfr');
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function unfitRfqChanges(): array
+    {
+        return [
+            'not Win'          => [['status' => 'Pending']],
+            'export'           => [['type' => 'export']],
+            'another branch'   => [['branch_id' => 2]],
+        ];
+    }
+
+    #[DataProvider('unfitRfqChanges')]
+    public function test_a_job_cannot_be_linked_to_an_rfq_that_does_not_fit(array $change): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        DB::table('nas_freights_rfqs')->where('id', $rfq->id)->update($change);
+        $job = $this->createBooking(['customer_id' => $this->createCustomer(), 'job_source' => 'cfr']);
+
+        $this->updateJob($job, ['rfq_id' => $rfq->id])->assertSessionHasErrors('rfq_id');
+        $this->assertJobLink($job, null, 'cfr');
+    }
+
+    public function test_a_save_that_does_not_change_the_rfq_keeps_it(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        $job = $this->createBooking([
+            'customer_id' => $this->createCustomer(), 'rfq_id' => $rfq->id, 'rfq_no' => $rfq->rfq_no, 'job_source' => 'rfq',
+        ]);
+        $rfq->update(['status' => 'Lose']);
+
+        $this->updateJob($job, ['rfq_id' => $rfq->id])->assertSessionHasNoErrors();
+        $this->updateJob($job, [])->assertSessionHasNoErrors();
+        $this->assertJobLink($job, $rfq, 'rfq');
+
+        // The RFQ was deleted: the job has only its number, and the empty dropdown does not wipe it.
+        $orphan = $this->createBooking(['rfq_no' => 'RFQ-GONE', 'job_source' => 'rfq']);
+        $this->updateJob($orphan, ['rfq_id' => ''])->assertSessionHasNoErrors();
+        $this->assertSame(['RFQ-GONE', 'rfq'], [$orphan->fresh()->rfq_no, $orphan->fresh()->job_source]);
+    }
+
+    private function otherCustomer(): int
+    {
+        return DB::table('nas_freights_customers')->insertGetId([
+            'customer_id' => 'CUS-0002', 'name' => 'Beta Traders', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_the_job_takes_the_customer_of_its_new_rfq(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        $other = $this->otherCustomer();
+        $rfq->update(['customer_id' => $other]);
+        $job = $this->createBooking(['customer_id' => $this->createCustomer(), 'job_source' => 'cfr']);
+
+        $this->updateJob($job, ['rfq_id' => $rfq->id])->assertSessionHasNoErrors();
+
+        $this->assertJobLink($job, $rfq, 'rfq');
+        $this->assertSame($other, (int) $job->customer_id);
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>, string}>
+     */
+    public static function moneyOnTheJob(): array
+    {
+        return [
+            'a bill'          => ['nas_freights_freight_import_booking_bills', ['bill_no' => 'B-1', 'branch_id' => 1, 'bill_date' => '2026-12-01'], 'freight_booking_id'],
+            'a money receipt' => ['nas_freights_import_money_receipt_allocations', [], 'booking_id'],
+        ];
+    }
+
+    #[DataProvider('moneyOnTheJob')]
+    public function test_a_job_with_money_on_it_keeps_its_customer(string $table, array $row, string $jobColumn): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $rfq = $this->savedWinRfq();
+        $rfq->update(['customer_id' => $this->otherCustomer()]);
+        $own = $this->savedWinRfq();
+        $job = $this->createBooking(['customer_id' => $this->createCustomer(), 'job_source' => 'cfr']);
+        DB::table($table)->insert($row + [$jobColumn => $job->id]);
+
+        $this->updateJob($job, ['rfq_id' => $rfq->id])->assertSessionHasErrors('rfq_id');
+        $this->assertJobLink($job, null, 'cfr');
+
+        // An RFQ of the same customer is still taken.
+        $this->updateJob($job, ['rfq_id' => $own->id])->assertSessionHasNoErrors();
+        $this->assertJobLink($job, $own, 'rfq');
+
+        // Clearing the link cannot carry a new customer in either.
+        $this->updateJob($job, ['rfq_id' => '', 'customer_id' => $rfq->customer_id])->assertSessionHasErrors('rfq_id');
+        $this->assertJobLink($job, $own, 'rfq');
+    }
+
+    public function test_the_rfq_search_finds_win_rfqs_by_number_or_customer(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $mine = $this->savedWinRfq();
+        $beta = $this->savedWinRfq();
+        $beta->update(['customer_id' => $this->otherCustomer()]);
+        $pending = $this->savedWinRfq();
+        $pending->update(['status' => 'Pending']);
+        $search = fn (string $q) => $this->getJson(route('nas-freights.freight-import-bookings.search-rfqs', ['q' => $q]))->assertOk()->json();
+
+        $this->assertSame([$beta->id], array_column($search('Beta'), 'id'));
+        $this->assertSame([$beta->id], array_column($search('CUS-0002'), 'id'));
+        $this->assertSame([$mine->id], array_column($search($mine->rfq_no), 'id'));
+        $this->assertSame([], $search($pending->rfq_no));
+        $this->assertSame($mine->rfq_no.' — ABC Imports · Sea · 22 Dec 2026', $search($mine->rfq_no)[0]['text']);
+        $this->assertSame('CUS-0001 — ABC Imports', $search($mine->rfq_no)[0]['customer']['text']);
+    }
+
+    public function test_the_job_edit_page_preselects_only_the_linked_rfq(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $linked = $this->savedWinRfq();
+        $another = $this->savedWinRfq();
+        $job = $this->createBooking([
+            'customer_id' => $this->createCustomer(), 'rfq_id' => $linked->id, 'rfq_no' => $linked->rfq_no, 'job_source' => 'rfq',
+        ]);
+
+        $html = $this->get(route('nas-freights.freight-import-bookings.edit', $job->id))
+            ->assertOk()
+            ->assertSee(route('nas-freights.freight-import-bookings.search-rfqs'), false)
+            ->getContent();
+
+        $this->assertSame(1, preg_match('/<select[^>]*id="fbRfq".*?<\/select>/s', $html, $select));
+        $this->assertStringContainsString('value="'.$linked->id.'" selected', $select[0]);
+        $this->assertStringNotContainsString($another->rfq_no, $select[0]);
+    }
+
+    public function test_the_rfq_search_needs_the_edit_permission(): void
+    {
+        $this->actingAsUserAllowedOnly(['freight.import-booking.create']);
+        $this->withSession($this->sessionWithBranch());
+
+        $this->getJson(route('nas-freights.freight-import-bookings.search-rfqs', ['q' => 'RFQ']))->assertForbidden();
+    }
+
     private function confirmRfqJob(NasFreightsRfq $rfq, array $override = []): TestResponse
     {
         $page = $this->get(route('nas-freights.rfqs.booking-jobs.create', $rfq->id))->assertOk();

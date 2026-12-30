@@ -545,6 +545,51 @@ class FreightExportBookingExpenseImportTest extends TestCase
         $this->assertFalse(NasFreightsEmployee::where('code', 'NFFFDK07')->exists());
     }
 
+    public function test_job_with_an_expense_reports_file_total_beside_saved_total(): void
+    {
+        $this->callImport('import', ['file' => $this->headerlessWorkbook([
+            $this->row('NASEXP26038', '2026-08-12', null, 'KB/C', 100),
+            $this->row('NASEXP26059', '2026-08-12', null, 'KB/C', 40),
+        ])])->assertOk();
+
+        $grown = fn () => $this->headerlessWorkbook([
+            $this->row('NASEXP26038', '2026-08-12', null, 'KB/C', 100),
+            $this->row('NASEXP26038', '2026-08-13', null, 'PO COMMISSION', 1250.5),
+            $this->row('NASEXP26059', '2026-08-12', null, 'KB/C', 40),
+        ]);
+
+        $preview = $this->callImport('import/preview', ['file' => $grown()]);
+        $preview->assertOk()
+            ->assertJsonPath('summary.existing', 2)
+            ->assertJsonPath('summary.existing_changed', 1);
+        $this->assertEquals([100, 1250.5], [$preview->json('preview.0.saved_total'), $preview->json('preview.0.difference')]);
+        $this->assertEquals([40, 0], [$preview->json('preview.1.saved_total'), $preview->json('preview.1.difference')]);
+
+        $skipped = $this->callImport('import', ['file' => $grown()])->assertOk()->assertJsonPath('inserted', 0)->json('skipped.existing');
+        $this->assertEquals([1350.5, 100, 1250.5], [$skipped[0]['file_total'], $skipped[0]['saved_total'], $skipped[0]['difference']]);
+
+        $rows = $this->excelRows($this->callImport('import/preview', ['excel' => 1, 'file' => $grown()]));
+        $this->assertSame(['Already has expense, total differs', 'Already has expense, total differs', 'Already has expense'], array_column(array_slice($rows, 1), 9));
+        $this->assertSame('Booking already has expense FBE000001. File total 1,350.50, saved 100.00.', $rows[1][10]);
+        $this->assertEquals(100, NasFreightsFreightExportBookingExpense::where('booking_no', 'NASEXP26038')->firstOrFail()->total_expense_amount);
+        $this->assertSame(2, NasFreightsFreightBookingExpenseItem::count());
+    }
+
+    public function test_formulas_in_read_columns_are_calculated(): void
+    {
+        $response = $this->callImport('import/preview', [
+            'file' => $this->headedWorkbook(
+                // Column I is not read, but the amount is worked out from it.
+                [['=CONCATENATE("NASEXP","26038")', '2026-08-12', null, 'KB/C', 'no', '=I4+500', null, null, 14790.08]],
+            ),
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('preview.0.matched_booking_no', 'NASEXP26038')
+            ->assertJsonPath('preview.0.status', 'new');
+        $this->assertEquals(15290.08, $response->json('preview.0.lines.0.expense_amount'));
+    }
+
     public function test_identical_lines_in_the_file_are_imported_once(): void
     {
         $line = ['NASEXP26038', '2026-08-12', self::AMRAN, 'Sea Freight Charge', 'YES', 1000, 'DONE'];

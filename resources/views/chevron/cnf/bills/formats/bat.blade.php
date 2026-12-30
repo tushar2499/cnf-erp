@@ -4,7 +4,9 @@
     Page: paper, margins and printed width are set in _base (plan 089).
     The sheet holds two bills, C & F BILL and TRANSPORT BILL; in the ERP they are two bills, so this view prints the one
     it is given: a Transport bill prints the TRANSPORT BILL layout, every other type the C & F BILL layout.
-    The bank, vendor code, VAT registration, "Attn", the document bank and the two signatories are written here (plan 035, D15).
+    The vendor code, VAT registration, "Attn" and the two signatories are written here (plan 035, D15).
+    The bank lines are the account chosen on the bill and print under the totals; without one, none print. The sheet's
+    fixed document bank and document dates are not printed (context/plans/142).
     Part A of the C & F bill is the agreement charges, part B the charges "as per receipt": a line is in the part its saved
     value says (plan 092). A line without one is in B when its category is a customs, port, jetty, shipping or depot
     category or its head is one of the receipt heads (welfare fund, survey, on chassis container, wharf rent, shipping,
@@ -23,6 +25,8 @@
         'Others'    => 'OTHERS BILL',
         default     => 'C & F BILL',
     };
+    // The account chosen on the bill. A value it does not have prints neither its label nor a blank (context/plans/142).
+    $bank = $bill->bankFund;
     // A zero amount stays blank. A total and the balance keep 0.00 (context/plans/096).
     $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
     $totalMoney = fn ($value) => number_format((float) $value, 2);
@@ -128,8 +132,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .t tr.last td.label, .t tr.last td.value { border-bottom: 1.5pt solid #000; }
 .t tr.first td.value, .t tr.last td.value { border-top-width: .75pt; }
 
-/* Document dates and signatures */
-.dates td.label { text-align: right; }
+/* Signatures */
 .sign td { vertical-align: bottom; }
 .rule { display: inline-block; border-top: .75pt solid #000; height: 0; }
 </style>
@@ -146,11 +149,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
     <tr><td colspan="4" style="height:15pt"></td><td colspan="2" class="title-box">{{ $title }}</td><td colspan="4"></td></tr>
     <tr><td colspan="10" style="height:14.4pt"></td></tr>
 
-    {{-- Bank --}}
-    <tr><td colspan="5">Bank Name: Mercantile Bank PLC</td><td colspan="5">Branch Name: Tejgaon Gulshan Link Road.</td></tr>
-    <tr><td colspan="5">A/C Name: CHEVRON LINES (C&amp;F) LTD.</td><td colspan="5">Routing No: &nbsp; 140260939</td></tr>
-    <tr><td colspan="5">A/C No: &nbsp; &nbsp; 1111 00133 6301</td><td colspan="5">PO No: {{ $bill->po_no }}</td></tr>
-    <tr><td colspan="10">Vendor Code: 11883081</td></tr>
+    <tr><td colspan="5">Vendor Code: 11883081</td><td colspan="5">PO No: {{ $bill->po_no }}</td></tr>
     <tr>
         <td colspan="3" class="b" style="padding-left:12pt">BILL NO: {{ $bill->bill_no }}</td>
         <td colspan="2" class="b right">DATE:</td>
@@ -334,20 +333,27 @@ Attn: Mr. Ahmed Issa Jahangir Naveed</td>
     </tr>
 </table>
 
-{{-- Document dates --}}
-<table class="sheet dates">
+{{-- Bank --}}
+@if ($bank)
+<table class="sheet">
     <colgroup>
         <col style="width:131.4pt"><col style="width:57pt"><col style="width:18pt"><col style="width:16.2pt"><col style="width:16.8pt">
         <col style="width:75.6pt"><col style="width:86.4pt"><col style="width:62.4pt"><col style="width:57pt"><col style="width:78pt">
     </colgroup>
     <tr><td colspan="10" style="height:21.6pt"></td></tr>
-    <tr><td colspan="2" class="label">Bank Name</td><td></td><td colspan="4" style="padding-left:12pt">Standard Chartered Bank</td><td colspan="3"></td></tr>
-    <tr><td colspan="2" class="label">Original Document Received On</td><td></td><td colspan="4" style="padding-left:12pt">{{ $date($bill->job?->copy_doc_received_date) }}</td><td colspan="3"></td></tr>
-    <tr><td colspan="2" class="label">Arrived On</td><td></td><td colspan="4" style="padding-left:12pt">{{ $date($bill->job?->arrived_date) }}</td><td colspan="3"></td></tr>
-    <tr><td colspan="2" class="label">Shipment Cleared On</td><td></td><td colspan="4" style="padding-left:12pt"></td><td colspan="3"></td></tr>
-    <tr><td colspan="2" class="label">Delivery On</td><td></td><td colspan="4" style="padding-left:12pt">{{ $date($bill->delivery_date) }}</td><td colspan="3"></td></tr>
+    {{-- One line for each value the account has, so a missing one leaves no gap --}}
+    @foreach (array_filter([
+        'Bank Name'   => $bank->bank_name,
+        'Branch Name' => $bank->branch_name,
+        'A/C Name'    => $bank->account_name,
+        'A/C No'      => $bank->account_no,
+        'Routing No'  => $bank->routing_number,
+    ], 'filled') as $label => $value)
+    <tr><td colspan="10">{{ $label }}: {{ $value }}</td></tr>
+    @endforeach
     <tr><td colspan="10" style="height:14.4pt"></td></tr>
 </table>
+@endif
 
 {{-- Signatures --}}
 <table class="sheet sign sign-block">

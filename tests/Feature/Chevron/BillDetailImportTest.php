@@ -153,7 +153,7 @@ class BillDetailImportTest extends TestCase
         $this->assertEquals(1300, $second->net_payable);
         $this->assertEquals(200, $second->advance_amount);
         $this->assertEquals(1100, $second->due_amount, 'The amount due is still the statement amount.');
-        $this->assertSame(['Active', 'Submitted'], [$first->status, $second->status]);
+        $this->assertSame(['Active', 'Active'], [$first->status, $second->status]);
         $this->assertEquals($second->net_payable, $second->total_payable - $second->less_customs_duty_tax - $second->income_tax_cnf_com);
 
         $this->assertSame(4, DB::table('chevron_bill_items')->count());
@@ -541,7 +541,7 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('failed', []);
 
         $bill = DB::table('chevron_bills')->where('statement_bill_no', '2026/000800')->first();
-        $this->assertSame([5, 1, 1, 'C&F', 'Submitted', 1], [(int) $bill->job_id, (int) $bill->customer_id, (int) $bill->branch_id, $bill->bill_type, $bill->status, (int) $bill->created_by]);
+        $this->assertSame([5, 1, 1, 'C&F', 'Active', 1], [(int) $bill->job_id, (int) $bill->customer_id, (int) $bill->branch_id, $bill->bill_type, $bill->status, (int) $bill->created_by]);
         $this->assertStringStartsWith('2026-04-12', $bill->bill_date);
         $this->assertSame(
             ['000800/ODF/CTG/2026', 800, 1, 2026, ''],
@@ -730,7 +730,7 @@ class BillDetailImportTest extends TestCase
         )])->assertOk()->assertJsonPath('bills_created', 1);
 
         $bill = DB::table('chevron_bills')->sole();
-        $this->assertEquals(['Approved', 1000, 1000, 0], [$bill->status, $bill->net_payable, $bill->advance_amount, $bill->due_amount]);
+        $this->assertEquals(['Active', 1000, 1000, 0], [$bill->status, $bill->net_payable, $bill->advance_amount, $bill->due_amount]);
         $this->assertStringStartsWith('2026-04-12', DB::table('chevron_money_receipts')->sole()->receipt_date);
     }
 
@@ -797,7 +797,7 @@ class BillDetailImportTest extends TestCase
             ->assertJsonPath('receipts_created', 2);
 
         foreach (DB::table('chevron_bills')->get() as $bill) {
-            $this->assertEquals(['Approved', 1000, 1000, 1000, 0], [$bill->status, $bill->sub_total, $bill->net_payable, $bill->advance_amount, $bill->due_amount], $bill->bill_no);
+            $this->assertEquals(['Active', 1000, 1000, 1000, 0], [$bill->status, $bill->sub_total, $bill->net_payable, $bill->advance_amount, $bill->due_amount], $bill->bill_no);
         }
         $this->assertEquals([1400, 1500], DB::table('chevron_money_receipts')->orderBy('total_amount')->pluck('total_amount')->all());
         $this->assertEquals(900, ChevronMoneyReceipt::advanceBalance(1, 1));

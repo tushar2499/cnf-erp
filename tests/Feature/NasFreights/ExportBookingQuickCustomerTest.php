@@ -38,6 +38,20 @@ class ExportBookingQuickCustomerTest extends TestCase
      */
     private function createSchema(): void
     {
+        // The create page previews the next Booking/Job No.
+        Schema::create('nas_freights_branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('code', 20)->nullable();
+            $table->string('export_job_code', 20)->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
+            $table->id();
+            $table->string('export_booking_no');
+            $table->unsignedBigInteger('branch_id')->nullable();
+        });
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

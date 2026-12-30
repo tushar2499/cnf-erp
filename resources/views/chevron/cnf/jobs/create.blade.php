@@ -678,7 +678,7 @@
                             <div class="col-md-3">
                                 <label class="form-label">B/E No</label>
                                 <input type="text" name="be_no" class="form-control form-control-sm"
-                                    value="{{ old('be_no', $job?->be_no) }}" placeholder="B/E No">
+                                    value="{{ old('be_no', $job ? $job->be_no : 'C-') }}" placeholder="B/E No">
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label">B/E Date</label>

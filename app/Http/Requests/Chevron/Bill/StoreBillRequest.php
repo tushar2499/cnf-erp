@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Chevron\Bill;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronBill;
 use App\Services\Chevron\BillReceiptable;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,6 +30,7 @@ class StoreBillRequest extends FormRequest
             'job_id'                     => ['required', Rule::exists('chevron_jobs', 'id')],
             'opc_iv_bc_ic'               => $entry,
             'hs_code'                    => $entry,
+            'bank_fund_id'               => ['nullable', 'integer', AccFund::existsRule('chevron-lines')->where(ChevronBill::bankAccountChoice($this->route('bill')?->bank_fund_id))],
             'advance_amount'             => $amount,
             'billing_case'               => ['nullable', 'string', 'max:100'],
             'commission_on'              => ['nullable', Rule::in(ChevronBill::commissionOnOptions())],
@@ -63,6 +65,7 @@ class StoreBillRequest extends FormRequest
             'job_id'                     => 'job',
             'opc_iv_bc_ic'               => 'OPC/IV/BC/IC',
             'hs_code'                    => 'HS Code',
+            'bank_fund_id'               => 'bank account',
             'less_customs_duty_tax'      => 'less duty & tax',
             'income_tax_cnf_com'         => 'income tax C&F',
             'rows.*.expense_category_id' => 'row expense category',

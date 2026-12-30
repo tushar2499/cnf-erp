@@ -12,4 +12,5 @@ enum BookingActivityEnum: string
     case REJECT_VAN = 'Rejected cover van of booking';
     case REFUND_VAN = 'Refunded cover van of booking';
     case RESTORE_VAN = 'Restored cover van of booking';
+    case CORRECT_VAN = 'Corrected billed cover van of booking';
 }

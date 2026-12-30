@@ -8,6 +8,7 @@ use App\Models\Accounting\AccVoucher;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Chevron\ChevronMoneyRefund;
+use App\Models\Chevron\ChevronMoneyRefundItem;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -67,7 +68,9 @@ class MoneyRefundTest extends AccountingTestCase
         $this->assertSame('RF000001', $refund->refund_no);
         $this->assertSame(self::BRANCH, (int) $refund->branch_id);
         $this->assertSame('ABC Traders', $refund->customer_name);
-        $this->assertSame($this->cash->id, (int) $refund->fund_id);
+        $this->assertSame('Cash', $refund->pay_type);
+        $line = $refund->items->sole();
+        $this->assertSame([$this->cash->id, 'Cash', '400.00'], [(int) $line->fund_id, $line->payment_type, $line->amount]);
         $this->assertSame('400.00', $refund->amount);
         $this->assertSame('Cheque no. 001234', $refund->note);
         $this->assertEquals(600, $this->balance());
@@ -101,12 +104,12 @@ class MoneyRefundTest extends AccountingTestCase
     public function test_customer_account_amount_and_date_are_required_and_the_account_must_be_active(): void
     {
         $this->asChevron()->post(route('chevron.cnf.money-refunds.store'), [])
-            ->assertSessionHasErrors(['refund_date', 'customer_id', 'fund_id', 'amount']);
+            ->assertSessionHasErrors(['refund_date', 'customer_id', 'pay_type', 'items']);
 
         $this->cash->forceFill(['is_active' => false])->save();
 
-        $this->storeRefund(['amount' => 100])->assertSessionHasErrors('fund_id');
-        $this->storeRefund(['amount' => 0, 'fund_id' => $this->bank->id])->assertSessionHasErrors('amount');
+        $this->storeRefund(['amount' => 100])->assertSessionHasErrors('items.0.fund_id');
+        $this->storeRefund(['amount' => 0, 'fund_id' => $this->bank->id])->assertSessionHasErrors('items.0.amount');
         $this->assertSame(0, ChevronMoneyRefund::count());
     }
 
@@ -163,6 +166,7 @@ class MoneyRefundTest extends AccountingTestCase
             ->assertOk()->assertJsonPath('message', 'Money refund deleted.');
 
         $this->assertSame(0, ChevronMoneyRefund::count());
+        $this->assertSame(0, ChevronMoneyRefundItem::count());
         $this->assertEquals(1000, $this->balance());
         $this->assertEquals(1000, $this->customer->fresh()->advance_balance);
         $this->assertSame(1, Activity::query()->where('log_name', 'chevron_money_refund')->where('event', 'DELETE')->count());
@@ -229,13 +233,13 @@ class MoneyRefundTest extends AccountingTestCase
     {
         $this->asChevron()->get(route('chevron.cnf.money-refunds.index'))->assertOk()->assertSee('New Refund');
         $this->asChevron()->get(route('chevron.cnf.money-refunds.create'))->assertOk()
-            ->assertSee('Search customer, e.g. SMC')->assertSee($this->cash->account_no);
+            ->assertSee('Enter minimum 2 characters')->assertSee($this->cash->account_no);
 
         $this->storeRefund(['amount' => 250, 'note' => 'Cheque no. 001234']);
         $refund = ChevronMoneyRefund::sole();
 
         $this->asChevron()->get(route('chevron.cnf.money-refunds.edit', $refund))->assertOk()
-            ->assertSee('ABC Traders')->assertSee('value="250.00"', false);
+            ->assertSee('ABC Traders')->assertViewHas('existingItems', fn (array $lines) => count($lines) === 1 && $lines[0]['amount'] === '250.00');
         $this->asChevron()->get(route('chevron.cnf.money-refunds.print', $refund))->assertOk()
             ->assertSeeInOrder(['Money Refund', 'ABC Traders', 'RF000001', 'BDT 250.00', 'TAKA', 'Cheque no. 001234', 'Prepared By', 'Approved By', 'Received By']);
     }
@@ -346,6 +350,80 @@ class MoneyRefundTest extends AccountingTestCase
         $this->assertSame(0, AccVoucher::count());
     }
 
+    public function test_a_refund_can_be_paid_by_several_lines(): void
+    {
+        $this->storeRefund(['pay_type' => 'Mixed', 'items' => $this->threeLines()])->assertSessionHasNoErrors();
+
+        $refund = ChevronMoneyRefund::sole();
+        $this->assertSame('350.00', $refund->amount);
+        $this->assertSame('Mixed', $refund->pay_type);
+        $this->assertCount(3, $refund->items);
+        $this->assertEquals(650, $this->balance());
+        $this->assertSame($this->cash->account_no.' — Petty Cash, '.$this->bank->account_no.' — Main Bank', $this->listRows()[0]['account_label']);
+        $this->asChevron()->get(route('chevron.cnf.money-refunds.print', $refund))->assertOk()
+            ->assertSeeInOrder(['Payment details', 'Rahim', 'CHQ-77', '05 Dec 2026', 'Total', '350.00']);
+
+        $lines = $this->asChevron()->getJson(route('chevron.cnf.money-refunds.voucher.preview', $refund))->assertOk()->json('lines');
+        $this->assertEquals([350, 0, 0], array_column($lines, 'debit'));
+        $this->assertEquals([0, 100, 250], array_column($lines, 'credit'));
+    }
+
+    public function test_editing_replaces_the_payment_lines(): void
+    {
+        $this->storeRefund(['pay_type' => 'Mixed', 'items' => $this->threeLines()]);
+        $refund = ChevronMoneyRefund::sole();
+
+        $this->updateRefund($refund, ['amount' => 75])->assertSessionHasNoErrors();
+
+        $this->assertSame('75.00', $refund->fresh()->amount);
+        $this->assertSame('75.00', ChevronMoneyRefundItem::sole()->amount);
+    }
+
+    public function test_the_account_of_a_line_must_fit_its_payment_type(): void
+    {
+        $this->storeRefund(['items' => [['payment_type' => 'Cash', 'fund_id' => $this->bank->id, 'amount' => 10]]])
+            ->assertSessionHasErrors(['items.0.fund_id' => "Payment row 1: a Cash payment cannot be paid from Bank account {$this->bank->account_no}."]);
+
+        $this->storeRefund(['items' => [['payment_type' => 'Advance Adjustment', 'fund_id' => $this->cash->id, 'amount' => 10]]])
+            ->assertSessionHasErrors('items.0.payment_type');
+        $this->assertSame(0, ChevronMoneyRefund::count());
+    }
+
+    public function test_the_migrations_move_the_account_of_an_old_refund_to_a_payment_line(): void
+    {
+        Schema::dropIfExists('chevron_money_refund_items');
+        Schema::dropIfExists('chevron_money_refunds');
+        (require database_path('migrations/2026_12_30_122744_create_chevron_money_refunds_table.php'))->up();
+        DB::table('chevron_money_refunds')->insert([
+            'refund_no'   => 'RF000001', 'branch_id' => self::BRANCH, 'refund_date' => '2026-11-20',
+            'customer_id' => $this->customer->id, 'customer_name' => 'ABC Traders', 'fund_id' => $this->bank->id, 'amount' => 400,
+        ]);
+
+        foreach (['145550_create_chevron_money_refund_items_table', '145551_move_chevron_money_refund_accounts_to_items', '145553_drop_fund_id_from_chevron_money_refunds'] as $migration) {
+            (require database_path("migrations/2026_12_30_{$migration}.php"))->up();
+        }
+
+        $refund = ChevronMoneyRefund::sole();
+        $this->assertFalse(Schema::hasColumn('chevron_money_refunds', 'fund_id'));
+        $this->assertSame('Bank Transfer', $refund->pay_type);
+        $line = $refund->items->sole();
+        $this->assertSame([$this->bank->id, 'Bank Transfer', '400.00'], [(int) $line->fund_id, $line->payment_type, $line->amount]);
+    }
+
+    /**
+     * 100 cash, then 200 by cheque and 50 by transfer from the same bank account.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function threeLines(): array
+    {
+        return [
+            ['payment_type' => 'Cash', 'fund_id' => $this->cash->id, 'amount' => 100],
+            ['payment_type' => 'Cheque', 'fund_id' => $this->bank->id, 'amount' => 200, 'cheque_card_holder' => 'Rahim', 'cheque_card_no' => 'CHQ-77', 'cheque_date' => '2026-12-05'],
+            ['payment_type' => 'Bank Transfer', 'fund_id' => $this->bank->id, 'amount' => 50],
+        ];
+    }
+
     /**
      * An advance received from a customer in the branch.
      */
@@ -361,13 +439,20 @@ class MoneyRefundTest extends AccountingTestCase
     }
 
     /**
+     * A refund with one payment line, built from the `amount` and `fund_id` named; `items` replaces the line.
+     *
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
      */
     private function payload(array $overrides = []): array
     {
+        $fundId = $overrides['fund_id'] ?? $this->cash->id;
+        $type = ['Bank' => 'Cheque', 'Mobile Banking' => 'Mobile Banking'][AccFund::findOrFail($fundId)->fund_type] ?? 'Cash';
+        $line = ['payment_type' => $type, 'fund_id' => $fundId, 'amount' => $overrides['amount'] ?? 100];
+        unset($overrides['fund_id'], $overrides['amount']);
+
         return $overrides + [
-            'refund_date' => '2026-11-20', 'customer_id' => $this->customer->id, 'fund_id' => $this->cash->id, 'amount' => 100,
+            'refund_date' => '2026-11-20', 'customer_id' => $this->customer->id, 'pay_type' => $type, 'items' => [$line],
         ];
     }
 

@@ -589,7 +589,7 @@ class BillPrintFormatTest extends AuditTestCase
 
         $this->print($bill)->assertOk()->assertSeeInOrder([
             $block('JETTY EXPENSES'), 'STAMP CHARGE',
-            $block('TRANSPORTATION'), 'DHAKA AIRPORT TO', '(FACTORY, SAVAR)',
+            $block('TRANSPORTATION'), 'DHAKA AIRPORT TO', 'FACTORY, SAVAR',
             $block('MISCELLENEOUS.'), '<td colspan="2">AGENCY COMMISSION', 'B L CHARGE',
             'TOTAL TK.',
         ], false);
@@ -1054,6 +1054,30 @@ class BillPrintFormatTest extends AuditTestCase
         $this->assertSame(1, preg_match('/<\w+[^>]*class="[^"]*\bsign-block\b/', $html, $start, PREG_OFFSET_CAPTURE), 'The print has no signature block.');
 
         return substr($html, $start[0][1]);
+    }
+
+    public function test_the_edit_page_has_a_view_button_and_one_print_button_without_a_format_list(): void
+    {
+        $bill = $this->bill('bat');
+
+        $html = $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->getContent();
+
+        $this->assertSame(1, substr_count($html, 'js-bill-print">'));
+        $this->assertStringContainsString('href="'.route('chevron.cnf.bills.print', $bill->id).'"', $html);
+        $this->assertStringNotContainsString(route('chevron.cnf.bills.print', ['bill' => $bill->id, 'format' => 'general']), $html);
+        $this->assertStringContainsString('href="'.route('chevron.cnf.bills.show', $bill->id).'" class="btn btn-sm btn-outline-primary"', $html);
+    }
+
+    public function test_a_new_bill_and_a_user_without_the_permissions_get_no_view_or_print_button(): void
+    {
+        $bill = $this->bill('bat');
+
+        $view = 'href="'.route('chevron.cnf.bills.show', $bill->id).'"';
+
+        $this->get(route('chevron.cnf.bills.create'))->assertOk()->assertDontSee('js-bill-print">', false)->assertDontSee($view, false);
+
+        $this->actingAs($this->userWith(['cnf.bill.edit']));
+        $this->get(route('chevron.cnf.bills.edit', $bill->id))->assertOk()->assertDontSee('js-bill-print">', false)->assertDontSee($view, false);
     }
 
     private function print(ChevronBill $bill, array $query = []): TestResponse

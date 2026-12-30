@@ -217,6 +217,7 @@
                 <tr>
                     <th style="width:40px">SL</th>
                     <th style="width:30px"></th>
+                    <th>Booking No</th>
                     <th>Booking Date</th>
                     <th>Delivery Date</th>
                     <th>Item Code</th>
@@ -237,7 +238,7 @@
             <tbody id="rowsBody"></tbody>
             <tfoot>
                 <tr>
-                    <td colspan="7">Total</td>
+                    <td colspan="8">Total</td>
                     <td id="totPrice">0.00</td>
                     <td id="totDemDay">0.00</td>
                     <td id="totDemAmt">0.00</td>
@@ -258,6 +259,7 @@
 @endsection
 
 @push('scripts')
+@include('nas-freights.partials._bill-booking-rows')
 <script>
 var CSRF = '{{ csrf_token() }}';
 
@@ -318,6 +320,7 @@ function addRow(item) {
     var tr = `<tr data-idx="${i}">
         <td class="text-center row-sl">${i}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
+        <td class="row-booking-no text-nowrap align-middle"></td>
         <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-ddate" value="${item.delivery_date||''}" style="width:130px"></td>
         <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
@@ -342,6 +345,7 @@ function addRow(item) {
         </td>
     </tr>`;
     var $tr = $(tr).appendTo('#rowsBody');
+    bindBookingRow($tr, item);
     $tr.find('.row-note').val(item.note || '');
     calcRow($tr);
     reindex();
@@ -349,7 +353,8 @@ function addRow(item) {
 }
 
 function round2(n) {
-    return Math.round((n + Number.EPSILON) * 100) / 100;
+    // toFixed drops the float noise first, so 2.175 rounds up as the server does.
+    return Math.round(Number((n * 100).toFixed(6))) / 100;
 }
 
 /* TDS, AIT and VAT come from the master and apply to the price only (price less

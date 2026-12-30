@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chevron;
 
+use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronJob;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -226,6 +227,22 @@ class JobListBranchFilterTest extends AuditTestCase
                 ->assertOk()
                 ->assertViewHas('recentJobs', fn ($jobs) => $jobs->pluck('job_no')->all() === $jobNos);
         }
+    }
+
+    #[Test]
+    public function the_dashboard_shows_a_recent_bills_due_after_its_receipts(): void
+    {
+        // Two bills, so the total tile (650.00) is not the same figure as the first bill's due.
+        foreach ([['B-1', 1000, 400], ['B-2', 50, 0]] as [$billNo, $due, $received]) {
+            ChevronBill::create([
+                'bill_no'     => $billNo, 'branch_id' => self::MAIN, 'bill_type' => 'C&F', 'bill_date' => '2026-12-10',
+                'net_payable' => $due, 'due_amount' => $due, 'received_amount' => $received, 'status' => 'Active',
+            ]);
+        }
+
+        $this->onBranch(self::MAIN);
+
+        $this->get(route('chevron.dashboard'))->assertOk()->assertSee('৳600.00');
     }
 
     private function onBranch(int $branchId): void

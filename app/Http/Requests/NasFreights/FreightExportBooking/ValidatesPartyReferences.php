@@ -13,6 +13,7 @@ use Illuminate\Validation\Rule;
 /**
  * A Party Bill Ref No and a Party Invoice No are used once. A value the edited booking/job already
  * holds is not checked again, so duplicates saved before this rule still save while unchanged.
+ * A parent job and its partial jobs may hold the same values.
  */
 trait ValidatesPartyReferences
 {
@@ -25,7 +26,9 @@ trait ValidatesPartyReferences
         $number = $this->comparableNumber($this->input('party_bill_ref_no'));
 
         if ($number !== $this->comparableNumber($booking?->party_bill_ref_no)) {
-            $rules[] = Rule::unique(NasFreightsFreightExportBooking::class, 'party_bill_ref_no')->ignore($booking);
+            $rules[] = Rule::unique(NasFreightsFreightExportBooking::class, 'party_bill_ref_no')
+                ->ignore($booking)
+                ->whereNotIn('id', $booking?->familyIds() ?? []);
         }
 
         return $rules;
@@ -44,8 +47,9 @@ trait ValidatesPartyReferences
         $saved = $booking && $typed->isNotEmpty()
             ? $this->invoiceNumberCounts($booking->partyInvoices->pluck('invoice_no'))
             : collect();
+        $familyIds = $booking?->familyIds() ?? [];
 
-        return Rule::forEach(function (mixed $value) use ($saved, $typed): array {
+        return Rule::forEach(function (mixed $value) use ($familyIds, $saved, $typed): array {
             $rules = ['nullable', 'string', 'max:255', 'required_with:party_documents.*.party_invoice.date'];
             $number = $this->comparableNumber($value);
 
@@ -56,7 +60,8 @@ trait ValidatesPartyReferences
             $timesSaved = $saved->get($number, 0);
 
             if ($timesSaved === 0) {
-                $rules[] = Rule::unique(NasFreightsFreightExportBookingPartyInvoice::class, 'invoice_no');
+                $rules[] = Rule::unique(NasFreightsFreightExportBookingPartyInvoice::class, 'invoice_no')
+                    ->whereNotIn('export_booking_id', $familyIds);
             }
 
             if ($typed->get($number, 0) > max(1, $timesSaved)) {

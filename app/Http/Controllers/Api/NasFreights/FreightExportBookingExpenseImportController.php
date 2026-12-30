@@ -27,7 +27,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *
  * A file can be uploaded again and again without ever booking an expense twice:
  *  - only rows whose booking already exists are imported, and each expense takes the branch of its booking;
- *  - the system holds one expense per booking, so a booking that already has an expense is skipped whole;
+ *  - the system holds one expense per booking, so a booking that already has an expense is skipped whole and never
+ *    changed; its file total is reported beside the saved total;
  *  - a booking is imported all-or-nothing: one bad row skips the booking, and the corrected file picks it up;
  *  - a line repeated in the file (same date, employee, head, amount and note) is imported once.
  *
@@ -219,6 +220,7 @@ class FreightExportBookingExpenseImportController extends Controller
             'bookings'          => count($groups),
             'new'               => 0,
             'existing'          => 0,
+            'existing_changed'  => 0,
             'not_found'         => 0,
             'invalid'           => 0,
             'duplicate_lines'   => 0,
@@ -232,6 +234,10 @@ class FreightExportBookingExpenseImportController extends Controller
 
         foreach ($groups as $group) {
             $summary[$group['status']]++;
+
+            if ($this->totalDiffers($group)) {
+                $summary['existing_changed']++;
+            }
 
             if ($group['status'] !== 'new') {
                 continue;
@@ -280,7 +286,12 @@ class FreightExportBookingExpenseImportController extends Controller
             ];
 
             if ($group['status'] === 'existing') {
-                $report['existing'][] = $entry + ['expense_no' => $group['expense_no']];
+                $report['existing'][] = $entry + [
+                    'expense_no'  => $group['expense_no'],
+                    'file_total'  => $group['total_expense_amount'],
+                    'saved_total' => $group['saved_total'],
+                    'difference'  => $group['difference'],
+                ];
             } elseif ($group['status'] === 'not_found') {
                 $report['not_found'][] = $entry;
             } elseif ($group['status'] === 'invalid') {
@@ -335,6 +346,8 @@ class FreightExportBookingExpenseImportController extends Controller
         $rows = [];
 
         foreach ($groups as $group) {
+            $differs = $this->totalDiffers($group);
+
             foreach ($group['lines'] as $line) {
                 if ($group['status'] === 'new' && $line['duplicate_of'] === null) {
                     continue;
@@ -350,10 +363,15 @@ class FreightExportBookingExpenseImportController extends Controller
                     $line['receiptable'],
                     $line['expense_amount'] ?? $line['amount_text'],
                     $line['note'],
-                    $group['status'] === 'new' ? 'Repeated line' : $labels[$group['status']],
+                    match (true) {
+                        $group['status'] === 'new' => 'Repeated line',
+                        $differs                   => 'Already has expense, total differs',
+                        default                    => $labels[$group['status']],
+                    },
                     match (true) {
                         $group['status'] === 'new' => "Same as row {$line['duplicate_of']}.",
                         $line['errors'] !== []     => implode(' ', $line['errors']),
+                        $differs                   => $group['reason'].' File total '.number_format($group['total_expense_amount'], 2).', saved '.number_format($group['saved_total'], 2).'.',
                         default                    => $group['reason'],
                     },
                 ];
@@ -386,6 +404,15 @@ class FreightExportBookingExpenseImportController extends Controller
         );
     }
 
+    /**
+     * @param  array<string, mixed>  $group
+     */
+    private function totalDiffers(array $group): bool
+    {
+        // "difference" is null for a booking found to have an expense only while saving.
+        return $group['status'] === 'existing' && ($group['difference'] ?? 0.0) !== 0.0;
+    }
+
     // ─── Spreadsheet parsing ─────────────────────────────────────────────────
 
     /**
@@ -397,12 +424,19 @@ class FreightExportBookingExpenseImportController extends Controller
         $lines = [];
 
         foreach ($spreadsheet->getWorksheetIterator() as $sheet) {
-            $cells = $sheet->toArray(null, true, false, false);
+            // Formulas are calculated below, only in the columns read: the thousands beside the data take most of the time.
+            $cells = $sheet->toArray(null, false, false, false);
             [$columns, $firstDataRow] = $this->resolveLayout($cells);
 
             foreach ($cells as $i => $row) {
                 if ($i < $firstDataRow) {
                     continue;
+                }
+
+                foreach ($columns as $col) {
+                    if (is_string($row[$col] ?? null) && str_starts_with($row[$col], '=')) {
+                        $row[$col] = $sheet->getCell([$col + 1, $i + 1])->getCalculatedValue();
+                    }
                 }
 
                 $line = $this->parseLine($row, $columns, $sheet->getTitle(), $i + 1);
@@ -633,7 +667,7 @@ class FreightExportBookingExpenseImportController extends Controller
         return [
             'bookings'  => $bookings,
             'byDigits'  => $byDigits,
-            'expenses'  => NasFreightsFreightExportBookingExpense::pluck('expense_no', 'booking_id')->all(),
+            'expenses'  => NasFreightsFreightExportBookingExpense::get(['booking_id', 'expense_no', 'total_expense_amount'])->keyBy('booking_id')->all(),
             'heads'     => $this->headLookup(),
             'employees' => $this->employeeLookup(),
         ];
@@ -772,6 +806,8 @@ class FreightExportBookingExpenseImportController extends Controller
                 'status'                => 'new',
                 'reason'                => $resolved['reason'],
                 'expense_no'            => null,
+                'saved_total'           => null,
+                'difference'            => null,
                 'date'                  => null,
                 'employee'              => null,
                 'employee_id'           => null,
@@ -878,7 +914,10 @@ class FreightExportBookingExpenseImportController extends Controller
         };
 
         if ($group['status'] === 'existing') {
-            $group['expense_no'] = $lookups['expenses'][$group['booking_id']];
+            $expense = $lookups['expenses'][$group['booking_id']];
+            $group['expense_no'] = $expense->expense_no;
+            $group['saved_total'] = round((float) $expense->total_expense_amount, 2);
+            $group['difference'] = round($group['total_expense_amount'] - $group['saved_total'], 2);
             $group['reason'] = "Booking already has expense {$group['expense_no']}.";
         } elseif ($group['status'] === 'invalid') {
             $group['errors'] = $lineErrors;

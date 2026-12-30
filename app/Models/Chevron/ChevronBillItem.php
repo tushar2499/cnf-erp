@@ -47,7 +47,7 @@ class ChevronBillItem extends Model
 
     /**
      * The note as it prints beside the head name. An imported note often repeats the head name, which is then left
-     * out. Brackets are added only when the rest has none, and none is ever taken off.
+     * out. The note prints as plain text: no bracket is added, and none that it carries is taken off.
      *
      * @param  bool  $hasAsPerColumn  the print has an "as per" column, so "as per receipt / agreement" is left out
      */
@@ -65,13 +65,7 @@ class ChevronBillItem extends Model
             return '';
         }
 
-        $note = $this->withoutHeadName($note, $head);
-
-        if ($note === '') {
-            return '';
-        }
-
-        return str_starts_with($note, '(') && str_ends_with($note, ')') ? $note : "({$note})";
+        return $this->withoutHeadName($note, $head);
     }
 
     /**

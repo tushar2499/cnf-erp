@@ -23,6 +23,7 @@ class ChevronMoneyRefundFactory extends Factory
             'refund_no'     => 'RF'.fake()->unique()->numerify('######'),
             'refund_date'   => fake()->date(),
             'customer_name' => fake()->company(),
+            'pay_type'      => 'Cash',
             'amount'        => fake()->numberBetween(100, 5000),
         ];
     }

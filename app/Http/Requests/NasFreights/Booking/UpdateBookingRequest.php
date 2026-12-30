@@ -4,6 +4,7 @@ namespace App\Http\Requests\NasFreights\Booking;
 
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Models\NasFreights\NasFreightsCustomer;
+use App\Services\NasFreights\BookingItemStatusService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateBookingRequest extends FormRequest
@@ -15,10 +16,12 @@ class UpdateBookingRequest extends FormRequest
         return $user && $user->hasPermission('freight.booking.edit');
     }
 
-    public function rules(): array
+    public function rules(BookingItemStatusService $itemStatusService): array
     {
-        // Rejected and refunded vans are not posted, so a booking may be saved with none left to post.
-        $hasBlockedVan = $this->route('booking')->items()->get()->contains->isBlocked();
+        // Rejected, refunded and billed vans are not posted, so a booking may be saved with none left to post.
+        $booking = $this->route('booking');
+        $hasLockedVan = $booking->items()->get()->contains->isBlocked()
+            || array_filter($itemStatusService->billNumbers($booking)) !== [];
 
         return [
             'booking_prefix'        => ['required'],
@@ -27,7 +30,7 @@ class UpdateBookingRequest extends FormRequest
             'customer_id'           => ['required', NasFreightsCustomer::existsForBusiness(CustomerBusinessTypeEnum::TRANSPORT)],
             'delivery_date'         => ['required', 'date'],
             'cover_van_no'          => ['required', 'string'],
-            'items'                 => $hasBlockedVan ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
+            'items'                 => $hasLockedVan ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
             'products'              => ['nullable', 'array'],
             'products.*.goods_name' => ['nullable', 'string', 'max:255'],
         ];

@@ -220,8 +220,8 @@ class LessEPaymentBillTest extends AuditTestCase
         $this->assertStringContainsString('var customsDutyHeadId = '.$this->duty->id.';', $html);
         $this->assertStringContainsString('var lessEPaymentHeadId = '.$this->ePayment->id.';', $html);
         // Offered too, for a minus entry by hand on a bill the rule does not work out
-        $this->assertMatchesRegularExpression('/<option value="'.$this->ePayment->id.'" data-cat=/', $html);
-        $this->assertMatchesRegularExpression('/<option value="'.$this->duty->id.'" data-cat=/', $html);
+        $this->assertMatchesRegularExpression('/var allHeads = \[.*"id":'.$this->ePayment->id.',/', $html);
+        $this->assertMatchesRegularExpression('/var allHeads = \[.*"id":'.$this->duty->id.',/', $html);
 
         $this->getJson(route('chevron.cnf.bills.advance-info', ['job_id' => $job->id]))
             ->assertOk()

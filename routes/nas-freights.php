@@ -68,6 +68,7 @@ Route::prefix('freight-import-bookings')->name('freight-import-bookings.')->grou
     Route::get('/search-employees', [FreightBookingController::class, 'searchEmployees'])->name('search-employees');
     Route::get('/search-overseas-agents', [FreightBookingController::class, 'searchOverseasAgents'])->name('search-overseas-agents');
     Route::get('/search-shipping-carriers', [FreightBookingController::class, 'searchShippingCarriers'])->name('search-shipping-carriers');
+    Route::get('/search-rfqs', [FreightBookingController::class, 'searchRfqs'])->name('search-rfqs');
     Route::get('/', [FreightBookingController::class, 'index'])->name('index');
     Route::get('/create', [FreightBookingController::class, 'create'])->name('create');
     Route::post('/', [FreightBookingController::class, 'store'])->name('store');
@@ -98,6 +99,7 @@ Route::prefix('freight-export-bookings')->name('freight-export-bookings.')->grou
     Route::get('/{exportBooking}/edit', [FreightExportBookingController::class, 'edit'])->name('edit');
     Route::put('/{exportBooking}', [FreightExportBookingController::class, 'update'])->name('update');
     Route::delete('/{exportBooking}', [FreightExportBookingController::class, 'destroy'])->name('destroy');
+    Route::post('/{exportBooking}/partial', [FreightExportBookingController::class, 'storePartial'])->name('partial.store');
     Route::get('/{exportBooking}/transport', [FreightExportBookingTransportController::class, 'edit'])->name('transport.edit');
     Route::put('/{exportBooking}/transport', [FreightExportBookingTransportController::class, 'update'])->name('transport.update');
     Route::get('/{exportBooking}/expense', [FreightExportBookingExpenseController::class, 'edit'])->name('expense.edit');
@@ -147,6 +149,7 @@ Route::prefix('bookings')->name('bookings.')->group(function () {
     Route::patch('/{booking}/confirm', [BookingController::class, 'confirm'])->name('confirm');
     Route::patch('/{booking}/reject', [BookingController::class, 'reject'])->name('reject');
     Route::patch('/{booking}/items/{item}/status', [BookingController::class, 'updateItemStatus'])->name('items.status');
+    Route::patch('/{booking}/items/{item}/correct', [BookingController::class, 'correctItem'])->name('items.correct');
 });
 
 // Customer Bills

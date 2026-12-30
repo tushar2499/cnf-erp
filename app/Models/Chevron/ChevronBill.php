@@ -2,11 +2,13 @@
 
 namespace App\Models\Chevron;
 
+use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Concerns\HasBillCollections;
 use App\Services\Chevron\BillHeaderFields;
 use App\Services\Chevron\BillNumber;
+use Closure;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -70,14 +72,34 @@ class ChevronBill extends Model
         'vat_rate', 'vat_amount',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'round_off',
         'net_payable', 'advance_amount', 'due_amount', 'received_amount', 'status',
-        'received_ait', 'received_vat', 'settled_amount', 'excess_amount',
+        'received_ait', 'received_vat', 'settled_amount', 'excess_amount', 'bank_fund_id',
     ];
 
     protected function casts(): array
     {
         return [
-            'bill_date' => 'date',
+            'bill_date'    => 'date',
+            'bank_fund_id' => 'integer',
         ];
+    }
+
+    /**
+     * Narrows a fund query to the accounts a bill may name: an active bank account, or the one it already has
+     * (context/plans/142).
+     */
+    public static function bankAccountChoice(?int $savedFundId): Closure
+    {
+        return fn ($query) => $query
+            ->where(fn ($inner) => $inner->where('fund_type', AccFund::TYPE_BANK)->where('is_active', true))
+            ->orWhere('id', $savedFundId);
+    }
+
+    /**
+     * The account the bill prints for payment. Not every bill has one, and only some prints show it.
+     */
+    public function bankFund(): BelongsTo
+    {
+        return $this->belongsTo(AccFund::class, 'bank_fund_id');
     }
 
     public function job()

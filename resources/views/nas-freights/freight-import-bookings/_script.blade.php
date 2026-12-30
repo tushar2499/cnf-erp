@@ -8,6 +8,8 @@
     var isRetiredMode = @json($isRetiredMode);
     var etdLabels = @json($etdLabels);
     var selectNames = 0;
+    var rfqCustomer = @json($selectedRfq['customer']['id'] ?? null);
+    var savedCustomer = @json($savedCustomer ?? null);
 
     $(function() {
         var $form = $('#fbForm');
@@ -18,6 +20,53 @@
         initSearch($('#overseasAgentSelect'), '{{ route('nas-freights.freight-import-bookings.search-overseas-agents') }}', 'Search overseas agent...');
         $('.carrier-select').each(function() {
             initSearch($(this), '{{ route('nas-freights.freight-import-bookings.search-shipping-carriers') }}', $(this).data('placeholder'));
+        });
+
+        initSearch($('#fbRfq'), '{{ route('nas-freights.freight-import-bookings.search-rfqs') }}', 'No RFQ (CFR job)');
+
+        var setCustomer = function(customer) {
+            var $customer = $('#customerSelect');
+
+            if (!$customer.find('option[value="' + customer.id + '"]').length) {
+                $customer.append(new Option(customer.text, customer.id));
+            }
+            $customer.val(customer.id).trigger('change');
+            // A locked Customer field sends this instead.
+            $('#fbForm input[type="hidden"][name="customer_id"]').val(customer.id);
+        };
+
+        // Without the RFQ that set it, the Customer field goes back to the job's saved customer.
+        var restoreCustomer = function() {
+            var setByRfq = rfqCustomer && Number($('#customerSelect').val()) === rfqCustomer;
+            rfqCustomer = null;
+
+            if (setByRfq && savedCustomer) {
+                setCustomer(savedCustomer);
+            }
+        };
+
+        // The job takes the customer of the RFQ picked for it, so the Customer field shows that one at once.
+        $('#fbRfq').on('select2:select', function(event) {
+            var customer = event.params.data.customer;
+
+            if (customer) {
+                rfqCustomer = customer.id;
+                setCustomer(customer);
+            } else {
+                restoreCustomer();
+            }
+        }).on('change', function() {
+            if (!this.value) {
+                restoreCustomer();
+            }
+        });
+
+        // A customer changed by hand drops an RFQ of another customer.
+        $('#customerSelect').on('change', function() {
+            if (rfqCustomer && Number(this.value) !== rfqCustomer) {
+                rfqCustomer = null;
+                $('#fbRfq').val('').trigger('change');
+            }
         });
 
         // A label click goes to the Select2 box, as it would to a plain dropdown.

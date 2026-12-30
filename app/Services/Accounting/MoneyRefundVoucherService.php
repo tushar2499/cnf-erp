@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Posts one money refund from the refund list, the reverse of an advance receipt: debit the customer's
- * "Advance Receipts Against Sales" ledger, credit the own ledger of the Cash or Bank account the money left.
+ * "Advance Receipts Against Sales" ledger, credit the own ledger of each Cash or Bank account the money left.
  * The posted voucher locks the refund.
  */
 class MoneyRefundVoucherService extends LedgerHeadVoucherService
@@ -33,7 +33,18 @@ class MoneyRefundVoucherService extends LedgerHeadVoucherService
         $company = $this->company();
         $problems = [];
         $customerLedger = $this->customerLedger($company, $refund, $problems);
-        $fundLedger = $this->fundLedger($company, $refund, $problems);
+        $credits = [];
+
+        if ($refund->items->isEmpty()) {
+            $problems[] = 'This refund has no payment line. Edit it and add one.';
+        }
+
+        // One credit per account, however many lines paid from it.
+        foreach ($refund->items->groupBy('fund_id') as $fundId => $rows) {
+            if ($ledger = $this->fundLedger($company, (int) $fundId, $problems)) {
+                $credits[] = [$ledger, round((float) $rows->sum('amount'), 2)];
+            }
+        }
 
         if ($problems !== []) {
             return $this->refused($problems);
@@ -44,7 +55,7 @@ class MoneyRefundVoucherService extends LedgerHeadVoucherService
         // Debit line first, as the voucher is read.
         return ['problems' => [], 'lines' => [
             $this->line($customerLedger, $refund, debit: $amount),
-            $this->line($fundLedger, $refund, credit: $amount),
+            ...array_map(fn (array $credit) => $this->line($credit[0], $refund, credit: $credit[1]), $credits),
         ]];
     }
 
@@ -99,13 +110,13 @@ class MoneyRefundVoucherService extends LedgerHeadVoucherService
     }
 
     /**
-     * The own ledger of the account the money left (Cash at Office or Cash At Bank).
+     * The own ledger of an account the money left (Cash at Office or Cash At Bank).
      *
      * @param  list<string>  $problems
      */
-    private function fundLedger(Company $company, ChevronMoneyRefund $refund, array &$problems): ?AccAccount
+    private function fundLedger(Company $company, int $fundId, array &$problems): ?AccAccount
     {
-        $account = AccFund::forCompany($company->id)->find($refund->fund_id);
+        $account = AccFund::forCompany($company->id)->find($fundId);
 
         if (! $account) {
             $problems[] = 'Select the account the money was paid from.';

@@ -9,6 +9,7 @@ use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\NasFreights\Concerns\TotalsListColumns;
 use App\Http\Requests\NasFreights\Booking\ConfirmBookingRequest;
+use App\Http\Requests\NasFreights\Booking\CorrectBookingItemRequest;
 use App\Http\Requests\NasFreights\Booking\CreateBookingRequest;
 use App\Http\Requests\NasFreights\Booking\DestroyBookingRequest;
 use App\Http\Requests\NasFreights\Booking\EditBookingRequest;
@@ -31,10 +32,12 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BookingItemCorrectionService;
 use App\Services\NasFreights\BookingItemStatusService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class BookingController extends Controller
@@ -44,6 +47,7 @@ class BookingController extends Controller
     public function __construct(
         private ActivityLogService $activityLogService,
         private BookingItemStatusService $itemStatusService,
+        private BookingItemCorrectionService $correctionService,
     ) {}
 
     public function index(IndexBookingRequest $request)
@@ -195,6 +199,36 @@ class BookingController extends Controller
         return response()->json(['message' => "Cover van {$item->cover_van_no} is now {$status->value}."]);
     }
 
+    /** Change a van that is already on a bill, with a reason. The only way past its lock. */
+    public function correctItem(CorrectBookingItemRequest $request, NasFreightsBooking $booking, NasFreightsBookingItem $item)
+    {
+        abort_unless((int) $booking->branch_id === (int) session('nas_freights_branch_id'), 404);
+        abort_unless((int) $item->booking_id === (int) $booking->id, 404);
+
+        $bills = DB::transaction(function () use ($request, $booking, $item) {
+            // Lock before the first read, so a bill saved a moment ago is seen.
+            $booking->items()->lockForUpdate()->get();
+            $item->refresh();
+            $original = $item->getRawOriginal();
+
+            $bills = $this->correctionService->correct($booking, $item, $request->safe()->except('reason'));
+
+            $changes = $this->activityLogService->changes($item, $original);
+
+            if ($changes['attributes'] === []) {
+                throw ValidationException::withMessages(['reason' => 'Nothing was changed.']);
+            }
+
+            $this->logActivity($booking, BookingActivityEnum::CORRECT_VAN, array_merge_recursive($changes, [
+                'attributes' => ['cover_van_no' => $item->cover_van_no, 'reason' => $request->validated('reason'), 'bills' => implode(', ', $bills)],
+            ]));
+
+            return $bills;
+        });
+
+        return response()->json(['message' => "Cover van {$item->cover_van_no} is corrected. Open and update: ".implode(', ', $bills).'.']);
+    }
+
     public function create(CreateBookingRequest $request)
     {
         return view('nas-freights.bookings.create', $this->formData());
@@ -264,6 +298,10 @@ class BookingController extends Controller
     {
         $booking->load(['items', 'products']);
 
+        // A van on a bill is shown read-only.
+        $billNumbers = $this->itemStatusService->billNumbers($booking);
+        $booking->items->each(fn (NasFreightsBookingItem $item) => $item->setAttribute('bill_numbers', $billNumbers[$item->id] ?? []));
+
         return view('nas-freights.bookings.edit', array_merge($this->formData(), compact('booking')));
     }
 
@@ -331,9 +369,12 @@ class BookingController extends Controller
         $booking->load(['items' => fn ($q) => $q->orderBy('id'), 'products', 'branch']);
 
         $canChangeVans = $booking->status !== 'Rejected' && $request->user()->hasPermission('freight.booking.reject');
-        $billNumbers = $canChangeVans ? $this->itemStatusService->billNumbers($booking) : [];
+        $canCorrectVans = $booking->status !== 'Rejected' && $request->user()->hasPermission('freight.booking.correct');
+        $bills = $canChangeVans || $canCorrectVans ? $this->itemStatusService->billsByVan($booking) : [];
+        $billNumbers = array_map(fn (array $list) => array_values(array_unique(array_column($list, 'number'))), $bills);
+        $confirmedSupplierBills = array_map($this->correctionService->confirmedSupplierBills(...), $bills);
 
-        return view('nas-freights.bookings.show', compact('booking', 'canChangeVans', 'billNumbers'));
+        return view('nas-freights.bookings.show', compact('booking', 'canChangeVans', 'canCorrectVans', 'billNumbers', 'confirmedSupplierBills'));
     }
 
     public function printView(PrintBookingRequest $request, NasFreightsBooking $booking)
@@ -353,6 +394,9 @@ class BookingController extends Controller
         }
 
         DB::transaction(function () use ($booking) {
+            $booking->items()->lockForUpdate()->get();
+            $this->itemStatusService->refuseBilledBooking($booking);
+
             $this->logActivity($booking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($booking)]);
 
             $booking->items()->delete();
@@ -451,12 +495,15 @@ class BookingController extends Controller
      */
     private function saveItems(NasFreightsBooking $booking, array $rows): void
     {
-        [$blocked, $active] = $booking->items()->lockForUpdate()->get()->keyBy('id')->partition->isBlocked();
+        $vans = $booking->items()->lockForUpdate()->get()->keyBy('id');
+        // Rejected, refunded and billed vans are locked: nothing posted here changes or removes them.
+        $billed = array_filter($this->itemStatusService->billNumbers($booking));
+        [$locked, $active] = $vans->partition(fn (NasFreightsBookingItem $van) => $van->isBlocked() || isset($billed[$van->id]));
 
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
 
-            if ($blocked->has($id)) {
+            if ($locked->has($id)) {
                 continue;
             }
 
@@ -483,7 +530,7 @@ class BookingController extends Controller
 
         $active->each->delete();
 
-        if ($blocked->isNotEmpty()) {
+        if ($locked->isNotEmpty()) {
             $this->itemStatusService->recalculate($booking);
         }
     }

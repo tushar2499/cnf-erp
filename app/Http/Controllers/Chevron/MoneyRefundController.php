@@ -18,6 +18,7 @@ use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronMoneyReceipt;
 use App\Models\Chevron\ChevronMoneyRefund;
+use App\Models\Chevron\ChevronMoneyRefundItem;
 use App\Models\Company;
 use App\Services\ActivityLogService;
 use Illuminate\Http\JsonResponse;
@@ -44,7 +45,7 @@ class MoneyRefundController extends Controller
             $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
 
             $query = ChevronMoneyRefund::with([
-                'account:id,account_no,account_name',
+                'items.account:id,account_no,account_name',
                 'postedVoucher:id,source_id,voucher_no',
                 'branch:id,name',
             ])
@@ -57,16 +58,16 @@ class MoneyRefundController extends Controller
                 ->addIndexColumn()
                 ->editColumn('refund_date', fn ($r) => $r->refund_date?->format('d-M-Y'))
                 ->editColumn('amount', fn ($r) => number_format((float) $r->amount, 2))
-                ->addColumn('account_label', fn ($r) => $this->accountLabel($r->account))
+                ->addColumn('account_label', fn ($r) => $r->items->map(fn ($item) => $this->accountLabel($item->account))->unique()->implode(', '))
                 ->filterColumn('account_label', function ($query, $keyword) {
-                    $query->whereHas('account', fn ($account) => $account->where(fn ($match) => $match
+                    $query->whereHas('items.account', fn ($account) => $account->where(fn ($match) => $match
                         ->where('account_no', 'like', "%{$keyword}%")
                         ->orWhere('account_name', 'like', "%{$keyword}%")));
                 })
                 ->addColumn('branch_name', fn ($r) => $r->branch?->name ?? '—')
                 ->addColumn('voucher', fn ($r) => $this->voucherCell($r))
                 ->addColumn('action', fn ($r) => $this->actionButtons($r, $request->user(), $activeBranchId))
-                ->removeColumn('branch', 'account')
+                ->removeColumn('branch', 'items')
                 ->rawColumns(['voucher', 'action'])
                 ->make(true);
         }
@@ -121,6 +122,7 @@ class MoneyRefundController extends Controller
 
                 $this->logActivity($moneyRefund, MoneyRefundActivityEnum::DELETE, ['old' => $this->activitySnapshot($moneyRefund)]);
 
+                $moneyRefund->items()->delete();
                 $moneyRefund->delete();
 
                 ChevronCustomer::refreshAdvanceBalance((int) $moneyRefund->customer_id);
@@ -137,7 +139,7 @@ class MoneyRefundController extends Controller
         abort_unless($moneyRefund->isOpenToBranch((int) session('active_branch_id')), 404);
 
         return view('chevron.cnf.money-refunds.print', [
-            'moneyRefund'   => $moneyRefund->load(['branch', 'account']),
+            'moneyRefund'   => $moneyRefund->load(['branch', 'items.account']),
             'amountInWords' => NumberHelper::amountInWords((float) $moneyRefund->amount),
             'company'       => Company::where('slug', 'chevron-lines')->first(),
         ]);
@@ -189,7 +191,14 @@ class MoneyRefundController extends Controller
             $data = $request->validated();
             $branchId = (int) session('active_branch_id');
             $customerId = (int) $data['customer_id'];
-            $amount = round((float) $data['amount'], 2);
+            $items = collect($data['items'])->values()->map(fn (array $item) => [
+                'payment_type'       => $item['payment_type'],
+                'fund_id'            => (int) $item['fund_id'],
+                'cheque_card_holder' => $item['cheque_card_holder'] ?? null,
+                'cheque_card_no'     => $item['cheque_card_no'] ?? null,
+                'amount'             => round((float) $item['amount'], 2),
+                'cheque_date'        => $item['cheque_date'] ?? null,
+            ]);
 
             if ($refund) {
                 $refund = ChevronMoneyRefund::lockForUpdate()->findOrFail($refund->id);
@@ -209,17 +218,23 @@ class MoneyRefundController extends Controller
                 'refund_date'   => $data['refund_date'],
                 'customer_id'   => $customerId,
                 'customer_name' => $customers[$customerId]->name,
-                'fund_id'       => (int) $data['fund_id'],
-                'amount'        => $amount,
+                'pay_type'      => $data['pay_type'],
+                'amount'        => round((float) $items->sum('amount'), 2),
                 'note'          => $data['note'] ?? null,
             ];
 
-            $refund = $refund
-                ? $refund->saveWithAudit($attributes)
-                : (new ChevronMoneyRefund)->saveWithAudit($attributes + [
+            if ($refund) {
+                // Payment lines may be all that changed: the "last updated" stamp must still move.
+                $refund->saveWithAudit($attributes)->forceFill(['updated_by' => auth()->id()])->touch();
+                $refund->items()->delete();
+            } else {
+                $refund = (new ChevronMoneyRefund)->saveWithAudit($attributes + [
                     'refund_no' => ChevronMoneyRefund::generateRefundNo(),
                     'branch_id' => $branchId,
                 ]);
+            }
+
+            $refund->items()->createMany($items->all());
 
             $customerIds->each(fn (int $id) => ChevronCustomer::refreshAdvanceBalance($id));
 
@@ -239,12 +254,24 @@ class MoneyRefundController extends Controller
         $customerId = (int) old('customer_id', $refund?->customer_id);
 
         return [
-            'refund'       => $refund,
-            'customerId'   => $customerId ?: null,
-            'customerName' => $customerId ? ChevronCustomer::whereKey($customerId)->value('name') : null,
-            'accounts'     => AccFund::forSlug('chevron-lines')->where('is_active', true)
+            'refund'        => $refund,
+            'customerId'    => $customerId ?: null,
+            'customerName'  => $customerId ? ChevronCustomer::whereKey($customerId)->value('name') : null,
+            'payTypes'      => ChevronMoneyRefund::payTypes(),
+            'rowPayTypes'   => ChevronMoneyReceipt::rowPayTypes(),
+            'existingItems' => array_values((array) old('items', $refund
+                ? $refund->items->map(fn (ChevronMoneyRefundItem $item) => [
+                    'payment_type'       => $item->payment_type,
+                    'fund_id'            => $item->fund_id,
+                    'cheque_card_holder' => $item->cheque_card_holder,
+                    'cheque_card_no'     => $item->cheque_card_no,
+                    'amount'             => $item->amount,
+                    'cheque_date'        => $item->cheque_date?->format('Y-m-d'),
+                ])->all()
+                : [])),
+            'accounts' => AccFund::forSlug('chevron-lines')->where('is_active', true)
                 ->orderBy('account_no')
-                ->get(['id', 'account_no', 'account_name']),
+                ->get(['id', 'account_no', 'account_name', 'fund_type']),
         ];
     }
 
@@ -300,15 +327,19 @@ class MoneyRefundController extends Controller
     }
 
     /**
-     * The saved refund with its account named, for the activity log.
+     * The saved refund with its payment lines in words, for the activity log.
      *
      * @return array<string, mixed>
      */
     private function activitySnapshot(ChevronMoneyRefund $refund): array
     {
-        $refund = $refund->fresh('account');
+        $refund = $refund->fresh('items.account');
 
-        return $this->activityLogService->values($refund) + ['account' => $this->accountLabel($refund->account)];
+        return $this->activityLogService->values($refund) + [
+            'payments' => $refund->items->map(fn (ChevronMoneyRefundItem $item) => implode(' · ', array_filter([
+                $item->payment_type, $this->accountLabel($item->account), $item->cheque_card_no, number_format((float) $item->amount, 2),
+            ])))->implode('; '),
+        ];
     }
 
     /**

@@ -167,6 +167,7 @@ class FreightExportBookingTest extends TestCase
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
+        (require database_path('migrations/2026_12_30_170945_add_export_job_code_to_nas_freights_branches_table.php'))->up();
 
         Schema::create('nas_freights_customers', function (Blueprint $table) {
             $table->id();
@@ -287,7 +288,7 @@ class FreightExportBookingTest extends TestCase
 
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
-            $table->string('export_booking_no')->unique();
+            $table->string('export_booking_no')->index();
             $table->unsignedBigInteger('branch_id');
             $table->unsignedBigInteger('rfq_id')->nullable();
             $table->string('rfq_no')->nullable();
@@ -327,6 +328,7 @@ class FreightExportBookingTest extends TestCase
             $table->decimal('transport_amount', 14, 2)->default(0);
             $table->timestamps();
         });
+        (require database_path('migrations/2026_12_30_195843_add_partial_job_columns_to_nas_freights_freight_export_bookings_table.php'))->up();
 
         Schema::create('nas_freights_freight_export_booking_party_invoices', function (Blueprint $table) {
             $table->id();
@@ -535,7 +537,7 @@ class FreightExportBookingTest extends TestCase
     private function createBooking(array $attributes = []): NasFreightsFreightExportBooking
     {
         return NasFreightsFreightExportBooking::create(array_merge([
-            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(),
+            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(1),
             'branch_id'         => 1,
             'booking_date'      => now()->toDateString(),
             'service_type'      => 'Sea',
@@ -1575,8 +1577,6 @@ class FreightExportBookingTest extends TestCase
             $this->assertMatchesRegularExpression('/for="fbPartyBillRefDate">Party Bill Ref Date<\/label>/', $html);
             $this->assertDoesNotMatchRegularExpression('/id="fbPartyBillRefNo"[^>]*\srequired/', $html);
             $this->assertDoesNotMatchRegularExpression('/id="fbPartyBillRefDate"[^>]*\srequired/', $html);
-            $this->assertMatchesRegularExpression('/id="fbBookingNo" name="export_booking_no"/', $html);
-            $this->assertDoesNotMatchRegularExpression('/id="fbBookingNo"[^>]*\sreadonly/', $html);
         }
 
         $editHtml = $this->get(route('nas-freights.freight-export-bookings.edit', $booking->id))->getContent();
@@ -1584,6 +1584,8 @@ class FreightExportBookingTest extends TestCase
 
         $createHtml = $this->get(route('nas-freights.freight-export-bookings.create'))->getContent();
         $this->assertDoesNotMatchRegularExpression('/id="fbBookingNo"[^>]*\srequired/s', $createHtml);
+        $this->assertMatchesRegularExpression('/id="fbBookingNo" name="export_booking_no"/', $editHtml);
+        $this->assertDoesNotMatchRegularExpression('/id="fbBookingNo"[^>]*\sreadonly/s', $editHtml);
     }
 
     public function test_store_creates_export_booking_with_bl_and_booking_note(): void
@@ -1624,7 +1626,7 @@ class FreightExportBookingTest extends TestCase
 
         $booking = NasFreightsFreightExportBooking::first();
         $this->assertNotNull($booking);
-        $this->assertStringStartsWith('FEB-', $booking->export_booking_no);
+        $this->assertStringStartsWith('NF_EX', $booking->export_booking_no);
         $this->assertSame('CHT-456', $booking->documentNumbers('export_bl'));
         $this->assertSame('BN-7788', $booking->booking_note_no);
         $this->assertSame('Confirmed', $booking->status);
@@ -1674,6 +1676,10 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $descending = [
+            'NF_EXDHK-2027-800001',
+            'NF_EXCTG-2026-800380',
+            'NF_EXDHK-2026-800379_PJ',
+            'NF_EXDHK-2026-800379',
             'NASEXP261000',
             'NASEXP26101_PJ1',
             'NASEXP26101_PJ',
@@ -1719,9 +1725,81 @@ class FreightExportBookingTest extends TestCase
             'booking_date'      => '2026-08-29',
             'service_type'      => 'Sea',
             'customer_id'       => $this->createCustomer(),
-        ])->assertRedirect(route('nas-freights.freight-export-bookings.index'));
+        ])->assertRedirect(route('nas-freights.freight-export-bookings.index'))
+            ->assertSessionHas('success', 'Freight Export Booking/Job NF_EXXX-'.now()->year.'-800001 created successfully.');
 
-        $this->assertMatchesRegularExpression('/^NASEXP\d{2}\d+$/', NasFreightsFreightExportBooking::first()->export_booking_no);
+        $this->assertSame('NF_EXXX-'.now()->year.'-800001', NasFreightsFreightExportBooking::first()->export_booking_no);
+    }
+
+    public function test_booking_no_continues_after_the_older_nasexp_series(): void
+    {
+        $this->createBranch(1, 'DK', 'DHK');
+        $year = now()->format('Y');
+        $short = now()->format('y');
+
+        $this->assertSame("NF_EXDHK-{$year}-800001", NasFreightsFreightExportBooking::generateExportBookingNo(1));
+
+        // Last year's numbers and other formats do not count.
+        $this->createBooking(['export_booking_no' => 'NF_EXDHK-'.($year - 1).'-800900']);
+        $this->createBooking(['export_booking_no' => 'NASEXP'.($short - 1).'500']);
+        $this->createBooking(['export_booking_no' => 'NAS/TB/RENATA/06/'.$year]);
+        $this->createBooking(['export_booking_no' => "NASEXP{$short}378"]);
+
+        $this->assertSame("NF_EXDHK-{$year}-800379", NasFreightsFreightExportBooking::generateExportBookingNo(1));
+
+        $this->createBooking(['export_booking_no' => "NASEXP{$short}380_PJ1"]);
+
+        $this->assertSame("NF_EXDHK-{$year}-800381", NasFreightsFreightExportBooking::generateExportBookingNo(1));
+
+        $this->createBooking(['export_booking_no' => "NF_EXDHK-{$year}-800500_PJ"]);
+
+        $this->assertSame("NF_EXDHK-{$year}-800501", NasFreightsFreightExportBooking::generateExportBookingNo(1));
+    }
+
+    public function test_each_branch_has_its_own_booking_no_series(): void
+    {
+        $this->createBranch(1, 'DK', 'DHK');
+        $this->createBranch(2, 'CTG', null);
+        $year = now()->format('Y');
+        $this->createBooking(['export_booking_no' => 'NASEXP'.now()->format('y').'378']);
+        $this->createBooking(['export_booking_no' => "NF_EXDHK-{$year}-800379"]);
+
+        $this->assertSame("NF_EXCTG-{$year}-800001", NasFreightsFreightExportBooking::generateExportBookingNo(2));
+    }
+
+    public function test_create_page_previews_the_next_booking_no_without_sending_it(): void
+    {
+        $this->createBranch(1, 'DK', 'DHK');
+        $this->withSession($this->sessionWithBranch());
+        $next = 'NF_EXDHK-'.now()->year.'-800001';
+
+        $html = $this->get(route('nas-freights.freight-export-bookings.create'))->assertOk()->getContent();
+
+        preg_match('/<input[^>]*id="fbBookingNo"[^>]*>/s', $html, $input);
+        $this->assertStringContainsString('value="'.$next.'"', $input[0]);
+        $this->assertMatchesRegularExpression('/\sreadonly/', $input[0]);
+        $this->assertStringNotContainsString('name=', $input[0]);
+        $this->assertStringContainsString('id="fbBookingNoMode"', $html);
+    }
+
+    public function test_head_office_migration_sets_dhk_only_on_the_dk_branch(): void
+    {
+        $this->createBranch(1, 'DK', null);
+        $this->createBranch(2, 'CTG', null);
+
+        (require database_path('migrations/2026_12_30_170946_set_nas_freights_head_office_export_job_code.php'))->up();
+
+        $this->assertSame(
+            ['DHK', null],
+            DB::table('nas_freights_branches')->orderBy('id')->pluck('export_job_code')->all(),
+        );
+    }
+
+    private function createBranch(int $id, string $code, ?string $exportJobCode): void
+    {
+        DB::table('nas_freights_branches')->insert([
+            'id' => $id, 'name' => $code, 'code' => $code, 'export_job_code' => $exportJobCode,
+        ]);
     }
 
     public function test_store_rejects_duplicate_manual_booking_no(): void
@@ -1810,20 +1888,20 @@ class FreightExportBookingTest extends TestCase
     public function test_export_booking_numbers_increment(): void
     {
         $first = NasFreightsFreightExportBooking::create([
-            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(),
+            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(1),
             'branch_id'         => 1,
             'booking_date'      => now()->toDateString(),
             'service_type'      => 'Sea',
         ]);
         $second = NasFreightsFreightExportBooking::create([
-            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(),
+            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(1),
             'branch_id'         => 1,
             'booking_date'      => now()->toDateString(),
             'service_type'      => 'Sea',
         ]);
 
         $this->assertNotSame($first->export_booking_no, $second->export_booking_no);
-        $this->assertStringStartsWith('FEB-', $second->export_booking_no);
+        $this->assertStringStartsWith('NF_EX', $second->export_booking_no);
     }
 
     public function test_update_modifies_export_booking_and_rewrites_items(): void
@@ -3662,7 +3740,7 @@ class FreightExportBookingTest extends TestCase
         $this->withSession($this->sessionWithBranch());
 
         $booking = NasFreightsFreightExportBooking::create([
-            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(),
+            'export_booking_no' => NasFreightsFreightExportBooking::generateExportBookingNo(1),
             'branch_id'         => 1,
             'booking_date'      => now()->toDateString(),
             'service_type'      => 'Air',
@@ -4759,5 +4837,184 @@ class FreightExportBookingTest extends TestCase
         $this->assertSame(['CHITTAGONG'], NasFreightsLookup::names(LookupTypeEnum::EXPORT_POL)->all());
         $this->assertSame(['KENYA', 'YANGON, MYANMAR'], NasFreightsLookup::names(LookupTypeEnum::EXPORT_POD)->all());
         $this->assertSame('Chittagong', $first->fresh()->pol);
+    }
+
+    public function test_partial_jobs_are_numbered_after_the_parent_job(): void
+    {
+        $parent = $this->createBooking(['export_booking_no' => 'NF_EXDHK-2026-800500']);
+
+        $first = $parent->createPartial();
+        $second = $parent->createPartial();
+
+        $this->assertSame('NF_EXDHK-2026-800500_PJ', $first->export_booking_no);
+        $this->assertSame('NF_EXDHK-2026-800500_PJ1', $second->export_booking_no);
+        $this->assertSame([1, 2], [$first->partial_seq, $second->partial_seq]);
+
+        $first->delete();
+        $this->assertSame('NF_EXDHK-2026-800500_PJ2', $parent->createPartial()->export_booking_no);
+
+        $this->createBooking(['export_booking_no' => 'NF_EXDHK-2026-800500-PJ5']);
+        $this->assertSame('NF_EXDHK-2026-800500_PJ6', $parent->nextPartialNo());
+    }
+
+    public function test_a_partial_job_copies_the_job_and_leaves_money_and_transport_behind(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking([
+            'export_booking_no' => 'JOB-A', 'party_bill_ref_no' => 'PB-1', 'pol' => 'DHAKA', 'status' => 'Confirmed',
+            'remarks'           => 'main job', 'transport_amount' => 500,
+        ]);
+        $parent->items()->create(['item_type' => 'container', 'container_size' => '20FT', 'container_no' => 'C-1', 'quantity' => 1]);
+        $this->addPartyInvoice($parent, 'PI-1', '2026-08-01', 1);
+        $this->addDocuments($parent, [['export_bl', 'BL-1', '2026-08-02']]);
+        $parent->bills()->create([
+            'bill_no'   => 'FEB-1', 'branch_id' => 1, 'bill_type' => 'Customer',
+            'bill_date' => now()->toDateString(), 'status'    => 'Draft',
+        ]);
+
+        $response = $this->post(route('nas-freights.freight-export-bookings.partial.store', $parent->id));
+
+        $partial = NasFreightsFreightExportBooking::where('parent_booking_id', $parent->id)->sole();
+        $response->assertRedirect(route('nas-freights.freight-export-bookings.edit', $partial->id))
+            ->assertSessionHas('success', 'Partial job JOB-A_PJ created. JOB-A now has 1 partial job. Review and adjust the cargo.');
+        $this->assertSame(
+            ['JOB-A_PJ', 'PB-1', 'DHAKA', 'Confirmed', 'main job'],
+            [$partial->export_booking_no, $partial->party_bill_ref_no, $partial->pol, $partial->status, $partial->remarks],
+        );
+        $this->assertEquals(0, $partial->transport_amount);
+        $this->assertSame(['C-1'], $partial->items()->pluck('container_no')->all());
+        $this->assertSame($this->partyDocumentLines($parent), $this->partyDocumentLines($partial));
+        $this->assertSame(0, $partial->bills()->count());
+        $this->assertSame(1, $parent->items()->count());
+    }
+
+    public function test_a_partial_job_is_refused_for_a_partial_job_and_for_another_branch(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $partial = $this->createBooking()->createPartial();
+        $unlinked = $this->createBooking(['export_booking_no' => 'OLD-1_PJ']);
+        $other = $this->createBooking(['branch_id' => 2]);
+
+        foreach ([$partial, $unlinked] as $job) {
+            $this->post(route('nas-freights.freight-export-bookings.partial.store', $job->id))
+                ->assertRedirect(route('nas-freights.freight-export-bookings.show', $job->id))
+                ->assertSessionHas('error');
+        }
+
+        $this->post(route('nas-freights.freight-export-bookings.partial.store', $other->id))->assertNotFound();
+        $this->assertSame(1, NasFreightsFreightExportBooking::whereNotNull('parent_booking_id')->count());
+    }
+
+    public function test_a_partial_job_needs_the_create_permission(): void
+    {
+        $this->actingAsUserWith(['freight.export-booking.view', 'freight.export-booking.edit']);
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking();
+
+        $this->post(route('nas-freights.freight-export-bookings.partial.store', $parent->id))->assertForbidden();
+
+        $this->assertSame(0, $parent->partials()->count());
+    }
+
+    public function test_a_partial_job_family_may_share_the_party_references(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking(['party_bill_ref_no' => 'PB-1']);
+        $this->addPartyInvoice($parent, 'PI-1', '2026-08-01', 1);
+        $partial = $parent->createPartial();
+        $parent->update(['party_bill_ref_no' => 'PB-2']);
+        $parent->partyInvoices()->update(['invoice_no' => 'PI-2']);
+        $taken = [
+            'party_bill_ref_no' => 'PB-2',
+            'party_documents'   => [$this->partyDocument(['party_invoice' => ['PI-2']])],
+        ];
+
+        $this->put(route('nas-freights.freight-export-bookings.update', $partial->id), $this->bookingPayload($taken))
+            ->assertSessionHasNoErrors();
+
+        $this->put(route('nas-freights.freight-export-bookings.update', $this->createBooking()->id), $this->bookingPayload($taken))
+            ->assertSessionHasErrors(['party_bill_ref_no', 'party_documents.0.party_invoice.no']);
+    }
+
+    public function test_a_partial_job_number_follows_the_parent_job_number(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking(['export_booking_no' => 'JOB-A']);
+        $first = $parent->createPartial();
+        $second = $parent->createPartial();
+        $unlinked = $this->createBooking(['export_booking_no' => 'JOB-A-PJ7']);
+        $this->createBooking(['export_booking_no' => 'JOB-B_PJ1']);
+        $rename = fn (NasFreightsFreightExportBooking $job, string $number) => $this->put(
+            route('nas-freights.freight-export-bookings.update', $job->id),
+            $this->bookingPayload(['export_booking_no' => $number]),
+        );
+
+        $rename($first, 'JOB-X')->assertSessionHasErrors(['export_booking_no' => 'A partial job number cannot be changed. Change the parent job number.']);
+        $rename($parent, 'JOB-B')->assertSessionHasErrors(['export_booking_no' => 'Partial job number JOB-B_PJ1 is already used.']);
+        $rename($parent, 'JOB-C')->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['JOB-C', 'JOB-C_PJ', 'JOB-C_PJ1', 'JOB-C-PJ7'],
+            collect([$parent, $first, $second, $unlinked])->map(fn ($job) => $job->fresh()->export_booking_no)->all(),
+        );
+    }
+
+    public function test_a_parent_job_with_partial_jobs_cannot_be_deleted(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking();
+        $partial = $parent->createPartial();
+
+        $this->deleteJson(route('nas-freights.freight-export-bookings.destroy', $parent->id))
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'This booking/job has 1 partial job, so it cannot be deleted. Delete the partial jobs first.');
+        $this->deleteJson(route('nas-freights.freight-export-bookings.destroy', $partial->id))->assertOk();
+        $this->deleteJson(route('nas-freights.freight-export-bookings.destroy', $parent->id))->assertOk();
+    }
+
+    public function test_the_job_pages_show_the_partial_job_options(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+        $parent = $this->createBooking(['export_booking_no' => 'JOB-A']);
+        $show = route('nas-freights.freight-export-bookings.show', $parent->id);
+
+        $this->get($show)->assertOk()->assertSee('Create Partial Job')->assertSee('No partial jobs yet.');
+
+        $partial = $parent->createPartial();
+
+        $this->get($show)
+            ->assertSee('data-next="JOB-A_PJ1"', false)
+            ->assertSee(route('nas-freights.freight-export-bookings.show', $partial->id), false);
+        $this->get(route('nas-freights.freight-export-bookings.edit', $parent->id))
+            ->assertOk()
+            ->assertSee('Unsaved changes on this page are not copied.');
+        $this->get(route('nas-freights.freight-export-bookings.show', $partial->id))
+            ->assertOk()
+            ->assertSee('This is a partial job of')
+            ->assertSee('Parent JOB-A')
+            ->assertDontSee('Create Partial Job');
+        $this->get(route('nas-freights.freight-export-bookings.edit', $partial->id))
+            ->assertOk()
+            ->assertSee('Follows the parent job.')
+            ->assertDontSee('Create Partial Job');
+    }
+
+    public function test_the_migration_links_old_partial_job_numbers_to_their_parent_job(): void
+    {
+        $parent = $this->createBooking(['export_booking_no' => 'JOB-A']);
+        $first = $this->createBooking(['export_booking_no' => 'JOB-A_PJ']);
+        $third = $this->createBooking(['export_booking_no' => 'JOB-A-PJ2']);
+        $orphan = $this->createBooking(['export_booking_no' => 'JOB-GONE_PJ']);
+        $otherBranch = $this->createBooking(['export_booking_no' => 'JOB-A_PJ1', 'branch_id' => 2]);
+        $migration = require database_path('migrations/2026_12_30_195845_link_existing_partial_nas_freights_export_bookings.php');
+
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame([$parent->id, 1], [$first->fresh()->parent_booking_id, $first->fresh()->partial_seq]);
+        $this->assertSame([$parent->id, 3], [$third->fresh()->parent_booking_id, $third->fresh()->partial_seq]);
+        $this->assertNull($orphan->fresh()->parent_booking_id);
+        $this->assertNull($otherBranch->fresh()->parent_booking_id);
+        $this->assertNull($parent->fresh()->parent_booking_id);
     }
 }

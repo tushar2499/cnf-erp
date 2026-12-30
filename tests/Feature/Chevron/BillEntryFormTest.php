@@ -19,10 +19,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
+use Tests\CreatesFundTables;
 use Tests\TestCase;
 
 class BillEntryFormTest extends TestCase
 {
+    use CreatesFundTables;
+
     private const BRANCH = 5;
 
     private const TABLES = [
@@ -38,6 +41,7 @@ class BillEntryFormTest extends TestCase
         $this->createActivityLogTable();
 
         $this->createSchema();
+        $this->createFundTables();
         session(['active_branch_id' => self::BRANCH]);
     }
 
@@ -902,9 +906,9 @@ class BillEntryFormTest extends TestCase
     {
         $html = $this->renderCreate();
 
-        // The only bare addRow() left is the Add Row button: none runs when the page loads.
-        $this->assertSame(1, substr_count($html, 'addRow();'));
-        $this->assertStringNotContainsString("\$('#rowsBody tr').length <= 1", $html);
+        // No blank row is ever made: a line starts from a head, a job expense or a customer charge.
+        $this->assertSame(0, substr_count($html, 'addRow();'));
+        $this->assertStringNotContainsString('id="addRow"', $html);
         $this->assertStringContainsString('id="rowsEmpty"', $html);
         $this->assertStringContainsString('class="rows-error d-none" id="rowsError" role="alert"', $html);
         $this->assertStringContainsString('if (!hasBillItem() && !hasSubTotalOnly()) {', $html);
@@ -942,6 +946,45 @@ class BillEntryFormTest extends TestCase
         $this->assertEquals(3, $item->expense_head_id);
         $this->assertEquals(725.50, $item->amount);
         $this->assertSame('job only', $item->note);
+    }
+
+    // ── Items in blocks by category (context/plans/140) ──
+
+    public function test_the_bill_form_adds_items_in_category_blocks(): void
+    {
+        $html = $this->renderCreate();
+
+        $this->assertStringContainsString('id="addCategory"', $html);
+        $this->assertStringContainsString('id="blockTemplate"', $html);
+        $this->assertStringContainsString('name="rows[0][expense_category_id]" class="row-category"', $html);
+        // A row's head list is built on search: the template carries no head.
+        $this->assertMatchesRegularExpression('/class="form-select form-select-sm head-select"[^>]*>\s*<option value=""><\/option>\s*<\/select>/', $html);
+        $this->assertStringContainsString('function headResults', $html);
+        // The Move button of a row is a Select2, not a Bootstrap menu.
+        $this->assertStringContainsString('<select class="move-row" aria-label="Move to another category">', $html);
+        $this->assertStringContainsString("dropdownCssClass: 'move-dropdown'", $html);
+        $this->assertStringNotContainsString('move-menu', $html);
+    }
+
+    public function test_enter_in_an_item_row_does_not_save_the_bill(): void
+    {
+        $html = $this->renderCreate();
+
+        $guard = substr($html, strpos($html, "\$('#rowsTable').on('keydown', 'input, select'"));
+        $this->assertStringContainsString('e.preventDefault();', substr($guard, 0, 300));
+    }
+
+    public function test_a_head_of_another_category_is_saved_under_the_block_it_was_added_to(): void
+    {
+        // Head 3 belongs to category 2 and is added into the block of category 1.
+        app(BillController::class)->store(StoreBillRequest::create('/', 'POST', $this->payload([
+            ['expense_category_id' => 1, 'expense_head_id' => 3, 'amount' => 90],
+        ])));
+
+        $item = ChevronBill::firstOrFail()->items()->firstOrFail();
+
+        $this->assertEquals(1, $item->expense_category_id);
+        $this->assertEquals(3, $item->expense_head_id);
     }
 
     /**

@@ -102,7 +102,7 @@ class AccFund extends Model
      */
     public function optionLabel(): string
     {
-        $bank = $this->branch_name ? $this->bank_name.', '.$this->branch_name : $this->bank_name;
+        $bank = implode(', ', array_filter([$this->bank_name, $this->branch_name]));
 
         return $bank.' — '.$this->account_no.' ('.$this->account_name.')';
     }

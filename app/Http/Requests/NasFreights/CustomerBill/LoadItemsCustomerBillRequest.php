@@ -18,6 +18,8 @@ class LoadItemsCustomerBillRequest extends FormRequest
         return [
             'from_date'   => ['required', 'date'],
             'to_date'     => ['required', 'date'],
+            // The rows already on screen, as JSON: their current booking amounts are sent back.
+            'rows'        => ['nullable', 'string'],
             'customer_id' => ['required'],
             'capacity'    => ['nullable', 'string', 'max:100'],
         ];

@@ -3,6 +3,7 @@
 namespace App\Services\Chevron;
 
 use App\Helpers\NumberHelper;
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBillItem;
 use App\Models\Chevron\ChevronCargoType;
@@ -181,6 +182,7 @@ final class BillSample
             ['L.C reference', 'Job form', 'LCA No', [$bill->job->lca_no]],
             ['Quantity note', 'Bill form', 'Quantity Remark', [$bill->quantity_remark]],
             ['Remarks', 'Bill form', 'Remarks', [$bill->remarks]],
+            ['Bank account', 'Bill form', 'Bank Account', array_values($bill->bankFund->only(['bank_name', 'branch_name', 'account_name', 'account_no', 'routing_number']))],
             ['Charge lines', 'Bill form', 'Expense lines', $lines->all()],
             ['Rate and quantity', 'Bill form', 'Rate, Qty of a line', $rated->all()],
             ['Commission', 'Bill form', 'Commission On, Comm. Rate %', self::amounts($bill->commission_amount)],
@@ -294,6 +296,10 @@ final class BillSample
         return $bill
             ->setRelation('job', $job)
             ->setRelation('customer', $customer)
+            ->setRelation('bankFund', (new AccFund)->forceFill([
+                'bank_name'  => 'Sample Bank PLC', 'branch_name' => 'Sample Road Branch', 'account_name' => 'Sample Account Holder',
+                'account_no' => '9900-112233-445', 'routing_number' => '990011223',
+            ]))
             ->setRelation('items', (new ChevronBillItem)->newCollection($items->all()));
     }
 

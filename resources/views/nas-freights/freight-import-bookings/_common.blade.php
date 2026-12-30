@@ -117,7 +117,8 @@
                     <input type="text" id="fbRfqTenderNo" name="rfq_tender_no" class="form-control fb-input" maxlength="255"
                         value="{{ old('rfq_tender_no', $freightBooking?->rfq_tender_no) }}" placeholder="e.g. TND-2026-0001">
                 </div>
-                @if ($freightBooking?->rfq_no)
+                {{-- A linked saved job has the Job Source dropdown instead; a deleted RFQ's number stays here. --}}
+                @if ($freightBooking?->rfq_no && (($isRfqForm ?? false) || ! $freightBooking->exists || ! $freightBooking->rfq_id))
                     <div class="col-12 col-sm-6 col-lg-3">
                         <label class="fb-label" for="fbFromRfq">From RFQ</label>
                         <input type="text" id="fbFromRfq" class="form-control fb-input bg-light" value="{{ $freightBooking->rfq_no }}" readonly>

@@ -1180,42 +1180,349 @@
 
         // ── Bill items ──
 
-        function initRowSelects($row) {
-            $row.find('.cat-select').select2({ theme: 'bootstrap-5', width: '100%', placeholder: '-- Category --' });
-            QuickExpenseHead.init($row.find('.head-select'), {
-                theme: 'bootstrap-5',
-                width: '100%',
-                placeholder: '-- Head --',
-                templateResult: function(option) { return headLabel(option, false); },
-                // The mark comes first in the closed box, so a long head name does not cut it off
-                templateSelection: function(option) { return headLabel(option, true); }
-            }, function() { return $row.find('.cat-select').val(); }, addQuickHead);
+        // The items are in blocks by category (context/plans/140)
+        var headPageSize = 50;
+        var ePaymentShown = false; // while the Less E-Payment row is worked out, its head is not offered
+        var offeredCategories = []; // what "Add category" lists: {key, id, name}, one for each name
+        var categoryNames = {};
+        allCategories.forEach(function(category) {
+            categoryNames[category.id] = category.name;
+        });
+
+        function billRows() {
+            return $('#rowsTable tr.bill-row');
         }
 
-        // A head just added: offered in every row of its category and in new rows, and selected where it was added
+        function billBlocks() {
+            return $('#rowsTable tbody.bill-block');
+        }
+
+        // Categories of one name share a block, as the print joins them by name
+        function categoryKey(name) {
+            return $.trim(name || '').toUpperCase();
+        }
+
+        function findBlock(key) {
+            return billBlocks().filter(function() {
+                return $(this).attr('data-key') === key;
+            });
+        }
+
+        function templateElement(id, selector) {
+            return $(document.getElementById(id).content.querySelector(selector).cloneNode(true));
+        }
+
+        // The block of a category, made at the end of the list when the bill has none yet
+        function ensureBlock(categoryId) {
+            var name = $.trim(categoryNames[categoryId] || '');
+            var key = categoryKey(name);
+            var $block = findBlock(key);
+
+            if ($block.length) return $block;
+
+            var offered = offeredCategories.find(function(category) {
+                return category.key === key;
+            });
+
+            $block = templateElement('blockTemplate', 'tbody');
+            // A row added in the block takes the offered category of its name, else the one that made the block
+            $block.attr({ 'data-key': key, 'data-category-id': offered ? offered.id : (categoryId || '') });
+            $block.find('.block-title').text(name || 'No category');
+            $('#rowsTable').append($block);
+
+            if (key) {
+                var $adder = $block.find('.head-adder').attr('aria-label', 'Add a head to ' + name);
+
+                initHeadSearch($adder, 'Search a head to add to ' + name + '…', function() {
+                    return $block.attr('data-category-id');
+                });
+            } else {
+                $block.find('.block-add').remove();
+            }
+
+            refreshCategoryPicker();
+
+            return $block;
+        }
+
+        // "Add category" lists the categories that are not on the bill yet
+        function refreshCategoryPicker() {
+            var $picker = $('#addCategory');
+            $picker.find('option[value!=""]').remove();
+
+            offeredCategories.forEach(function(category) {
+                if (!findBlock(category.key).length) {
+                    $picker.append(new Option(category.name, category.id));
+                }
+            });
+
+            $picker.val('').trigger('change.select2');
+        }
+
+        function initCategoryPicker() {
+            var $picker = $('#addCategory');
+
+            $picker.find('option[value!=""]').each(function() {
+                var name = $.trim(this.text);
+                var key = categoryKey(name);
+                var listed = offeredCategories.some(function(category) {
+                    return category.key === key;
+                });
+
+                if (!listed) {
+                    offeredCategories.push({ key: key, id: parseInt(this.value, 10), name: name });
+                }
+            });
+
+            $picker.select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Search a category to add…' });
+            refreshCategoryPicker();
+
+            $picker.on('select2:select', function(e) {
+                var $block = ensureBlock(e.params.data.id);
+                refreshBlocks();
+                refreshItemsState();
+
+                // After Select2 has closed this list and taken the focus back
+                setTimeout(function() {
+                    $block.find('.head-adder').select2('open');
+                }, 10);
+            });
+        }
+
+        function focusCategoryPicker() {
+            $('#addCategory').next('.select2').find('.select2-selection').trigger('focus');
+        }
+
+        // The head search of a block's foot and of a row: one list, from the heads the page already holds. A select
+        // holds only the heads chosen in it.
+        function initHeadSearch($select, placeholder, categoryId) {
+            QuickExpenseHead.init($select, {
+                theme: 'bootstrap-5',
+                width: '100%',
+                placeholder: placeholder,
+                ajax: {
+                    transport: function(params, success) {
+                        success(headResults($select, params.data));
+                    }
+                },
+                templateResult: headResult,
+                // The mark comes first in the closed box, so a long head name does not cut it off
+                templateSelection: function(option) { return headLabel(option, true); }
+            }, categoryId, addQuickHead);
+        }
+
+        // The Move button of a row: a Select2 that shows only its icon
+        function initMoveSelect($row) {
+            var $select = $row.find('.move-row');
+
+            $select.select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                placeholder: 'Move to another category',
+                dropdownCssClass: 'move-dropdown',
+                templateSelection: function() {
+                    return $('<i class="fa fa-exchange-alt" aria-hidden="true"></i>');
+                }
+            });
+
+            $select.next('.select2').find('.select2-selection')
+                .removeAttr('aria-labelledby')
+                .attr({ title: 'Move to another category', 'aria-label': 'Move to another category' });
+        }
+
+        function initRowSelects($row) {
+            initMoveSelect($row);
+            initHeadSearch($row.find('.head-select'), 'Search a head…', function() {
+                return $row.find('.row-category').val();
+            });
+        }
+
+        // Head id to the name of the block it is in, for every row but the one being searched
+        function headsOnBill($except) {
+            var used = {};
+
+            billRows().each(function() {
+                var headId = rowHead($(this));
+
+                if (headId && !$(this).find('.head-select').is($except)) {
+                    used[headId] = $(this).closest('tbody').find('.block-title').text();
+                }
+            });
+
+            return used;
+        }
+
+        // The block's own category first, then every other category's heads under its name
+        function headResults($select, params) {
+            var key = $select.closest('tbody').attr('data-key');
+            var search = $.trim(params.term || '').toUpperCase();
+            var page = params.page || 1;
+            var matches = allHeads.map(function(head) {
+                return {
+                    head: head,
+                    group: $.trim(categoryNames[head.cat] || '') || 'No category',
+                    own: categoryKey(categoryNames[head.cat]) === key
+                };
+            }).filter(function(match) {
+                return !search || match.head.name.toUpperCase().indexOf(search) !== -1 ||
+                    match.group.toUpperCase().indexOf(search) !== -1;
+            }).sort(function(a, b) {
+                return (b.own - a.own) || a.group.localeCompare(b.group);
+            });
+            var end = Math.min(page * headPageSize, matches.length);
+            var used = headsOnBill($select);
+            var results = page === 1 ? [{ id: QuickExpenseHead.ADD_NEW, text: QuickExpenseHead.LABEL }] : [];
+
+            for (var i = (page - 1) * headPageSize; i < end; i++) {
+                var head = matches[i].head;
+
+                // A heading once, where its category starts, also across two pages
+                if (i === 0 || matches[i - 1].group !== matches[i].group) {
+                    results.push({ id: 'group-' + i, text: matches[i].group, heading: true, disabled: true });
+                }
+
+                results.push({
+                    id: head.id,
+                    text: head.name,
+                    usedIn: used[head.id],
+                    disabled: used[head.id] !== undefined || (ePaymentShown && head.id === lessEPaymentHeadId)
+                });
+            }
+
+            return { results: results, pagination: { more: end < matches.length } };
+        }
+
+        function headResult(option) {
+            if (option.heading) return $('<span class="head-heading">').text(option.text);
+            if (option.usedIn === undefined) return headLabel(option, false);
+
+            var label = headLabel(option, false);
+
+            return $('<span>').append(
+                typeof label === 'string' ? document.createTextNode(label) : label,
+                $('<span class="head-used">').text(' · already in ' + option.usedIn)
+            );
+        }
+
+        // Chooses a head in a row
+        function setRowHead($row, headId) {
+            var head = findById(allExpenseHeads, headId);
+
+            if (!head) return;
+
+            var $select = $row.find('.head-select');
+            $select.find('option').filter(function() {
+                return this.value === String(head.id);
+            }).remove();
+            $select.append(new Option(head.name, head.id, true, true));
+        }
+
+        // A head used under another category than its own says which
+        function showHeadSource($row) {
+            var head = findById(allExpenseHeads, rowHead($row));
+            var own = head ? $.trim(categoryNames[head.cat] || '') : '';
+            var elsewhere = own !== '' && categoryKey(own) !== $row.closest('tbody').attr('data-key');
+
+            $row.find('.head-from').toggleClass('d-none', !elsewhere).text(elsewhere ? own : '')
+                .attr('title', elsewhere ? 'A head of ' + own : null);
+        }
+
+        // A head picked in a block's search, as a new row of that block
+        function addHeadToBlock(categoryId, headId) {
+            var $row = addRow({ expense_category_id: categoryId, expense_head_id: headId });
+            applyHeadAmount($row);
+            refreshExpenseAddButtons();
+            recalcAll();
+
+            return $row;
+        }
+
+        function focusAmount($row) {
+            $row.find('.row-amount').trigger('focus').trigger('select');
+        }
+
+        // Puts a row in another category's block
+        function moveRow($row, categoryId) {
+            var $block = ensureBlock(categoryId);
+
+            $row.find('.row-category').val($block.attr('data-category-id'));
+            $block.find('.block-add').before($row);
+
+            if ($row.find('.row-receiptable').data('auto')) setReceiptDefault($row);
+
+            showHeadSource($row);
+            reindex();
+            recalcAll();
+        }
+
+        // Where a row can move to: the offered categories and the ones already on the bill
+        function moveTargets(currentKey) {
+            var targets = offeredCategories.slice();
+
+            billBlocks().each(function() {
+                var key = $(this).attr('data-key');
+                var listed = targets.some(function(category) {
+                    return category.key === key;
+                });
+
+                if (key && !listed) {
+                    targets.push({ key: key, id: $(this).attr('data-category-id'), name: $(this).find('.block-title').text() });
+                }
+            });
+
+            return targets.filter(function(category) {
+                return category.key !== currentKey;
+            });
+        }
+
+        // Each block's line count and total, and the remove button of an empty one
+        function refreshBlocks() {
+            billBlocks().each(function() {
+                var $block = $(this);
+                var $lines = $block.find('tr.bill-row, tr.epayment-row');
+                var total = 0;
+
+                $lines.find('.row-amount, .epayment-amount').each(function() {
+                    total += round2(parseFloat($(this).val()) || 0);
+                });
+
+                $block.find('.block-count').text($lines.length + ($lines.length === 1 ? ' item' : ' items'));
+                $block.find('.block-total').text(money(total));
+                $block.find('.remove-block').toggleClass('d-none', $lines.length > 0);
+            });
+        }
+
+        // A head just added: found by every head search, and put where the popup was opened from, in the block of
+        // the category chosen in the popup
         function addQuickHead(head, $select) {
             var entry = { id: head.id, name: head.name, cat: head.category_id, amount: head.amount };
             if (!findById(allHeads, head.id)) allHeads.push(entry);
             if (!findById(allExpenseHeads, head.id)) allExpenseHeads.push(entry);
 
-            var template = document.getElementById('rowTemplate').content.querySelector('.head-select');
+            var $block = $select.closest('tbody');
+            var sameBlock = categoryKey(categoryNames[head.category_id]) === $block.attr('data-key');
+            var $row = $select.hasClass('head-adder') ? null : $select.closest('tr');
+            var $existing = findBillRowByHead(head.id);
 
-            $('#rowsBody .head-select').add(template).each(function() {
-                var cat = parseInt($(this).closest('tr').find('.cat-select').val());
-
-                if ((!cat || cat === head.category_id) && !$(this).children('option[value="' + head.id + '"]').length) {
-                    this.add(new Option(head.name, head.id));
-                }
-            });
-
-            var $row = $select.closest('tr');
-            var $category = $row.find('.cat-select');
-
-            if (parseInt($category.val()) !== head.category_id) {
-                $category.val(head.category_id).trigger('change');
+            if ($existing && !($row && $existing.is($row))) {
+                showChargesMessage(head.name + ' is already in the bill items.');
+                return;
             }
 
-            $select.val(head.id).trigger('change');
+            if (!$row) {
+                var $added = addHeadToBlock(sameBlock ? $block.attr('data-category-id') : head.category_id, head.id);
+
+                // The popup hands the focus back to the search it came from: the new amount takes it after that
+                $('#quickHeadModal').one('hidden.bs.modal', function() {
+                    focusAmount($added);
+                });
+                return;
+            }
+
+            if (!sameBlock) moveRow($row, head.category_id);
+
+            setRowHead($row, head.id);
+            $select.trigger('change');
         }
 
         // A head's name, with a mark when it is Customs Duty or Less E-Payment
@@ -1254,6 +1561,49 @@
         }
 
         $(function() {
+            // The print pages read the saved bill, so a click asks first where the form holds something else
+            // (context/plans/143). The form is read before the first thing done on the page: what the page fills in
+            // by itself while loading is not the user's change.
+            if (billId) {
+                var formBefore = null;
+                var keepForm = function() {
+                    if (formBefore === null) {
+                        formBefore = $('#billForm').serialize();
+                    }
+                };
+                document.addEventListener('pointerdown', keepForm, true);
+                document.addEventListener('keydown', keepForm, true);
+
+                $('.js-bill-print').on('click', function(e) {
+                    // After a failed save the form already holds values the bill does not have
+                    var changed = @json(session()->hasOldInput()) || (formBefore !== null && formBefore !== $('#billForm').serialize());
+                    if (!changed) {
+                        return;
+                    }
+
+                    e.preventDefault();
+                    var url = this.href;
+                    Swal.fire({
+                        icon: 'warning',
+                        text: 'Unsaved changes are not printed. Print the saved bill?',
+                        showCancelButton: true,
+                        confirmButtonText: 'Print saved bill',
+                        // Opened inside the click, so the browser does not block the new tab
+                        preConfirm: function() {
+                            window.open(url, '_blank', 'noopener');
+                        }
+                    });
+                });
+            }
+
+            // Optional, so the choice can be cleared (context/plans/142)
+            $('#bankFundId').select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                placeholder: 'Select bank account',
+                allowClear: true
+            });
+
             // Job No Select2 AJAX
             $('#jobSelect').select2({
                 theme: 'bootstrap-5',
@@ -1352,41 +1702,105 @@
 
             $('#addReceiptable').on('click', addAllReceiptable);
 
+            initCategoryPicker();
+
             // A new bill starts without a row
             existingRows.forEach(function(r) {
                 addRow(r);
             });
             refreshItemsState();
-            $(document).on('input change', '#rowsBody :input', refreshItemsState);
+            $(document).on('input change', '#rowsTable .bill-row :input', refreshItemsState);
 
-            // Add row button
-            $('#addRow').on('click', function() {
-                addRow();
-                refreshExpenseAddButtons();
-                // The sub total is now the sum of the rows
-                recalcAll();
-                // The new row is at the end of the list, which scrolls
-                var $list = $('.bill-items-wrap');
-                $list.scrollTop($list.prop('scrollHeight'));
+            // With jQuery 3.7 this Select2 does not always focus its search box by itself
+            $(document).on('select2:open', '#addCategory, .head-adder, .head-select, .move-row', function() {
+                var field = document.querySelector('.select2-container--open .select2-search__field');
+                if (!field) return;
+
+                if ($(this).is('.move-row')) field.placeholder = 'Search a category…';
+                field.focus();
             });
 
-            // Remove row, the last one too
+            $('#rowsTable').on('select2:select', '.head-adder', function(e) {
+                var $adder = $(this);
+                var $row = addHeadToBlock($adder.closest('tbody').attr('data-category-id'), e.params.data.id);
+
+                // The box is ready for the next head
+                $adder.val('').trigger('change');
+                // After Select2 has closed the list and taken the focus back
+                setTimeout(function() {
+                    focusAmount($row);
+                }, 10);
+            });
+
+            // Enter never saves the bill from an item row. From Amount or Note it goes on to the block's next head.
+            $('#rowsTable').on('keydown', 'input, select', function(e) {
+                if (e.key !== 'Enter') return;
+
+                e.preventDefault();
+
+                var $adder = $(this).closest('tbody').find('.head-adder');
+
+                if ($adder.length && $(this).is('.row-amount, .row-note')) {
+                    setTimeout(function() {
+                        $adder.select2('open');
+                    }, 0);
+                }
+            });
+
+            // The list is made when it opens: the categories on the bill change as lines are added
+            $('#rowsTable').on('select2:opening', '.move-row', function() {
+                var $select = $(this);
+                $select.find('option[value!=""]').remove();
+
+                moveTargets($select.closest('tbody').attr('data-key')).forEach(function(category) {
+                    $select.append(new Option(category.name, category.id));
+                });
+                $select.val('');
+            });
+
+            $('#rowsTable').on('select2:select', '.move-row', function(e) {
+                var $select = $(this);
+                var categoryId = e.params.data.id;
+
+                // After Select2 has closed the list
+                setTimeout(function() {
+                    $select.val('').trigger('change.select2');
+                    moveRow($select.closest('tr'), categoryId);
+                    $select.next('.select2').find('.select2-selection').trigger('focus');
+                }, 10);
+            });
+
+            $(document).on('click', '.remove-block', function() {
+                $(this).closest('tbody').remove();
+                refreshCategoryPicker();
+                refreshItemsState();
+                focusCategoryPicker();
+            });
+
+            // Remove row, the last one too. Its block stays, empty, until it is removed.
             $(document).on('click', '.remove-row', function() {
                 var $row = $(this).closest('tr');
-                var $next = $row.nextAll('tr:not(.epayment-row)').first();
-                var $neighbour = $next.length ? $next : $row.prevAll('tr:not(.epayment-row)').first();
+                var $block = $row.closest('tbody');
+                var at = billRows().index($row);
 
                 $row.remove();
                 reindex();
                 // The sum of removed rows must not be saved as a typed sub total by mistake
-                if (!$('#rowsBody tr:not(.epayment-row)').length) {
+                if (!billRows().length) {
                     $('#subTotal').val('0.00');
                 }
                 showExpenseAddMessage('');
                 refreshExpenseAddButtons();
                 recalcAll();
-                // The clicked button is gone, so the focus moves to the next row, or to Add Row
-                ($neighbour.length ? $neighbour.find('.remove-row') : $('#addRow')).trigger('focus');
+
+                // The clicked button is gone, so the focus moves to the row now in its place, or to the empty block
+                var $rows = billRows();
+
+                if ($rows.length) {
+                    $rows.eq(Math.min(at, $rows.length - 1)).find('.remove-row').trigger('focus');
+                } else {
+                    $block.find('.remove-block').trigger('focus');
+                }
             });
 
             // Amount typed → recalc; it is no longer a head's default
@@ -1491,10 +1905,10 @@
                 if (!hasBillItem() && !hasSubTotalOnly()) {
                     e.preventDefault();
 
-                    if ($('#rowsBody tr').length) {
+                    if (billRows().length) {
                         $('#rowsError').removeClass('d-none');
                         $('#rowsErrorText').text('Add at least one bill item before saving.');
-                        $('#addRow').trigger('focus');
+                        focusCategoryPicker();
                     } else {
                         showSubTotalError('Add a bill item or enter the sub total.');
                         $('#subTotal').trigger('focus');
@@ -1521,11 +1935,6 @@
                 $save.find('i').toggleClass('fa fa-save', !saving).toggleClass('spinner-border spinner-border-sm', saving);
             }
 
-            // Category filter heads
-            $(document).on('change', '.cat-select', function() {
-                filterHeads($(this).closest('tr'));
-            });
-
             // A value picked by hand stays when the customer's format changes
             $(document).on('change', '.row-receiptable', function() {
                 $(this).data('auto', false);
@@ -1535,6 +1944,7 @@
             $(document).on('change', '.head-select', function() {
                 setReceiptDefault($(this).closest('tr'));
                 applyHeadAmount($(this).closest('tr'));
+                showHeadSource($(this).closest('tr'));
                 refreshExpenseAddButtons();
                 recalcAll(); // a row that became or stopped being Customs Duty changes the Less E-Payment row
             });
@@ -1549,7 +1959,7 @@
         });
 
         function isBlankBillRow($row) {
-            return !$row.find('.cat-select').val() &&
+            return !$row.find('.row-category').val() &&
                 !$row.find('.head-select').val() &&
                 (parseFloat($row.find('.row-amount').val()) || 0) === 0 &&
                 !String($row.find('.row-note').val() || '').trim();
@@ -1557,7 +1967,7 @@
 
         // A bill without any row is saved by its typed sub total
         function hasSubTotalOnly() {
-            return !$('#rowsBody tr').length && (savedAtZero || (parseFloat($('#subTotal').val()) || 0) > 0);
+            return !billRows().length && (savedAtZero || (parseFloat($('#subTotal').val()) || 0) > 0);
         }
 
         // An empty message clears the error
@@ -1568,14 +1978,14 @@
 
         // Saving needs one row that is not blank, or a sub total without rows: the same rule as the server
         function hasBillItem() {
-            return $('#rowsBody tr').toArray().some(function(row) {
+            return billRows().toArray().some(function(row) {
                 return !isBlankBillRow($(row));
             });
         }
 
-        // An empty table says how to add a row, and the save error goes once there is an item
+        // Without a block the card says how to add one, and the save error goes once there is an item
         function refreshItemsState() {
-            $('#rowsEmpty').toggleClass('d-none', $('#rowsBody tr').length > 0);
+            $('#rowsEmpty').toggleClass('d-none', billBlocks().length > 0);
 
             if (hasBillItem()) {
                 $('#rowsError').addClass('d-none');
@@ -1586,18 +1996,6 @@
             return items.find(function(item) {
                 return String(item.id) === String(id);
             });
-        }
-
-        function ensureSelectOption($select, id, name) {
-            if (!id || !name) return;
-
-            var exists = $select.find('option').filter(function() {
-                return String(this.value) === String(id);
-            }).length > 0;
-
-            if (!exists) {
-                $select.append(new Option(name, id));
-            }
         }
 
         function showExpenseAddMessage(message, isError) {
@@ -1618,8 +2016,8 @@
 
             var found = null;
 
-            $('#rowsBody tr').each(function() {
-                if (String($(this).find('.head-select').val() || '') === String(headId)) {
+            billRows().each(function() {
+                if (rowHead($(this)) === String(headId)) {
                     found = $(this);
                     return false;
                 }
@@ -1658,17 +2056,9 @@
             $('#addReceiptableLabel').text(pending ? 'Add all receiptable (' + pending + ')' : 'All receiptable added');
         }
 
-        // Puts a job expense on a new bill row. A lone blank row is used up, not left empty above it.
+        // Puts a job expense or a customer charge on a new row of its category's block
         function addExpenseToBill(data) {
-            var $rows = $('#rowsBody tr');
-
-            if ($rows.length === 1 && isBlankBillRow($rows.first())) {
-                $rows.first().remove();
-            }
-
-            addRow(data);
-
-            return $('#rowsBody tr:not(.epayment-row):last');
+            return addRow(data);
         }
 
         // Adds the receiptable part of every pending row. A head already in the bill keeps its typed amount.
@@ -1700,62 +2090,67 @@
             $added[0].find('.row-amount').trigger('focus');
         }
 
+        // A row at the end of its category's block
         function addRow(data) {
-            var tmpl = document.getElementById('rowTemplate').content.cloneNode(true);
-            var $tr = $(tmpl.querySelector('tr'));
-            $('#rowsBody').append($tr);
-            var $row = $('#rowsBody tr:last');
+            var $block = ensureBlock(data.expense_category_id);
+            var $row = templateElement('rowTemplate', 'tr');
+            var $foot = $block.find('.block-add');
 
-            if (data) {
-                var category = findById(allCategories, data.expense_category_id);
-                var head = findById(allExpenseHeads, data.expense_head_id);
-
-                ensureSelectOption($row.find('.cat-select'), data.expense_category_id, category ? category.name : '');
-                $row.data('extra-head-id', head ? head.id : '');
-                $row.data('extra-head-name', head ? head.name : '');
-                $row.data('extra-head-cat', head ? head.cat : '');
-                $row.find('.cat-select').val(data.expense_category_id || '');
-                filterHeads($row);
-                $row.find('.head-select').val(data.expense_head_id || '');
-                $row.find('.row-amount').val(data.amount);
-                $row.find('.row-note').val(data.note);
-                // true from a saved bill, "1" from the old input of a failed save
-                $row.find('.row-vat').prop('checked', !!Number(data.apply_vat));
+            if ($foot.length) {
+                $foot.before($row);
+            } else {
+                $block.append($row);
             }
+
+            $row.find('.row-category').val(data.expense_category_id || '');
+            setRowHead($row, data.expense_head_id);
+            if (data.amount !== undefined) {
+                $row.find('.row-amount').val(data.amount);
+            }
+            $row.find('.row-note').val(data.note);
+            // true from a saved bill, "1" from the old input of a failed save
+            $row.find('.row-vat').prop('checked', !!Number(data.apply_vat));
             // A saved, typed or job expense value is kept; any other row takes the format's rule
-            if (data && data.receiptable) {
+            if (data.receiptable) {
                 $row.find('.row-receiptable').val(data.receiptable).data('auto', false);
             } else {
                 setReceiptDefault($row);
             }
+            showHeadSource($row);
             reindex();
             initRowSelects($row);
+
+            return $row;
         }
 
         function setReceiptDefault($row) {
-            var rule = receiptRules[billFormat] || { default: 'No', headIds: [] };
+            var rule = receiptRules[billFormat] || { default: 'No', headIds: [], exceptHeadIds: [], categoryIds: [] };
             var other = rule.default === 'Yes' ? 'No' : 'Yes';
-            var headId = parseInt($row.find('.head-select').val(), 10);
+            var headId = parseInt(rowHead($row), 10);
+            var categoryId = parseInt($row.find('.row-category').val(), 10);
+            // As the saved item is judged: by the head's name, or the category it is billed under
+            var matched = rule.exceptHeadIds.indexOf(headId) === -1 &&
+                (rule.headIds.indexOf(headId) !== -1 || rule.categoryIds.indexOf(categoryId) !== -1);
 
             $row.find('.row-receiptable')
-                .val(rule.headIds.indexOf(headId) === -1 ? rule.default : other)
+                .val(matched ? other : rule.default)
                 .data('auto', true);
         }
 
         function refreshReceiptDefaults() {
-            $('#rowsBody tr').each(function() {
+            billRows().each(function() {
                 if ($(this).find('.row-receiptable').data('auto')) setReceiptDefault($(this));
             });
         }
 
         function numberRows() {
-            $('#rowsBody .sl-no').each(function(i) {
+            $('#rowsTable .sl-no').each(function(i) {
                 $(this).text(i + 1);
             });
         }
 
         function reindex() {
-            $('#rowsBody tr').each(function(i) {
+            billRows().each(function(i) {
                 $(this).find('[name]').each(function() {
                     $(this).attr('name', $(this).attr('name').replace(/rows\[\d+\]/, 'rows[' + i + ']'));
                 });
@@ -1779,17 +2174,17 @@
         // Keeps the Less E-Payment row under the last Customs Duty row, and gives its amount: 0 when there is no row.
         // The same rule as the save (LessEPayment on the server).
         function syncEPaymentRow(incomeTax) {
-            var $dutyRows = $('#rowsBody tr').filter(function() {
+            var $dutyRows = billRows().filter(function() {
                 return !!customsDutyHeadId && String($(this).find('.head-select').val() || '') === String(customsDutyHeadId);
             });
             var duty = 0;
-            var $row = $('#rowsBody .epayment-row');
+            var $row = $('#rowsTable .epayment-row');
 
             $dutyRows.find('.row-amount').each(function() {
                 duty += parseFloat($(this).val()) || 0;
             });
 
-            var $typed = $('#rowsBody tr:not(.epayment-row)').filter(function() {
+            var $typed = billRows().filter(function() {
                 return !!lessEPaymentHeadId && rowHead($(this)) === String(lessEPaymentHeadId);
             });
 
@@ -1798,18 +2193,13 @@
             var saved = !changed && savedEPaymentAmount !== null && duty > 0; // shown as saved, not worked out
             var shown = auto || saved;
 
-            if (lessEPaymentHeadId) {
-                // While the row is worked out, one typed by hand is replaced, as the save does, and cannot be picked
-                if (shown && $typed.length) {
-                    $typed.remove();
-                    reindex();
-                }
-
-                // A chosen option is never disabled: a disabled one would not be submitted
-                $('#rowsBody .head-select option[value="' + lessEPaymentHeadId + '"]').each(function() {
-                    this.disabled = shown && !this.selected;
-                });
+            // While the row is worked out, one typed by hand is replaced, as the save does, and cannot be picked
+            if (lessEPaymentHeadId && shown && $typed.length) {
+                $typed.remove();
+                reindex();
             }
+
+            ePaymentShown = !!lessEPaymentHeadId && shown;
 
             if (!shown) {
                 if ($row.length) {
@@ -1827,6 +2217,11 @@
                 $dutyRows.last().after($row);
                 numberRows();
             }
+
+            // It sits under the duty, and prints under its own head's category
+            var own = $.trim($row.attr('data-category') || '');
+            var elsewhere = own !== '' && categoryKey(own) !== $row.closest('tbody').attr('data-key');
+            $row.find('.head-from').toggleClass('d-none', !elsewhere).text(elsewhere ? 'Prints under ' + own : '');
 
             var amount = saved ? savedEPaymentAmount : -Math.round((duty + incomeTax) * 100) / 100;
             $row.find('.epayment-amount').val(amount.toFixed(2));
@@ -1854,37 +2249,6 @@
                 .toggleClass('text-danger', !ePayment);
         }
 
-        function filterHeads($row) {
-            var catId = parseInt($row.find('.cat-select').val());
-            var $head = $row.find('.head-select');
-            var curVal = String($head.val() || '');
-            var extraId = String($row.data('extra-head-id') || '');
-            var options = [new Option('-- Head --', ''), new Option(QuickExpenseHead.LABEL, QuickExpenseHead.ADD_NEW)];
-
-            allHeads.forEach(function(h) {
-                if (!catId || h.cat == catId) {
-                    options.push(new Option(h.name, h.id));
-                }
-            });
-
-            var extraCat = parseInt($row.data('extra-head-cat'));
-            var isBillHead = allHeads.some(function(h) {
-                return String(h.id) === extraId;
-            });
-
-            if (extraId && !isBillHead && (!catId || extraCat === catId)) {
-                options.push(new Option($row.data('extra-head-name') || extraId, extraId));
-            }
-
-            $head.empty().append(options);
-            var keep = options.some(function(option) {
-                return String(option.value) === curVal;
-            }) ? curVal : '';
-
-            // A head outside the category falls back to the empty choice, which is still submitted
-            $head.val(keep).trigger('change');
-        }
-
         // Half up to 2 places, as PHP's round() does: 1.005 is 1.01
         function round2(value) {
             return Math.sign(value) * Math.round(Number((Math.abs(value) * 100).toPrecision(15))) / 100;
@@ -1892,7 +2256,7 @@
 
         // VAT already on the bill as its own row would be charged twice
         function showVatDoubleNote(vatRate) {
-            var hasVatRow = vatRate > 0 && $('#rowsBody .head-select').toArray().some(function(select) {
+            var hasVatRow = vatRate > 0 && billRows().find('.head-select').toArray().some(function(select) {
                 var option = select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
 
                 return !!option && /^(add )?vat\b/i.test($.trim(option.text));
@@ -1909,7 +2273,7 @@
 
         // A tick without a percentage would add nothing: the same rule as the server
         function validateVat() {
-            var missing = $.trim($('#vatRate').val()) === '' && $('#rowsBody .row-vat:checked').length > 0;
+            var missing = $.trim($('#vatRate').val()) === '' && billRows().find('.row-vat:checked').length > 0;
             showVatError(missing ? 'Enter the VAT %, or untick VAT.' : '');
 
             return !missing;
@@ -1927,12 +2291,12 @@
             var ePayment = syncEPaymentRow(incomeTax);
 
             // Sub total: the sum of the rows. Without a row it is the typed one, and the field takes input.
-            var hasRows = $('#rowsBody tr').length > 0;
+            var hasRows = billRows().length > 0;
             var subTotal = 0;
             $('#subTotal').prop('readonly', hasRows);
 
             if (hasRows) {
-                $('#rowsBody .row-amount').each(function() {
+                billRows().find('.row-amount').each(function() {
                     subTotal += round2(parseFloat($(this).val()) || 0);
                 });
                 subTotal = round2(subTotal + ePayment);
@@ -1962,7 +2326,7 @@
             // VAT of the ticked rows, rounded as the save rounds it. A minus row never has VAT.
             var vatRate = parseFloat($('#vatRate').val()) || 0;
             var vatBase = 0;
-            $('#rowsBody .row-vat:checked').each(function() {
+            billRows().find('.row-vat:checked').each(function() {
                 vatBase += Math.max(parseFloat($(this).closest('tr').find('.row-amount').val()) || 0, 0);
             });
             var vatAmount = round2(vatBase * vatRate / 100);
@@ -1992,6 +2356,8 @@
             var advance = parseFloat($('#advanceAmount').val()) || 0;
             var dueAmount = round2(netPayable - advance);
             $('#dueAmount').val(dueAmount.toFixed(2));
+
+            refreshBlocks();
 
             // The action bar repeats the totals that scroll out of view
             $('#barSubTotal').text(money(subTotal));

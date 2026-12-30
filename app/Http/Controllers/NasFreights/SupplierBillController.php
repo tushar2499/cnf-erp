@@ -22,6 +22,7 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsSupplierBill;
 use App\Models\NasFreights\NasFreightsSupplierBillItem;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BillBookingAmounts;
 use App\Services\NasFreights\BookingItemStatusService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,6 +41,7 @@ class SupplierBillController extends Controller
     public function __construct(
         private ActivityLogService $activityLogService,
         private BookingItemStatusService $itemStatusService,
+        private BillBookingAmounts $bookingAmounts,
     ) {}
 
     public function index(IndexSupplierBillRequest $request)
@@ -50,7 +52,14 @@ class SupplierBillController extends Controller
 
             $canPay = (bool) $request->user()->hasPermission('freight.supplier-payment.create');
 
-            $query = NasFreightsSupplierBill::with('allocations.payment')
+            // Only a bill that can still be edited is marked when its booking has changed.
+            $changed = [];
+            $bookingChanged = function (NasFreightsSupplierBill $bill) use (&$changed): bool {
+                return $changed[$bill->id] ??= $this->isUnconfirmed($bill)
+                    && $this->bookingAmounts->differs($bill, BillBookingAmounts::SUPPLIER);
+            };
+
+            $query = NasFreightsSupplierBill::with(['allocations.payment', 'items.booking.items'])
                 ->where('branch_id', session('nas_freights_branch_id'))
                 ->when($fromDate, fn ($q) => $q->whereDate('bill_date', '>=', $fromDate))
                 ->when($toDate, fn ($q) => $q->whereDate('bill_date', '<=', $toDate))
@@ -67,7 +76,8 @@ class SupplierBillController extends Controller
                     'Paid'      => '<span class="badge bg-primary">PAID</span>',
                     'Submitted' => '<span class="badge bg-warning text-dark">SUBMITTED</span>',
                     default     => '<span class="badge bg-secondary">DRAFT</span>',
-                }.($r->status === 'Approved' && $r->coveredAmount() > 0 ? '<div class="small text-muted">Partial</div>' : ''))
+                }.($r->status === 'Approved' && $r->coveredAmount() > 0 ? '<div class="small text-muted">Partial</div>' : '')
+                    .($bookingChanged($r) ? '<div><span class="badge bg-info text-dark">Booking changed</span></div>' : ''))
                 ->addColumn('payments_html', fn ($r) => view('nas-freights.supplier-bills._payment-numbers', ['bill' => $r])->render())
                 ->filterColumn('payments_html', fn ($q, string $keyword) => $q->whereHas('allocations.payment', fn ($payment) => $payment
                     ->where(fn ($match) => $match->where('payment_no', 'like', "%{$keyword}%")->orWhere('supplier_mr_no', 'like', "%{$keyword}%"))))
@@ -90,7 +100,7 @@ class SupplierBillController extends Controller
                     return $view.$confirm.$pay.$del;
                 })
                 ->withQuery('totals', fn (Builder $filtered) => $this->listTotals($filtered, ['total_amount' => 'total_amount']))
-                ->removeColumn('allocations')
+                ->removeColumn('allocations', 'items')
                 ->rawColumns(['status_badge', 'action', 'payments_html'])
                 ->make(true);
         }
@@ -138,6 +148,8 @@ class SupplierBillController extends Controller
                 return [
                     'booking_id'       => $b->id,
                     'booking_item_id'  => $item->id,
+                    'job_no'           => $b->job_no,
+                    'booking_url'      => $b->openUrl(),
                     'booking_date'     => $b->job_date?->format('Y-m-d'),
                     'entry_date'       => $b->created_at?->format('Y-m-d'),
                     'item_code'        => $item->cover_van_no,
@@ -152,16 +164,24 @@ class SupplierBillController extends Controller
                 ];
             });
 
-        return response()->json(['items' => $items, 'blocked_count' => $blockedItems->count()]);
+        $onScreen = array_filter(json_decode((string) $request->input('rows', '[]'), true) ?: [], 'is_array');
+
+        return response()->json([
+            'items'         => $items,
+            'blocked_count' => $blockedItems->count(),
+            'current'       => $this->bookingAmounts->apply($onScreen, BillBookingAmounts::SUPPLIER),
+        ]);
     }
 
     public function store(StoreSupplierBillRequest $request)
     {
 
         DB::transaction(function () use ($request) {
+            // This locks the vans, so the amounts read next cannot change under the bill.
             $this->itemStatusService->refuseUnbillableRows($request->items);
 
-            $total = collect($request->items)->sum('line_amount');
+            $items = $this->bookingRows($request->items);
+            $total = collect($items)->sum('line_amount');
 
             $bill = NasFreightsSupplierBill::create([
                 'branch_id'          => session('nas_freights_branch_id'),
@@ -184,7 +204,7 @@ class SupplierBillController extends Controller
                 'updated_by'         => auth()->id(),
             ]);
 
-            foreach ($request->items as $item) {
+            foreach ($items as $item) {
                 NasFreightsSupplierBillItem::create([
                     'bill_id'          => $bill->id,
                     'booking_id'       => $item['booking_id'] ?: null,
@@ -236,9 +256,11 @@ class SupplierBillController extends Controller
 
     public function edit(EditSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
     {
-        $supplierBill->load('items');
+        $supplierBill->load('items.booking');
 
-        return view('nas-freights.supplier-bills.edit', compact('supplierBill'));
+        $bookingAmounts = $this->bookingAmounts->forEdit($supplierBill->items, BillBookingAmounts::SUPPLIER);
+
+        return view('nas-freights.supplier-bills.edit', compact('supplierBill', 'bookingAmounts'));
     }
 
     public function update(UpdateSupplierBillRequest $request, NasFreightsSupplierBill $supplierBill)
@@ -252,7 +274,8 @@ class SupplierBillController extends Controller
 
             $before = $this->activitySnapshot($supplierBill);
 
-            $total = collect($request->items)->sum('line_amount');
+            $items = $this->bookingRows($request->items, $this->bookingAmounts->rowsOf($supplierBill->items()->get()));
+            $total = collect($items)->sum('line_amount');
 
             $supplierBill->update([
                 'from_date'          => $request->from_date,
@@ -273,7 +296,7 @@ class SupplierBillController extends Controller
             $supplierBill->touch();
 
             $supplierBill->items()->delete();
-            foreach ($request->items as $item) {
+            foreach ($items as $item) {
                 NasFreightsSupplierBillItem::create([
                     'bill_id'          => $supplierBill->id,
                     'booking_id'       => $item['booking_id'] ?: null,
@@ -341,6 +364,23 @@ class SupplierBillController extends Controller
                 ->where(fn ($q) => $q->where('company_name', 'like', "%{$term}%")->orWhere('code', 'like', "%{$term}%"))
                 ->limit(15)->get(['id', 'code', 'company_name'])
                 ->map(fn ($s) => ['id' => $s->id, 'text' => $s->code.' | '.$s->company_name, 'name' => $s->company_name])
+        );
+    }
+
+    /**
+     * Posted rows with the booking's amounts; a line is the price plus the demurrage.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<int, array<string, mixed>>  $stored  The bill's saved rows
+     * @return list<array<string, mixed>>
+     */
+    private function bookingRows(array $rows, array $stored = []): array
+    {
+        return array_map(
+            fn (array $row) => array_merge($row, [
+                'line_amount' => round((float) ($row['price'] ?? 0) + (float) ($row['demurrage_amount'] ?? 0), 2),
+            ]),
+            $this->bookingAmounts->apply($rows, BillBookingAmounts::SUPPLIER, $stored),
         );
     }
 

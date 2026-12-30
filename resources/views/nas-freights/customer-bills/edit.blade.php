@@ -208,12 +208,14 @@
 {{-- ── Items Table ── --}}
 <div class="bill-panel">
     <div id="blockedVansLine" class="text-danger fw-semibold px-3 py-2" role="status" hidden></div>
+    <div id="changedRowsLine" class="fw-semibold text-primary px-3 py-2" role="status" hidden></div>
     <div style="overflow-x:auto">
         <table class="table table-bordered table-hover mb-0" id="rowsTable">
             <thead>
                 <tr>
                     <th style="width:40px">SL</th>
                     <th style="width:30px"></th>
+                    <th>Booking No</th>
                     <th>Booking Date</th>
                     <th>Delivery Date</th>
                     <th>Item Code</th>
@@ -234,7 +236,7 @@
             <tbody id="rowsBody"></tbody>
             <tfoot>
                 <tr>
-                    <td colspan="7">Total</td>
+                    <td colspan="8">Total</td>
                     <td id="totPrice">0.00</td>
                     <td id="totDemDay">0.00</td>
                     <td id="totDemAmt">0.00</td>
@@ -255,6 +257,7 @@
 @endsection
 
 @push('scripts')
+@include('nas-freights.partials._bill-booking-rows')
 <script>
 var CSRF = '{{ csrf_token() }}';
 
@@ -318,6 +321,7 @@ function addRow(item) {
     var tr = `<tr data-idx="${i}">
         <td class="text-center row-sl">${i}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
+        <td class="row-booking-no text-nowrap align-middle"></td>
         <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-ddate" value="${item.delivery_date||''}" style="width:130px"></td>
         <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
@@ -339,6 +343,7 @@ function addRow(item) {
         </td>
     </tr>`;
     var $tr = $(tr).appendTo('#rowsBody');
+    bindBookingRow($tr, item);
     $tr.find('.row-note').val(item.note || '');
     calcRow($tr);
     reindex();
@@ -346,7 +351,8 @@ function addRow(item) {
 }
 
 function round2(n) {
-    return Math.round((n + Number.EPSILON) * 100) / 100;
+    // toFixed drops the float noise first, so 2.175 rounds up as the server does.
+    return Math.round(Number((n * 100).toFixed(6))) / 100;
 }
 
 /* TDS, AIT and VAT come from the master and apply to the price only (price less
@@ -409,6 +415,7 @@ function showColumnTotals() {
 }
 
 function recalcBill() {
+    countChangedRows();
     var tdsAmt = 0, aitAmt = 0, vatAmt = 0, subTotal = 0, totalDem = 0, rateBase = 0;
     $('#rowsBody tr').each(function () {
         var $tr = $(this);
@@ -443,9 +450,11 @@ $(document).on('click', '.btn-del-row', function () {
 
 /* ── Load existing items ── */
 @php
-$existingItems = $customerBill->items->map(fn($i) => [
+$existingItems = $customerBill->items->values()->map(fn($i, $k) => array_merge([
     'booking_id'       => $i->booking_id,
     'booking_item_id'  => $i->booking_item_id,
+    'job_no'           => $i->booking?->job_no,
+    'booking_url'      => $i->booking?->openUrl(),
     // Older rows can have a null booking_date/delivery_date (saved before a
     // date-format bug fix) — fall back to the linked booking's own dates so
     // the field still shows something instead of a blank input.
@@ -465,7 +474,8 @@ $existingItems = $customerBill->items->map(fn($i) => [
     'discount'         => $i->discount,
     'line_amount'      => $i->line_amount,
     'note'             => $i->note,
-]);
+// The booking's current rate and demurrage go over the billed ones.
+], $bookingAmounts[$k]));
 @endphp
 var existingItems = @json($existingItems);
 existingItems.forEach(item => addRow(item));
@@ -476,28 +486,29 @@ $('#btnLoadData').on('click', function () {
     var toDate   = $('#fldToDate').val();
     if (!fromDate || !toDate) { Swal.fire({ icon: 'warning', title: 'From Date and To Date are required.' }); return; }
     var $btn = $(this).prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Loading...');
+    var $onScreen = bookingRowsOnScreen();
     $.ajax({
         url: '{{ route('nas-freights.customer-bills.load-items') }}',
         method: 'POST',
-        data: { _token: CSRF, from_date: fromDate, to_date: toDate, customer_id: $('#fldCustomerId').val(), capacity: $('#fldCapacity').val() },
+        data: { _token: CSRF, from_date: fromDate, to_date: toDate, customer_id: $('#fldCustomerId').val(), capacity: $('#fldCapacity').val(), rows: bookingRowsPayload($onScreen) },
     })
     .done(function (r) {
         $('#blockedVansLine').prop('hidden', !r.blocked_count)
             .text(r.blocked_count === 1 ? '1 van not loaded: rejected or refunded' : r.blocked_count + ' vans not loaded: rejected or refunded');
+        applyBookingAmounts($onScreen, r.current);
         // Append newly available bookings for the (possibly widened) date
         // range rather than wiping the table — this bill's own items are
         // already loaded above, and the server already excludes anything
         // billed (including this bill's own rows), so there's no overlap.
-        if (r.items && r.items.length) {
-            // Master rates come from the newly loaded bookings; they then apply to every row.
+        // Vans added by an earlier Reload are not billed yet: itemsNotInTable() drops them.
+        var fresh = itemsNotInTable(r.items || []);
+        if (fresh.length) {
+            // The saved bill keeps its own TDS, AIT and VAT %; they apply to the new rows too.
             if (r.delivery_type) $('#fldDeliveryType').val(r.delivery_type);
-            if (r.tds_percent !== undefined) $('#fldTdsPct').val(r.tds_percent);
-            if (r.ait_percent !== undefined) $('#fldAitPct').val(r.ait_percent);
-            if (r.vat_percent !== undefined) $('#fldVatPct').val(r.vat_percent);
-            r.items.forEach(item => addRow(item));
+            fresh.forEach(item => addRow(item));
         }
         applyMasterRates();
-        if (!r.items || !r.items.length) Swal.fire({ icon: 'info', title: 'No new booking items found for this range.' });
+        if (!fresh.length) Swal.fire({ icon: 'info', title: 'No new booking items found for this range.' });
     })
     .fail(function (xhr) { Swal.fire({ icon: 'error', title: xhr.responseJSON?.message || 'Failed to load.' }); })
     .always(function () { $btn.prop('disabled', false).html('<i class="fa fa-sync me-1"></i> Reload Data'); });

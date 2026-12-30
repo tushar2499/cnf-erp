@@ -86,7 +86,7 @@ final class BillHeaderFields
             ['key' => 'mate_code', 'label' => 'Mate Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Mate Code', 'printedBy' => ['general', 'padma', 'syngenta']],
             ['key' => 'etb_date', 'label' => 'ETB Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'ETB Date', 'printedBy' => ['general', 'aristopharma', 'dbl-pharma', 'healthcare-group', 'nevian', 'syngenta']],
             ['key' => 'quantity', 'label' => 'Quantity', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Pack Quantity', 'printedBy' => self::every(), 'unit' => 'quantity_unit', 'unitDefault' => ''],
-            ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['dhaka-ice-cream', 'everest', 'padma', 'radiant', 'reckitt', 'renata', 'smc'])],
+            ['key' => 'delivery_date', 'label' => 'Delivery Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'Delivery Date', 'printedBy' => self::except(['bat', 'dhaka-ice-cream', 'everest', 'padma', 'radiant', 'reckitt', 'renata', 'smc'])],
             ['key' => 'gross_weight', 'label' => 'Weight', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Gross Weight', 'printedBy' => self::except(['smc']), 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
             ['key' => 'invoice_no', 'label' => 'Invoice No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Invoice No', 'printedBy' => self::every()],
             ['key' => 'bl_no', 'label' => 'MAWB. B.L No', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'B/L No', 'printedBy' => self::every(), 'fallback' => 'bl_ref'],
@@ -105,8 +105,8 @@ final class BillHeaderFields
             ['key' => 'hs_code', 'label' => 'HS Code', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => null, 'formLabel' => 'HS Code', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'lca_no', 'label' => 'L.C.A.F No', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'LCA No', 'printedBy' => ['beximco', 'nuvista']],
             ['key' => 'duty_amount', 'label' => 'Customs Duty BDT', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Duty/CD @', 'printedBy' => ['beximco', 'nuvista']],
-            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'bat', 'dbl-pharma', 'nevian', 'syngenta']],
-            ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['bat', 'dbl-pharma', 'healthcare-group', 'nevian']],
+            ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'dbl-pharma', 'nevian', 'syngenta']],
+            ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['dbl-pharma', 'healthcare-group', 'nevian']],
             ['key' => 'berthing_date', 'label' => 'Berthing Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Berthing Date', 'printedBy' => ['nevian', 'syngenta'], 'fallback' => 'etb_date'],
         ];
     }

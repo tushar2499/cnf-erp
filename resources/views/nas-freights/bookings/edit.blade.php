@@ -391,6 +391,36 @@ $(function () {
         recalc();
     }
 
+    /* A van on a bill: read-only here, corrected from the booking view page. It still counts in the totals. */
+    function addBilledRow(item) {
+        const money = value => (parseFloat(value) || 0).toFixed(2);
+        const total = (cls, value) => `<td class="text-end">${money(value)}<input type="hidden" class="${cls}" value="${money(value)}"></td>`;
+        $('#rowsBody').append(`
+        <tr class="billed-van">
+            <td class="text-center"><i class="fa fa-lock text-muted" aria-hidden="true"></i></td>
+            <td class="sl-no text-center fw-bold"></td>
+            <td class="text-nowrap">${esc(item.cover_van_no)} <span class="badge bg-info text-dark">BILLED</span>
+                <div class="small">On bill ${esc(item.bill_numbers.join(', '))}</div>
+                @if (auth()->user()->hasPermission('freight.booking.correct') && auth()->user()->hasPermission('freight.booking.view'))
+                    <a class="small" href="{{ route('nas-freights.bookings.show', $booking->id) }}">Correct</a>
+                @endif
+            </td>
+            <td>${esc(item.challan_no)}</td>
+            <td>${esc(item.capacity)}</td>
+            <td>${esc(item.supplier_name)}</td>
+            ${total('row-sup-rate', item.supplier_rate)}
+            ${total('row-cus-rate', item.customer_rate)}
+            <td class="text-end">${parseFloat(item.demurrage_days) || 0}</td>
+            ${total('row-cus-dem', item.cus_demurrage_charge)}
+            ${total('row-sup-dem', item.sup_demurrage_charge)}
+            <td class="text-end">${money(item.amount)}</td>
+            <td>${esc(item.location_from)}</td>
+            <td>${esc(item.location_to)}</td>
+        </tr>`);
+        reindexSL();
+        recalc();
+    }
+
     function addRow(vanNo, capacity, item) {
         rowCount++;
         const sl = $('#rowsBody tr').length + 1;
@@ -432,6 +462,10 @@ $(function () {
     existingItems.forEach(function (item) {
         if (item.status === 'Rejected' || item.status === 'Refunded') {
             addBlockedRow(item);
+            return;
+        }
+        if (item.bill_numbers && item.bill_numbers.length) {
+            addBilledRow(item);
             return;
         }
         addRow(item.cover_van_no || '', '', item);

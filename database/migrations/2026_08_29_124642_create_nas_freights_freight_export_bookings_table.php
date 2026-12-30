@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('nas_freights_freight_export_bookings', function (Blueprint $table) {
             $table->id();
-            $table->string('export_booking_no')->unique();
+            $table->string('export_booking_no')->index();
             $table->unsignedBigInteger('branch_id');
             $table->unsignedBigInteger('rfq_id')->nullable();
             $table->string('rfq_no')->nullable();

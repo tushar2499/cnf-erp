@@ -25,6 +25,7 @@ use App\Models\NasFreights\NasFreightsCustomerBill;
 use App\Models\NasFreights\NasFreightsCustomerBillItem;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BillBookingAmounts;
 use App\Services\NasFreights\BookingItemStatusService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,6 +51,7 @@ class CustomerBillController extends Controller
     public function __construct(
         private ActivityLogService $activityLogService,
         private BookingItemStatusService $itemStatusService,
+        private BillBookingAmounts $bookingAmounts,
     ) {}
 
     public function index(IndexCustomerBillRequest $request)
@@ -70,10 +72,15 @@ class CustomerBillController extends Controller
                 ->map(fn (?array $statuses) => (int) ($statuses === null ? $statusCounts : $statusCounts->only($statuses))->sum());
 
             $query = (clone $base)
-                ->with('allocations.receipt:id,receipt_no')
+                ->with(['allocations.receipt:id,receipt_no', 'items.booking.items'])
                 ->when(NasFreightsCustomerBill::LIST_TABS[$tab], fn ($q, array $statuses) => $q->whereIn('status', $statuses))
                 // A column sort has to lead, so newest first applies only when no column is sorted.
                 ->when(! $request->filled('order'), fn ($q) => $q->latest());
+
+            $changed = [];
+            $bookingChanged = function (NasFreightsCustomerBill $bill) use (&$changed): bool {
+                return $changed[$bill->id] ??= $this->bookingAmounts->differs($bill, BillBookingAmounts::CUSTOMER);
+            };
 
             return DataTables::of($query)
                 ->with('tabCounts', $tabCounts)
@@ -105,9 +112,10 @@ class CustomerBillController extends Controller
                     'Paid'      => '<span class="badge bg-primary">PAID</span>',
                     'Submitted' => '<span class="badge bg-warning text-dark">SUBMITTED</span>',
                     default     => '<span class="badge bg-secondary">DRAFT</span>',
-                })
-                ->addColumn('action', function ($r) {
-                    $edit = ($r->status === 'Draft' || $r->status === 'Submitted')
+                }.($bookingChanged($r) ? '<div><span class="badge bg-info text-dark">Booking changed</span></div>' : ''))
+                ->addColumn('action', function ($r) use ($bookingChanged) {
+                    // A confirmed or paid bill is opened for editing only to take a corrected booking amount.
+                    $edit = ($r->status === 'Draft' || $r->status === 'Submitted' || $bookingChanged($r))
                         ? '<a href="'.route('nas-freights.customer-bills.edit', $r->id).'" class="btn btn-sm btn-outline-primary" title="Edit"><i class="fa fa-edit"></i></a> '
                         : '';
                     $view = '<a href="'.route('nas-freights.customer-bills.show', $r->id).'" class="btn btn-sm btn-outline-info" title="View"><i class="fa fa-eye"></i></a> '
@@ -124,6 +132,7 @@ class CustomerBillController extends Controller
 
                     return $view.$confirm.$del;
                 })
+                ->removeColumn('items')
                 ->rawColumns(['received_html', 'balance_html', 'receipt_html', 'status_badge', 'action'])
                 ->make(true);
         }
@@ -189,6 +198,8 @@ class CustomerBillController extends Controller
             return [
                 'booking_id'       => $b->id,
                 'booking_item_id'  => $item->id,
+                'job_no'           => $b->job_no,
+                'booking_url'      => $b->openUrl(),
                 'booking_date'     => $b->job_date?->format('Y-m-d'),
                 'delivery_date'    => $b->delivery_date?->format('Y-m-d'),
                 'item_code'        => $item->cover_van_no,
@@ -211,8 +222,11 @@ class CustomerBillController extends Controller
             $customerAddress = $customer?->address ?? '';
         }
 
+        $onScreen = array_filter(json_decode((string) $request->input('rows', '[]'), true) ?: [], 'is_array');
+
         return response()->json([
             'items'            => $items,
+            'current'          => $this->bookingAmounts->apply($onScreen, BillBookingAmounts::CUSTOMER),
             'blocked_count'    => $blockedItems->count(),
             'customer_address' => $customerAddress,
             'delivery_type'    => $firstBooking?->sales_type ?? '',
@@ -234,16 +248,17 @@ class CustomerBillController extends Controller
             return response()->json(['message' => 'Add at least one item row.'], 422);
         }
 
-        $calc = $this->calculateBill(
-            $items,
-            (float) ($request->tds_percent ?? 0),
-            (float) ($request->ait_percent ?? 0),
-            (float) ($request->vat_percent ?? 0),
-            $request->boolean('vat_on_ait'),
-        );
+        DB::transaction(function () use ($request, $items) {
+            // This locks the vans, so the amounts read next cannot change under the bill.
+            $this->itemStatusService->refuseUnbillableRows($items);
 
-        DB::transaction(function () use ($request, $calc) {
-            $this->itemStatusService->refuseUnbillableRows($calc['rows']);
+            $calc = $this->calculateBill(
+                $this->bookingAmounts->apply($items, BillBookingAmounts::CUSTOMER),
+                (float) ($request->tds_percent ?? 0),
+                (float) ($request->ait_percent ?? 0),
+                (float) ($request->vat_percent ?? 0),
+                $request->boolean('vat_on_ait'),
+            );
 
             $billNo = NasFreightsCustomerBill::generateBillNo(session('nas_freights_branch_id'), $request->delivery_type);
 
@@ -298,11 +313,12 @@ class CustomerBillController extends Controller
         $customerBill->load('items.booking');
 
         return view('nas-freights.customer-bills.edit', [
-            'customerBill'  => $customerBill,
-            'deliveryTypes' => NasFreightsCustomerBill::deliveryTypes(),
-            'billTypes'     => NasFreightsCustomerBill::billTypes(),
-            'printFormats'  => NasFreightsCustomerBill::printFormats(),
-            'capacities'    => $this->capacityOptions(),
+            'customerBill'   => $customerBill,
+            'bookingAmounts' => $this->bookingAmounts->forEdit($customerBill->items, BillBookingAmounts::CUSTOMER),
+            'deliveryTypes'  => NasFreightsCustomerBill::deliveryTypes(),
+            'billTypes'      => NasFreightsCustomerBill::billTypes(),
+            'printFormats'   => NasFreightsCustomerBill::printFormats(),
+            'capacities'     => $this->capacityOptions(),
         ]);
     }
 
@@ -315,16 +331,17 @@ class CustomerBillController extends Controller
             return response()->json(['message' => 'Add at least one item row.'], 422);
         }
 
-        $calc = $this->calculateBill(
-            $items,
-            (float) ($request->tds_percent ?? 0),
-            (float) ($request->ait_percent ?? 0),
-            (float) ($request->vat_percent ?? 0),
-            $request->boolean('vat_on_ait'),
-        );
+        DB::transaction(function () use ($request, $customerBill, $items) {
+            // This locks the vans, so the amounts read next cannot change under the bill.
+            $this->itemStatusService->refuseUnbillableRows($items);
 
-        DB::transaction(function () use ($request, $customerBill, $calc) {
-            $this->itemStatusService->refuseUnbillableRows($calc['rows']);
+            $calc = $this->calculateBill(
+                $this->bookingAmounts->apply($items, BillBookingAmounts::CUSTOMER, $this->bookingAmounts->rowsOf($customerBill->items()->get())),
+                (float) ($request->tds_percent ?? 0),
+                (float) ($request->ait_percent ?? 0),
+                (float) ($request->vat_percent ?? 0),
+                $request->boolean('vat_on_ait'),
+            );
 
             $locked = NasFreightsCustomerBill::lockForUpdate()->findOrFail($customerBill->id);
             $receipted = $locked->allocations()->exists();

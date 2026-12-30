@@ -842,7 +842,7 @@ class BillVoucherTest extends AccountingTestCase
         $view->assertSeeInOrder(['Total received', 'AIT', '50.00', 'VAT', '30.00', 'Settled', '20.00', 'Outstanding balance', '200.00']);
     }
 
-    public function test_the_list_payment_status_counts_the_advance_as_collected(): void
+    public function test_the_list_payment_status_counts_only_money_receipts(): void
     {
         $this->bill([100]);
         $this->bill([100], ['advance_amount' => 40]);
@@ -851,13 +851,15 @@ class BillVoucherTest extends AccountingTestCase
         $this->bill([100], ['received_amount' => 90, 'settled_amount' => 10]);
         $this->bill([100], ['received_amount' => 120, 'excess_amount' => 20]);
         $this->bill([]);
+        // Over-collected, then raised: money is due again.
+        $this->bill([150], ['received_amount' => 120, 'excess_amount' => 20]);
 
         $statuses = array_map(
             fn (array $row) => strip_tags($row['payment_status']),
             $this->listResponse(sort: 'bill_no')['data'],
         );
 
-        $this->assertSame(['Not Collected', 'Partial', 'Paid', 'Paid', 'Settled', 'Excess 20.00', '—'], $statuses);
+        $this->assertSame(['Not Collected', 'Not Collected', '—', 'Paid', 'Paid', 'Excess 20.00', '—', 'Partial'], $statuses);
     }
 
     public function test_the_list_totals_follow_the_filters_and_the_branch(): void

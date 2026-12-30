@@ -72,15 +72,22 @@ class BillReceiptableTest extends AuditTestCase
         $this->assertSame($expected, BillReceiptable::fromRule($format, $head, $category));
     }
 
-    public function test_the_form_gets_the_heads_that_differ_from_the_default(): void
+    public function test_the_form_gets_the_heads_and_categories_that_differ_from_the_default(): void
     {
         $documentation = $this->expenseHead('DOCUMENTATION CHARGE');
         $wharf = $this->expenseHead('WHARFRENT CHARGE', 'PORT');
 
         $rules = BillReceiptable::formRules(ChevronExpenseHead::all(), ChevronExpenseCategory::pluck('name', 'id'));
 
-        $this->assertSame(['default' => 'Yes', 'headIds' => [$documentation->id]], $rules['beximco']);
-        $this->assertSame(['default' => 'No', 'headIds' => [$wharf->id]], $rules['bat']);
+        $this->assertSame(
+            ['default' => 'Yes', 'headIds' => [$documentation->id], 'exceptHeadIds' => [], 'categoryIds' => []],
+            $rules['beximco'],
+        );
+        // The category is sent apart: a row is judged by the block it sits in, not by its head's own category
+        $this->assertSame(
+            ['default' => 'No', 'headIds' => [$wharf->id], 'exceptHeadIds' => [], 'categoryIds' => [$wharf->expense_category_id]],
+            $rules['bat'],
+        );
     }
 
     public function test_a_bill_keeps_the_value_chosen_on_each_item(): void

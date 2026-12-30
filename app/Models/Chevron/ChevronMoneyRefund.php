@@ -2,13 +2,13 @@
 
 namespace App\Models\Chevron;
 
-use App\Models\Accounting\AccFund;
 use App\Models\Accounting\AccVoucher;
 use App\Models\Concerns\HasAuditUsers;
 use Database\Factories\Chevron\ChevronMoneyRefundFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
@@ -26,7 +26,7 @@ class ChevronMoneyRefund extends Model
     public const ACCOUNTING_SOURCE = 'chevron.money_refund';
 
     protected $fillable = [
-        'refund_no', 'branch_id', 'refund_date', 'customer_id', 'customer_name', 'fund_id', 'amount', 'note',
+        'refund_no', 'branch_id', 'refund_date', 'customer_id', 'customer_name', 'pay_type', 'amount', 'note',
     ];
 
     protected function casts(): array
@@ -39,9 +39,19 @@ class ChevronMoneyRefund extends Model
         return $this->belongsTo(ChevronBranch::class, 'branch_id');
     }
 
-    public function account(): BelongsTo
+    public function items(): HasMany
     {
-        return $this->belongsTo(AccFund::class, 'fund_id');
+        return $this->hasMany(ChevronMoneyRefundItem::class, 'refund_id')->orderBy('id');
+    }
+
+    /**
+     * Payment methods of a refund: those of a money receipt, without advance adjustment.
+     *
+     * @return list<string>
+     */
+    public static function payTypes(): array
+    {
+        return array_values(array_diff(ChevronMoneyReceipt::payTypes(), [ChevronMoneyReceipt::ADVANCE_ADJUSTMENT]));
     }
 
     /**

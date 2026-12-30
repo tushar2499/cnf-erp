@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
+use Tests\CreatesFundTables;
 use Tests\TestCase;
 
 /**
@@ -27,6 +28,8 @@ use Tests\TestCase;
  */
 class BillHeaderFieldsTest extends TestCase
 {
+    use CreatesFundTables;
+
     private const BRANCH = 5;
 
     private const TABLES = [
@@ -43,6 +46,8 @@ class BillHeaderFieldsTest extends TestCase
         'lc_ref', 'bl_ref', 'billing_case', 'commission_on', 'commission_rate', 'commission_amount', 'vat_rate', 'vat_amount', 'vatRateText', 'vatShares', 'sub_total',
         'total_payable', 'less_customs_duty_tax', 'income_tax_cnf_com', 'net_payable', 'advance_amount', 'due_amount',
         'items', 'customer',
+        // The account BAT prints for payment (plan 142)
+        'bankFund',
         // Money of a rounded bill, not header information (plan 125)
         'round_off', 'roundOffText',
         // Beximco prints the job's supplier only when it has one, so it is never reported as missing (plan 113)
@@ -55,6 +60,7 @@ class BillHeaderFieldsTest extends TestCase
 
         $this->createActivityLogTable();
         $this->createSchema();
+        $this->createFundTables();
         session(['active_branch_id' => self::BRANCH]);
     }
 

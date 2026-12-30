@@ -18,6 +18,8 @@ class LoadItemsSupplierBillRequest extends FormRequest
         return [
             'from_date' => ['required', 'date'],
             'to_date'   => ['required', 'date'],
+            // The rows already on screen, as JSON: their current booking amounts are sent back.
+            'rows'      => ['nullable', 'string'],
         ];
     }
 

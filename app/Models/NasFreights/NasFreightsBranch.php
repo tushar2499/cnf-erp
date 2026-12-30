@@ -12,7 +12,7 @@ class NasFreightsBranch extends Model
     protected $table = 'nas_freights_branches';
 
     protected $fillable = [
-        'name', 'code', 'address', 'phone', 'sea_license_no', 'air_license_no', 'road_license_no', 'is_active',
+        'name', 'code', 'export_job_code', 'address', 'phone', 'sea_license_no', 'air_license_no', 'road_license_no', 'is_active',
     ];
 
     protected function casts(): array

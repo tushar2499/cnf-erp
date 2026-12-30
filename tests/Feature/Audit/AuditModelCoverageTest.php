@@ -10,6 +10,7 @@ use App\Models\Chevron\ChevronJobExpenseItem;
 use App\Models\Chevron\ChevronJobPacking;
 use App\Models\Chevron\ChevronMoneyReceiptAllocation;
 use App\Models\Chevron\ChevronMoneyReceiptItem;
+use App\Models\Chevron\ChevronMoneyRefundItem;
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\EmployeeBranchAccess;
 use App\Models\NasFreights;
@@ -37,6 +38,7 @@ class AuditModelCoverageTest extends TestCase
         ChevronJobPacking::class,
         ChevronMoneyReceiptAllocation::class,
         ChevronMoneyReceiptItem::class,
+        ChevronMoneyRefundItem::class,
         NasFreights\NasFreightsBookingItem::class,
         NasFreights\NasFreightsBookingProduct::class,
         NasFreights\NasFreightsCustomerBillItem::class,

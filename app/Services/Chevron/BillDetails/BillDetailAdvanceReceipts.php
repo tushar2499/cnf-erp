@@ -98,16 +98,4 @@ final class BillDetailAdvanceReceipts
             ChevronCustomer::refreshAdvanceBalance($customerId);
         }
     }
-
-    /**
-     * The status the bill form gives a bill that uses an advance.
-     */
-    public static function billStatus(float $advanceUsed, float $due): string
-    {
-        return match (true) {
-            $advanceUsed <= 0 => 'Active',
-            $due <= 0         => 'Approved',
-            default           => 'Submitted',
-        };
-    }
 }

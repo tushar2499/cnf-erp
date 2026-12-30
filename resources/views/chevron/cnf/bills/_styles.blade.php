@@ -43,6 +43,20 @@
             padding: .18rem .4rem;
         }
 
+        /* The bank account search box stands as high as the inputs beside it (context/plans/142) */
+        #bankFundId + .select2-container .select2-selection {
+            display: flex;
+            align-items: center;
+            min-height: 28px;
+            height: 28px;
+            padding-block: 0;
+            font-size: .75rem;
+        }
+
+        #bankFundId.is-invalid + .select2-container .select2-selection {
+            border-color: var(--bs-form-invalid-border-color);
+        }
+
         /* Bill items scroll as the list tables do: one line per item, sideways where the card is narrow, up and down
            past 65% of the screen, under a header that stays. */
         .bill-items-wrap {
@@ -101,20 +115,134 @@
             vertical-align: middle;
         }
 
-        /* Category and Head are shares, so they grow on a wide screen: 150px and 240px at the smallest width.
-           Note takes what is left. */
-        #rowsTable th:nth-child(1) { width: 32px; }
-        #rowsTable th:nth-child(2) { width: 34px; }
-        #rowsTable th:nth-child(3) { width: 16%; }
-        #rowsTable th:nth-child(4) { width: 25.5%; }
-        #rowsTable th:nth-child(5) { width: 100px; }
-        #rowsTable th:nth-child(6) { width: 140px; }
-        #rowsTable th:nth-child(7) { width: 40px; }
+        /* The head is a share, so it grows on a wide screen. Note takes what is left. */
+        #rowsTable thead th:nth-child(1) { width: 32px; }
+        #rowsTable thead th:nth-child(2) { width: 62px; }
+        #rowsTable thead th:nth-child(3) { width: 40%; }
+        #rowsTable thead th:nth-child(4) { width: 110px; }
+        #rowsTable thead th:nth-child(5) { width: 140px; }
+        #rowsTable thead th:nth-child(6) { width: 40px; }
 
         /* Phones and tablets set form text to 16px, so "Non-receiptable" needs a wider column */
         @media (max-width: 768px) {
             #rowsTable { min-width: 980px; }
-            #rowsTable th:nth-child(6) { width: 180px; }
+            #rowsTable thead th:nth-child(5) { width: 180px; }
+        }
+
+        /* ── Category blocks (context/plans/140) ── */
+        .add-category {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            padding: .4rem .6rem;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        .add-category-field {
+            flex: 0 1 22rem;
+            min-width: 0;
+            font-size: .72rem;
+        }
+
+        #rowsTable .block-head th {
+            background: #e6f6f3;
+            color: #0a4f3c;
+            font-size: .74rem;
+            border-top: 2px solid #b7e4dc;
+        }
+
+        #rowsTable .block-count {
+            margin-left: .5rem;
+            color: #495057;
+            font-weight: 400;
+        }
+
+        #rowsTable .block-add td {
+            background: #fbfdfd;
+        }
+
+        #rowsTable .row-actions {
+            white-space: nowrap;
+        }
+
+        #rowsTable .head-cell {
+            display: flex;
+            align-items: center;
+            gap: .35rem;
+        }
+
+        #rowsTable .head-box {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        /* The head's own category, or where a row prints, when it is not the block's */
+        #rowsTable .head-from {
+            flex: 0 1 auto;
+            max-width: 40%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding: 0 .3rem;
+            border-radius: .25rem;
+            background: #fff3cd;
+            color: #6c4a00;
+            font-size: .65rem;
+        }
+
+        #rowsTable .select2-selection {
+            font-size: .72rem;
+        }
+
+        /* The Move button is a Select2 that shows only its icon */
+        #rowsTable .move-box {
+            display: inline-block;
+            width: 26px;
+            vertical-align: middle;
+        }
+
+        #rowsTable .move-box .select2-selection {
+            height: 24px;
+            min-height: 0;
+            padding: 0;
+            border-color: #6c757d;
+            background-image: none;
+            line-height: 22px;
+            text-align: center;
+        }
+
+        #rowsTable .move-box .select2-selection__rendered {
+            padding: 0;
+            color: #6c757d;
+        }
+
+        #rowsTable .move-box .select2-selection__arrow {
+            display: none;
+        }
+
+        /* Its list is wider than the button */
+        .select2-container--bootstrap-5 .select2-dropdown.move-dropdown {
+            min-width: 14rem;
+            border: 1px solid #ced4da;
+            border-radius: .375rem;
+        }
+
+        .select2-container--bootstrap-5 .select2-dropdown.move-dropdown .select2-results__option,
+        .select2-container--bootstrap-5 .select2-dropdown.move-dropdown .select2-search__field {
+            font-size: .72rem;
+        }
+
+        /* In the head search list: the category headings, and where an added head already is */
+        .head-heading {
+            color: #0a4f3c;
+            font-size: .68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .head-used {
+            color: #6c757d;
+            font-size: .68rem;
         }
 
         /* The whole cell ticks the box */

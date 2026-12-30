@@ -152,11 +152,13 @@ class BookingViewTest extends TestCase
         Schema::create('nas_freights_customer_bills', function (Blueprint $table) {
             $table->id();
             $table->string('bill_no')->nullable();
+            $table->string('status')->default('Draft');
         });
 
         Schema::create('nas_freights_supplier_bills', function (Blueprint $table) {
             $table->id();
             $table->string('pay_order_no')->nullable();
+            $table->string('status')->default('Draft');
         });
     }
 

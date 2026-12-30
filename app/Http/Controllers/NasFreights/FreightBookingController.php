@@ -196,7 +196,15 @@ class FreightBookingController extends Controller
 
         $freightBooking->load(['items', 'otherCosts', 'rfq', 'bills', 'expenses.items.expenseHead']);
 
-        return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking, $freightBooking->job_source ?? FreightJobSourceEnum::CFR->value, $freightBooking->rfq));
+        // What was just submitted, so a refused save shows the choice again.
+        $rfqId = session()->hasOldInput() ? old('rfq_id') : $freightBooking->rfq_id;
+        $selectedRfq = is_numeric($rfqId) ? NasFreightsRfq::with('customer')->find($rfqId) : null;
+
+        return view('nas-freights.freight-import-bookings.create', $this->formData($freightBooking, $freightBooking->job_source ?? FreightJobSourceEnum::CFR->value, $freightBooking->rfq)
+            + [
+                'selectedRfq'   => $selectedRfq ? $this->rfqOption($selectedRfq) : null,
+                'savedCustomer' => $this->customerOption($freightBooking->customer),
+            ]);
     }
 
     public function update(UpdateFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
@@ -208,7 +216,7 @@ class FreightBookingController extends Controller
         DB::transaction(function () use ($input, $freightBooking) {
             $before = $this->activitySnapshot($freightBooking);
 
-            $freightBooking->update($this->prepareData($input, $freightBooking) + ['updated_by' => auth()->id()]);
+            $freightBooking->update($this->rfqLink($input, $freightBooking) + $this->prepareData($input, $freightBooking) + ['updated_by' => auth()->id()]);
             // Rows or lists may be all that changed: the shown "last updated" date must still move.
             $freightBooking->touch();
             $freightBooking->items()->delete();
@@ -300,6 +308,28 @@ class FreightBookingController extends Controller
         );
     }
 
+    /**
+     * Win import RFQs of the active branch, by RFQ number or customer.
+     */
+    public function searchRfqs(Request $request)
+    {
+        abort_unless($request->user()->hasPermission('freight.import-booking.edit'), 403);
+
+        $q = $request->get('q', '');
+
+        return response()->json(
+            NasFreightsRfq::winImport((int) session('nas_freights_branch_id'))
+                ->where(fn ($query) => $query->where('rfq_no', 'like', '%'.$q.'%')
+                    ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', '%'.$q.'%')
+                        ->orWhere('customer_id', 'like', '%'.$q.'%')))
+                ->with('customer:id,customer_id,name')
+                ->latest('id')
+                ->limit(20)
+                ->get()
+                ->map(fn (NasFreightsRfq $rfq) => $this->rfqOption($rfq))
+        );
+    }
+
     public function searchEmployees(Request $request)
     {
         $q = $request->get('q', '');
@@ -358,6 +388,54 @@ class FreightBookingController extends Controller
         };
 
         return $error ? redirect()->route('nas-freights.rfqs.show', $rfq->id)->with('error', $error) : null;
+    }
+
+    /**
+     * An RFQ as the RFQ picker takes it: its label, and the customer the job takes with it.
+     *
+     * @return array{id: int, text: string, customer: ?array{id: int, text: string}}
+     */
+    private function rfqOption(NasFreightsRfq $rfq): array
+    {
+        $customer = $rfq->customer;
+
+        return [
+            'id'   => $rfq->id,
+            'text' => $rfq->rfq_no.' — '.implode(' · ', array_filter([
+                $customer?->name ?? 'No customer', $rfq->service_type, $rfq->rfq_date?->format('d M Y'),
+            ])),
+            'customer' => $this->customerOption($customer),
+        ];
+    }
+
+    /**
+     * @return array{id: int, text: string}|null
+     */
+    private function customerOption(?NasFreightsCustomer $customer): ?array
+    {
+        return $customer ? ['id' => $customer->id, 'text' => $customer->customer_id.' — '.$customer->name] : null;
+    }
+
+    /**
+     * The RFQ columns, only when the link changes: a job whose RFQ was deleted keeps that RFQ's number.
+     * The job takes the customer of its new RFQ.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function rfqLink(array $input, NasFreightsFreightBooking $freightBooking): array
+    {
+        if (! array_key_exists('rfq_id', $input) || (int) $input['rfq_id'] === (int) $freightBooking->rfq_id) {
+            return [];
+        }
+
+        $rfq = $input['rfq_id'] ? NasFreightsRfq::findOrFail($input['rfq_id']) : null;
+
+        return [
+            'rfq_id'     => $rfq?->id,
+            'rfq_no'     => $rfq?->rfq_no,
+            'job_source' => ($rfq ? FreightJobSourceEnum::RFQ : FreightJobSourceEnum::CFR)->value,
+        ] + ($rfq?->customer_id ? ['customer_id' => $rfq->customer_id] : []);
     }
 
     private function logConversion(NasFreightsRfq $rfq, NasFreightsFreightBooking $freightBooking): void

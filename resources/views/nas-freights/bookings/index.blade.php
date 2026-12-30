@@ -254,7 +254,6 @@
                                     data-total="forfeited_amount">0.00</span></span></th>
                         <th>Status</th>
                         <th>Billed</th>
-                        <th>Note</th>
                     </tr>
                     {{-- Row 2: search inputs --}}
                     <tr>
@@ -280,7 +279,6 @@
                         <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                         <th></th>
                         <th></th>
-                        <th><input type="text" class="form-control form-control-sm" placeholder="Search..."></th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -294,7 +292,7 @@
                         <td class="text-end"><span data-total="total_amount">0.00</span></td>
                         <td class="text-end"><span data-total="discount">0.00</span></td>
                         <td class="text-end"><span data-total="forfeited_amount">0.00</span></td>
-                        <td colspan="3"></td>
+                        <td colspan="2"></td>
                     </tr>
                 </tfoot>
             </table>
@@ -592,10 +590,6 @@
                         orderable: false,
                         searchable: false,
                         className: 'text-center'
-                    },
-                    {
-                        data: 'note',
-                        name: 'note'
                     },
                 ],
                 dom: "<'row mb-1'<'col-sm-6'l><'col-sm-6'f>>" +

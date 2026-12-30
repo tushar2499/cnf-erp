@@ -863,7 +863,7 @@ final class BillDetailImporter
                         'income_tax_cnf_com'    => $again['deduction'],
                         'net_payable'           => $net,
                         'advance_amount'        => $used,
-                    ] + ($used > 0 ? ['status' => BillDetailAdvanceReceipts::billStatus($used, $due)] : []));
+                    ]);
                     $done++;
                 }
 

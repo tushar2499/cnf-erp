@@ -25,6 +25,17 @@
             @endif
         </div>
         <div class="d-flex gap-2 flex-wrap">
+            {{-- A new bill is not saved yet, so it has nothing to print or view (context/plans/143). --}}
+            @if ($bill && ($canPrint ?? false))
+                <a href="{{ route('chevron.cnf.bills.print', $bill->id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark js-bill-print">
+                    <i class="fa fa-print me-1" aria-hidden="true"></i> Print
+                </a>
+            @endif
+            @if ($bill && ($canView ?? false))
+                <a href="{{ route('chevron.cnf.bills.show', $bill->id) }}" class="btn btn-sm btn-outline-primary">
+                    <i class="fa fa-eye me-1" aria-hidden="true"></i> View
+                </a>
+            @endif
             <a href="{{ route('chevron.cnf.bills.index') }}" class="btn btn-sm btn-outline-secondary">
                 <i class="fa fa-arrow-left me-1" aria-hidden="true"></i> Back to List
             </a>
@@ -125,11 +136,25 @@
                                     maxlength="255" placeholder="e.g. 3004.90.99"
                                     value="{{ old('hs_code', $bill?->hs_code) }}">
                             </div>
-                            <div class="col-12">
+                            <div class="col-md-6">
                                 <label class="bill-form-label" for="remarks">Remarks</label>
                                 <input type="text" name="remarks" id="remarks" class="form-control bill-input"
                                     placeholder="Remark"
                                     value="{{ old('remarks', $bill?->remarks) }}">
+                            </div>
+                            <div class="col-md-6">
+                                {{-- Optional: printed for payment on the formats that show it (context/plans/142). --}}
+                                <label class="bill-form-label" for="bankFundId">Bank Account</label>
+                                <select name="bank_fund_id" id="bankFundId" class="form-select bill-input @error('bank_fund_id') is-invalid @enderror"
+                                    @error('bank_fund_id') aria-invalid="true" aria-errormessage="bankFundIdError" @enderror>
+                                    <option value="">Select bank account</option>
+                                    @foreach ($bankAccounts as $account)
+                                        <option value="{{ $account->id }}" @selected((int) old('bank_fund_id', $bill?->bank_fund_id) === $account->id)>{{ $account->optionLabel() }}</option>
+                                    @endforeach
+                                </select>
+                                @error('bank_fund_id')
+                                    <div class="invalid-feedback d-block" id="bankFundIdError">{{ $message }}</div>
+                                @enderror
                             </div>
                         </div>
                     </div>

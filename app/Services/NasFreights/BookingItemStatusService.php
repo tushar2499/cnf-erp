@@ -15,42 +15,59 @@ use Illuminate\Validation\ValidationException;
  */
 class BookingItemStatusService
 {
-    /** Bill rows table => [bills table, bill number column]. */
+    /** Bill side => [bill rows table, bills table, bill number column]. */
     private const BILLS = [
-        'nas_freights_customer_bill_items' => ['nas_freights_customer_bills', 'bill_no'],
-        'nas_freights_supplier_bill_items' => ['nas_freights_supplier_bills', 'pay_order_no'],
+        'customer' => ['nas_freights_customer_bill_items', 'nas_freights_customer_bills', 'bill_no'],
+        'supplier' => ['nas_freights_supplier_bill_items', 'nas_freights_supplier_bills', 'pay_order_no'],
     ];
 
     /**
      * The numbers of the customer and supplier bills each van is on.
      *
-     * A bill row belongs to a van by its id. Vans used to be recreated on every edit, so an old row
-     * can hold an id that is gone: it is matched by van number then, and when no van has that number
-     * it counts for every van of the booking.
-     *
      * @return array<int, list<string>> Van id => bill numbers
      */
     public function billNumbers(NasFreightsBooking $booking): array
     {
-        $items = $booking->items()->get();
-        $numbers = $items->mapWithKeys(fn (NasFreightsBookingItem $item) => [$item->id => []])->all();
+        return array_map(
+            fn (array $bills) => array_values(array_unique(array_column($bills, 'number'))),
+            $this->billsByVan($booking),
+        );
+    }
 
-        foreach (self::BILLS as $rowsTable => [$billsTable, $numberColumn]) {
+    /**
+     * The customer and supplier bills each van is on.
+     *
+     * A bill row belongs to a van by its id. Vans used to be recreated on every edit, so an old row
+     * can hold an id that is gone: it is matched by van number then, and when no van has that number
+     * it counts for every van of the booking.
+     *
+     * @return array<int, list<array{side: string, number: string, status: string}>> Van id => bills
+     */
+    public function billsByVan(NasFreightsBooking $booking): array
+    {
+        $items = $booking->items()->get();
+        $bills = $items->mapWithKeys(fn (NasFreightsBookingItem $item) => [$item->id => []])->all();
+
+        if ($items->isEmpty()) {
+            return $bills;
+        }
+
+        foreach (self::BILLS as $side => [$rowsTable, $billsTable, $numberColumn]) {
             $rows = DB::table($rowsTable.' as r')
                 ->join($billsTable.' as b', 'b.id', '=', 'r.bill_id')
                 ->where('r.booking_id', $booking->id)
-                ->get(['r.booking_item_id', 'r.item_code', 'b.'.$numberColumn.' as number']);
+                ->get(['r.booking_item_id', 'r.item_code', 'b.'.$numberColumn.' as number', 'b.status']);
 
             foreach ($rows as $row) {
                 $vans = $this->vansOfRow($items, (int) $row->booking_item_id, $row->item_code);
 
                 foreach ($vans->isEmpty() ? $items : $vans as $item) {
-                    $numbers[$item->id][] = (string) $row->number;
+                    $bills[$item->id][] = ['side' => $side, 'number' => (string) $row->number, 'status' => (string) $row->status];
                 }
             }
         }
 
-        return array_map(fn (array $list) => array_values(array_unique($list)), $numbers);
+        return $bills;
     }
 
     /**

@@ -232,6 +232,26 @@ class BookingListItemDetailsTest extends TestCase
             ->assertSee('js-items-close', false);
     }
 
+    public function test_list_page_has_no_note_column_and_its_columns_still_line_up(): void
+    {
+        $html = $this->withFreightSession()
+            ->get(route('nas-freights.bookings.index'))
+            ->assertOk()
+            ->assertDontSee('<th>Note</th>', false)
+            ->assertDontSee("data: 'note'", false)
+            ->getContent();
+
+        preg_match('/<thead>(.*?)<\/thead>/s', $html, $head);
+        preg_match_all('/<tr>(.*?)<\/tr>/s', $head[1], $headRows);
+
+        $this->assertCount(2, $headRows[1]);
+        foreach ($headRows[1] as $headRow) {
+            $this->assertSame(22, preg_match_all('/<th[\s>]/', $headRow));
+        }
+        $this->assertSame(22, preg_match_all("/\bdata: '/", $html));
+        $this->assertStringContainsString('<td colspan="2"></td>', $html);
+    }
+
     public function test_list_returns_every_item_of_a_booking_in_item_order(): void
     {
         $booking = $this->makeBooking('TMS-0001');

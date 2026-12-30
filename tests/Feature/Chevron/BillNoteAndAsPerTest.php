@@ -54,10 +54,10 @@ class BillNoteAndAsPerTest extends AuditTestCase
             'only as per'                          => ['PORT CHARGE', 'As per agreement', true, ''],
             'head name that says as per'           => ['CUSTOMS HANDLING (AS PER AGREEMENT)', 'CUSTOMS HANDLING (AS PER AGREEMENT)', false, ''],
             'head name that says as per, column'   => ['CUSTOMS HANDLING (AS PER AGREEMENT)', 'CUSTOMS HANDLING (AS PER AGREEMENT)', true, ''],
-            'a different name stays whole'         => ['SURVEY', 'Survey Fee:', false, '(Survey Fee:)'],
-            'free text'                            => ['LABOUR CHARGE', '01 x 1500', false, '(01 x 1500)'],
+            'a different name stays whole'         => ['SURVEY', 'Survey Fee:', false, 'Survey Fee:'],
+            'free text'                            => ['LABOUR CHARGE', '01 x 1500', false, '01 x 1500'],
             'text already in brackets'             => ['LABOUR CHARGE', '(01 x 1500)', false, '(01 x 1500)'],
-            'an inner bracket is never taken away' => ['TRAILER', 'GAZIPUR (40 FEET)', false, '(GAZIPUR (40 FEET))'],
+            'an inner bracket is never taken away' => ['TRAILER', 'GAZIPUR (40 FEET)', false, 'GAZIPUR (40 FEET)'],
         ];
     }
 
@@ -90,7 +90,7 @@ class BillNoteAndAsPerTest extends AuditTestCase
 
         // Nothing saved: the rule. Saved: the saved value, even against the rule.
         $this->assertMatchesRegularExpression('/NOC CHARGE \(As per receipt\)/', $text);
-        $this->assertMatchesRegularExpression('/ASSESSMENT EXPENSE \(02 x 1500\) \(As per receipt\)/', $text);
+        $this->assertMatchesRegularExpression('/ASSESSMENT EXPENSE 02 x 1500 \(As per receipt\)/', $text);
         $this->assertMatchesRegularExpression('/PORT DUES \(As per agreement\)/', $text);
         $this->assertStringNotContainsString('NOC Charge:', $text);
 

@@ -19,5 +19,20 @@
                 @endforeach
             @endif
         </div>
+        {{-- A saved job may be linked to an RFQ, moved to another one, or unlinked (plan 141). --}}
+        @unless ($isNewJob)
+            <div class="row g-2 mt-1">
+                <div class="col-12 col-lg-4">
+                    <label class="fb-label" for="fbRfq">RFQ</label>
+                    <select name="rfq_id" id="fbRfq" class="form-select fb-input" style="width:100%">
+                        {{-- The empty option is what a cleared box sends, which removes the link. --}}
+                        <option value=""></option>
+                        @if ($selectedRfq)
+                            <option value="{{ $selectedRfq['id'] }}" selected>{{ $selectedRfq['text'] }}</option>
+                        @endif
+                    </select>
+                </div>
+            </div>
+        @endunless
     </div>
 </div>

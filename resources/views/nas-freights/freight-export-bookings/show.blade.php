@@ -34,6 +34,12 @@
         Freight Export Booking/Job &nbsp;<span class="badge bg-light text-dark border fs-6">{{ $exportBooking->export_booking_no }}</span>
     </div>
     <div class="d-flex align-items-center gap-2">
+        @if ($exportBooking->parent)
+            <a href="{{ route('nas-freights.freight-export-bookings.show', $exportBooking->parent_booking_id) }}" class="badge bg-warning text-dark text-decoration-none">
+                <i class="fa fa-level-up-alt me-1" aria-hidden="true"></i>Parent {{ $exportBooking->parent->export_booking_no }}
+            </a>
+        @endif
+        @include('nas-freights.freight-export-bookings._partial-job-button', ['exportBooking' => $exportBooking])
         <a href="{{ route('nas-freights.freight-export-bookings.edit', $exportBooking->id) }}" class="btn btn-sm btn-outline-primary">
             <i class="fa fa-edit me-1"></i> Edit
         </a>
@@ -309,6 +315,8 @@
         @endif
     </div>
 </div>
+
+@include('nas-freights.freight-export-bookings._partial-job-panel', ['exportBooking' => $exportBooking])
 
 {{-- ═══ BILLS, EXPENSE & TRANSPORT — same partials and order as the edit page ═══ --}}
 @include('nas-freights.freight-export-bookings._bills', ['exportBooking' => $exportBooking])

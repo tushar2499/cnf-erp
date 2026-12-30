@@ -13,11 +13,14 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\CreatesFundTables;
 use Tests\TestCase;
 use Yajra\DataTables\Facades\DataTables;
 
 class BillControllerTest extends TestCase
 {
+    use CreatesFundTables;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -28,6 +31,7 @@ class BillControllerTest extends TestCase
         $this->createBillSchema();
         $this->createBillItemSchema();
         $this->createExpenseReferenceSchemas();
+        $this->createFundTables();
 
         // Read by the job search and the bill form: only the main branch sees other branches' jobs.
         Schema::create('chevron_branches', function (Blueprint $table) {

@@ -42,6 +42,14 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; 
 .note { margin-top: 10px; font-size: 10px; color: #333; overflow-wrap: anywhere; }
 .note strong { color: #000; }
 
+/* Payment lines */
+.section-title { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #1d3b63; margin: 12px 0 4px; }
+table.grid { width: 100%; border-collapse: collapse; }
+table.grid th { background: #e9edf3; border: 1px solid #8a94a3; padding: 4px 6px; text-align: left; font-size: 10px; }
+table.grid td { border: 1px solid #b4bbc6; padding: 3px 6px; vertical-align: middle; overflow-wrap: anywhere; }
+table.grid tfoot td { background: #f3f5f8; border: 1px solid #8a94a3; font-weight: 700; padding: 4px 6px; }
+table.grid th.num, table.grid td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
 /* Signatures */
 .signatures { display: flex; justify-content: space-between; gap: 24px; }
 .sig { flex: 1; text-align: center; font-size: 10px; font-weight: 700; padding-top: 25mm; }
@@ -54,14 +62,13 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; 
     .toolbar { display: none !important; }
     .page { width: 100%; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
     @page { size: A4 portrait; margin: 12mm 14mm; }
-    .signatures, .amount { page-break-inside: avoid; }
+    .signatures, .amount, table.grid tr { page-break-inside: avoid; }
 }
 </style>
 </head>
 <body>
 @php
     $branch  = $moneyRefund->branch;
-    $account = $moneyRefund->account;
     $coName  = $company?->name ?? 'Chevron Lines (C&F) Ltd.';
     $address = $branch?->address ?: $company?->address;
     $phone   = $branch?->phone ?: $company?->phone;
@@ -110,7 +117,7 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; 
                 <tr><td>Refund No</td><td><strong>{{ $moneyRefund->refund_no }}</strong></td></tr>
                 <tr><td>Date</td><td>{{ $moneyRefund->refund_date->format('d M Y') }}</td></tr>
                 <tr><td>Branch</td><td>{{ $branch?->name ?? '—' }}</td></tr>
-                <tr><td>Paid From</td><td>{{ $account?->account_no ?? '—' }}{{ $account?->account_name ? ' — '.$account->account_name : '' }}</td></tr>
+                <tr><td>Method</td><td>{{ $moneyRefund->pay_type }}</td></tr>
             </table>
         </div>
     </div>
@@ -119,6 +126,40 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; 
         <div class="big">BDT {{ number_format((float) $moneyRefund->amount, 2) }}</div>
         <div class="words">( {{ $amountInWords }} )</div>
     </div>
+
+    <div class="section-title">Payment details</div>
+    <table class="grid">
+        <thead>
+            <tr>
+                <th style="width:28px">#</th>
+                <th>Type</th>
+                <th>Account</th>
+                <th>Holder</th>
+                <th>Cheque / Card No</th>
+                <th>Cheque Date</th>
+                <th class="num">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ($moneyRefund->items as $item)
+                <tr>
+                    <td>{{ $loop->iteration }}</td>
+                    <td>{{ $item->payment_type }}</td>
+                    <td>{{ $item->account?->account_no ?? '—' }}{{ $item->account?->account_name ? ' — '.$item->account->account_name : '' }}</td>
+                    <td>{{ $item->cheque_card_holder ?: '—' }}</td>
+                    <td>{{ $item->cheque_card_no ?: '—' }}</td>
+                    <td>{{ $item->cheque_date?->format('d M Y') ?? '—' }}</td>
+                    <td class="num">{{ number_format((float) $item->amount, 2) }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="6" class="num">Total</td>
+                <td class="num">{{ number_format((float) $moneyRefund->amount, 2) }}</td>
+            </tr>
+        </tfoot>
+    </table>
 
     @if (filled($moneyRefund->note))
         <div class="note"><strong>Note:</strong> {{ $moneyRefund->note }}</div>

@@ -24,6 +24,7 @@ use App\Http\Requests\NasFreights\FreightExportBooking\QuickStoreOverseasAgentRe
 use App\Http\Requests\NasFreights\FreightExportBooking\QuickStorePortRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\ShowFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\StoreFreightExportBookingRequest;
+use App\Http\Requests\NasFreights\FreightExportBooking\StorePartialFreightExportBookingRequest;
 use App\Http\Requests\NasFreights\FreightExportBooking\UpdateFreightExportBookingRequest;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsContainerType;
@@ -41,7 +42,9 @@ use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightExportBookingController extends Controller
@@ -173,17 +176,19 @@ class FreightExportBookingController extends Controller
         return view('nas-freights.freight-export-bookings.create', array_merge($this->formData(), [
             'exportBooking' => null,
             'existingItems' => [],
+            'nextBookingNo' => NasFreightsFreightExportBooking::generateExportBookingNo((int) session('nas_freights_branch_id')),
         ]));
     }
 
     public function store(StoreFreightExportBookingRequest $request)
     {
 
-        DB::transaction(function () use ($request) {
+        // Tried again when two saves lock the same number series at once.
+        $exportBooking = DB::transaction(function () use ($request) {
             $exportBooking = NasFreightsFreightExportBooking::create(array_merge($this->prepareData($request), [
                 'export_booking_no' => $request->filled('export_booking_no')
                     ? $request->input('export_booking_no')
-                    : NasFreightsFreightExportBooking::generateExportBookingNo(),
+                    : NasFreightsFreightExportBooking::generateExportBookingNo((int) session('nas_freights_branch_id'), lock: true),
                 'created_by' => auth()->id(),
                 'updated_by' => auth()->id(),
             ]));
@@ -191,22 +196,52 @@ class FreightExportBookingController extends Controller
             $this->savePartyDocuments($exportBooking, $request->input('party_documents', []));
 
             $this->logActivity($exportBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($exportBooking)]);
-        });
+
+            return $exportBooking;
+        }, 3);
 
         return redirect()->route('nas-freights.freight-export-bookings.index')
-            ->with('success', 'Freight Export Booking/Job created successfully.');
+            ->with('success', 'Freight Export Booking/Job '.$exportBooking->export_booking_no.' created successfully.');
+    }
+
+    public function storePartial(StorePartialFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
+    {
+        abort_unless((int) $exportBooking->branch_id === (int) session('nas_freights_branch_id'), 404);
+
+        if ($exportBooking->isPartial()) {
+            return redirect()->route('nas-freights.freight-export-bookings.show', $exportBooking)
+                ->with('error', 'Booking/Job '.$exportBooking->export_booking_no.' is already a partial job. Create the partial from its parent job.');
+        }
+
+        $partial = DB::transaction(function () use ($exportBooking) {
+            $partial = $exportBooking->createPartial();
+
+            $this->logActivity($partial, BookingActivityEnum::CREATE, [
+                'attributes' => $this->activitySnapshot($partial) + ['parent_job' => $exportBooking->export_booking_no],
+            ]);
+
+            return $partial;
+        }, 3);
+
+        $count = $exportBooking->partials()->count();
+        $destination = $request->user()->hasPermission('freight.export-booking.edit')
+            ? route('nas-freights.freight-export-bookings.edit', $partial)
+            : route('nas-freights.freight-export-bookings.index');
+
+        return redirect($destination)->with('success', 'Partial job '.$partial->export_booking_no.' created. '
+            .$exportBooking->export_booking_no.' now has '.$count.' '.Str::plural('partial job', $count).'. Review and adjust the cargo.');
     }
 
     public function show(ShowFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
-        $exportBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'items', 'partyInvoices', 'documents', 'transportItems', 'bills', 'expense.items.expenseHead']);
+        $exportBooking->load(['parent', 'partials', 'customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'items', 'partyInvoices', 'documents', 'transportItems', 'bills', 'expense.items.expenseHead']);
 
         return view('nas-freights.freight-export-bookings.show', compact('exportBooking'));
     }
 
     public function edit(EditFreightExportBookingRequest $request, NasFreightsFreightExportBooking $exportBooking)
     {
-        $exportBooking->load(['items', 'partyInvoices', 'documents', 'overseasAgent', 'shippingCarrier', 'transportItems', 'bills', 'expense.items.expenseHead']);
+        $exportBooking->load(['parent', 'partials', 'items', 'partyInvoices', 'documents', 'overseasAgent', 'shippingCarrier', 'transportItems', 'bills', 'expense.items.expenseHead']);
         $existingItems = $exportBooking->items->map(fn ($i) => [
             'item_type'          => $i->item_type,
             'container_size'     => $i->container_size,
@@ -236,6 +271,10 @@ class FreightExportBookingController extends Controller
 
         DB::transaction(function () use ($request, $exportBooking) {
             $before = $this->activitySnapshot($exportBooking);
+            // Read before the save: the partial jobs are found by the old number.
+            $partialNumbers = $request->has('export_booking_no') && $request->input('export_booking_no') !== $exportBooking->export_booking_no
+                ? $exportBooking->partialRenames($request->input('export_booking_no'))
+                : collect();
 
             $exportBooking->update(array_merge(
                 $this->prepareData($request),
@@ -256,6 +295,7 @@ class FreightExportBookingController extends Controller
             }
 
             $this->logActivity($exportBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($exportBooking)));
+            $this->renamePartials($partialNumbers);
         });
 
         $destination = $request->user()->hasPermission('freight.export-booking.view')
@@ -269,6 +309,12 @@ class FreightExportBookingController extends Controller
     {
         if (NasFreightsExportMoneyReceiptAllocation::where('booking_id', $exportBooking->id)->exists()) {
             return response()->json(['message' => 'This booking/job has money receipts, so it cannot be deleted.'], 422);
+        }
+
+        $partials = $exportBooking->partials()->count();
+
+        if ($partials > 0) {
+            return response()->json(['message' => 'This booking/job has '.$partials.' '.Str::plural('partial job', $partials).', so it cannot be deleted. Delete the partial jobs first.'], 422);
         }
 
         DB::transaction(function () use ($exportBooking) {
@@ -621,6 +667,20 @@ class FreightExportBookingController extends Controller
             ]);
         }
 
+    }
+
+    /**
+     * @param  Collection<int, string>  $numbers  partial job id => new number
+     */
+    private function renamePartials(Collection $numbers): void
+    {
+        NasFreightsFreightExportBooking::whereKey($numbers->keys()->all())->get()
+            ->each(function (NasFreightsFreightExportBooking $partial) use ($numbers) {
+                $before = ['export_booking_no' => $partial->export_booking_no];
+                $partial->update(['export_booking_no' => $numbers[$partial->id], 'updated_by' => auth()->id()]);
+
+                $this->logActivity($partial, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, ['export_booking_no' => $partial->export_booking_no]));
+            });
     }
 
     /**

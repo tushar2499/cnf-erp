@@ -375,8 +375,8 @@
                             <td class="text-truncate" style="max-width:180px" title="{{ $bill->party_name }}">{{ $bill->party_name }}</td>
                             <td>{{ $bill->bill_date?->format('d M y') ?? '—' }}</td>
                             <td class="text-end">৳{{ number_format($bill->net_payable, 2) }}</td>
-                            <td class="text-end {{ $bill->due_amount > 0 ? 'text-danger fw-semibold' : 'text-success' }}">
-                                ৳{{ number_format($bill->due_amount, 2) }}
+                            <td class="text-end {{ $bill->balance > 0 ? 'text-danger fw-semibold' : 'text-success' }}">
+                                ৳{{ number_format($bill->balance, 2) }}
                             </td>
                             <td>
                                 @if($bill->status === 'Approved')

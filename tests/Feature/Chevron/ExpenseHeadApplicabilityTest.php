@@ -19,15 +19,19 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\CreatesFundTables;
 use Tests\TestCase;
 
 class ExpenseHeadApplicabilityTest extends TestCase
 {
+    use CreatesFundTables;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->createActivityLogTable();
+        $this->createFundTables();
 
         Schema::create('employees', function (Blueprint $table) {
             $table->id();

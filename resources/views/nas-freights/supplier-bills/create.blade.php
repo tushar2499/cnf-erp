@@ -184,6 +184,7 @@
                         <tr>
                             <th style="width:40px">SL</th>
                             <th style="width:30px"></th>
+                            <th>Booking No</th>
                             <th>Date</th>
                             <th>Entry Date</th>
                             <th>Item Code</th>
@@ -199,7 +200,7 @@
                     <tbody id="rowsBody"></tbody>
                     <tfoot>
                         <tr style="background:#f1f5f9; font-weight:600;">
-                            <td colspan="10" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total
+                            <td colspan="11" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total
                                 Amount:</td>
                             <td class="text-end text-success" id="fldTotalAmt"
                                 style="font-size:.85rem; padding:.4rem .5rem;">0.00</td>
@@ -215,6 +216,7 @@
 @endsection
 
 @push('scripts')
+    @include('nas-freights.partials._bill-booking-rows')
     <script>
         var CSRF = '{{ csrf_token() }}';
 
@@ -281,6 +283,7 @@
             var tr = `<tr>
         <td class="text-center row-sl">${rowIdx}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
+        <td class="row-booking-no text-nowrap align-middle"></td>
         <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-edate" value="${item.booking_date||''}" style="width:130px"></td>
         <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
@@ -299,7 +302,7 @@
             <input class="row-booking-item-id" type="hidden" value="${item.booking_item_id||''}">
         </td>
     </tr>`;
-            $('#rowsBody').append(tr);
+            bindBookingRow($(tr).appendTo('#rowsBody'), item);
             reindex();
             recalcTotal();
         }

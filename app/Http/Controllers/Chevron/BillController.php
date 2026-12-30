@@ -17,6 +17,7 @@ use App\Http\Requests\Chevron\Bill\ShowBillRequest;
 use App\Http\Requests\Chevron\Bill\StoreBillRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillNumberRequest;
 use App\Http\Requests\Chevron\Bill\UpdateBillRequest;
+use App\Models\Accounting\AccFund;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronBranch;
 use App\Models\Chevron\ChevronCustomer;
@@ -55,7 +56,7 @@ class BillController extends Controller
         private LessEPayment $lessEPayment,
     ) {}
 
-    private function formData(int $branchId): array
+    private function formData(int $branchId, ?ChevronBill $bill = null): array
     {
         $allCategories = ChevronExpenseCategory::orderBy('name')->get();
         $allHeads = ChevronExpenseHead::orderBy('name')->get();
@@ -77,6 +78,10 @@ class BillController extends Controller
             'allExpenseCategoriesJson' => $allCategories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all(),
             'allExpenseHeadsJson'      => $allHeads->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'cat' => $h->expense_category_id, 'amount' => (float) $h->amount])->values()->all(),
             'today'                    => now()->format('Y-m-d'),
+            'bankAccounts'             => AccFund::forSlug('chevron-lines')
+                ->where(ChevronBill::bankAccountChoice($bill?->bank_fund_id))
+                ->orderBy('bank_name')->orderBy('account_name')
+                ->get(),
             // A branch that is not main searches only its own jobs, and the empty result says so.
             'noJobText'                => ChevronBranch::isMain($branchId) ? 'No job found.' : 'No job found in this branch.',
         ];
@@ -100,6 +105,7 @@ class BillController extends Controller
         if ($request->ajax()) {
             $fromDate = $request->input('from_date');
             $toDate = $request->input('to_date');
+
             // The main branch sees every branch's bills and may pick one (no or an empty branch_id means all).
             // Any other branch lists its own, whatever it sends.
             $branchId = $isMainBranch ? $request->integer('branch_id') : $activeBranchId;
@@ -126,7 +132,7 @@ class BillController extends Controller
                 ->addColumn('net_payable_fmt', fn ($r) => number_format($r->net_payable, 2))
                 ->addColumn('received_amount_fmt', fn ($r) => CollectionCell::received($r, false))
                 ->addColumn('settled_amount_fmt', fn ($r) => number_format((float) $r->settled_amount, 2))
-                // Due is what is still collectable: receipts lower it, the saved due_amount stays as billed.
+            // Due is what is still collectable: receipts lower it, the saved due_amount stays as billed.
                 ->addColumn('due_amount_fmt', fn ($r) => number_format($r->balance, 2))
                 ->addColumn('payment_status', fn ($r) => $this->paymentStatusBadge($r))
                 ->orderColumn('due_amount', fn (Builder $builder, string $direction) => $builder
@@ -177,11 +183,11 @@ class BillController extends Controller
         $selectedJob = $this->selectedJob(null);
 
         return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch(null)), [
-            'selectedJob'         => $selectedJob,
-            'bill'                => null,
-            'billFormat'          => $this->billCustomer($selectedJob, null)?->bill_format,
-            'roundedBillTypes'    => $this->roundedBillTypes($this->billCustomer($selectedJob, null), null),
-            'existingRows'        => [],
+            'selectedJob'      => $selectedJob,
+            'bill'             => null,
+            'billFormat'       => $this->billCustomer($selectedJob, null)?->bill_format,
+            'roundedBillTypes' => $this->roundedBillTypes($this->billCustomer($selectedJob, null), null),
+            'existingRows'     => [],
         ]));
     }
 
@@ -236,15 +242,18 @@ class BillController extends Controller
             'note'                => $i->note,
         ])->values();
 
-        return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch($bill)), [
-            'otherBranch'             => $bill->belongsToBranch((int) session('active_branch_id')) ? null : ($bill->branch?->name ?? 'another'),
-            'selectedJob'             => $selectedJob,
-            'bill'                    => $bill,
-            'billFormat'              => $billFormat,
-            'roundedBillTypes'        => $this->roundedBillTypes($this->billCustomer($selectedJob, $bill), $bill),
-            'incomeTaxValue'          => $entry['incomeTax'],
-            'savedEPaymentAmount'     => $entry['ePayment'] ? (float) $entry['ePayment']->amount : null,
-            'existingRows'            => $existingRows,
+        return view('chevron.cnf.bills.create', array_merge($this->formData($this->workingBranch($bill), $bill), [
+            'otherBranch'         => $bill->belongsToBranch((int) session('active_branch_id')) ? null : ($bill->branch?->name ?? 'another'),
+            'selectedJob'         => $selectedJob,
+            'bill'                => $bill,
+            'billFormat'          => $billFormat,
+            'roundedBillTypes'    => $this->roundedBillTypes($this->billCustomer($selectedJob, $bill), $bill),
+            'incomeTaxValue'      => $entry['incomeTax'],
+            'savedEPaymentAmount' => $entry['ePayment'] ? (float) $entry['ePayment']->amount : null,
+            'existingRows'        => $existingRows,
+            // The Print and View buttons of the header (context/plans/143).
+            'canPrint'            => (bool) $request->user()?->hasPermission('cnf.bill.print'),
+            'canView'             => (bool) $request->user()?->hasPermission('cnf.bill.list'),
         ]));
     }
 
@@ -265,6 +274,14 @@ class BillController extends Controller
                 return $reason;
             }
 
+            // The receipts are the old job's customer's money (context/plans/138). A locking read, so a receipt
+            // saved after this transaction took its snapshot is still seen.
+            if ($bill->job_id && (int) $bill->job_id !== (int) $data['job_id'] && $bill->allocations()->sharedLock()->exists()) {
+                throw ValidationException::withMessages([
+                    'job_id' => 'This bill has money receipts, so its job cannot change. Delete those receipts first.',
+                ]);
+            }
+
             // Without money collected the due may be below zero: the advance is above the bill.
             if ($bill->coveredAmount() > 0 && round($data['due_amount'] - $bill->coveredAmount(), 2) < 0) {
                 throw ValidationException::withMessages([
@@ -275,6 +292,7 @@ class BillController extends Controller
             $before = $this->activitySnapshot($bill);
 
             // A job of another branch or with another serial prefix takes a new serial, in the year the bill already
+
             // has. Else the number only follows a new customer, or without one the party of a new job
             // (context/plans/048 and 070).
             $jobChanged = (int) $bill->job_id !== (int) $data['job_id'];
@@ -392,7 +410,7 @@ class BillController extends Controller
     {
         abort_unless($bill->isOpenToBranch((int) session('active_branch_id')), 404);
 
-        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address']);
+        $bill->load(['items.expenseCategory', 'items.expenseHead', 'job', 'customer:id,bill_format,name,address', 'bankFund']);
         $grouped = $bill->items->groupBy(fn ($i) => $i->expenseCategory?->name ?? 'OTHER');
         $inWords = str_replace('BDT ', 'BDT. ', $this->dueInWords($bill));
         $advanceCollections = (float) $bill->advance_amount > 0 ? $bill->advanceCollections() : collect();
@@ -402,14 +420,15 @@ class BillController extends Controller
         $formatChosen = $request->query->has('format');
         $commissionLimit = $bill->commissionLimit();
         $ruleBase = $bill->customer
-            ? $this->billingRules->commission($bill->customer->commissionRules()->get(), $bill->billing_case, null, null)['base']
-            : null;
+        ? $this->billingRules->commission($bill->customer->commissionRules()->get(), $bill->billing_case, null, null)['base']
+        : null;
         $commissionValue = $bill->commissionValue($ruleBase);
 
         // The job as this print shows it (context/plans/131)
         $bill = BillHeaderFields::forPrint($bill, $activeFormat);
 
         // Beximco names the job's supplier under the consignee address (context/plans/113). Loaded from the job as
+
         // shown, so a partial job's bill gets the parent's supplier where its own is blank.
         if ($activeFormat === 'beximco') {
             $bill->job?->loadMissing('supplier');
@@ -417,8 +436,8 @@ class BillController extends Controller
 
         // The BAT subject says the containers by size, from the job's container lines (context/plans/093).
         $containerSizes = $activeFormat === 'bat'
-            ? ($bill->job?->loadMissing('cargoLines.cargoType')->containerSizes() ?? [])
-            : [];
+        ? ($bill->job?->loadMissing('cargoLines.cargoType')->containerSizes() ?? [])
+        : [];
 
         return view(
             BillFormats::viewFor($activeFormat),
@@ -457,21 +476,21 @@ class BillController extends Controller
         $canOpenReceipts = (bool) $request->user()?->hasPermission('cnf.money-receipt.list');
 
         return response()->json([
-            'customer_id'         => $customer?->id,
-            'customer_name'       => $customer?->name,
-            'bill_format'         => $customer?->bill_format,
-            'round_bill_types'    => $this->roundedBillTypes($customer, $bill),
-            'job_collections'     => $jobCollections->map(fn (array $row) => [
+            'customer_id'      => $customer?->id,
+            'customer_name'    => $customer?->name,
+            'bill_format'      => $customer?->bill_format,
+            'round_bill_types' => $this->roundedBillTypes($customer, $bill),
+            'job_collections'  => $jobCollections->map(fn (array $row) => [
                 'date'        => $row['receipt_date']?->format('d-M-Y'),
                 'receipt_no'  => $row['receipt_no'],
                 'receipt_url' => $canOpenReceipts ? route('chevron.cnf.money-receipts.show', $row['receipt_id']) : null,
                 'amount'      => $row['amount'],
             ])->all(),
-            'job_advance'     => round((float) $jobCollections->sum('amount'), 2),
-            'total_advance'   => $customer ? max(ChevronMoneyReceipt::advanceBalance($branchId, $customer->id, null, $bill?->id), 0.0) : 0.0,
-            'available'       => $this->availableAdvance($customer?->id, $bill),
+            'job_advance'      => round((float) $jobCollections->sum('amount'), 2),
+            'total_advance'    => $customer ? max(ChevronMoneyReceipt::advanceBalance($branchId, $customer->id, null, $bill?->id), 0.0) : 0.0,
+            'available'        => $this->availableAdvance($customer?->id, $bill),
             // The statement page shows the active branch only, so no link for another branch's bill.
-            'statement_url'   => $customer && $branchId === (int) session('active_branch_id') ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
+            'statement_url'    => $customer && $branchId === (int) session('active_branch_id') ? route('chevron.cnf.advance-balances.show', $customer->id) : null,
         ]);
     }
 
@@ -936,6 +955,7 @@ class BillController extends Controller
         }
 
         // A linked customer may use more than is recorded: the bank advance is entered later, and the balance stays
+
         // below zero until then (context/plans/135). Without a customer no later receipt could be matched.
         if (! $customer && round($advance - $this->availableAdvance(null, $bill), 2) > 0) {
             throw ValidationException::withMessages([
@@ -988,8 +1008,8 @@ class BillController extends Controller
     {
         $bill = $bill->fresh(['items.expenseHead', 'items.expenseCategory']);
 
-        // The job number and party are not columns of the bill: the log still shows what they were.
-        $party = array_filter(['job_no' => $bill->job_no, 'party_name' => $bill->party_name, 'party_address' => $bill->party_address], 'filled');
+        // The job number, party and bank account's label are not columns of the bill: the log still shows what they were.
+        $party = array_filter(['job_no' => $bill->job_no, 'party_name' => $bill->party_name, 'party_address' => $bill->party_address, 'bank_account' => $bill->bankFund?->optionLabel()], 'filled');
 
         return $this->activityLogService->values($bill) + $party + [
             'rows' => $bill->items
@@ -1139,6 +1159,8 @@ class BillController extends Controller
         $netPayable = round($netPayable + (float) $roundOff, 2);
         // The column is written only when there is something to record, or to clear.
         $roundOffData = $rounds || $bill?->round_off !== null ? ['round_off' => $roundOff] : [];
+        // The same for the bank account the bill prints (context/plans/142).
+        $bankData = $request->filled('bank_fund_id') || $bill?->bank_fund_id ? ['bank_fund_id' => $request->bank_fund_id ?: null] : [];
         $advance = (float) $request->advance_amount;
         $dueAmount = round($netPayable - $advance, 2);
 
@@ -1163,9 +1185,9 @@ class BillController extends Controller
             'net_payable'           => $netPayable,
             'advance_amount'        => $advance,
             'due_amount'            => $dueAmount,
-            'status'                => ($advance > 0 && $dueAmount <= 0) ? 'Approved' : ($advance > 0 ? 'Submitted' : 'Active'),
+            'status'                => 'Active',
             'branch_id'             => $branchId,
-        ] + $roundOffData;
+        ] + $roundOffData + $bankData;
     }
 
     private function saveItems(ChevronBill $bill, array $rows): void
@@ -1301,19 +1323,18 @@ class BillController extends Controller
     }
 
     /**
-     * The list's Payment Status column. An advance on the bill counts as collected. A dash when there was nothing
-     * to collect.
+     * The list's Payment Status column. Only money receipts count, not the bill's advance (context/plans/138).
+     * A settled bill is Paid. A dash when nothing is due and nothing was collected.
      */
     private function paymentStatusBadge(ChevronBill $bill): string
     {
-        $collected = $bill->coveredAmount() > 0 || (float) $bill->advance_amount > 0;
+        $collected = $bill->coveredAmount() > 0;
 
         [$label, $class] = match (true) {
-            (float) $bill->excess_amount > 0  => ['Excess '.number_format((float) $bill->excess_amount, 2), 'bg-primary'],
-            $bill->balance > 0                => $collected ? ['Partial', 'bg-warning text-dark'] : ['Not Collected', 'bg-danger'],
-            (float) $bill->settled_amount > 0 => ['Settled', 'bg-info text-dark'],
-            $collected                        => ['Paid', 'bg-success'],
-            default                           => [null, null],
+            $bill->balance > 0               => $collected ? ['Partial', 'bg-warning text-dark'] : ['Not Collected', 'bg-danger'],
+            (float) $bill->excess_amount > 0 => ['Excess '.number_format((float) $bill->excess_amount, 2), 'bg-primary'],
+            $collected                       => ['Paid', 'bg-success'],
+            default                          => [null, null],
         };
 
         return $label === null ? '<span class="text-muted">—</span>' : '<span class="badge '.$class.'">'.$label.'</span>';

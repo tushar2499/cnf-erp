@@ -15,6 +15,7 @@
 
 @section('content')
     @php
+        $canActOnVans = $canChangeVans || $canCorrectVans;
         $user = auth()->user();
         $money = fn ($value) => number_format((float) $value, 2);
         $date = fn ($value) => $value ? $value->format('d-M-Y') : '—';
@@ -122,7 +123,7 @@
                         <th>SL</th>
                         <th>Cover Van No</th>
                         <th>Status</th>
-                        @if ($canChangeVans)
+                        @if ($canActOnVans)
                             <th>Action</th>
                         @endif
                         <th>Challan No</th>
@@ -151,16 +152,32 @@
                                     <span class="badge bg-success">ACTIVE</span>
                                 @endif
                             </td>
-                            @if ($canChangeVans)
+                            @if ($canActOnVans)
                                 <td>
                                     @if ($item->isBlocked())
+                                        @if ($canChangeVans)
                                         <button type="button" class="btn btn-sm btn-outline-success btn-van-restore"
                                             data-url="{{ route('nas-freights.bookings.items.status', [$booking->id, $item->id]) }}"
                                             data-van="{{ $item->cover_van_no ?: '—' }}"
                                             aria-label="Restore cover van {{ $item->cover_van_no }}">Restore</button>
+                                        @endif
                                     @elseif ($billNumbers[$item->id] ?? [])
                                         <div class="van-reason">On bill {{ implode(', ', $billNumbers[$item->id]) }}</div>
-                                    @else
+                                        @if ($canCorrectVans)
+                                            <button type="button" class="btn btn-sm btn-outline-primary btn-van-correct"
+                                                data-url="{{ route('nas-freights.bookings.items.correct', [$booking->id, $item->id]) }}"
+                                                data-van="{{ $item->cover_van_no ?: '—' }}"
+                                                data-bills="{{ implode(', ', $billNumbers[$item->id]) }}"
+                                                data-customer-rate="{{ (float) $item->customer_rate }}"
+                                                data-supplier-rate="{{ (float) $item->supplier_rate }}"
+                                                data-days="{{ (int) $item->demurrage_days }}"
+                                                data-cus-demurrage="{{ (float) $item->cus_demurrage_charge }}"
+                                                data-sup-demurrage="{{ (float) $item->sup_demurrage_charge }}"
+                                                data-challan="{{ $item->challan_no }}"
+                                                data-supplier-lock="{{ implode(', ', $confirmedSupplierBills[$item->id] ?? []) }}"
+                                                aria-label="Correct cover van {{ $item->cover_van_no }}">Correct</button>
+                                        @endif
+                                    @elseif ($canChangeVans)
                                         <div class="d-flex gap-2">
                                             <button type="button" class="btn btn-sm btn-outline-danger btn-van-block" data-status="Rejected"
                                                 data-url="{{ route('nas-freights.bookings.items.status', [$booking->id, $item->id]) }}"
@@ -189,12 +206,12 @@
                             <td>{{ $item->location_to ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $canChangeVans ? 15 : 14 }}" class="text-muted">No cover vans on this booking.</td></tr>
+                        <tr><td colspan="{{ $canActOnVans ? 15 : 14 }}" class="text-muted">No cover vans on this booking.</td></tr>
                     @endforelse
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="{{ $canChangeVans ? 7 : 6 }}" class="text-end">Total</td>
+                        <td colspan="{{ $canActOnVans ? 7 : 6 }}" class="text-end">Total</td>
                         <td class="text-end">{{ $money($activeItems->sum('supplier_rate')) }}</td>
                         <td class="text-end">{{ $money($activeItems->sum('customer_rate')) }}</td>
                         <td></td>
@@ -228,6 +245,9 @@
 
     @include('shared.audit._info', ['record' => $booking])
 
+    @if ($canCorrectVans)
+        @include('nas-freights.bookings._van-correct-modal')
+    @endif
     @if ($canChangeVans)
         @include('nas-freights.bookings._van-status-modal')
     @endif

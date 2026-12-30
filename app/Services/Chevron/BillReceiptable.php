@@ -69,13 +69,8 @@ class BillReceiptable
 
         $head = strtoupper(trim((string) $head));
 
-        if (isset($rule['except']) && str_starts_with($head, $rule['except'])) {
-            return $rule['default'];
-        }
-
-        $matched = in_array($head, $rule['heads'] ?? [], true)
-            || Str::contains($head, $rule['words'] ?? [])
-            || in_array(strtoupper(trim((string) $category)), $rule['categories'] ?? [], true);
+        $matched = ! self::isExcepted($rule, $head)
+            && (self::namesHead($rule, $head) || self::namesCategory($rule, $category));
 
         if (! $matched) {
             return $rule['default'];
@@ -85,20 +80,51 @@ class BillReceiptable
     }
 
     /**
-     * The rules as the bill form needs them: per format its default, and the heads that get the other value. So the
-     * lists are not written a second time in JavaScript.
+     * The rules as the bill form needs them, so the lists are not written a second time in JavaScript: per format its
+     * default, and the heads and categories that give the other value. They stay apart because the form judges a row
+     * by the category it is billed under, which may not be its head's own (context/plans/140).
      *
      * @param  Collection<int, ChevronExpenseHead>  $heads
      * @param  Collection<int, string>  $categoryNames  keyed by category id
-     * @return array<string, array{default: string, headIds: list<int>}>
+     * @return array<string, array{default: string, headIds: list<int>, exceptHeadIds: list<int>, categoryIds: list<int>}>
      */
     public static function formRules(Collection $heads, Collection $categoryNames): array
     {
-        return collect(self::RULES)->map(fn (array $rule, string $format) => [
-            'default' => $rule['default'],
-            'headIds' => $heads
-                ->filter(fn (ChevronExpenseHead $head) => self::fromRule($format, $head->name, $categoryNames->get($head->expense_category_id)) !== $rule['default'])
+        return collect(self::RULES)->map(fn (array $rule) => [
+            'default'       => $rule['default'],
+            'headIds'       => $heads
+                ->filter(fn (ChevronExpenseHead $head) => self::namesHead($rule, strtoupper(trim((string) $head->name))))
                 ->pluck('id')->values()->all(),
+            'exceptHeadIds' => $heads
+                ->filter(fn (ChevronExpenseHead $head) => self::isExcepted($rule, strtoupper(trim((string) $head->name))))
+                ->pluck('id')->values()->all(),
+            'categoryIds'   => $categoryNames
+                ->filter(fn (?string $name) => self::namesCategory($rule, $name))
+                ->keys()->all(),
         ])->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private static function isExcepted(array $rule, string $head): bool
+    {
+        return isset($rule['except']) && str_starts_with($head, $rule['except']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private static function namesHead(array $rule, string $head): bool
+    {
+        return in_array($head, $rule['heads'] ?? [], true) || Str::contains($head, $rule['words'] ?? []);
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private static function namesCategory(array $rule, ?string $category): bool
+    {
+        return in_array(strtoupper(trim((string) $category)), $rule['categories'] ?? [], true);
     }
 }

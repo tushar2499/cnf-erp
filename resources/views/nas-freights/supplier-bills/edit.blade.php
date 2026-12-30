@@ -123,12 +123,14 @@
 {{-- ── Items Table ── --}}
 <div class="bill-panel">
     <div id="blockedVansLine" class="text-danger fw-semibold px-3 py-2" role="status" hidden></div>
+    <div id="changedRowsLine" class="fw-semibold text-primary px-3 py-2" role="status" hidden></div>
     <div style="overflow-x:auto">
         <table class="table table-bordered table-hover mb-0" id="rowsTable">
             <thead>
                 <tr>
                     <th style="width:40px">SL</th>
                     <th style="width:30px"></th>
+                    <th>Booking No</th>
                     <th>Date</th>
                     <th>Entry Date</th>
                     <th>Item Code</th>
@@ -144,7 +146,7 @@
             <tbody id="rowsBody"></tbody>
             <tfoot>
                 <tr style="background:#f1f5f9; font-weight:600;">
-                    <td colspan="10" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total Amount:</td>
+                    <td colspan="11" class="text-end" style="font-size:.8rem; padding:.4rem .5rem;">Total Amount:</td>
                     <td class="text-end text-success" id="fldTotalAmt" style="font-size:.85rem; padding:.4rem .5rem;">0.00</td>
                     <td></td>
                 </tr>
@@ -158,6 +160,7 @@
 @endsection
 
 @push('scripts')
+@include('nas-freights.partials._bill-booking-rows')
 <script>
 var CSRF = '{{ csrf_token() }}';
 
@@ -218,6 +221,7 @@ function addRow(item) {
     var tr = `<tr>
         <td class="text-center row-sl">${rowIdx}</td>
         <td class="text-center"><span class="text-danger fw-bold btn-del-row" style="cursor:pointer">×</span></td>
+        <td class="row-booking-no text-nowrap align-middle"></td>
         <td><input type="date" class="form-control form-control-sm row-bdate" value="${item.booking_date||''}" readonly tabindex="-1" style="width:130px"></td>
         <td><input type="date" class="form-control form-control-sm row-edate" value="${item.entry_date||''}" style="width:130px"></td>
         <td><input type="text" class="form-control form-control-sm row-icode" value="${item.item_code||''}" readonly tabindex="-1" style="width:110px"></td>
@@ -233,7 +237,7 @@ function addRow(item) {
             <input class="row-booking-item-id" type="hidden" value="${item.booking_item_id||''}">
         </td>
     </tr>`;
-    $('#rowsBody').append(tr);
+    bindBookingRow($(tr).appendTo('#rowsBody'), item);
     reindex();
     recalcTotal();
 }
@@ -254,6 +258,7 @@ function recalcTotal() {
     $('#fldTotalDisplay').text(fmt);
     $('#fldTotalAmountInput').val(total.toFixed(2));
     $('#rowCount').text($('#rowsBody tr').length);
+    countChangedRows();
 }
 
 function reindex() {
@@ -267,9 +272,11 @@ $(document).on('click', '.btn-del-row', function () {
 
 /* ── Load existing items ── */
 @php
-$existingItems = $supplierBill->items->map(fn($i) => [
+$existingItems = $supplierBill->items->values()->map(fn($i, $k) => array_merge([
     'booking_id'       => $i->booking_id,
     'booking_item_id'  => $i->booking_item_id,
+    'job_no'           => $i->booking?->job_no,
+    'booking_url'      => $i->booking?->openUrl(),
     'booking_date'     => $i->booking_date ? \Carbon\Carbon::parse($i->booking_date)->format('Y-m-d') : '',
     'entry_date'       => $i->entry_date   ? \Carbon\Carbon::parse($i->entry_date)->format('Y-m-d')   : '',
     'item_code'        => $i->item_code,
@@ -280,7 +287,8 @@ $existingItems = $supplierBill->items->map(fn($i) => [
     'demurrage_amount' => $i->demurrage_amount,
     'line_amount'      => $i->line_amount,
     'notes'            => $i->notes,
-]);
+// The booking's current rate and demurrage go over the billed ones.
+], $bookingAmounts[$k]));
 @endphp
 var existingItems = @json($existingItems);
 existingItems.forEach(item => addRow(item));
@@ -291,17 +299,21 @@ $('#btnLoadData').on('click', function () {
         Swal.fire({ icon: 'warning', title: 'From Date and To Date are required.' }); return;
     }
     var $btn = $(this).prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Loading...');
+    var $onScreen = bookingRowsOnScreen();
     $.ajax({
         url: '{{ route('nas-freights.supplier-bills.load-items') }}',
         method: 'POST',
-        data: { _token: CSRF, from_date: $('#fldFromDate').val(), to_date: $('#fldToDate').val(), supplier_id: $('#fldSupplierId').val() },
+        data: { _token: CSRF, from_date: $('#fldFromDate').val(), to_date: $('#fldToDate').val(), supplier_id: $('#fldSupplierId').val(), rows: bookingRowsPayload($onScreen) },
     })
     .done(function (r) {
         $('#blockedVansLine').prop('hidden', !r.blocked_count)
             .text(r.blocked_count === 1 ? '1 van not loaded: rejected or refunded' : r.blocked_count + ' vans not loaded: rejected or refunded');
-        $('#rowsBody').empty(); rowIdx = 0;
-        if (r.items && r.items.length) r.items.forEach(item => addRow(item));
-        else Swal.fire({ icon: 'info', title: 'No booking items found.' });
+        applyBookingAmounts($onScreen, r.current);
+        $onScreen.each(function () { rowRecalc($(this).find('.row-price')); });
+        // Append, never wipe: the server leaves out billed vans, this bill's own saved rows included.
+        var fresh = itemsNotInTable(r.items || []);
+        fresh.forEach(item => addRow(item));
+        if (!fresh.length) Swal.fire({ icon: 'info', title: 'No new booking items found.' });
     })
     .fail(function (xhr) { Swal.fire({ icon: 'error', title: xhr.responseJSON?.message || 'Failed to load.' }); })
     .always(function () { $btn.prop('disabled', false).html('<i class="fa fa-sync me-1"></i> Reload Data'); });

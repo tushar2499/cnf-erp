@@ -340,7 +340,7 @@ final class BillDetailNewBillRules
             'net_payable'           => round($judged['sub_total'] - $duty - $judged['deduction'], 2),
             'advance_amount'        => $used,
             'due_amount'            => $judged['net'],
-            'status'                => BillDetailAdvanceReceipts::billStatus($used, $judged['net']),
+            'status'                => 'Active',
         ];
     }
 

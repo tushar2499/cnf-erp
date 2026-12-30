@@ -4,6 +4,7 @@ namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Employee;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -117,6 +118,14 @@ class NasFreightsRfq extends Model
     public function freightBookings(): HasMany
     {
         return $this->hasMany(NasFreightsFreightBooking::class, 'rfq_id')->orderBy('id');
+    }
+
+    /**
+     * The RFQs a saved booking job of a branch may be linked to: Win and import (plan 141).
+     */
+    public function scopeWinImport(Builder $query, int $branchId): void
+    {
+        $query->where('status', 'Win')->where('type', 'import')->where('branch_id', $branchId);
     }
 
     /**

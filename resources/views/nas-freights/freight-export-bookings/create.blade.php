@@ -138,6 +138,14 @@
             @endif
         </div>
         <div class="d-flex align-items-center gap-2">
+            @if ($exportBooking)
+                @if ($exportBooking->parent)
+                    <a href="{{ route('nas-freights.freight-export-bookings.show', $exportBooking->parent_booking_id) }}" class="badge bg-warning text-dark text-decoration-none">
+                        <i class="fa fa-level-up-alt me-1" aria-hidden="true"></i>Parent {{ $exportBooking->parent->export_booking_no }}
+                    </a>
+                @endif
+                @include('nas-freights.freight-export-bookings._partial-job-button', ['exportBooking' => $exportBooking, 'isEditPage' => true])
+            @endif
             @if ($exportBooking && auth()->user()?->hasPermission('freight.export-booking.view'))
                 <a href="{{ route('nas-freights.freight-export-bookings.show', $exportBooking->id) }}" class="btn btn-sm btn-outline-info">
                     <i class="fa fa-eye me-1"></i> View
@@ -174,20 +182,45 @@
 
                 {{-- Group 1: Booking/Job details --}}
                 <div class="row g-2 mb-2">
-                    <div class="col-6 col-md-3 col-xl">
-                        <label class="fb-label" for="fbBookingNo">Booking/Job No
-                            @if ($exportBooking)
-                                <span class="text-danger">*</span>
-                            @endif
+                    {{-- Wider than its neighbours: an NF_EX number must show whole. --}}
+                    <div class="col-6 col-md-3 col-xl-2">
+                        @php $typedNo = old('export_booking_no'); @endphp
+                        <label class="fb-label" for="fbBookingNo">
+                            <span>Booking/Job No
+                                @if ($exportBooking)
+                                    <span class="text-danger">*</span>
+                                @endif
+                            </span>
+                            @unless ($exportBooking)
+                                <button type="button" id="fbBookingNoMode" class="btn btn-outline-secondary fb-mini-btn ms-auto"
+                                    aria-controls="fbBookingNo">
+                                    <i class="fa {{ $typedNo === null ? 'fa-pen' : 'fa-sync' }} me-1" aria-hidden="true"></i><span>{{ $typedNo === null ? 'Edit' : 'Auto' }}</span>
+                                </button>
+                            @endunless
                         </label>
-                        <input type="text" id="fbBookingNo" name="export_booking_no"
-                            class="form-control fb-input @error('export_booking_no') is-invalid @enderror"
-                            value="{{ old('export_booking_no', $exportBooking?->export_booking_no) }}" maxlength="255"
-                            autocomplete="off" title="Must be unique"
-                            @if ($exportBooking) required @else placeholder="Leave blank to auto generate" @endif>
-                        @error('export_booking_no')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
+                        @if ($exportBooking)
+                            <input type="text" id="fbBookingNo" name="export_booking_no"
+                                class="form-control fb-input @if ($exportBooking->isPartial()) bg-light @endif @error('export_booking_no') is-invalid @enderror"
+                                value="{{ old('export_booking_no', $exportBooking->export_booking_no) }}" maxlength="255"
+                                autocomplete="off" title="{{ $exportBooking->isPartial() ? 'A partial job number cannot be changed' : 'Must be unique' }}"
+                                @readonly($exportBooking->isPartial()) required>
+                            @error('export_booking_no')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                            @if ($exportBooking->parent)
+                                <div class="form-text">Follows the parent job.</div>
+                            @endif
+                        @else
+                            {{-- The preview has no name, so it is not sent and the number is made at save. --}}
+                            <input type="text" id="fbBookingNo"
+                                @if ($typedNo === null) readonly @else name="export_booking_no" @endif
+                                class="form-control fb-input @if ($typedNo === null) bg-light @endif @error('export_booking_no') is-invalid @enderror"
+                                value="{{ $typedNo ?? $nextBookingNo }}" data-next="{{ $nextBookingNo }}" maxlength="255"
+                                autocomplete="off" title="Must be unique" placeholder="e.g. {{ $nextBookingNo }}">
+                            @error('export_booking_no')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        @endif
                     </div>
                     <div class="col-6 col-md-3 col-xl">
                         <label class="fb-label" for="fbBookingDate">Booking/Job Date <span class="text-danger">*</span></label>
@@ -526,6 +559,8 @@
     {{-- ═══ BILLS, EXPENSE & TRANSPORT (edit mode only, read-only; below the action buttons) ═══ --}}
     @if($exportBooking)
 
+    @include('nas-freights.freight-export-bookings._partial-job-panel', ['exportBooking' => $exportBooking])
+
     @include('nas-freights.freight-export-bookings._bills', ['exportBooking' => $exportBooking])
 
     @include('nas-freights.freight-export-bookings._expense', ['exportBooking' => $exportBooking])
@@ -769,6 +804,23 @@
         var QUICK_STORE_AGENT = '{{ route('nas-freights.freight-export-bookings.quick-store-overseas-agent') }}';
 
         $(function() {
+            // New job: the next Booking/Job No is only a preview until it is typed over.
+            $('#fbBookingNoMode').on('click', function() {
+                var $no = $('#fbBookingNo');
+                var typing = $no.prop('readonly');
+
+                $no.prop('readonly', !typing).toggleClass('bg-light', !typing);
+
+                if (typing) {
+                    $no.attr('name', 'export_booking_no').trigger('focus').trigger('select');
+                } else {
+                    $no.removeAttr('name').removeClass('is-invalid').val($no.data('next'));
+                }
+
+                $(this).find('i').toggleClass('fa-pen', !typing).toggleClass('fa-sync', typing);
+                $(this).find('span').text(typing ? 'Auto' : 'Edit');
+            });
+
             function syncExchangeRate() {
                 var currency = $('#fbCurrency').val() || 'BDT';
                 var $rate = $('#fbExchangeRate');
