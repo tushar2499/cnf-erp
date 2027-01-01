@@ -34,6 +34,12 @@ class ChevronBill extends Model
     public const SERIAL_CONTINUES_FROM = 2026;
 
     /**
+     * The address a print shows in place of partyAddress (context/plans/152). BillHeaderFields::forPrint sets it on
+     * its own copy of the bill. It is never saved.
+     */
+    public ?string $printAddress = null;
+
+    /**
      * What a bill reads from its job: the name the prints and pages use => the job's column (context/plans/131). The bill
      * has no such columns, so a value changed on the job shows on its bills at once.
      */
@@ -147,24 +153,47 @@ class ChevronBill extends Model
     }
 
     /**
-     * The customer's address. Without one, the job's address, when the job is for the same party.
+     * The customer's address. Without one, the job's address, when the job is for the same party. A print that shows
+     * another address has it in printAddress.
      */
     protected function partyAddress(): Attribute
     {
         return Attribute::get(function (): ?string {
-            $customer = $this->customer;
-
-            if (filled($customer?->address)) {
-                return $customer->address;
+            if ($this->printAddress !== null) {
+                return $this->printAddress;
             }
 
-            $job = $this->job;
-            $sameParty = $job && (! $customer || ($job->customer_id
-                ? (int) $job->customer_id === (int) $customer->id
-                : $job->party_name === $customer->name));
+            if (filled($this->customer?->address)) {
+                return $this->customer->address;
+            }
 
-            return $sameParty ? $job->party_address : null;
+            return $this->jobIsForBillParty() ? $this->job->party_address : null;
         });
+    }
+
+    /**
+     * The address written on the job, for the party the bill is to: the job's own, else the main job's on a partial
+     * job (context/plans/152). Null when there is none or the job is for another party.
+     */
+    public function jobAddress(): ?string
+    {
+        if (! $this->jobIsForBillParty()) {
+            return null;
+        }
+
+        $address = filled($this->job->party_address) ? $this->job->party_address : $this->job->parent?->party_address;
+
+        return filled($address) ? $address : null;
+    }
+
+    private function jobIsForBillParty(): bool
+    {
+        $job = $this->job;
+        $customer = $this->customer;
+
+        return $job && (! $customer || ($job->customer_id
+            ? (int) $job->customer_id === (int) $customer->id
+            : $job->party_name === $customer->name));
     }
 
     /**

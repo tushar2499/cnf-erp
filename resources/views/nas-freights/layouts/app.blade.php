@@ -121,7 +121,8 @@
             $canSeeBookingReport     = $user->hasPermission('freight.report.booking');
             $canSeePartyBillSummary  = $user->hasPermission('freight.report.party-bill-summary');
             $canSeeBillDetails       = $user->hasPermission('freight.report.bill-details');
-            $canSeeReports           = $canSeeBookingReport || $canSeePartyBillSummary || $canSeeBillDetails;
+            $canSeeExportJobExpense  = $user->hasPermission('freight.report.export-job-expense');
+            $canSeeReports           = $canSeeBookingReport || $canSeePartyBillSummary || $canSeeBillDetails || $canSeeExportJobExpense;
 
             // Fleet
             $canSeeVehicle = $user->hasPermission('freight.vehicle.list');
@@ -331,6 +332,12 @@
                     <i class="fa fa-list-alt"></i> Bill Details
                 </a>
                 @endif
+                @if($canSeeExportJobExpense)
+                <a href="{{ route('nas-freights.reports.export-job-expense') }}"
+                    class="nav-link ps-4 {{ request()->routeIs('nas-freights.reports.export-job-expense*') ? 'active' : '' }}">
+                    <i class="fa fa-money-check-alt"></i> Export Job Expense
+                </a>
+                @endif
             </div>
         </div>
         @endif
@@ -497,6 +504,9 @@
         @endif
         @if($canSeeBillDetails)
         { label: 'Bill Details',        section: 'Reports',          url: '{{ route("nas-freights.reports.bill-details") }}',                icon: 'fa-list-alt' },
+        @endif
+        @if($canSeeExportJobExpense)
+        { label: 'Export Job Expense',  section: 'Reports',          url: '{{ route("nas-freights.reports.export-job-expense") }}',          icon: 'fa-money-check-alt' },
         @endif
         @if($canSeeVehicle)
         { label: 'Vehicles',            section: 'Fleet',            url: '{{ route("nas-freights.vehicles.index") }}',                      icon: 'fa-truck' },

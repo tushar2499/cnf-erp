@@ -511,6 +511,23 @@ class CustomerBillPrintFormatTest extends TestCase
             ->assertDontSee('TRANSPORT INVOICE');
     }
 
+    public function test_general_print_has_no_quantity_and_net_weight_row(): void
+    {
+        $bill = $this->makeBill('general');
+        $bookingId = DB::table('nas_freights_bookings')->insertGetId(['job_no' => 'TMS-1', 'goods_name' => 'Deep Freeze']);
+        DB::table('nas_freights_booking_products')->insert(['booking_id' => $bookingId]);
+        DB::table('nas_freights_customer_bill_items')->insert([
+            'bill_id' => $bill->id, 'booking_id' => $bookingId, 'item_code' => 'VAN1', 'price' => 100, 'line_amount' => 100,
+        ]);
+
+        $this->withFreightSession()
+            ->get(route('nas-freights.customer-bills.print', $bill->id))
+            ->assertOk()
+            ->assertSee('Goods Name:')
+            ->assertSee('Deep Freeze')
+            ->assertDontSee('N.Weight');
+    }
+
     public function test_general_print_does_not_count_vat_twice(): void
     {
         $this->withFreightSession()->postJson(

@@ -124,7 +124,11 @@ final class BillSample
     private static function headerRow(string $format, array $field, ChevronBill $bill): array
     {
         $key = $field['key'];
-        $raw = $field['source'] === 'job' ? $bill->job->{$key} : $bill->{$key};
+        $raw = match (true) {
+            $key === 'supplier'        => $bill->job->supplier?->name,
+            $field['source'] === 'job' => $bill->job->{$key},
+            default                    => $bill->{$key},
+        };
 
         $values = match (true) {
             $key === 'no_of_container'  => ["{$raw}X40'", "{$raw}X40 Feet DRY", (string) $raw],
@@ -147,10 +151,17 @@ final class BillSample
             return ['Bill form', 'Customs Duty charge line, else job Duty/CD @', $values];
         }
 
+        // Reckitt prints the address typed on the job (context/plans/152)
+        if ($key === 'party_address' && $format === 'reckitt') {
+            return ['Job form', $field['jobLabel'], $values];
+        }
+
         return match (true) {
             $field['source'] === 'party' => ['Customer form', $key === 'party_name' ? 'Name' : 'Address', $values],
-            $field['jobLabel'] === null  => ['Bill form', $field['formLabel'], $values],
-            default                      => ['Job form', $field['jobLabel'], $values],
+            // The job form has no box for it
+            $field['jobLabel'] === null && ! isset($field['formLabel']) => ['Job form', 'Not on the job form', $values],
+            $field['jobLabel'] === null                                 => ['Bill form', $field['formLabel'], $values],
+            default                                                     => ['Job form', $field['jobLabel'], $values],
         };
     }
 
@@ -202,6 +213,7 @@ final class BillSample
         $job = (new ChevronJob)->forceFill([
             'job_no'                     => 'SAMPLE-JOB-0001',
             'party_name'                 => 'Sample Customer Ltd.',
+            'party_address'              => '45 Sample Plant Road, Gazipur-1700',
             'goods_name'                 => 'Sample Pharmaceutical Raw Materials',
             'mate_code'                  => 'MATE-7781',
             'po_no'                      => 'PO-SAMPLE-4410',
@@ -210,6 +222,7 @@ final class BillSample
             'gross_weight'               => 7310,
             'gross_weight_unit'          => 'KG',
             'net_weight'                 => 6890,
+            'chargeable_weight'          => 7480,
             'lc_no'                      => 'LC-SAMPLE-5521',
             'lca_no'                     => 'LCAF-SAMPLE-9034',
             'be_no'                      => 'BE-SAMPLE-3302',
@@ -225,7 +238,7 @@ final class BillSample
             'invoice_value_1'            => 38250,
             'invoice_value_2'            => 4245750,
             'currency_type'              => 'USD',
-            'currency_rate'              => 119.75,
+            'currency_rate'              => 119.7534,
             'copy_doc_received_date'     => '2026-01-11',
             'original_doc_received_date' => '2026-01-13',
             'etb_date'                   => '2026-01-15',

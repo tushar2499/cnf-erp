@@ -58,6 +58,9 @@
     $profitAndLoss = $freightBooking->profitAndLoss();
     $currency = $freightBooking->currency ?? 'BDT';
     $isLocal = $currency === 'BDT';
+    $buyRates = $freightBooking->rates->where('type', \App\Models\NasFreights\NasFreightsRfqRate::BUY);
+    $sellRates = $freightBooking->rates->where('type', \App\Models\NasFreights\NasFreightsRfqRate::SELL);
+    $rateInBdt = fn ($amount) => $isLocal ? (float) $amount : ($freightBooking->exchange_rate !== null ? round((float) $amount * (float) $freightBooking->exchange_rate, 3) : null);
     $modeIcon = ['Sea' => 'fa-ship', 'Air' => 'fa-plane', 'Road' => 'fa-truck'][$freightBooking->service_type] ?? 'fa-boxes';
 
     $commonFields = [
@@ -69,7 +72,7 @@
         'Port of Discharge (POD)' => $freightBooking->pod,
         \App\Models\NasFreights\NasFreightsFreightBooking::etdLabel($freightBooking->service_type) => $date($freightBooking->etd),
         'Arrival Date / ETA'  => $date($freightBooking->eta),
-        'RFQ/Tender No'       => $freightBooking->rfq_tender_no,
+        'Tender No'           => $freightBooking->rfq_tender_no,
         'LC / TT / CAD / PI / PO No' => $freightBooking->lc_tt_cad_no,
         'Customer Invoice No'   => $freightBooking->customer_invoice_no,
         'Customer Invoice Date' => $date($freightBooking->customer_invoice_date),
@@ -93,6 +96,12 @@
         &nbsp;<span class="status-pill status-{{ str_replace(' ', '-', $freightBooking->status) }}">{{ $freightBooking->status }}</span>
     </div>
     <div class="d-flex align-items-center gap-2">
+        @if($freightBooking->parent)
+        <a href="{{ route('nas-freights.freight-import-bookings.show', $freightBooking->parent_booking_id) }}" class="badge bg-warning text-dark text-decoration-none">
+            <i class="fa fa-level-up-alt me-1" aria-hidden="true"></i>Parent {{ $freightBooking->parent->freight_booking_no }}
+        </a>
+        @endif
+        @include('nas-freights.freight-import-bookings._partial-job-button', ['freightBooking' => $freightBooking])
         <a href="{{ route('nas-freights.freight-import-bookings.edit', $freightBooking->id) }}" class="btn btn-sm btn-outline-primary">
             <i class="fa fa-edit me-1"></i> Edit
         </a>
@@ -272,6 +281,8 @@
 </div>
 @endif
 
+@include('nas-freights.freight-import-bookings._partial-job-panel', ['freightBooking' => $freightBooking])
+
 @include('nas-freights.freight-import-bookings._expense', ['freightBooking' => $freightBooking])
 
 @include('nas-freights.freight-import-bookings._bills', ['freightBooking' => $freightBooking])
@@ -304,11 +315,25 @@
                         <td class="text-end fin-amount-val">{{ $money($freightBooking->buy_amount) }}</td>
                         <td class="text-end fin-bdt-val">{{ $money($freightBooking->buy_bdt_amount) }}</td>
                     </tr>
+                    @foreach($buyRates as $rate)
+                    <tr>
+                        <th scope="row" class="fw-normal ps-3">{{ $rate->company_name }}</th>
+                        <td class="text-end fin-amount-val">{{ $money($rate->amount) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($rateInBdt($rate->amount)) }}</td>
+                    </tr>
+                    @endforeach
                     <tr>
                         <th scope="row">Selling Rate</th>
                         <td class="text-end fin-amount-val">{{ $money($freightBooking->sell_amount) }}</td>
                         <td class="text-end fin-bdt-val">{{ $money($freightBooking->sell_bdt_amount) }}</td>
                     </tr>
+                    @foreach($sellRates as $rate)
+                    <tr>
+                        <th scope="row" class="fw-normal ps-3">{{ $rate->company_name }}</th>
+                        <td class="text-end fin-amount-val">{{ $money($rate->amount) }}</td>
+                        <td class="text-end fin-bdt-val">{{ $money($rateInBdt($rate->amount)) }}</td>
+                    </tr>
+                    @endforeach
                     <tr>
                         <th scope="row">
                             Commission

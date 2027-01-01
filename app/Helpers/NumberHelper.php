@@ -29,6 +29,15 @@ class NumberHelper
         return str_contains($formatted, '.') ? rtrim(rtrim($formatted, '0'), '.') : $formatted;
     }
 
+    /**
+     * An exchange rate as it is written (context/plans/152): every decimal the database holds (four), and at least
+     * two. 124.1234 stays 124.1234, 123.5500 is 123.55, 120 is 120.00.
+     */
+    public static function rate(mixed $value): string
+    {
+        return (string) preg_replace('/(\.\d{2}\d*?)0+$/', '$1', number_format((float) $value, 4));
+    }
+
     public static function amountInWords(float $amount): string
     {
         $amount = round(abs($amount), 2);

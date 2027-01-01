@@ -538,7 +538,7 @@ class CnfJobController extends Controller
     private function lineSummary(ChevronJob $job): array
     {
         return [
-            'packing_lines'          => $this->activityLogService->lines($job->formLines('packings'), ['pack_quantity' => 'qty', 'gross_weight' => 'gross', 'net_weight' => 'net']),
+            'packing_lines'          => $this->activityLogService->lines($job->formLines('packings'), ['pack_quantity' => 'qty', 'gross_weight' => 'gross', 'net_weight' => 'net', 'chargeable_weight' => 'chargeable']),
             'assessable_value_lines' => $this->activityLogService->lines($job->formLines('assessableValues'), ['assessable_value' => '']),
             'cargo_lines'            => $this->activityLogService->lines(
                 $job->cargoLines()->with('cargoType')->get(),
@@ -663,6 +663,7 @@ class CnfJobController extends Controller
             'pack_quantity',
             'gross_weight',
             'net_weight',
+            'chargeable_weight',
             'received_amount',
             'due_amount',
             'assessable_value',

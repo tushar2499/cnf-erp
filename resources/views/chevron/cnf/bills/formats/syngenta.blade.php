@@ -259,7 +259,7 @@ body { font-family: Tahoma, Verdana, Geneva, sans-serif; font-size: 11pt; }
         <td class="lab">Invoice value in FC</td>
         <td class="val yellow b">{{ (float) $bill->invoice_value > 0 ? ($bill->currency_type ?: '').' '.$money($bill->invoice_value) : '' }}</td>
         <td class="lab">Assessed ROE</td>
-        <td class="val yellow last">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
+        <td class="val yellow last">{{ (float) $bill->currency_rate > 0 ? \App\Helpers\NumberHelper::rate($bill->currency_rate) : '' }}</td>
         <td class="fr"></td>
     </tr>
     <tr>

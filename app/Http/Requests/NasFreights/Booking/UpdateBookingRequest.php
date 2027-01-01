@@ -4,6 +4,7 @@ namespace App\Http\Requests\NasFreights\Booking;
 
 use App\Enums\NasFreights\CustomerBusinessTypeEnum;
 use App\Models\NasFreights\NasFreightsCustomer;
+use App\Services\NasFreights\BookingItemCorrectionService;
 use App\Services\NasFreights\BookingItemStatusService;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -16,12 +17,12 @@ class UpdateBookingRequest extends FormRequest
         return $user && $user->hasPermission('freight.booking.edit');
     }
 
-    public function rules(BookingItemStatusService $itemStatusService): array
+    public function rules(BookingItemStatusService $itemStatusService, BookingItemCorrectionService $correctionService): array
     {
-        // Rejected, refunded and billed vans are not posted, so a booking may be saved with none left to post.
+        // Rejected, refunded and fully locked vans are not posted, so a booking may be saved with none left to post.
         $booking = $this->route('booking');
         $hasLockedVan = $booking->items()->get()->contains->isBlocked()
-            || array_filter($itemStatusService->billNumbers($booking)) !== [];
+            || in_array(BookingItemCorrectionService::LOCK_ROW, $correctionService->editLocks($itemStatusService->billsByVan($booking)), true);
 
         return [
             'booking_prefix'        => ['required'],

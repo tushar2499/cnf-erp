@@ -15,6 +15,9 @@
 #rowsTable td { padding:.3rem .4rem; vertical-align:middle; border-bottom:1px solid #e9ecef; }
 #rowsTable input[type=number], #rowsTable input[type=text], #rowsTable select { font-size:.78rem; padding:.2rem .4rem; }
 #rowsTable tfoot td { background:#e8f4f1; font-weight:700; padding:.4rem; }
+#rowsTable tr.billed-van td, #rowsTable tr.blocked-van td { background:#e9ecef; }
+/* The darker blue keeps the links readable on the grey. */
+#rowsTable tr.billed-van a { color:#0a58ca; }
 .row-del-btn { background:none; border:none; color:#dc3545; font-size:.9rem; cursor:pointer; }
 .total-bar { background:#f0f8ff; border-top:2px solid #0c2340; padding:.4rem .75rem; font-size:.82rem; font-weight:600; }
 #productsTable { width:100%; border-collapse:collapse; font-size:.8rem; }
@@ -391,7 +394,21 @@ $(function () {
         recalc();
     }
 
-    /* A van on a bill: read-only here, corrected from the booking view page. It still counts in the totals. */
+    function escAttr(value) {
+        return esc(value).replace(/"/g, '&quot;');
+    }
+
+    /* The van's bills, one line for each kind. A number opens its bill in a new tab, so nothing typed here is lost. */
+    function billLines(item) {
+        return (item.bill_groups || []).map(group => {
+            const numbers = group.bills.map(bill => bill.url
+                ? `<a href="${bill.url}" target="_blank" rel="noopener" aria-label="${group.label} ${escAttr(bill.number)}, opens in a new tab">${esc(bill.number)}</a>`
+                : esc(bill.number));
+            return `<div class="small">${group.label}: ${numbers.join(', ')}</div>`;
+        }).join('');
+    }
+
+    /* A fully locked van: read-only here, corrected from the booking view page. It still counts in the totals. */
     function addBilledRow(item) {
         const money = value => (parseFloat(value) || 0).toFixed(2);
         const total = (cls, value) => `<td class="text-end">${money(value)}<input type="hidden" class="${cls}" value="${money(value)}"></td>`;
@@ -400,7 +417,7 @@ $(function () {
             <td class="text-center"><i class="fa fa-lock text-muted" aria-hidden="true"></i></td>
             <td class="sl-no text-center fw-bold"></td>
             <td class="text-nowrap">${esc(item.cover_van_no)} <span class="badge bg-info text-dark">BILLED</span>
-                <div class="small">On bill ${esc(item.bill_numbers.join(', '))}</div>
+                ${billLines(item)}
                 @if (auth()->user()->hasPermission('freight.booking.correct') && auth()->user()->hasPermission('freight.booking.view'))
                     <a class="small" href="{{ route('nas-freights.bookings.show', $booking->id) }}">Correct</a>
                 @endif
@@ -425,19 +442,25 @@ $(function () {
         rowCount++;
         const sl = $('#rowsBody tr').length + 1;
         const i = item || {};
-        const row = `
-        <tr data-row="${rowCount}">
-            <td><button type="button" class="row-del-btn" onclick="delRow(this)"><i class="fa fa-times"></i></button><input type="hidden" name="items[${rowCount}][id]" value="${i.id || ''}"></td>
-            <td class="sl-no text-center fw-bold">${sl}</td>
-            <td><input type="text" name="items[${rowCount}][cover_van_no]" class="form-control form-control-sm" value="${vanNo}" placeholder="Van No"></td>
-            <td><input type="text" name="items[${rowCount}][challan_no]" class="form-control form-control-sm" value="${i.challan_no || ''}" placeholder="Challan No"></td>
-            <td><input type="text" name="items[${rowCount}][capacity]" class="form-control form-control-sm" value="${i.capacity || ''}" placeholder="Capacity"></td>
-            <td>
-                <select name="items[${rowCount}][supplier_id]" class="form-select form-select-sm row-supplier">
+        /* On an editable supplier bill: the van number, the supplier and the row itself cannot change. */
+        const supplierLocked = i.edit_lock === 'supplier';
+        const removeCell = supplierLocked
+            ? '<i class="fa fa-lock text-muted" aria-hidden="true"></i>'
+            : '<button type="button" class="row-del-btn" onclick="delRow(this)"><i class="fa fa-times"></i></button>';
+        const supplierCell = supplierLocked
+            ? `<input type="text" class="form-control form-control-sm bg-light" value="${escAttr(i.supplier_name)}" aria-label="Supplier" placeholder="No supplier" readonly>`
+            : `<select name="items[${rowCount}][supplier_id]" class="form-select form-select-sm row-supplier">
                     ${supplierOpts(i.supplier_id)}
                 </select>
-                <input type="hidden" name="items[${rowCount}][supplier_name]" class="row-supplier-name" value="${i.supplier_name || ''}">
-            </td>
+                <input type="hidden" name="items[${rowCount}][supplier_name]" class="row-supplier-name" value="${i.supplier_name || ''}">`;
+        const row = `
+        <tr data-row="${rowCount}">
+            <td class="text-center">${removeCell}<input type="hidden" name="items[${rowCount}][id]" value="${i.id || ''}"></td>
+            <td class="sl-no text-center fw-bold">${sl}</td>
+            <td><input type="text" name="items[${rowCount}][cover_van_no]" class="form-control form-control-sm${supplierLocked ? ' bg-light' : ''}" value="${vanNo}" placeholder="Van No" ${supplierLocked ? 'readonly' : ''}>${billLines(i)}</td>
+            <td><input type="text" name="items[${rowCount}][challan_no]" class="form-control form-control-sm" value="${i.challan_no || ''}" placeholder="Challan No"></td>
+            <td><input type="text" name="items[${rowCount}][capacity]" class="form-control form-control-sm" value="${i.capacity || ''}" placeholder="Capacity"></td>
+            <td>${supplierCell}</td>
             <td><input type="number" name="items[${rowCount}][supplier_rate]" class="form-control form-control-sm row-sup-rate" value="${i.supplier_rate || 0}" min="0" step="0.01" placeholder="0.00"></td>
             <td><input type="number" name="items[${rowCount}][customer_rate]" class="form-control form-control-sm row-cus-rate" value="${i.customer_rate || 0}" min="0" step="0.01" placeholder="0.00"></td>
             <td><input type="number" name="items[${rowCount}][demurrage_days]" class="form-control form-control-sm" value="${i.demurrage_days || 0}" min="0" placeholder="0"></td>
@@ -464,7 +487,7 @@ $(function () {
             addBlockedRow(item);
             return;
         }
-        if (item.bill_numbers && item.bill_numbers.length) {
+        if (item.edit_lock === 'row') {
             addBilledRow(item);
             return;
         }

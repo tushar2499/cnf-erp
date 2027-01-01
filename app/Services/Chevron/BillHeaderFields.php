@@ -2,6 +2,7 @@
 
 namespace App\Services\Chevron;
 
+use App\Helpers\NumberHelper;
 use App\Models\Chevron\ChevronBill;
 use App\Models\Chevron\ChevronCustomer;
 use App\Models\Chevron\ChevronJob;
@@ -32,6 +33,7 @@ final class BillHeaderFields
         'pack_quantity'              => 'number',
         'gross_weight'               => 'number',
         'net_weight'                 => 'number',
+        'chargeable_weight'          => 'number',
         'lc_no'                      => 'text',
         'lca_no'                     => 'text',
         'be_no'                      => 'text',
@@ -95,7 +97,7 @@ final class BillHeaderFields
             ['key' => 'invoice_value', 'label' => 'Invoice Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Invoice Value', 'printedBy' => self::except(['aristopharma', 'dhaka-ice-cream', 'padma', 'radiant', 'reckitt'])],
             ['key' => 'be_date', 'label' => 'B.E Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => 'B/E Date', 'printedBy' => self::every()],
             ['key' => 'currency_type', 'label' => 'Currency', 'source' => 'bill', 'kind' => 'text', 'jobLabel' => 'Currency', 'printedBy' => ['general', 'bat', 'beximco', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'nuvista', 'renata', 'smc', 'syngenta']],
-            ['key' => 'currency_rate', 'label' => 'Currency Rate', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => ['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'renata', 'smc', 'syngenta']],
+            ['key' => 'currency_rate', 'label' => 'Currency Rate', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => ['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'renata', 'smc', 'syngenta'], 'rate' => true],
             ['key' => 'assessable_value', 'label' => 'Assessable Value', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Assessable Value', 'printedBy' => self::except(['bat'])],
             ['key' => 'invoice_value_bdt', 'label' => 'Invoice Value BDT', 'source' => 'bill', 'kind' => 'number', 'jobLabel' => 'Exchange Rate', 'printedBy' => self::except(['bat', 'beximco', 'everest', 'nuvista'])],
             ['key' => 'net_weight', 'label' => 'Net Weight', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Net Weight', 'printedBy' => ['beximco', 'nuvista', 'smc'], 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
@@ -108,6 +110,12 @@ final class BillHeaderFields
             ['key' => 'copy_doc_received_date', 'label' => 'Origin. Doc. Rec Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Copy Doc. Received Date', 'printedBy' => ['aristopharma', 'dbl-pharma', 'nevian', 'syngenta']],
             ['key' => 'arrived_date', 'label' => 'Arrived Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Arrived Date', 'printedBy' => ['dbl-pharma', 'healthcare-group', 'nevian']],
             ['key' => 'berthing_date', 'label' => 'Berthing Date', 'source' => 'job', 'kind' => 'date', 'jobLabel' => 'Berthing Date', 'printedBy' => ['nevian', 'syngenta'], 'fallback' => 'etb_date'],
+            // The Healthcare shipment reference (context/plans/152). Beximco names a supplier only when the job has one,
+            // so a blank one is not missing there (context/plans/113).
+            ['key' => 'supplier', 'label' => 'Supplier/Export Name', 'source' => 'job', 'kind' => 'text', 'jobLabel' => 'Supplier', 'printedBy' => ['beximco', 'healthcare-group'], 'optionalFor' => ['beximco']],
+            // The job form has no B/L Date box, so a missing one points nowhere
+            ['key' => 'bl_date', 'label' => 'B.L Date', 'source' => 'bill', 'kind' => 'date', 'jobLabel' => null, 'printedBy' => ['healthcare-group']],
+            ['key' => 'chargeable_weight', 'label' => 'Chargeable Weight', 'source' => 'job', 'kind' => 'number', 'jobLabel' => 'Chargeable Weight', 'printedBy' => ['healthcare-group'], 'unit' => 'gross_weight_unit', 'unitDefault' => 'KG'],
         ];
     }
 
@@ -147,7 +155,7 @@ final class BillHeaderFields
 
     /**
      * The bill as a print shows it: a copy that reads the job of this print, with the parent's values on a partial job
-     * and the B/L number the format prints. The copy is for showing only and is never saved.
+     * and the B/L number and address the format prints. The copy is for showing only and is never saved.
      */
     public static function forPrint(ChevronBill $bill, string $format = BillFormats::GENERAL): ChevronBill
     {
@@ -158,6 +166,10 @@ final class BillHeaderFields
             $job->bl_no = self::printedBlNo($job, $format);
             $shown->setRelation('job', $job);
         }
+
+        // Reckitt prints the address typed on the job, as one customer can have several (context/plans/152).
+        // Null leaves the customer's.
+        $shown->printAddress = $format === 'reckitt' ? $shown->jobAddress() : null;
 
         return $shown;
     }
@@ -204,9 +216,10 @@ final class BillHeaderFields
         $billOfJob = $bill && (int) $bill->job_id === (int) $job->id
             ? clone $bill
             : (new ChevronBill)->forceFill(['job_id' => $job->id, 'customer_id' => $customer?->id])->setRelation('customer', $customer);
-        $shown = self::forPrint($billOfJob->setRelation('job', $job), BillFormats::printedCode($customer?->bill_format));
+        $format = BillFormats::printedCode($customer?->bill_format);
+        $shown = self::forPrint($billOfJob->setRelation('job', $job), $format);
 
-        return array_map(function (array $field) use ($shown): array {
+        return array_map(function (array $field) use ($shown, $format): array {
             $printed = self::read($field, $shown);
 
             return [
@@ -214,13 +227,14 @@ final class BillHeaderFields
                 'label'      => $field['label'],
                 'source'     => $field['source'],
                 'wide'       => $field['wide'] ?? false,
-                'printed_by' => $field['printedBy'],
+                'printed_by' => $printed['filled'] ? $field['printedBy'] : array_values(array_diff($field['printedBy'], $field['optionalFor'] ?? [])),
                 'value'      => $printed['value'],
                 'filled'     => $printed['filled'],
                 'job_label'  => $field['jobLabel'],
                 'form_label' => $field['formLabel'] ?? null,
 
-                'customer_label' => $field['source'] === 'party' && $shown->customer ? $field['label'] : null,
+                // A party field is filled on the customer form, but not an address the print takes from the job
+                'customer_label' => $field['source'] === 'party' && $shown->customer && ! ($field['key'] === 'party_address' && $format === 'reckitt') ? $field['label'] : null,
             ];
         }, self::fields());
     }
@@ -263,6 +277,11 @@ final class BillHeaderFields
      */
     private static function raw(array $field, string $column, ChevronBill $bill): mixed
     {
+        // The supplier prints by its name, which is not a column of the job
+        if ($column === 'supplier') {
+            return $bill->job->supplier?->name;
+        }
+
         return $field['source'] === 'job' ? $bill->job->{$column} : $bill->{$column};
     }
 
@@ -280,7 +299,9 @@ final class BillHeaderFields
         if ($field['kind'] === 'number') {
             $unit = isset($field['unit']) ? trim((string) (self::raw($field, $field['unit'], $bill) ?: $field['unitDefault'])) : '';
 
-            return trim(number_format((float) $raw, 2).' '.$unit);
+            $number = ($field['rate'] ?? false) ? NumberHelper::rate($raw) : number_format((float) $raw, 2);
+
+            return trim($number.' '.$unit);
         }
 
         $text = trim((string) $raw);

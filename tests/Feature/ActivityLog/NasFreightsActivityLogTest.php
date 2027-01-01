@@ -75,6 +75,11 @@ class NasFreightsActivityLogTest extends ActivityLogTestCase
                 }
             });
         }
+        // The partial job link is set by the model, so it is not fillable either.
+        Schema::table('nas_freights_freight_bookings', function (Blueprint $table) {
+            $table->unsignedBigInteger('parent_booking_id')->nullable();
+            $table->unsignedSmallInteger('partial_seq')->nullable();
+        });
         Schema::create('acc_vouchers', function (Blueprint $table) {
             $table->id();
             $table->string('source_ref')->nullable();

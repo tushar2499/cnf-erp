@@ -105,6 +105,11 @@ class FreightImportBookingBillTest extends TestCase
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
+        Schema::table('nas_freights_freight_bookings', function (Blueprint $table) {
+            $table->unsignedBigInteger('parent_booking_id')->nullable();
+            $table->unsignedSmallInteger('partial_seq')->nullable();
+        });
+
         // The money receipt migration adds these, and the list totals read them.
         Schema::table((new Bill)->getTable(), function (Blueprint $table) {
             foreach (['received_amount', 'received_ait', 'received_vat', 'settled_amount', 'excess_amount'] as $column) {

@@ -303,7 +303,7 @@ class CustomerBillController extends Controller
 
     public function show(ShowCustomerBillRequest $request, NasFreightsCustomerBill $customerBill)
     {
-        $customerBill->load(['items.bookingItem', 'allocations.receipt']);
+        $customerBill->load(['items.booking', 'items.bookingItem', 'allocations.receipt']);
 
         return view('nas-freights.customer-bills.show', compact('customerBill'));
     }

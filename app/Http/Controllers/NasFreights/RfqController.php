@@ -414,24 +414,6 @@ class RfqController extends Controller
     }
 
     /**
-     * A row without an amount is a blank row and is not kept.
-     *
-     * @param  array<int, array<string, mixed>>  $rates
-     */
-    private function saveRates(NasFreightsRfq $rfq, string $type, array $rates): void
-    {
-        foreach ($rates as $rate) {
-            if (isset($rate['amount'])) {
-                $rfq->rates()->create([
-                    'type'         => $type,
-                    'company_name' => $rate['company_name'] ?? null,
-                    'amount'       => $rate['amount'],
-                ]);
-            }
-        }
-    }
-
-    /**
      * @param  array<int, array<string, mixed>>  $items
      */
     private function saveExportItems(NasFreightsRfq $rfq, array $items): void

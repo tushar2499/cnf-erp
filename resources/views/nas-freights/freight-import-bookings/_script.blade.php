@@ -7,6 +7,7 @@
     var savedMode = @json($freightBooking?->service_type);
     var isRetiredMode = @json($isRetiredMode);
     var etdLabels = @json($etdLabels);
+    var isRfqForm = @json($isRfqForm ?? false);
     var selectNames = 0;
     var rfqCustomer = @json($selectedRfq['customer']['id'] ?? null);
     var savedCustomer = @json($savedCustomer ?? null);
@@ -191,8 +192,8 @@
             var profit = null;
             var loss = null;
 
-            // With company buying rates there is no one buying figure, so no profit or loss.
-            if (sell !== null && !$('.buy-rate-row').length) {
+            // An RFQ's company buying rates are not added up: no one buying figure, so no profit or loss.
+            if (sell !== null && !(isRfqForm && $('.buy-rate-row').length)) {
                 var otherCosts = 0;
                 $('.other-cost-amount').each(function() {
                     otherCosts += numberIn($(this)) || 0;

@@ -32,10 +32,12 @@ use App\Models\NasFreights\NasFreightsSupplier;
 use App\Models\NasFreights\NasFreightsTransportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsVehicle;
 use App\Services\ActivityLogService;
+use App\Services\NasFreights\BillBookingAmounts;
 use App\Services\NasFreights\BookingItemCorrectionService;
 use App\Services\NasFreights\BookingItemStatusService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -298,9 +300,12 @@ class BookingController extends Controller
     {
         $booking->load(['items', 'products']);
 
-        // A van on a bill is shown read-only.
-        $billNumbers = $this->itemStatusService->billNumbers($booking);
-        $booking->items->each(fn (NasFreightsBookingItem $item) => $item->setAttribute('bill_numbers', $billNumbers[$item->id] ?? []));
+        // A van on a bill is locked, whole or in part, and shows its bills by kind.
+        $bills = $this->itemStatusService->billsByVan($booking);
+        $locks = $this->correctionService->editLocks($bills);
+        $booking->items->each(fn (NasFreightsBookingItem $item) => $item
+            ->setAttribute('edit_lock', $locks[$item->id] ?? null)
+            ->setAttribute('bill_groups', $this->billGroups($bills[$item->id] ?? [])));
 
         return view('nas-freights.bookings.edit', array_merge($this->formData(), compact('booking')));
     }
@@ -370,11 +375,12 @@ class BookingController extends Controller
 
         $canChangeVans = $booking->status !== 'Rejected' && $request->user()->hasPermission('freight.booking.reject');
         $canCorrectVans = $booking->status !== 'Rejected' && $request->user()->hasPermission('freight.booking.correct');
-        $bills = $canChangeVans || $canCorrectVans ? $this->itemStatusService->billsByVan($booking) : [];
+        $bills = $this->itemStatusService->billsByVan($booking);
         $billNumbers = array_map(fn (array $list) => array_values(array_unique(array_column($list, 'number'))), $bills);
         $confirmedSupplierBills = array_map($this->correctionService->confirmedSupplierBills(...), $bills);
+        $billGroups = array_map($this->billGroups(...), $bills);
 
-        return view('nas-freights.bookings.show', compact('booking', 'canChangeVans', 'canCorrectVans', 'billNumbers', 'confirmedSupplierBills'));
+        return view('nas-freights.bookings.show', compact('booking', 'canChangeVans', 'canCorrectVans', 'billNumbers', 'billGroups', 'confirmedSupplierBills'));
     }
 
     public function printView(PrintBookingRequest $request, NasFreightsBooking $booking)
@@ -488,6 +494,37 @@ class BookingController extends Controller
     }
 
     /**
+     * One van's bills by kind, for its row. A number has no link when the user may not view that bill.
+     *
+     * @param  list<array{side: string, id: int, number: string, status: string}>  $bills
+     * @return list<array{label: string, bills: list<array{number: string, url: ?string}>}>
+     */
+    private function billGroups(array $bills): array
+    {
+        $kinds = [
+            BillBookingAmounts::CUSTOMER => ['Customer bill', 'freight.customer-bill.view', 'nas-freights.customer-bills.show'],
+            BillBookingAmounts::SUPPLIER => ['Supplier bill', 'freight.supplier-bill.view', 'nas-freights.supplier-bills.show'],
+        ];
+        $groups = [];
+
+        foreach ($kinds as $side => [$label, $permission, $route]) {
+            $ofKind = collect($bills)->where('side', $side)->unique('id')->values();
+
+            if ($ofKind->isEmpty()) {
+                continue;
+            }
+
+            $canView = auth()->user()->hasPermission($permission);
+            $groups[] = [
+                'label' => $label,
+                'bills' => $ofKind->map(fn (array $bill) => ['number' => $bill['number'], 'url' => $canView ? route($route, $bill['id']) : null])->all(),
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
      * Save the posted vans by id: change the known ones, add the new ones, delete the ones taken off
      * the form. A rejected or refunded van is never touched, and stays out of the booking amounts.
      *
@@ -496,9 +533,10 @@ class BookingController extends Controller
     private function saveItems(NasFreightsBooking $booking, array $rows): void
     {
         $vans = $booking->items()->lockForUpdate()->get()->keyBy('id');
-        // Rejected, refunded and billed vans are locked: nothing posted here changes or removes them.
-        $billed = array_filter($this->itemStatusService->billNumbers($booking));
-        [$locked, $active] = $vans->partition(fn (NasFreightsBookingItem $van) => $van->isBlocked() || isset($billed[$van->id]));
+        // Rejected, refunded and fully locked vans: nothing posted here changes or removes them.
+        $locks = $this->correctionService->editLocks($this->itemStatusService->billsByVan($booking));
+        [$locked, $active] = $vans->partition(fn (NasFreightsBookingItem $van) => $van->isBlocked()
+            || ($locks[$van->id] ?? null) === BookingItemCorrectionService::LOCK_ROW);
 
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
@@ -525,12 +563,19 @@ class BookingController extends Controller
             ];
 
             $item = $active->pull($id);
+
+            // A van on an editable supplier bill keeps the number and supplier its bill row hangs on.
+            if ($item && isset($locks[$item->id])) {
+                $values = Arr::except($values, ['cover_van_no', 'supplier_id', 'supplier_name']);
+            }
+
             $item ? $item->update($values) : $booking->items()->create($values);
         }
 
-        $active->each->delete();
+        // A van on a bill is never removed.
+        $active->except(array_keys($locks))->each->delete();
 
-        if ($locked->isNotEmpty()) {
+        if ($locked->isNotEmpty() || $locks !== []) {
             $this->itemStatusService->recalculate($booking);
         }
     }

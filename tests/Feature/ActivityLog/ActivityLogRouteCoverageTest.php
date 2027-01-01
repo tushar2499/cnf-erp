@@ -148,6 +148,7 @@ class ActivityLogRouteCoverageTest extends TestCase
         'NasFreights\ExpenseHeadController@update',
         'NasFreights\FreightBookingController@destroy',
         'NasFreights\FreightBookingController@store',
+        'NasFreights\FreightBookingController@storePartial',
         'NasFreights\FreightBookingController@update',
         'NasFreights\FreightExportBookingBillController@destroy',
         'NasFreights\FreightExportBookingBillController@store',

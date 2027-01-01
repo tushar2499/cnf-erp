@@ -196,7 +196,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">ASSESSABLE VALUE:</td>
         <td colspan="2" class="v1 right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
         <td class="l2">RATE:</td>
-        <td class="v2 right">{{ (float) $bill->currency_rate > 0 ? $money($bill->currency_rate) : '' }}</td>
+        <td class="v2 right">{{ (float) $bill->currency_rate > 0 ? \App\Helpers\NumberHelper::rate($bill->currency_rate) : '' }}</td>
     </tr>
     <tr class="f">
         <td style="border:0"></td>

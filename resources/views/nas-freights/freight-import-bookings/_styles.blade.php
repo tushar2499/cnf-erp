@@ -415,7 +415,7 @@
         color: #495057;
     }
 
-    /* RFQ only: a line under every row, and the buy and quote rows set apart from the rest. */
+    /* A line under every row, and the buy and quote / sell rows set apart from the rest. */
     .fin-rated .fin-table tbody td,
     .fin-rated .fin-table tbody th {
         border-bottom-color: #dee2e6;
@@ -438,15 +438,18 @@
         color: #1e3a8a;
     }
 
-    .fin-rated .fin-table tr.fin-quote>* {
+    .fin-rated .fin-table tr.fin-quote>*,
+    .fin-rated .fin-table tr.fin-sell>* {
         background: #fdf3dc;
     }
 
-    .fin-rated .fin-table tr.fin-quote> :first-child {
+    .fin-rated .fin-table tr.fin-quote> :first-child,
+    .fin-rated .fin-table tr.fin-sell> :first-child {
         box-shadow: inset 3px 0 0 #b45309;
     }
 
-    .fin-rated .fin-table tr.fin-quote>th {
+    .fin-rated .fin-table tr.fin-quote>th,
+    .fin-rated .fin-table tr.fin-sell>th {
         color: #78350f;
     }
 

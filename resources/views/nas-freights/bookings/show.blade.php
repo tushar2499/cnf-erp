@@ -123,6 +123,7 @@
                         <th>SL</th>
                         <th>Cover Van No</th>
                         <th>Status</th>
+                        <th>Bills</th>
                         @if ($canActOnVans)
                             <th>Action</th>
                         @endif
@@ -152,6 +153,22 @@
                                     <span class="badge bg-success">ACTIVE</span>
                                 @endif
                             </td>
+                            <td>
+                                @forelse ($billGroups[$item->id] ?? [] as $group)
+                                    <div>{{ $group['label'] }}:
+                                        @foreach ($group['bills'] as $bill)
+                                            @if ($bill['url'])
+                                                <a href="{{ $bill['url'] }}" target="_blank" rel="noopener"
+                                                    aria-label="{{ $group['label'] }} {{ $bill['number'] }}, opens in a new tab">{{ $bill['number'] }}</a>{{ $loop->last ? '' : ',' }}
+                                            @else
+                                                {{ $bill['number'] }}{{ $loop->last ? '' : ',' }}
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                @empty
+                                    —
+                                @endforelse
+                            </td>
                             @if ($canActOnVans)
                                 <td>
                                     @if ($item->isBlocked())
@@ -162,7 +179,6 @@
                                             aria-label="Restore cover van {{ $item->cover_van_no }}">Restore</button>
                                         @endif
                                     @elseif ($billNumbers[$item->id] ?? [])
-                                        <div class="van-reason">On bill {{ implode(', ', $billNumbers[$item->id]) }}</div>
                                         @if ($canCorrectVans)
                                             <button type="button" class="btn btn-sm btn-outline-primary btn-van-correct"
                                                 data-url="{{ route('nas-freights.bookings.items.correct', [$booking->id, $item->id]) }}"
@@ -206,12 +222,12 @@
                             <td>{{ $item->location_to ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $canActOnVans ? 15 : 14 }}" class="text-muted">No cover vans on this booking.</td></tr>
+                        <tr><td colspan="{{ $canActOnVans ? 16 : 15 }}" class="text-muted">No cover vans on this booking.</td></tr>
                     @endforelse
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="{{ $canActOnVans ? 7 : 6 }}" class="text-end">Total</td>
+                        <td colspan="{{ $canActOnVans ? 8 : 7 }}" class="text-end">Total</td>
                         <td class="text-end">{{ $money($activeItems->sum('supplier_rate')) }}</td>
                         <td class="text-end">{{ $money($activeItems->sum('customer_rate')) }}</td>
                         <td></td>

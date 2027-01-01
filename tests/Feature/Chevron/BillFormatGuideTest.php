@@ -80,6 +80,33 @@ class BillFormatGuideTest extends TestCase
         $this->assertSame('MBL/MAWB No', collect($this->rows('renata'))->keyBy('label')['MAWB. B.L No']['field']);
     }
 
+    /** Plan 152: the sample rate has four decimals, so the guide shows that a print keeps them all. */
+    public function test_every_print_with_a_currency_rate_shows_all_its_decimals(): void
+    {
+        foreach (['general', 'dbl-pharma', 'everest', 'healthcare-group', 'nevian', 'renata', 'smc', 'syngenta'] as $code) {
+            $rate = collect($this->rows($code))->keyBy('label')['Currency Rate'];
+
+            $this->assertSame(['119.7534'], $rate['values'], "The {$code} print does not show the whole rate.");
+        }
+    }
+
+    /** Plan 152: the Healthcare shipment reference and the Reckitt job address. */
+    public function test_the_guide_says_where_the_healthcare_and_reckitt_values_are_typed(): void
+    {
+        $healthcare = collect($this->rows('healthcare-group'))->keyBy('label');
+        $typedOn = fn (string $label): array => [$healthcare[$label]['form'], $healthcare[$label]['field']];
+
+        $this->assertSame(['Job form', 'Supplier'], $typedOn('Supplier/Export Name'));
+        $this->assertSame(['Job form', 'Not on the job form'], $typedOn('B.L Date'));
+        $this->assertSame(['Job form', 'Gross Weight'], $typedOn('Weight'));
+        $this->assertSame(['Job form', 'Chargeable Weight'], $typedOn('Chargeable Weight'));
+
+        $address = collect($this->rows('reckitt'))->keyBy('label')['Address'];
+
+        $this->assertSame(['Job form', 'Party Address'], [$address['form'], $address['field']]);
+        $this->assertSame(['45 Sample Plant Road, Gazipur-1700'], $address['values']);
+    }
+
     public function test_the_routes_need_the_bill_print_permission(): void
     {
         $routes = app('router')->getRoutes();

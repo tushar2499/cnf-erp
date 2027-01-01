@@ -13,7 +13,7 @@
         $backUrl = $fromRfq ? route('nas-freights.rfqs.show', $rfq->id) : route('nas-freights.freight-import-bookings.index');
     @endphp
 
-    <div class="d-flex align-items-center justify-content-between mb-2">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
         <div></div>
         <div class="fw-bold" style="font-size:.9rem; color:#0a4f3c;">
             Freight Import Booking/Job Entry
@@ -21,7 +21,15 @@
                 <span class="ms-2 badge bg-light text-dark border">{{ $freightBooking->freight_booking_no }}</span>
             @endunless
         </div>
-        <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            @unless ($isNewJob)
+                @if ($freightBooking->parent)
+                    <a href="{{ route('nas-freights.freight-import-bookings.show', $freightBooking->parent_booking_id) }}" class="badge bg-warning text-dark text-decoration-none">
+                        <i class="fa fa-level-up-alt me-1" aria-hidden="true"></i>Parent {{ $freightBooking->parent->freight_booking_no }}
+                    </a>
+                @endif
+                @include('nas-freights.freight-import-bookings._partial-job-button', ['freightBooking' => $freightBooking, 'isEditPage' => true])
+            @endunless
             <a href="{{ $backUrl }}" class="btn btn-sm btn-outline-secondary">
                 <i class="fa fa-arrow-left me-1"></i> {{ $fromRfq ? 'Back To RFQ' : 'Back To List' }}
             </a>
@@ -69,6 +77,7 @@
     @if (! $isNewJob)
         @include('nas-freights.freight-import-bookings._expense', ['freightBooking' => $freightBooking])
         @include('nas-freights.freight-import-bookings._bills', ['freightBooking' => $freightBooking])
+        @include('nas-freights.freight-import-bookings._partial-job-panel', ['freightBooking' => $freightBooking])
     @endif
 
     @include('nas-freights.freight-import-bookings._quick-add')
@@ -76,6 +85,7 @@
 
 @push('scripts')
     @include('nas-freights.partials._lookup-quick-add')
+    @include('nas-freights.freight-import-bookings._rates-script')
     @include('nas-freights.freight-import-bookings._script')
     @include('nas-freights.freight-import-bookings._quick-add-script')
 @endpush

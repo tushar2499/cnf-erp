@@ -19,6 +19,8 @@
     $money = fn ($value) => round((float) $value, 2) != 0 ? number_format((float) $value, 2) : '';
     $totalMoney = fn ($value) => number_format((float) $value, 2);
     $date = fn ($value) => $value?->format('d M Y');
+    // Chargeable weight is in the gross weight unit (context/plans/152)
+    $weight = fn ($value) => (float) $value > 0 ? $money($value).' '.($bill->gross_weight_unit ?? 'KG') : '';
     $rate = fn ($value) => rtrim(rtrim(number_format((float) $value, 2), '0'), '.');
     $commissionBase = match ($bill->commission_on) {
         'ASSESSABLE'    => ['Assessable Value', $bill->assessable_value],
@@ -49,7 +51,8 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
 .center { text-align: center; }
 
 /* "Shipment reference" box */
-.ref td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; overflow-wrap: break-word; }
+/* Baseline, so a label stays on the first line of a value that wraps */
+.ref td { border-top: .75pt solid #000; border-bottom: .75pt solid #000; overflow-wrap: break-word; vertical-align: baseline; padding-top: 3pt; }
 .ref td.first { white-space: nowrap; }
 .ref-right { margin-left: auto; width: max-content; min-width: 188.4pt; white-space: nowrap; }
 .ref-right span { display: inline-block; width: 81.6pt; }
@@ -113,39 +116,50 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="4" class="small"><div class="ref-right"><span>Job No:</span>{{ $bill->job_no }}</div></td>
     </tr>
     <tr>
-        <td colspan="3"></td>
-        <td colspan="5" class="shipment-heading">Shipment reference.</td>
+        <td colspan="8" class="shipment-heading center">Shipment reference.</td>
     </tr>
 
-    {{-- Shipment reference box --}}
+    {{-- Shipment reference box (context/plans/152): the left labels and values, then the right ones in one column --}}
     <tr class="ref top small">
+        <td class="first">Supplier:</td>
+        <td class="val" colspan="4">{{ $bill->job?->supplier?->name }}</td>
+        <td colspan="2">Quantity:</td>
+        <td class="last val">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+    </tr>
+    <tr class="ref small">
         <td class="first">Name of Item:</td>
-        <td class="val" colspan="5">{{ $bill->goods_description }}</td>
-        <td>Quantity:</td>
-        <td class="last">{{ (float) $bill->quantity > 0 ? $money($bill->quantity).' '.($bill->quantity_unit ?? '') : '' }}{{ $bill->quantity_remark ? ' '.$bill->quantity_remark : '' }}</td>
+        <td class="val" colspan="4">{{ $bill->goods_description }}</td>
+        <td colspan="2"></td>
+        <td class="last"></td>
     </tr>
     <tr class="ref small">
         <td class="first">BL No:</td>
-        <td class="val" colspan="5">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
-        <td>Gross Weight:</td>
-        <td class="last">{{ (float) $bill->gross_weight > 0 ? $money($bill->gross_weight).' '.($bill->gross_weight_unit ?? 'KG') : '' }}</td>
+        <td class="val" colspan="4">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
+        <td colspan="2">Date:</td>
+        <td class="last val">{{ $date($bill->bl_date) }}</td>
     </tr>
     <tr class="ref small">
-        <td class="first">Bill of entry Num</td>
-        <td class="val" colspan="5">{{ $bill->be_no }}</td>
-        <td>Date:</td>
-        <td class="last">{{ $date($bill->be_date) }}</td>
+        <td class="first">Gross Weight:</td>
+        <td class="val" colspan="4">{{ $weight($bill->gross_weight) }}</td>
+        <td colspan="2">Chargeable Weight:</td>
+        <td class="last val">{{ $weight($bill->job?->chargeable_weight) }}</td>
+    </tr>
+    <tr class="ref small">
+        <td class="first">Bill of entry No:</td>
+        <td class="val" colspan="4">{{ $bill->be_no }}</td>
+        <td colspan="2">Date:</td>
+        <td class="last val">{{ $date($bill->be_date) }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">Invoice Number:</td>
-        <td class="val" colspan="5">{{ $bill->invoice_no }}</td>
-        <td>Date:</td>
-        <td class="last">{{ $date($bill->invoice_date) }}</td>
+        <td class="val" colspan="4">{{ $bill->invoice_no }}</td>
+        <td colspan="2">Date:</td>
+        <td class="last val">{{ $date($bill->invoice_date) }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">LC NO:</td>
-        <td class="val" colspan="5">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
-        <td></td>
+        <td class="val" colspan="4">{{ $bill->lc_no }}{{ $bill->lc_ref ? ($bill->lc_no ? ' / ' : '').$bill->lc_ref : '' }}</td>
+        <td colspan="2"></td>
         <td class="last"></td>
     </tr>
     <tr class="ref small">
@@ -153,21 +167,21 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td class="usd-box">{{ $bill->currency_type ?: 'USD' }}=</td>
         <td class="right">{{ (float) $bill->invoice_value > 0 ? $money($bill->invoice_value) : '' }}</td>
         <td class="right">RATE:</td>
-        <td class="rate-box right">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
-        <td colspan="2" class="right">Assessable value in BDT:</td>
+        <td class="rate-box right">{{ (float) $bill->currency_rate > 0 ? \App\Helpers\NumberHelper::rate($bill->currency_rate) : '' }}</td>
+        <td colspan="2">Assessable value in BDT:</td>
         <td class="last right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
     </tr>
     <tr class="ref small">
         <td class="first">Shpt arrived:</td>
         <td class="val" colspan="4">{{ $date($bill->job?->arrived_date) }}</td>
-        <td colspan="2" class="center">Document received date:</td>
-        <td class="last">{{ $date($bill->job?->original_doc_received_date) }}</td>
+        <td colspan="2">Document received date:</td>
+        <td class="last val">{{ $date($bill->job?->original_doc_received_date) }}</td>
     </tr>
     <tr class="ref bottom small">
         <td class="first">ETB:</td>
-        <td class="val" colspan="5">{{ $date($bill->job?->etb_date) }}</td>
-        <td>Delivery date:</td>
-        <td class="last">{{ $date($bill->delivery_date) }}</td>
+        <td class="val" colspan="4">{{ $date($bill->job?->etb_date) }}</td>
+        <td colspan="2">Delivery date:</td>
+        <td class="last val">{{ $date($bill->delivery_date) }}</td>
     </tr>
 
     <tr><td colspan="8" style="height:10pt"></td></tr>

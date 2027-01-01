@@ -1,4 +1,4 @@
-{{-- A company buying rate of an import RFQ. The script adds its rows under the Buying Rate row. --}}
+{{-- A company buying rate of an import RFQ or import job. The script adds its rows under the Buying Rate row. --}}
 <template id="buyRateTemplate">
     <tr class="rate-row buy-rate-row fin-buy">
         <td>

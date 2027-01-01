@@ -151,7 +151,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td class="usd-box">{{ $bill->currency_type ?: 'USD' }}=</td>
         <td class="right">{{ (float) $bill->invoice_value > 0 ? $money($bill->invoice_value) : '' }}</td>
         <td class="right">RATE:</td>
-        <td class="rate-box right">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
+        <td class="rate-box right">{{ (float) $bill->currency_rate > 0 ? \App\Helpers\NumberHelper::rate($bill->currency_rate) : '' }}</td>
         <td colspan="2" class="right">Assessable value in BDT:</td>
         <td class="last right">{{ (float) $bill->assessable_value > 0 ? $money($bill->assessable_value) : '' }}</td>
     </tr>

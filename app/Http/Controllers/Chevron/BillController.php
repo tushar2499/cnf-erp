@@ -427,10 +427,10 @@ class BillController extends Controller
         // The job as this print shows it (context/plans/131)
         $bill = BillHeaderFields::forPrint($bill, $activeFormat);
 
-        // Beximco names the job's supplier under the consignee address (context/plans/113). Loaded from the job as
-
-        // shown, so a partial job's bill gets the parent's supplier where its own is blank.
-        if ($activeFormat === 'beximco') {
+        // Beximco names the job's supplier under the consignee address (context/plans/113), Healthcare in its shipment
+        // reference (context/plans/152). Loaded from the job as shown, so a partial job's bill gets the parent's supplier
+        // where its own is blank.
+        if (in_array($activeFormat, ['beximco', 'healthcare-group'], true)) {
             $bill->job?->loadMissing('supplier');
         }
 

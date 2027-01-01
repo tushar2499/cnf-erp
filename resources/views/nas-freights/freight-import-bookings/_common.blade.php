@@ -113,7 +113,7 @@
         <fieldset class="fb-group" aria-label="Documents &amp; References">
             <div class="row g-2 align-items-start">
                 <div class="col-12 col-sm-6 col-lg-3">
-                    <label class="fb-label" for="fbRfqTenderNo">RFQ/Tender No</label>
+                    <label class="fb-label" for="fbRfqTenderNo">Tender No</label>
                     <input type="text" id="fbRfqTenderNo" name="rfq_tender_no" class="form-control fb-input" maxlength="255"
                         value="{{ old('rfq_tender_no', $freightBooking?->rfq_tender_no) }}" placeholder="e.g. TND-2026-0001">
                 </div>

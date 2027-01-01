@@ -105,6 +105,7 @@ trait ValidatesShipmentForm
     {
         return [
             'customer_id'               => 'customer',
+            'rfq_tender_no'             => 'tender no',
             'payment_refs.*.type'       => 'LC / TT / CAD type',
             'payment_refs.*.ref_no'     => 'LC / TT / CAD number',
             'service_type'              => 'shipment mode',
@@ -152,6 +153,34 @@ trait ValidatesShipmentForm
                 }
             },
         ];
+    }
+
+    /**
+     * The company rate lists: a row needs both its name and amount.
+     *
+     * @param  list<string>  $lists
+     * @return array<string, mixed>
+     */
+    private function companyRateRules(array $lists): array
+    {
+        $rules = [];
+
+        foreach ($lists as $list) {
+            $rules += [
+                $list                   => ['nullable', 'array', 'max:50'],
+                $list.'.*.company_name' => ['nullable', 'required_with:'.$list.'.*.amount', 'string', 'max:255'],
+                $list.'.*.amount'       => ['nullable', 'required_with:'.$list.'.*.company_name', 'numeric', 'min:0', 'max:99999999999.999'],
+            ];
+        }
+
+        return $rules;
+    }
+
+    private function hasCompanyRates(string $list): bool
+    {
+        return collect($this->input($list))->contains(
+            fn ($row) => filled($row['company_name'] ?? null) || filled($row['amount'] ?? null)
+        );
     }
 
     /**

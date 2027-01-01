@@ -3,8 +3,8 @@
 namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
+use App\Services\NasFreights\TransportNumber;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 
 class NasFreightsBooking extends Model
 {
@@ -65,11 +65,9 @@ class NasFreightsBooking extends Model
         $year = now()->year;
         $prefix = "TMS-{$code}-{$year}-";
 
-        $max = static::where('job_no', 'like', $prefix.'%')
-            ->lockForUpdate()
-            ->max(DB::raw('CAST(SUBSTRING(job_no, '.(strlen($prefix) + 1).') AS UNSIGNED)'));
+        $serial = TransportNumber::nextSerial(static::query(), 'job_no', $branchId, $code, $year, ["TMS-%s-{$year}-"]);
 
-        return $prefix.str_pad(($max ?? 0) + 1, 7, '0', STR_PAD_LEFT);
+        return $prefix.str_pad($serial, 7, '0', STR_PAD_LEFT);
     }
 
     public static function bookingPrefixes(): array

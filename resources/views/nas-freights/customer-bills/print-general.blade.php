@@ -259,10 +259,6 @@
         $allProducts = $uniqueBookings->flatMap(fn($b) => $b->products ?? collect());
         $goodsName =
             $allProducts->pluck('goods_name')->filter()->unique()->join(', ') ?: $firstBooking?->goods_name ?? '—';
-        $totalQty = $allProducts->sum('qty') ?: $customerBill->items->sum('b_qty');
-        $qtyUnit = $allProducts->first()?->qty_unit ?? '';
-        $totalWeight = $allProducts->sum('net_weight');
-        $weightUnit = $allProducts->first()?->weight_unit ?? '';
         $poNo = $firstBooking?->po_number ?? '';
         $lcNo = $firstBooking?->lc_no ?? '';
         $invoiceNo = $firstBooking?->invoice_no ?? '';
@@ -366,17 +362,6 @@
                             <td class="lbl">Goods Name:</td>
                             <td>{{ $goodsName }}</td>
                         </tr>
-                        @if ($allProducts->isNotEmpty())
-                        <tr>
-                            <td class="lbl">Qty &amp; N.Weight:</td>
-                            <td>
-                                {{ $totalQty > 0 ? number_format($totalQty, 2) . ($qtyUnit ? ' ' . $qtyUnit : '') : '—' }}
-                                @if ($totalWeight > 0)
-                                    &amp; {{ number_format($totalWeight, 2) }} {{ $weightUnit }}
-                                @endif
-                            </td>
-                        </tr>
-                        @endif
                         <tr>
                             <td class="lbl">L/C No:</td>
                             <td>{{ $lcNo }}</td>

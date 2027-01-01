@@ -360,7 +360,7 @@ class BookingItemStatusTest extends AuditTestCase
         $this->putOnCustomerBill($this->vanB->id, 'VAN-B');
 
         $this->get(route('nas-freights.bookings.show', $this->booking))->assertOk()
-            ->assertSeeInOrder(['VAN-A', 'REJECTED', 'Late &lt;b&gt;van&lt;/b&gt;', 'Restore', '<del>100.00</del>', 'VAN-B', 'ACTIVE', 'On bill CB-1', 'vanStatusModal'], false);
+            ->assertSeeInOrder(['VAN-A', 'REJECTED', 'Late &lt;b&gt;van&lt;/b&gt;', 'Restore', '<del>100.00</del>', 'VAN-B', 'ACTIVE', 'Customer bill:', 'CB-1</a>', 'vanStatusModal'], false);
         $this->get(route('nas-freights.bookings.print', $this->booking))->assertOk()->assertSee('VAN-A (Rejected)')->assertSee('<del>100.00</del>', false);
         $this->get(route('nas-freights.bookings.edit', $this->booking))->assertOk()->assertSee('addBlockedRow', false);
 

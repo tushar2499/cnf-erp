@@ -13,6 +13,7 @@ use App\Http\Controllers\NasFreights\DashboardController;
 use App\Http\Controllers\NasFreights\DueListController;
 use App\Http\Controllers\NasFreights\ExpenseCategoryController;
 use App\Http\Controllers\NasFreights\ExpenseHeadController;
+use App\Http\Controllers\NasFreights\ExportJobExpenseReportController;
 use App\Http\Controllers\NasFreights\ExportMoneyReceiptController;
 use App\Http\Controllers\NasFreights\FreightBookingController;
 use App\Http\Controllers\NasFreights\FreightExportBookingBillController;
@@ -76,6 +77,7 @@ Route::prefix('freight-import-bookings')->name('freight-import-bookings.')->grou
     Route::get('/{freightBooking}/edit', [FreightBookingController::class, 'edit'])->name('edit');
     Route::put('/{freightBooking}', [FreightBookingController::class, 'update'])->name('update');
     Route::delete('/{freightBooking}', [FreightBookingController::class, 'destroy'])->name('destroy');
+    Route::post('/{freightBooking}/partial', [FreightBookingController::class, 'storePartial'])->name('partial.store');
     Route::get('/{freightBooking}/expense', [FreightImportBookingExpenseController::class, 'edit'])->name('expense.edit');
     Route::put('/{freightBooking}/expense', [FreightImportBookingExpenseController::class, 'update'])->name('expense.update');
 });
@@ -299,6 +301,9 @@ Route::prefix('reports')->name('reports.')->group(function () {
     Route::get('/bill-details/print', [ReportController::class, 'billDetailsPrint'])->name('bill-details.print');
     Route::get('/bill-details/pdf', [ReportController::class, 'billDetailsPdf'])->name('bill-details.pdf');
     Route::get('/bill-details/excel', [ReportController::class, 'billDetailsExcel'])->name('bill-details.excel');
+    Route::get('/export-job-expense', [ExportJobExpenseReportController::class, 'index'])->name('export-job-expense');
+    Route::get('/export-job-expense/print', [ExportJobExpenseReportController::class, 'print'])->name('export-job-expense.print');
+    Route::get('/export-job-expense/search-jobs', [ExportJobExpenseReportController::class, 'searchJobs'])->name('export-job-expense.search-jobs');
 });
 
 // Import

@@ -13,6 +13,14 @@ class NasFreightsFreightBooking extends Model
 {
     use HasAuditUsers;
 
+    /** What a partial job does not take from its parent: the money of the Financial Summary stays with the parent. */
+    private const NOT_COPIED_TO_PARTIAL = [
+        'freight_booking_no', 'parent_booking_id', 'partial_seq',
+        'buy_amount', 'buy_bdt_amount', 'sell_amount', 'sell_bdt_amount',
+        'commission_amount', 'commission_exchange_rate', 'commission_bdt_amount', 'do_charge_bdt',
+        'created_by', 'updated_by',
+    ];
+
     protected $table = 'nas_freights_freight_bookings';
 
     protected $fillable = [
@@ -52,7 +60,74 @@ class NasFreightsFreightBooking extends Model
             'do_charge_bdt'            => 'decimal:3',
             'etd'                      => 'date',
             'eta'                      => 'date',
+            'parent_booking_id'        => 'integer',
+            'partial_seq'              => 'integer',
         ];
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_booking_id');
+    }
+
+    public function partials(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_booking_id')->orderBy('partial_seq');
+    }
+
+    public function isPartial(): bool
+    {
+        return $this->parent_booking_id !== null;
+    }
+
+    /** The first partial is "{job no}_PJ", the next ones "{job no}_PJ1", "{job no}_PJ2", ... */
+    public function partialNo(int $seq): string
+    {
+        return $this->freight_booking_no.'_PJ'.($seq > 1 ? $seq - 1 : '');
+    }
+
+    /** One after the highest place in use, so a number freed in the middle is not given again. */
+    public function nextPartialSeq(): int
+    {
+        return (int) static::where('parent_booking_id', $this->id)->max('partial_seq') + 1;
+    }
+
+    public function nextPartialNo(): string
+    {
+        return $this->partialNo($this->nextPartialSeq());
+    }
+
+    /**
+     * Copies this job as its next partial job: the job itself, its cargo rows and its LC / TT / CAD / PI / PO
+     * numbers. Bills, the expense, money receipts and the Financial Summary amounts stay with this job. Call
+     * inside a transaction: the parent row is locked so two users cannot get the same number.
+     *
+     * @throws \LogicException when this job is already a partial job
+     */
+    public function createPartial(): self
+    {
+        $parent = static::lockForUpdate()->findOrFail($this->id);
+
+        if ($parent->isPartial()) {
+            throw new \LogicException('A partial job cannot have its own partial jobs.');
+        }
+
+        $seq = $parent->nextPartialSeq();
+
+        $partial = $parent->replicate(self::NOT_COPIED_TO_PARTIAL);
+        $partial->forceFill([
+            'freight_booking_no' => $parent->partialNo($seq),
+            'parent_booking_id'  => $parent->id,
+            'partial_seq'        => $seq,
+            'created_by'         => auth()->id(),
+            'updated_by'         => auth()->id(),
+        ])->save();
+
+        foreach (['items', 'paymentRefs'] as $relation) {
+            $partial->{$relation}()->saveMany($parent->{$relation}()->reorder('id')->get()->map->replicate());
+        }
+
+        return $partial;
     }
 
     public function customer(): BelongsTo
@@ -125,6 +200,12 @@ class NasFreightsFreightBooking extends Model
     public function paymentRefs(): HasMany
     {
         return $this->hasMany(NasFreightsPaymentRef::class, 'freight_booking_id')->orderBy('id');
+    }
+
+    /** The company buying and selling rate rows, both types together. */
+    public function rates(): HasMany
+    {
+        return $this->hasMany(NasFreightsRfqRate::class, 'freight_booking_id')->orderBy('id');
     }
 
     /**

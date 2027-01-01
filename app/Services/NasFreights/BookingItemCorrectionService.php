@@ -7,16 +7,40 @@ use App\Models\NasFreights\NasFreightsBookingItem;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Correcting a cover van that is already on a bill. Such a van is locked on the booking edit page,
- * so this is the only way to change it (plan 146). The van number and the supplier never change
- * here: the bill rows hang on them.
+ * Correcting a cover van that is already on a bill (plan 146), and how the booking edit page locks
+ * such a van (plan 150). The van number and the supplier never change here: the bill rows hang on
+ * them.
  */
 class BookingItemCorrectionService
 {
+    /** The whole row is read-only on the booking edit page. */
+    public const LOCK_ROW = 'row';
+
+    /** Only the van number, the supplier and the remove button are locked. */
+    public const LOCK_SUPPLIER = 'supplier';
+
     /** A supplier bill in one of these can still be edited, so it can take a corrected amount. */
     private const EDITABLE_SUPPLIER_BILL = ['Draft', 'Submitted'];
 
     public function __construct(private BookingItemStatusService $itemStatusService) {}
+
+    /**
+     * A van on a customer bill, or on a supplier bill that can no longer be edited, is locked whole.
+     * A van on an editable supplier bill only keeps its number, supplier and place on the booking.
+     * The Correct action does not follow these locks.
+     *
+     * @param  array<int, list<array{side: string, id: int, number: string, status: string}>>  $billsByVan
+     * @return array<int, string> Van id => LOCK_ROW or LOCK_SUPPLIER. A van on no bill is left out
+     */
+    public function editLocks(array $billsByVan): array
+    {
+        return array_map(
+            fn (array $bills) => in_array(BillBookingAmounts::CUSTOMER, array_column($bills, 'side'), true) || $this->confirmedSupplierBills($bills) !== []
+                ? self::LOCK_ROW
+                : self::LOCK_SUPPLIER,
+            array_filter($billsByVan),
+        );
+    }
 
     /**
      * Save the corrected values and recalculate the booking. Call it inside a transaction that has

@@ -149,6 +149,7 @@
                 <thead>
                     <tr>
                         <th>#</th>
+                        <th>Booking No</th>
                         <th>Booking Date</th>
                         <th>Delivery Date</th>
                         <th>Item Code</th>
@@ -170,6 +171,14 @@
                     @foreach($customerBill->items as $i => $item)
                     <tr>
                         <td>{{ $i + 1 }}</td>
+                        <td>
+                            @if ($bookingUrl = $item->booking?->openUrl())
+                                <a href="{{ $bookingUrl }}" target="_blank" rel="noopener"
+                                    aria-label="Booking {{ $item->booking->job_no }}, opens in a new tab">{{ $item->booking->job_no }}</a>
+                            @else
+                                {{ $item->booking?->job_no ?: '—' }}
+                            @endif
+                        </td>
                         <td>{{ $item->booking_date ? \Carbon\Carbon::parse($item->booking_date)->format('d-M-Y') : '—' }}</td>
                         <td>{{ $item->delivery_date ? \Carbon\Carbon::parse($item->delivery_date)->format('d-M-Y') : '—' }}</td>
                         <td>{{ $item->item_code }}</td>
@@ -190,7 +199,7 @@
                 </tbody>
                 <tfoot>
                     <tr>
-                        <td colspan="15" class="text-end">Total Amount:</td>
+                        <td colspan="16" class="text-end">Total Amount:</td>
                         <td class="text-end text-success">{{ number_format($customerBill->total_amount, 2) }}</td>
                     </tr>
                 </tfoot>

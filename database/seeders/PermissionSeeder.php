@@ -281,6 +281,7 @@ class PermissionSeeder extends Seeder
             ['company_id' => 2, 'module' => 'Reports', 'name' => 'freight.report.booking', 'sorting_order' => 130],
             ['company_id' => 2, 'module' => 'Reports', 'name' => 'freight.report.party-bill-summary', 'sorting_order' => 131],
             ['company_id' => 2, 'module' => 'Reports', 'name' => 'freight.report.bill-details', 'sorting_order' => 132],
+            ['company_id' => 2, 'module' => 'Reports', 'name' => 'freight.report.export-job-expense', 'sorting_order' => 133],
 
             // Settings: Branches
             ['company_id' => 2, 'module' => 'Freight Branches', 'name' => 'freight.branch.list', 'sorting_order' => 150],

@@ -341,6 +341,11 @@ class FreightImportBookingTest extends TestCase
             (require database_path("migrations/{$migration}.php"))->up();
         }
 
+        // Named by their end: the date in front is the day they were made.
+        foreach (['add_freight_booking_id_to_nas_freights_rfq_rates_table', 'add_partial_job_columns_to_nas_freights_freight_bookings_table'] as $migration) {
+            (require glob(database_path("migrations/*_{$migration}.php"))[0])->up();
+        }
+
         Schema::create('nas_freights_freight_booking_expenses', function (Blueprint $table) {
             $table->id();
             $table->string('expense_no')->nullable();
@@ -970,7 +975,7 @@ class FreightImportBookingTest extends TestCase
 
         $response->assertSee('MAWB No')
             ->assertSee('HAWB No')
-            ->assertSee('RFQ/Tender No');
+            ->assertSee('Tender No');
     }
 
     public function test_create_page_groups_related_booking_fields_into_sections(): void
@@ -3171,9 +3176,10 @@ class FreightImportBookingTest extends TestCase
             ->assertSee('name="mbl_mawb_no"', false)
             ->assertSee('name="customer_invoice_no"', false)
             ->assertDontSee('id="fbServiceType"', false)
-            ->assertDontSee('id="addBuyRate"', false)
+            // The job has company buying and selling rates (plan 154), but no Quote Rate.
+            ->assertSee('id="addBuyRate"', false)
+            ->assertSee('id="addSellRate"', false)
             ->assertDontSee('name="quote_amount"', false)
-            ->assertDontSee('fin-summary-card fin-rated', false)
             ->assertDontSee('container-only d-none', false);
     }
 
@@ -3371,5 +3377,280 @@ class FreightImportBookingTest extends TestCase
         $this->actingAsUserAllowedOnly(['freight.rfq.list']);
 
         $this->get(route('nas-freights.rfqs.status-info', $rfq->id))->assertForbidden();
+    }
+
+    public function test_the_job_pages_call_the_number_tender_no(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking(['rfq_tender_no' => 'TND-7']);
+
+        foreach (['create' => [], 'edit' => [$job->id], 'show' => [$job->id]] as $page => $parameters) {
+            $this->get(route("nas-freights.freight-import-bookings.{$page}", $parameters))
+                ->assertOk()
+                ->assertSee('Tender No')
+                ->assertDontSee('RFQ/Tender No');
+        }
+    }
+
+    public function test_company_rates_are_added_up_into_the_buying_and_selling_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->usdJob([
+            // The posted totals are not used.
+            'buy_amount'  => 999999,
+            'sell_amount' => null,
+            'buy_rates'   => [['company_name' => 'Maersk Line', 'amount' => 1000.250], ['company_name' => 'MSC', 'amount' => 200]],
+            'sell_rates'  => [['company_name' => 'ONE', 'amount' => 1500.5], ['company_name' => null, 'amount' => null]],
+        ]))->assertSessionHasNoErrors();
+
+        $job = NasFreightsFreightBooking::firstOrFail();
+
+        $this->assertSame('1200.250', $job->buy_amount);
+        $this->assertSame('1500.500', $job->sell_amount);
+        $this->assertSame('132027.500', $job->buy_bdt_amount);
+        $this->assertSame('165055.000', $job->sell_bdt_amount);
+        // 165055 - 132027.5 - commission 5500 - D/O 3000 - other 2000
+        $this->assertSame(22527.5, $job->profitAndLoss()['profit_bdt']);
+        $this->assertSame(
+            ['buy Maersk Line 1000.250', 'buy MSC 200.000', 'sell ONE 1500.500'],
+            $job->rates->map(fn ($rate) => "{$rate->type} {$rate->company_name} {$rate->amount}")->all(),
+        );
+        $this->assertNull($job->rates->first()->rfq_id);
+    }
+
+    public function test_a_foreign_company_rate_on_a_job_needs_the_exchange_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'currency'   => 'USD',
+            'sell_rates' => [['company_name' => 'ONE', 'amount' => 10]],
+        ]))->assertSessionHasErrors('exchange_rate');
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_a_company_rate_needs_both_its_name_and_amount(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'buy_rates'  => [['company_name' => null, 'amount' => 10]],
+            'sell_rates' => [['company_name' => 'ONE', 'amount' => null]],
+        ]))->assertSessionHasErrors([
+            'buy_rates.0.company_name' => 'The buying rate company field is required when buying rate is present.',
+            'sell_rates.0.amount',
+        ]);
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 0);
+    }
+
+    public function test_blank_company_rows_leave_the_typed_single_rate(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+            'buy_amount' => 75,
+            'buy_rates'  => [['company_name' => null, 'amount' => null]],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame('75.000', NasFreightsFreightBooking::firstOrFail()->buy_amount);
+        $this->assertDatabaseCount('nas_freights_rfq_rates', 0);
+    }
+
+    public function test_an_update_rewrites_the_company_rates_and_can_remove_them(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking(['customer_id' => $this->createCustomer()]);
+        $this->updateJob($job, ['buy_rates' => [['company_name' => 'MSC', 'amount' => 10]]])->assertSessionHasNoErrors();
+        $this->updateJob($job, ['buy_rates' => [['company_name' => 'ONE', 'amount' => 20]]])->assertSessionHasNoErrors();
+
+        $this->assertSame(['ONE'], $job->rates()->pluck('company_name')->all());
+        $this->assertSame('20.000', $job->fresh()->buy_amount);
+
+        $this->updateJob($job, ['buy_amount' => 50])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('nas_freights_rfq_rates', 0);
+        $this->assertSame('50.000', $job->fresh()->buy_amount);
+    }
+
+    public function test_the_job_pages_offer_and_show_company_rates(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking(['currency' => 'USD', 'exchange_rate' => 110, 'buy_amount' => 10, 'buy_bdt_amount' => 1100]);
+        $job->rates()->create(['type' => 'buy', 'company_name' => 'Maersk Line', 'amount' => 10]);
+
+        $this->get(route('nas-freights.freight-import-bookings.edit', $job->id))
+            ->assertOk()
+            ->assertSee('id="addBuyRate"', false)
+            ->assertSee('id="addSellRate"', false)
+            ->assertSee('var existingBuyRates = [{"company_name":"Maersk Line","amount":"10.000"}];', false)
+            ->assertSee('var isRfqForm = false;', false);
+
+        $this->get(route('nas-freights.freight-import-bookings.show', $job->id))
+            ->assertOk()
+            ->assertSeeInOrder(['Financial Summary', 'Buying Rate', 'Maersk Line', '10.000', '1,100.000', 'Selling Rate']);
+
+        $this->get(route('nas-freights.rfqs.create'))
+            ->assertOk()
+            ->assertSee('var isRfqForm = true;', false)
+            ->assertDontSee('id="addSellRate"', false);
+    }
+
+    public function test_a_refused_save_keeps_the_typed_company_rates(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->from(route('nas-freights.freight-import-bookings.create'))
+            ->followingRedirects()
+            ->post(route('nas-freights.freight-import-bookings.store'), $this->payload([
+                'sell_rates' => [['company_name' => 'ONE', 'amount' => null]],
+            ]))
+            ->assertOk()
+            ->assertSee('var existingSellRates = [{"company_name":"ONE","amount":null}];', false);
+    }
+
+    public function test_a_job_from_an_rfq_takes_none_of_its_company_rates(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $rfq = $this->savedWinRfq(['buy_rates' => [['company_name' => 'MSC', 'amount' => 10]]]);
+
+        $this->get(route('nas-freights.rfqs.booking-jobs.create', $rfq->id))
+            ->assertOk()
+            ->assertSee('var existingBuyRates = [];', false);
+    }
+
+    private function partialOf(NasFreightsFreightBooking $job): NasFreightsFreightBooking
+    {
+        $this->post(route('nas-freights.freight-import-bookings.partial.store', $job->id))->assertSessionHas('success');
+
+        return NasFreightsFreightBooking::latest('id')->firstOrFail();
+    }
+
+    public function test_a_partial_job_copies_the_job_without_its_money(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $this->post(route('nas-freights.freight-import-bookings.store'), $this->usdJob([
+            'pol'          => 'Shanghai',
+            'status'       => 'Confirmed',
+            'payment_refs' => [['type' => 'LC', 'ref_no' => 'LC-9']],
+            'items'        => [['item_type' => 'container', 'quantity' => 2, 'container_no' => 'MSCU1']],
+            'sell_rates'   => [['company_name' => 'ONE', 'amount' => 20]],
+        ]))->assertSessionHasNoErrors();
+        $job = NasFreightsFreightBooking::firstOrFail();
+
+        $response = $this->post(route('nas-freights.freight-import-bookings.partial.store', $job->id));
+        $partial = NasFreightsFreightBooking::latest('id')->firstOrFail();
+
+        $response->assertRedirect(route('nas-freights.freight-import-bookings.edit', $partial->id));
+        $this->assertSame($job->freight_booking_no.'_PJ', $partial->freight_booking_no);
+        $this->assertSame([$job->id, 1], [$partial->parent_booking_id, $partial->partial_seq]);
+        $this->assertSame(
+            ['Shanghai', 'Confirmed', 'USD', 'LC: LC-9', $job->customer_id],
+            [$partial->pol, $partial->status, $partial->currency, $partial->lc_tt_cad_no, $partial->customer_id],
+        );
+        $this->assertSame('110.000000', $partial->exchange_rate);
+        $this->assertSame(['MSCU1'], $partial->items->pluck('container_no')->all());
+        $this->assertSame(['LC-9'], $partial->paymentRefs->pluck('ref_no')->all());
+
+        foreach (['buy_amount', 'buy_bdt_amount', 'sell_amount', 'sell_bdt_amount', 'commission_amount', 'commission_bdt_amount', 'do_charge_bdt'] as $money) {
+            $this->assertNull($partial->{$money}, $money);
+        }
+
+        $this->assertCount(0, $partial->rates);
+        $this->assertCount(0, $partial->otherCosts);
+        $this->assertSame('20.000', $job->fresh()->sell_amount);
+
+        $log = Activity::where('log_name', 'nas_freights_import_booking')->where('subject_id', $partial->id)->firstOrFail();
+        $this->assertSame($job->freight_booking_no, $log->properties['attributes']['parent_job']);
+    }
+
+    public function test_partial_job_numbers_follow_the_highest_one_and_leave_the_job_series_alone(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking();
+        $first = $this->partialOf($job);
+        $second = $this->partialOf($job);
+        $this->partialOf($job);
+
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $second->id))->assertOk();
+
+        $this->assertSame($job->freight_booking_no.'_PJ', $first->freight_booking_no);
+        $this->assertSame($job->freight_booking_no.'_PJ3', $this->partialOf($job)->freight_booking_no);
+        $this->assertSame('NASIMP'.now()->format('y').'0002', NasFreightsFreightBooking::generateFreightBookingNo());
+    }
+
+    public function test_a_partial_job_has_no_partial_jobs_of_its_own(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $partial = $this->partialOf($this->createBooking());
+
+        $this->post(route('nas-freights.freight-import-bookings.partial.store', $partial->id))
+            ->assertRedirect(route('nas-freights.freight-import-bookings.show', $partial->id))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 2);
+    }
+
+    public function test_a_partial_job_needs_the_active_branch_and_the_create_permission(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $other = $this->createBooking(['branch_id' => 2]);
+        $this->post(route('nas-freights.freight-import-bookings.partial.store', $other->id))->assertNotFound();
+
+        $job = $this->createBooking();
+        $this->actingAsUserAllowedOnly(['freight.import-booking.view']);
+
+        $this->post(route('nas-freights.freight-import-bookings.partial.store', $job->id))->assertForbidden();
+        $this->get(route('nas-freights.freight-import-bookings.show', $job->id))
+            ->assertOk()
+            ->assertDontSee('Create Partial Job');
+        $this->assertDatabaseCount('nas_freights_freight_bookings', 2);
+    }
+
+    public function test_a_job_with_partial_jobs_cannot_be_deleted(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking();
+        $partial = $this->partialOf($job);
+
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $job->id))
+            ->assertStatus(422)
+            ->assertJson(['message' => 'This booking/job has 1 partial job, so it cannot be deleted. Delete the partial jobs first.']);
+
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $partial->id))->assertOk();
+        $this->deleteJson(route('nas-freights.freight-import-bookings.destroy', $job->id))->assertOk();
+    }
+
+    public function test_the_parent_and_partial_pages_point_at_each_other(): void
+    {
+        $this->withSession($this->sessionWithBranch());
+
+        $job = $this->createBooking();
+        $partial = $this->partialOf($job);
+
+        foreach (['show', 'edit'] as $page) {
+            $this->get(route("nas-freights.freight-import-bookings.{$page}", $job->id))
+                ->assertOk()
+                ->assertSee('Create Partial Job')
+                ->assertSee('data-next="'.$job->freight_booking_no.'_PJ1"', false)
+                ->assertSee($partial->freight_booking_no);
+
+            $this->get(route("nas-freights.freight-import-bookings.{$page}", $partial->id))
+                ->assertOk()
+                ->assertSee('Parent '.$job->freight_booking_no)
+                ->assertSee('This is a partial job of')
+                ->assertDontSee('Create Partial Job');
+        }
     }
 }

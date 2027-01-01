@@ -50,8 +50,6 @@ class BillHeaderFieldsTest extends TestCase
         'bankFund',
         // Money of a rounded bill, not header information (plan 125)
         'round_off', 'roundOffText',
-        // Beximco prints the job's supplier only when it has one, so it is never reported as missing (plan 113)
-        'supplier',
     ];
 
     protected function setUp(): void
@@ -95,7 +93,7 @@ class BillHeaderFieldsTest extends TestCase
         }
     }
 
-    public function test_the_field_list_has_the_30_fields_in_print_order(): void
+    public function test_the_field_list_has_the_33_fields_in_print_order(): void
     {
         $fields = BillHeaderFields::fields();
         $keys = array_column($fields, 'key');
@@ -105,7 +103,7 @@ class BillHeaderFieldsTest extends TestCase
             'etb_date', 'quantity', 'delivery_date', 'gross_weight', 'invoice_no', 'bl_no', 'invoice_date', 'be_no',
             'invoice_value', 'be_date', 'currency_type', 'currency_rate', 'assessable_value', 'invoice_value_bdt',
             'net_weight', 'no_of_container', 'opc_iv_bc_ic', 'hs_code', 'lca_no', 'duty_amount', 'copy_doc_received_date',
-            'arrived_date', 'berthing_date',
+            'arrived_date', 'berthing_date', 'supplier', 'bl_date', 'chargeable_weight',
         ], $keys);
         $this->assertSame($keys, array_values(array_unique($keys)));
 
@@ -113,7 +111,7 @@ class BillHeaderFieldsTest extends TestCase
             $this->assertContains($field['source'], ['bill', 'job', 'party']);
             $this->assertContains($field['kind'], ['text', 'date', 'number']);
             $this->assertSame([], array_diff($field['printedBy'], array_keys(BillFormats::options())), $field['key']);
-            // The first 21 rows are printed by General; the last 9 only by other formats
+            // The first 21 rows are printed by General; the last 12 only by other formats
             $this->assertSame($index < 21, in_array('general', $field['printedBy'], true), $field['key']);
             $this->assertSame(in_array($field['key'], ['bl_no', 'berthing_date'], true), isset($field['fallback']), $field['key']);
         }

@@ -253,6 +253,24 @@ trait HandlesShipmentForm
     }
 
     /**
+     * A row without an amount is a blank row and is not kept.
+     *
+     * @param  array<int, array<string, mixed>>  $rates
+     */
+    private function saveRates(Model $record, string $type, array $rates): void
+    {
+        foreach ($rates as $rate) {
+            if (isset($rate['amount'])) {
+                $record->rates()->create([
+                    'type'         => $type,
+                    'company_name' => $rate['company_name'] ?? null,
+                    'amount'       => $rate['amount'],
+                ]);
+            }
+        }
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $costs
      */
     private function saveOtherCosts(Model $record, array $costs): void

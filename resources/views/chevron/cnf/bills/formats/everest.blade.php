@@ -148,7 +148,7 @@ body { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; }
         <td colspan="2" class="l1">Bill of Lading No:</td>
         <td class="v1">{{ $bill->bl_no ?: $bill->bl_ref }}</td>
         <td class="l2">Currency Rate</td>
-        <td class="v2 right">{{ (float) $bill->currency_rate > 0 ? number_format((float) $bill->currency_rate, 2) : '' }}</td>
+        <td class="v2 right">{{ (float) $bill->currency_rate > 0 ? \App\Helpers\NumberHelper::rate($bill->currency_rate) : '' }}</td>
     </tr>
     <tr class="f last">
         <td style="border:0"></td>

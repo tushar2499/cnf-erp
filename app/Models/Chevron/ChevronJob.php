@@ -34,7 +34,7 @@ class ChevronJob extends Model
      * the decimal places the database keeps. A job column always holds the total of its lines.
      */
     public const LINE_SCALES = [
-        'packings'         => ['pack_quantity' => 3, 'gross_weight' => 3, 'net_weight' => 3],
+        'packings'         => ['pack_quantity' => 3, 'gross_weight' => 3, 'net_weight' => 3, 'chargeable_weight' => 3],
         'assessableValues' => ['assessable_value' => 2],
     ];
 
@@ -45,7 +45,7 @@ class ChevronJob extends Model
         'item_id', 'goods_name', 'pack_quantity', 'pack_unit',
         'copy_doc_received_date', 'original_doc_received_date', 'eta_date',
         'hbi_hawb_no', 'hbi_hawb_date',
-        'gross_weight', 'gross_weight_unit', 'net_weight',
+        'gross_weight', 'gross_weight_unit', 'net_weight', 'chargeable_weight',
         'be_no', 'be_date', 'lc_no', 'lc_date', 'lca_no', 'lca_date', 'po_no', 'mate_code',
         'bl_no', 'bl_date', 'mbl_mawb_no', 'mbl_mawb_date', 'invoice_no', 'invoice_date',
         'lading_no', 'lading_date', 'flight_no', 'flight_date',

@@ -41,7 +41,7 @@ class BookingItemStatusService
      * can hold an id that is gone: it is matched by van number then, and when no van has that number
      * it counts for every van of the booking.
      *
-     * @return array<int, list<array{side: string, number: string, status: string}>> Van id => bills
+     * @return array<int, list<array{side: string, id: int, number: string, status: string}>> Van id => bills
      */
     public function billsByVan(NasFreightsBooking $booking): array
     {
@@ -56,13 +56,13 @@ class BookingItemStatusService
             $rows = DB::table($rowsTable.' as r')
                 ->join($billsTable.' as b', 'b.id', '=', 'r.bill_id')
                 ->where('r.booking_id', $booking->id)
-                ->get(['r.booking_item_id', 'r.item_code', 'b.'.$numberColumn.' as number', 'b.status']);
+                ->get(['r.booking_item_id', 'r.item_code', 'b.id as bill_id', 'b.'.$numberColumn.' as number', 'b.status']);
 
             foreach ($rows as $row) {
                 $vans = $this->vansOfRow($items, (int) $row->booking_item_id, $row->item_code);
 
                 foreach ($vans->isEmpty() ? $items : $vans as $item) {
-                    $bills[$item->id][] = ['side' => $side, 'number' => (string) $row->number, 'status' => (string) $row->status];
+                    $bills[$item->id][] = ['side' => $side, 'id' => (int) $row->bill_id, 'number' => (string) $row->number, 'status' => (string) $row->status];
                 }
             }
         }

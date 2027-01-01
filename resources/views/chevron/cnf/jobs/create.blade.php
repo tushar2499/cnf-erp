@@ -583,6 +583,13 @@
                                                             placeholder="Unit" aria-label="Net weight unit">
                                                     </div>
                                                 </td>
+                                                <td>
+                                                    <label class="form-label" for="totalChargeableWeight">Total
+                                                        Chargeable Weight</label>
+                                                    <input type="number" id="totalChargeableWeight"
+                                                        class="form-control form-control-sm text-end fw-semibold ro-field"
+                                                        readonly tabindex="-1" placeholder="0.000">
+                                                </td>
                                                 <td class="job-lines-action align-bottom">
                                                     <button type="button" class="btn btn-sm btn-outline-success"
                                                         data-add-line="packing">
@@ -594,6 +601,7 @@
                                                 <th scope="col">Pack Quantity</th>
                                                 <th scope="col">Gross Weight</th>
                                                 <th scope="col">Net Weight</th>
+                                                <th scope="col">Chargeable Weight</th>
                                                 <th scope="col" class="job-lines-action"><span
                                                         class="visually-hidden">Remove</span></th>
                                             </tr>
@@ -1466,6 +1474,7 @@
                 $('#totalPackQuantity').val(totalOfLines('#packingLines .line-pack-quantity', 3));
                 $('#totalGrossWeight').val(totalOfLines('#packingLines .line-gross-weight', 3));
                 $('#totalNetWeight').val(totalOfLines('#packingLines .line-net-weight', 3));
+                $('#totalChargeableWeight').val(totalOfLines('#packingLines .line-chargeable-weight', 3));
                 $('#assessableValue').val(totalOfLines('#assessableLines .line-assessable-value', 2));
 
                 var $containerQuantities = $('#cargoLines [data-line]').filter(function() {

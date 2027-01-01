@@ -4,11 +4,11 @@ namespace App\Models\NasFreights;
 
 use App\Models\Concerns\HasAuditUsers;
 use App\Models\Concerns\HasBillCollections;
+use App\Services\NasFreights\TransportNumber;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class NasFreightsCustomerBill extends Model
 {
@@ -141,22 +141,14 @@ class NasFreightsCustomerBill extends Model
 
         // Shared sequence across all delivery types for this branch+year — match any
         // 2-char type code so LC/IM/EX/DS all draw from the same running number.
-        $patterns = [
-            "NAS-L-{$branchCode}-__-{$year}-",
-            "NAS-F-{$branchCode}-__-{$year}-",
-            "NASF-{$branchCode}-__-{$year}-",
-            "BILL-{$branchCode}-__-{$year}-",
-        ];
+        $serial = TransportNumber::nextSerial(static::query(), 'bill_no', $branchId, $branchCode, $year, [
+            "NAS-L-%s-__-{$year}-",
+            "NAS-F-%s-__-{$year}-",
+            "NASF-%s-__-{$year}-",
+            "BILL-%s-__-{$year}-",
+        ]);
 
-        $max = 0;
-        foreach ($patterns as $p) {
-            $n = static::where('bill_no', 'like', $p.'%')
-                ->lockForUpdate()
-                ->max(DB::raw('CAST(SUBSTRING(bill_no, '.(strlen($p) + 1).') AS UNSIGNED)'));
-            $max = max($max, (int) $n);
-        }
-
-        return $prefix.str_pad($max + 1, 7, '0', STR_PAD_LEFT);
+        return $prefix.str_pad($serial, 7, '0', STR_PAD_LEFT);
     }
 
     public static function deliveryTypes(): array

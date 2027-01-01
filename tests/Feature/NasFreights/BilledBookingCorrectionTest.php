@@ -111,7 +111,9 @@ class BilledBookingCorrectionTest extends AuditTestCase
 
     private function updateBooking(array $items): TestResponse
     {
-        NasFreightsCustomer::forceCreate(['id' => 5, 'business_type' => 'transport']);
+        if (! NasFreightsCustomer::whereKey(5)->exists()) {
+            NasFreightsCustomer::forceCreate(['id' => 5, 'business_type' => 'transport']);
+        }
 
         return $this->putJson(route('nas-freights.bookings.update', $this->booking->id), $this->bookingForm($items));
     }
@@ -128,15 +130,83 @@ class BilledBookingCorrectionTest extends AuditTestCase
         $this->assertEquals(3000, $this->booking->fresh()->total_amount);
     }
 
-    public function test_the_edit_page_marks_the_billed_van(): void
+    /**
+     * The vans as the booking edit page receives them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function editPageVans(): array
+    {
+        $html = $this->get(route('nas-freights.bookings.edit', $this->booking->id))->assertOk()->getContent();
+        preg_match('/var existingItems\s*= (.*);/', $html, $match);
+
+        return json_decode($match[1], true);
+    }
+
+    public function test_the_edit_page_gives_each_van_its_lock_and_its_bills_by_kind(): void
+    {
+        $customerBill = $this->customerBill();
+        $supplierBill = $this->supplierBill();
+
+        [$billed, $free] = $this->editPageVans();
+
+        $this->assertSame('row', $billed['edit_lock']);
+        $this->assertSame([
+            ['label' => 'Customer bill', 'bills' => [['number' => 'CB-1', 'url' => route('nas-freights.customer-bills.show', $customerBill->id)]]],
+            ['label' => 'Supplier bill', 'bills' => [['number' => 'SPO-1', 'url' => route('nas-freights.supplier-bills.show', $supplierBill->id)]]],
+        ], $billed['bill_groups']);
+        $this->assertSame([null, []], [$free['edit_lock'], $free['bill_groups']]);
+    }
+
+    public function test_a_bill_number_has_no_link_without_permission_to_view_that_bill(): void
     {
         $this->customerBill();
+        $this->supplierBill();
+        $user = new class extends User
+        {
+            public function hasPermission(string $permission): bool
+            {
+                return in_array($permission, ['freight.booking.edit', 'freight.supplier-bill.view'], true);
+            }
+        };
+        $this->actingAs($user->forceFill(['id' => 99, 'name' => 'Plain', 'is_active' => true]));
 
-        $html = $this->get(route('nas-freights.bookings.edit', $this->booking->id))->assertOk()->getContent();
+        [$billed] = $this->editPageVans();
 
-        $this->assertStringContainsString('"bill_numbers":["CB-1"]', $html);
-        $this->assertStringContainsString('"bill_numbers":[]', $html);
-        $this->assertStringContainsString('function addBilledRow(item)', $html);
+        $this->assertNull($billed['bill_groups'][0]['bills'][0]['url']);
+        $this->assertNotNull($billed['bill_groups'][1]['bills'][0]['url']);
+    }
+
+    public function test_a_van_on_an_editable_supplier_bill_only_keeps_its_number_supplier_and_row(): void
+    {
+        $this->supplierBill();
+
+        $this->assertSame('supplier', $this->editPageVans()[0]['edit_lock']);
+
+        $this->updateBooking([['id' => $this->billed->id, 'cover_van_no' => 'RENAMED', 'supplier_id' => 8, 'supplier_name' => 'Other', 'supplier_rate' => 2500, 'customer_rate' => 3300, 'amount' => 3300]])->assertOk();
+
+        $van = $this->billed->fresh();
+        $this->assertEquals(['VAN-A', 7, 'Speedy', 2500, 3300], [$van->cover_van_no, $van->supplier_id, $van->supplier_name, $van->supplier_rate, $van->customer_rate]);
+        $this->assertEquals(3300, $this->booking->fresh()->total_amount);
+
+        // Left out of the post, the van still stays on the booking.
+        $this->updateBooking([['cover_van_no' => 'VAN-NEW', 'customer_rate' => 100, 'amount' => 100]])->assertOk();
+
+        $this->assertNotNull($this->billed->fresh());
+        $this->assertEquals(3400, $this->booking->fresh()->total_amount);
+
+        $this->updateBooking([])->assertJsonValidationErrors('items');
+    }
+
+    public function test_a_van_on_a_confirmed_supplier_bill_is_locked_whole(): void
+    {
+        $this->supplierBill('Approved');
+
+        $this->assertSame('row', $this->editPageVans()[0]['edit_lock']);
+
+        $this->updateBooking([['id' => $this->billed->id, 'cover_van_no' => 'VAN-A', 'supplier_rate' => 1, 'customer_rate' => 1, 'amount' => 1]])->assertOk();
+
+        $this->assertEquals([2900, 3000], [$this->billed->fresh()->supplier_rate, $this->billed->fresh()->customer_rate]);
     }
 
     public function test_a_billed_booking_cannot_be_deleted(): void
@@ -199,6 +269,50 @@ class BilledBookingCorrectionTest extends AuditTestCase
         $this->assertSame(1, substr_count($html, 'btn-outline-primary btn-van-correct'));
         $this->assertStringContainsString('data-supplier-lock="SPO-1"', $html);
         $this->assertStringContainsString('id="vanCorrectModal"', $html);
+    }
+
+    public function test_the_view_page_shows_the_bills_to_a_user_who_cannot_correct(): void
+    {
+        $this->customerBill();
+        $this->supplierBill();
+        $user = new class extends User
+        {
+            public function hasPermission(string $permission): bool
+            {
+                return $permission === 'freight.booking.view';
+            }
+        };
+        $this->actingAs($user->forceFill(['id' => 99, 'name' => 'Plain', 'is_active' => true]));
+
+        $this->get(route('nas-freights.bookings.show', $this->booking->id))->assertOk()
+            ->assertSeeInOrder(['<th>Bills</th>', 'Customer bill:', 'CB-1', 'Supplier bill:', 'SPO-1'], false)
+            ->assertDontSee('<th>Action</th>', false)
+            ->assertDontSee('btn-outline-primary btn-van-correct', false);
+
+        $this->correct($this->billed)->assertForbidden();
+    }
+
+    public function test_the_customer_bill_view_page_shows_the_booking_number_to_every_viewer(): void
+    {
+        $bill = $this->customerBill();
+        $bookingLink = 'href="'.route('nas-freights.bookings.show', $this->booking->id).'"';
+
+        $this->get(route('nas-freights.customer-bills.show', $bill->id))->assertOk()
+            ->assertSeeInOrder(['<th>Booking No</th>', $bookingLink, 'TMS-1'], false);
+
+        $user = new class extends User
+        {
+            public function hasPermission(string $permission): bool
+            {
+                return $permission === 'freight.customer-bill.view';
+            }
+        };
+        $this->actingAs($user->forceFill(['id' => 99, 'name' => 'Plain', 'is_active' => true]));
+
+        $this->get(route('nas-freights.customer-bills.show', $bill->id))->assertOk()
+            ->assertSeeInOrder(['<th>Booking No</th>', 'TMS-1'], false)
+            ->assertDontSee($bookingLink, false);
+        $this->get(route('nas-freights.customer-bills.edit', $bill->id))->assertForbidden();
     }
 
     public function test_amounts_are_matched_by_van_id_then_by_the_only_van_with_that_number(): void

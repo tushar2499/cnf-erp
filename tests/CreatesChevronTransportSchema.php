@@ -100,6 +100,7 @@ trait CreatesChevronTransportSchema
             $table->string('mbl_mawb_no')->nullable();
             $table->decimal('gross_weight', 15, 3)->nullable();
             $table->decimal('net_weight', 15, 3)->nullable();
+            $table->decimal('chargeable_weight', 15, 3)->nullable();
             $table->decimal('pack_quantity', 15, 3)->nullable();
             $table->string('pack_unit')->nullable();
             $table->decimal('assessable_value', 15, 2)->nullable();
@@ -114,6 +115,7 @@ trait CreatesChevronTransportSchema
 
         // The packing lines and assessable values of the job form (plan 049)
         (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
+        (require database_path('migrations/2026_12_31_123527_add_chargeable_weight_to_chevron_job_packings_table.php'))->up();
         $this->createCargoTables();
 
         Schema::create('employees', function (Blueprint $table) {

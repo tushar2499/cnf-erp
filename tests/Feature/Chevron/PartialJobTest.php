@@ -59,6 +59,7 @@ class PartialJobTest extends TestCase
 
         // The packing lines and assessable values of a job (plan 049)
         (require database_path('migrations/2026_12_20_003047_create_chevron_job_packings_and_assessable_values_tables.php'))->up();
+        (require database_path('migrations/2026_12_31_123527_add_chargeable_weight_to_chevron_job_packings_table.php'))->up();
         $this->createCargoTables();
 
         Schema::create('chevron_bills', function (Blueprint $table) {

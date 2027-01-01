@@ -193,7 +193,7 @@ body { font-family: Arial, sans-serif; font-size: 11px; }
         @if((float) $currencyRate > 0)
         <td>{{ $bill->be_date?->format('d M Y') }}</td>
         <td class="lbl">{{ $currencyName ? $currencyName.' Rate' : 'Currency Rate' }}</td>
-        <td>{{ number_format($currencyRate, 2) }}</td>
+        <td>{{ \App\Helpers\NumberHelper::rate($currencyRate) }}</td>
         @else
         <td colspan="3">{{ $bill->be_date?->format('d M Y') }}</td>
         @endif

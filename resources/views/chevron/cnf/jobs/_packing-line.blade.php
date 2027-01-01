@@ -15,6 +15,11 @@
             class="form-control form-control-sm text-end line-net-weight" step="0.001"
             value="{{ data_get($line, 'net_weight') }}" placeholder="e.g. 1320.000" aria-label="Net weight">
     </td>
+    <td>
+        <input type="number" name="packings[{{ $i }}][chargeable_weight]"
+            class="form-control form-control-sm text-end line-chargeable-weight" step="0.001" min="0"
+            value="{{ data_get($line, 'chargeable_weight') }}" placeholder="e.g. 1520.500" aria-label="Chargeable weight">
+    </td>
     <td class="text-end">
         <button type="button" class="btn btn-sm btn-outline-danger job-line-remove" aria-label="Remove packing line">
             <i class="fa fa-times" aria-hidden="true"></i>

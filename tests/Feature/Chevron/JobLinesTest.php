@@ -163,6 +163,50 @@ class JobLinesTest extends TestCase
         $this->assertSame(1200.3, (float) $job->assessable_value);
     }
 
+    public function test_each_packing_line_has_a_chargeable_weight_and_the_job_holds_the_total(): void
+    {
+        $job = $this->store(['packings' => [
+            ['pack_quantity' => '10', 'chargeable_weight' => '1000.25'],
+            ['pack_quantity' => '5', 'chargeable_weight' => '520.25'],
+        ]]);
+
+        $this->assertSame(1520.5, (float) $job->chargeable_weight);
+        $this->assertSame([1000.25, 520.25], $job->packings()->pluck('chargeable_weight')->map(floatval(...))->all());
+        $this->assertSame([1000.25, 520.25], array_map(floatval(...), $this->boxes($this->editPage($job), 'chargeable_weight')));
+
+        $view = $this->viewPage($job);
+        $this->assertMatchesRegularExpression('/Total Chargeable Weight<\/div>\s*<div class="info-val">1,520.5 /', $view);
+        $this->assertStringContainsString('<td>1,000.25</td>', $view);
+        $this->assertStringContainsString('<td>520.25</td>', $view);
+
+        $job = $this->update($job, $this->formData(['packings' => [['pack_quantity' => '10', 'chargeable_weight' => '']]]));
+
+        $this->assertNull($job->chargeable_weight);
+    }
+
+    public function test_the_chargeable_total_is_shown_and_not_posted(): void
+    {
+        $html = $this->editPage($this->store());
+
+        $this->assertStringContainsString('id="totalChargeableWeight"', $html);
+        $this->assertStringNotContainsString('name="chargeable_weight"', $html);
+        // The line the page draws and the row "Add Line" copies both have the box
+        $this->assertStringContainsString('name="packings[__INDEX__][chargeable_weight]"', str_replace(['__I__', '__i__'], '__INDEX__', $html));
+
+        $job = $this->store(['chargeable_weight' => '999', 'hbi_hawb_no' => 'HAWB-9']);
+
+        $this->assertNull($job->chargeable_weight, 'A total sent by the browser is not read.');
+    }
+
+    public function test_a_negative_chargeable_weight_is_refused_on_create_and_edit(): void
+    {
+        $job = $this->store();
+        $data = $this->formData(['packings' => [['chargeable_weight' => '-1']], 'hbi_hawb_no' => 'HAWB-2']);
+
+        $this->assertArrayHasKey('packings.0.chargeable_weight', $this->errorsOf(StoreJobRequest::create('/', 'POST', $data)));
+        $this->assertArrayHasKey('packings.0.chargeable_weight', $this->errorsOf($this->updateRequest($job, $data)));
+    }
+
     public function test_empty_lines_give_an_empty_total_and_a_typed_zero_gives_zero(): void
     {
         $job = $this->store([
@@ -357,11 +401,18 @@ class JobLinesTest extends TestCase
 
     public function test_a_partial_job_gets_a_copy_of_the_lines(): void
     {
-        $parent = $this->store();
+        $parent = $this->store(['packings' => [
+            ['pack_quantity' => '10.5', 'chargeable_weight' => '110.5'],
+            ['pack_quantity' => '4.5', 'chargeable_weight' => '60'],
+        ]]);
 
         $partial = $parent->createPartialJob();
 
         $this->assertSame([10.5, 4.5], $partial->packings()->pluck('pack_quantity')->map(floatval(...))->all());
+        $this->assertSame(
+            $parent->packings()->pluck('chargeable_weight')->all(),
+            $partial->packings()->pluck('chargeable_weight')->all(),
+        );
         $this->assertSame([1000.1, 200.2], $partial->assessableValues()->pluck('assessable_value')->map(floatval(...))->all());
         $this->assertSame(4, ChevronJobPacking::count());
         $this->assertSame(4, ChevronJobAssessableValue::count());

@@ -227,6 +227,10 @@
                     <div class="info-lbl">Total Net Weight</div>
                     <div class="info-val">{{ $job->net_weight ? rtrim(rtrim(number_format($job->net_weight, 3), '0'), '.').' '.($job->net_weight_unit ?? 'KGS') : '—' }}</div>
                 </div>
+                <div class="info-cell third">
+                    <div class="info-lbl">Total Chargeable Weight</div>
+                    <div class="info-val">{{ $job->chargeable_weight ? rtrim(rtrim(number_format($job->chargeable_weight, 3), '0'), '.').' '.($job->gross_weight_unit ?? 'KGS') : '—' }}</div>
+                </div>
             </div>
             @if ($packingLines->count() > 1)
                 @php
@@ -238,6 +242,7 @@
                             <th scope="col">Pack Quantity</th>
                             <th scope="col">Gross Weight</th>
                             <th scope="col">Net Weight</th>
+                            <th scope="col">Chargeable Weight</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -246,6 +251,7 @@
                                 <td>{{ $amount($line->pack_quantity) }}</td>
                                 <td>{{ $amount($line->gross_weight) }}</td>
                                 <td>{{ $amount($line->net_weight) }}</td>
+                                <td>{{ $amount($line->chargeable_weight) }}</td>
                             </tr>
                         @endforeach
                     </tbody>

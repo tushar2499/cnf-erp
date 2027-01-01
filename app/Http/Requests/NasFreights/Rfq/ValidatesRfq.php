@@ -57,32 +57,15 @@ trait ValidatesRfq
         return $rules;
     }
 
-    private function hasCompanyRates(string $list): bool
-    {
-        return collect($this->input($list))->contains(
-            fn ($row) => filled($row['company_name'] ?? null) || filled($row['amount'] ?? null)
-        );
-    }
-
     /**
-     * The single Quote Rate and the company rows. A company row needs both its name and amount.
+     * The single Quote Rate and the company rows.
      *
      * @return array<string, mixed>
      */
     private function rateRules(): array
     {
-        $money = ['numeric', 'min:0', 'max:99999999999.999'];
-        $rules = ['quote_amount' => ['nullable', ...$money]];
-
-        foreach (['buy_rates', 'quote_rates'] as $list) {
-            $rules += [
-                $list                   => ['nullable', 'array', 'max:50'],
-                $list.'.*.company_name' => ['nullable', 'required_with:'.$list.'.*.amount', 'string', 'max:255'],
-                $list.'.*.amount'       => ['nullable', 'required_with:'.$list.'.*.company_name', ...$money],
-            ];
-        }
-
-        return $rules;
+        return ['quote_amount' => ['nullable', 'numeric', 'min:0', 'max:99999999999.999']]
+            + $this->companyRateRules(['buy_rates', 'quote_rates']);
     }
 
     public function messages(): array

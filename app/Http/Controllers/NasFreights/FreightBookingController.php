@@ -20,6 +20,7 @@ use App\Http\Requests\NasFreights\FreightImportBooking\EditFreightImportBookingR
 use App\Http\Requests\NasFreights\FreightImportBooking\IndexFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\ShowFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\StoreFreightImportBookingRequest;
+use App\Http\Requests\NasFreights\FreightImportBooking\StorePartialFreightImportBookingRequest;
 use App\Http\Requests\NasFreights\FreightImportBooking\UpdateFreightImportBookingRequest;
 use App\Models\Employee;
 use App\Models\NasFreights\NasFreightsCustomer;
@@ -29,12 +30,14 @@ use App\Models\NasFreights\NasFreightsFreightImportBookingBill;
 use App\Models\NasFreights\NasFreightsImportMoneyReceiptAllocation;
 use App\Models\NasFreights\NasFreightsOverseasAgent;
 use App\Models\NasFreights\NasFreightsRfq;
+use App\Models\NasFreights\NasFreightsRfqRate;
 use App\Models\NasFreights\NasFreightsShippingCarrier;
 use App\Services\ActivityLogService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
 
 class FreightBookingController extends Controller
@@ -53,9 +56,15 @@ class FreightBookingController extends Controller
      */
     private function formData(?NasFreightsFreightBooking $freightBooking, string $jobSource, ?NasFreightsRfq $rfq): array
     {
+        $rates = fn (string $type, string $field): array => session()->hasOldInput()
+            ? array_values((array) old($field, []))
+            : ($freightBooking?->exists ? $freightBooking->rates->where('type', $type)->values()->map->only(['company_name', 'amount'])->all() : []);
+
         return $this->shipmentFormData($freightBooking) + [
-            'jobSource'   => $jobSource,
-            'rfq'         => $rfq,
+            'formBuyRates'  => $rates(NasFreightsRfqRate::BUY, 'buy_rates'),
+            'formSellRates' => $rates(NasFreightsRfqRate::SELL, 'sell_rates'),
+            'jobSource'     => $jobSource,
+            'rfq'           => $rfq,
             // The customer of an RFQ job is the RFQ's, unless the RFQ has none.
             'lockCustomer' => $jobSource === FreightJobSourceEnum::RFQ->value && $rfq?->customer_id !== null,
             'isNewJob'     => ! $freightBooking?->exists,
@@ -163,6 +172,8 @@ class FreightBookingController extends Controller
             $this->saveShipmentItems($freightBooking, $input['items'] ?? []);
             $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
             $this->savePaymentRefs($freightBooking, $input['payment_refs'] ?? []);
+            $this->saveRates($freightBooking, NasFreightsRfqRate::BUY, $input['buy_rates'] ?? []);
+            $this->saveRates($freightBooking, NasFreightsRfqRate::SELL, $input['sell_rates'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::CREATE, ['attributes' => $this->activitySnapshot($freightBooking)]);
             if ($rfq) {
@@ -181,11 +192,39 @@ class FreightBookingController extends Controller
             ->with('success', 'Freight Import Booking/Job created successfully.');
     }
 
+    public function storePartial(StorePartialFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
+    {
+        $this->ensureInActiveBranch($freightBooking);
+
+        if ($freightBooking->isPartial()) {
+            return redirect()->route('nas-freights.freight-import-bookings.show', $freightBooking)
+                ->with('error', 'Booking/Job '.$freightBooking->freight_booking_no.' is already a partial job. Create the partial from its parent job.');
+        }
+
+        $partial = DB::transaction(function () use ($freightBooking) {
+            $partial = $freightBooking->createPartial();
+
+            $this->logActivity($partial, BookingActivityEnum::CREATE, [
+                'attributes' => $this->activitySnapshot($partial) + ['parent_job' => $freightBooking->freight_booking_no],
+            ]);
+
+            return $partial;
+        }, 3);
+
+        $count = $freightBooking->partials()->count();
+        $destination = $request->user()->hasPermission('freight.import-booking.edit')
+            ? route('nas-freights.freight-import-bookings.edit', $partial)
+            : route('nas-freights.freight-import-bookings.index');
+
+        return redirect($destination)->with('success', 'Partial job '.$partial->freight_booking_no.' created. '
+            .$freightBooking->freight_booking_no.' now has '.$count.' '.Str::plural('partial job', $count).'. Review and adjust the cargo.');
+    }
+
     public function show(ShowFreightImportBookingRequest $request, NasFreightsFreightBooking $freightBooking)
     {
         $this->ensureInActiveBranch($freightBooking);
 
-        $freightBooking->load(['customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items', 'otherCosts', 'bills', 'expenses.items.expenseHead']);
+        $freightBooking->load(['parent', 'partials', 'customer', 'salesperson', 'overseasAgent', 'shippingCarrier', 'rfq', 'items', 'otherCosts', 'rates', 'bills', 'expenses.items.expenseHead']);
 
         return view('nas-freights.freight-import-bookings.show', compact('freightBooking'));
     }
@@ -194,7 +233,7 @@ class FreightBookingController extends Controller
     {
         $this->ensureInActiveBranch($freightBooking);
 
-        $freightBooking->load(['items', 'otherCosts', 'rfq', 'bills', 'expenses.items.expenseHead']);
+        $freightBooking->load(['parent', 'partials', 'items', 'otherCosts', 'rates', 'rfq', 'bills', 'expenses.items.expenseHead']);
 
         // What was just submitted, so a refused save shows the choice again.
         $rfqId = session()->hasOldInput() ? old('rfq_id') : $freightBooking->rfq_id;
@@ -225,6 +264,9 @@ class FreightBookingController extends Controller
             $this->saveOtherCosts($freightBooking, $input['other_costs'] ?? []);
             $freightBooking->paymentRefs()->delete();
             $this->savePaymentRefs($freightBooking, $input['payment_refs'] ?? []);
+            $freightBooking->rates()->delete();
+            $this->saveRates($freightBooking, NasFreightsRfqRate::BUY, $input['buy_rates'] ?? []);
+            $this->saveRates($freightBooking, NasFreightsRfqRate::SELL, $input['sell_rates'] ?? []);
 
             $this->logActivity($freightBooking, BookingActivityEnum::UPDATE, $this->activityLogService->difference($before, $this->activitySnapshot($freightBooking)));
         });
@@ -239,6 +281,11 @@ class FreightBookingController extends Controller
         }
 
         $this->ensureInActiveBranch($freightBooking);
+
+        $partials = $freightBooking->partials()->count();
+        if ($partials > 0) {
+            return response()->json(['message' => 'This booking/job has '.$partials.' '.Str::plural('partial job', $partials).', so it cannot be deleted. Delete the partial jobs first.'], 422);
+        }
 
         DB::transaction(function () use ($freightBooking) {
             $this->logActivity($freightBooking, BookingActivityEnum::DELETE, ['old' => $this->activitySnapshot($freightBooking)]);
@@ -483,7 +530,10 @@ class FreightBookingController extends Controller
                 'item_type'    => '', 'container_size' => '', 'container_no' => '', 'seal_no' => 'seal', 'vehicle_size' => 'vehicle',
                 'package_type' => '', 'quantity' => 'qty', 'net_weight' => 'net', 'gross_weight' => 'weight',
             ])]
-            + array_filter(['other_costs' => $this->activityLogService->lines($document->otherCosts()->get(), ['description' => '', 'amount_bdt' => ''])]);
+            + array_filter([
+                'other_costs' => $this->activityLogService->lines($document->otherCosts()->get(), ['description' => '', 'amount_bdt' => '']),
+                'rates'       => $this->activityLogService->lines($document->rates()->get(), ['type' => '', 'company_name' => '', 'amount' => '']),
+            ]);
     }
 
     /**

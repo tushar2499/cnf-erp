@@ -111,7 +111,7 @@
 @push('scripts')
     @include('nas-freights.partials._lookup-quick-add')
     @include('nas-freights.rfqs._rates-script')
-    @include('nas-freights.freight-import-bookings._script')
+    @include('nas-freights.freight-import-bookings._script', ['isRfqForm' => true])
     @include('nas-freights.freight-import-bookings._quick-add-script')
     <script>
         $(function() {
